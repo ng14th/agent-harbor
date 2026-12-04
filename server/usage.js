@@ -1,0 +1,105 @@
+import { readdir, stat, open, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+
+async function recentLogs(root) {
+  const found = [];
+  async function visit(dir, depth) {
+    if (found.length >= 24 || depth > 4) return;
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    entries.sort((a, b) => b.name.localeCompare(a.name));
+    for (const entry of entries) {
+      if (found.length >= 24) break;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await visit(path, depth + 1);
+      else if (entry.name.endsWith('.jsonl')) found.push(path);
+    }
+  }
+  await visit(root, 0);
+  return found;
+}
+
+async function tail(path) {
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    const start = Math.max(0, size - 2 * 1024 * 1024);
+    const buffer = Buffer.alloc(size - start);
+    await file.read(buffer, 0, buffer.length, start);
+    return buffer.toString('utf8').split('\n').slice(start ? 1 : 0);
+  } finally { await file.close(); }
+}
+
+export async function codexUsage(home, codexHome = join(home, '.codex'), since = 0) {
+  let latest = null;
+  let tokens = null;
+  const files = await recentLogs(join(codexHome, 'sessions'));
+  const logs = await Promise.all(files.map(async path => {
+    try { return { lines: await tail(path), modified: (await stat(path)).mtimeMs }; } catch { return null; }
+  }));
+  for (const log of logs.filter(Boolean)) {
+    for (const line of log.lines) {
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      if (event.payload?.type !== 'token_count') continue;
+      const at = Date.parse(event.timestamp);
+      if (!Number.isFinite(at) || at < since) continue;
+      const rate = event.payload.rate_limits;
+      if (rate && (!latest || at >= latest.at)) latest = { at, rate };
+      const total = event.payload.info?.total_token_usage;
+      if (total && (!tokens || at >= tokens.at)) tokens = { at, total };
+    }
+  }
+  const windows = ['primary', 'secondary'].flatMap(key => {
+    const data = latest?.rate[key];
+    if (!data || !Number.isFinite(data.used_percent)) return [];
+    const resetAt = data.resets_at ? new Date(data.resets_at * 1000).toISOString() : null;
+    return [{ label: data.window_minutes === 300 ? '5 giờ' : data.window_minutes === 10080 ? '7 ngày' : `${data.window_minutes} phút`, remainingPercent: Math.max(0, Math.min(100, 100 - data.used_percent)), resetAt, expired: resetAt ? Date.parse(resetAt) <= Date.now() : false }];
+  });
+  return {
+    source: windows.length ? 'Log Codex CLI trên Mac' : null,
+    observedAt: latest ? new Date(latest.at).toISOString() : null,
+    windows,
+    tokens: tokens ? { ...tokens.total, observedAt: new Date(tokens.at).toISOString(), scope: 'Phiên Codex có bản ghi token mới nhất' } : null,
+  };
+}
+
+export function createUsage(store, home = homedir(), accounts) {
+  const cache = new Map();
+  return async function usage(accountId = null, force = false) {
+    const profiles = accounts ? accountId ? [accounts.get(accountId)].filter(Boolean) : accounts.list() : ['codex', 'claude', 'gemini'].map(provider => ({ id: `mac-${provider}`, name: 'Mặc định trên Mac', provider, system: true }));
+    const result = [];
+    for (const account of profiles) {
+      const since = store.get(`usageSince:${account.id}`) || 0;
+      let cached = cache.get(account.id);
+      if (force || !cached || cached.since !== since || Date.now() - cached.at > 30_000) {
+        let data = { windows: [], tokens: null, source: null, observedAt: null };
+        if (account.provider === 'codex') data = await codexUsage(home, accounts?.configPath(account), since);
+        if (account.provider === 'claude') {
+          try {
+            const path = join(accounts ? accounts.configPath(account) : join(home, '.claude'), 'stats-cache.json');
+            const stats = JSON.parse(await readFile(path, 'utf8'));
+            if ((await stat(path)).mtimeMs >= since) data.tokens = { models: stats.modelUsage, observedAt: stats.lastComputedDate, scope: 'Cache thống kê Claude CLI; có thể chưa cập nhật' };
+          } catch {}
+        }
+        cached = { at: Date.now(), since, data };
+        cache.set(account.id, cached);
+      }
+      result.push({ provider: account.provider, accountId: account.id, accountName: account.name, ...cached.data, manual: store.get(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`) });
+    }
+    return result;
+  };
+}
+
+export function validateManualUsage(body) {
+  const result = {};
+  for (const key of ['remainingPercent', 'apiCostUsd', 'apiBudgetUsd']) {
+    const value = body[key];
+    if (value != null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || (key === 'remainingPercent' && value > 100))) throw new Error('Usage phải là số không âm; quota còn lại từ 0 đến 100%.');
+    result[key] = value ?? null;
+  }
+  if (body.resetAt && (typeof body.resetAt !== 'string' || !Number.isFinite(Date.parse(body.resetAt)))) throw new Error('Thời gian reset không hợp lệ.');
+  result.resetAt = body.resetAt ? new Date(body.resetAt).toISOString() : null;
+  return { ...result, source: 'Nhập tay', observedAt: new Date().toISOString() };
+}

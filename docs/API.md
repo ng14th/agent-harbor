@@ -1,0 +1,97 @@
+# Terminal Monitor API
+
+Single administrator; all terminal operations run as the Mac user running the service.
+JSON requests and responses. Errors use `{ "error": "message" }`.
+Mutating requests and WebSocket upgrades require an exact allowed Origin.
+Authentication uses an opaque, HttpOnly, SameSite=Strict cookie, expiring after 12 hours.
+Private deployment binds only the Mac's Mesh IP over HTTPS and restricts HTTP and
+WebSocket sources by their actual socket IP to 100.96.0.0/12. Spoofed proxy headers
+do not satisfy the VPN gate. Disallowed peers receive 403 before login/static/API
+handling. Development defaults to a loopback listener.
+An optional second listener on 127.0.0.1:4310 permits local owner administration;
+the exception requires both loopback socket addresses and that listener's actual
+local port, not request headers. The VPN listener does not inherit this exception.
+
+| Method | Path | Access | Contract |
+| --- | --- | --- | --- |
+| GET | /api/auth | Public | `{ configured, authenticated, setupAllowed, username? }` |
+| POST | /api/setup | Unconfigured, loopback only | `{ username, password }`, creates sole admin and logs in; 403 remotely, 409 once configured |
+| POST | /api/login | Public, rate limited | `{ username, password }`; 401 on invalid credentials |
+| POST | /api/logout | Authenticated | Revokes cookie and its open terminals |
+| GET | /api/overview | Authenticated | Managed sessions, discovered external processes, installed providers, host/workspace |
+| GET | /api/directories?path=... | Authenticated | Lists Mac subdirectories only; defaults to the Mac user's home. Returns `{ path, parent, directories: [{ name, path }] }` with canonical current path. Absolute paths required; 400 for invalid input, 404 if missing, 403 if inaccessible |
+| POST | /api/sessions | Authenticated | `{ name, provider, cwd, accountId? }`; provider one of codex, claude, gemini, shell. Account must match provider; omitted selects existing Mac account. Returns created session, 201 |
+| GET | /api/accounts | Authenticated | Default Mac accounts and isolated named profiles; credential-presence status only, no tokens or passwords |
+| POST | /api/accounts | Authenticated | `{ name, provider }`, creates isolated profile, 201; only codex/claude/gemini |
+| POST | /api/accounts/:id/check | Authenticated | Refresh local login status; Codex/Claude use official CLI status, Gemini checks local OAuth cache; no model requests |
+| POST | /api/accounts/:id/login | Authenticated | Opens a persistent login terminal, returns session, 201. Existing running sessions for the account block reauthentication (409). Codex uses device auth; Claude/Gemini use official interactive flows |
+| POST | /api/accounts/:id/logout | Authenticated | Requires `{ confirmed: true }`. Blocks running sessions (409). Codex/Claude call CLI logout; Gemini returns an interactive logout terminal with instructions to enter `/auth logout`. Never logs out other profiles |
+| DELETE | /api/sessions/:id | Authenticated | Stops this managed tmux session and removes metadata; 404 for unknown id |
+| GET | /api/usage | Authenticated | Per-account quota snapshots and token metrics with accountId/name, source and observation time; missing values are null |
+| PUT | /api/usage/:provider | Authenticated | Manual report `{ accountId?, remainingPercent, resetAt, apiCostUsd, apiBudgetUsd }`; account must match provider, nullable values, source always manual |
+| WS | /terminal/:id | Authenticated, Origin checked | Client `{ type: "input", data }` or `{ type: "resize", cols, rows }`; server `{ type: "output", data }` or `{ type: "exit" }` |
+
+Terminal disconnect only detaches the tmux client. Service restarts preserve tmux
+agents and persisted metadata. Machine reboots do not preserve processes. External
+processes are discovery only, without a fabricated attach capability. No arbitrary
+executable or shell fragment is accepted by the session creation API.
+
+Usage is account-level, not a per-terminal allowance. Codex snapshots come from
+local CLI JSONL logs (version-dependent). Manual quota/cost/budget reports are
+labelled as such. Local token totals are not treated as provider billing.
+
+Login metadata is local CLI status, not proof of a valid/unexpired remote
+subscription. Named profiles isolate provider configuration through CODEX_HOME,
+CLAUDE_CONFIG_DIR and GEMINI_CLI_HOME. Authentication secrets remain with the CLI;
+no credential file contents are returned. Default profiles intentionally share
+Mac credentials. Auth terminals preserve their final output after CLI exit.
+
+## Agent folder library and team runs (Codex)
+
+All routes use the existing administrator cookie, Origin and VPN gate.
+
+- GET /api/agents: { path, coordinationPrompt, agents, errors }. Scans direct child folders only. Each needs agent.md (role instructions, at most 64 KiB) and config.json with { accountId, model, effort?, skillsPath }. Codex accounts only; skillsPath is an absolute existing directory, or empty for no shared skills. Invalid folders produce errors without preventing other agents loading. Account references contain no credentials.
+- GET /api/agents/:id/models: native Codex model/list catalog for this agent's scoped account, { models: [{ id, name, efforts, defaultEffort }] }. No model inference; cached five minutes per account. 404 unknown agent, 503 unavailable CLI/catalog.
+- PUT /api/agents/:id: { revision, model, effort, instructions }. Saves model and nullable effort in config.json and exact UTF-8 instructions in agent.md (nonblank, at most 64 KiB), preserving other config fields and permissions. Requires current revision from GET /api/agents; 409 for a stale revision, 404 unknown agent, 400 invalid data/save failure. A changed model/effort pair must appear in the selected account's catalog. Unchanged selections allow role editing even if catalog discovery is unavailable. Both files are staged before saving and restored if a later write fails. Existing team runs keep their snapshot. GET /api/agents includes each agent's nullable effort and revision.
+- PUT /api/agent-library: { path, coordinationPrompt? }. Saves an absolute existing library directory and optional common coordination prompt; 400 for invalid input.
+- PUT /api/agent-library/skills: { paths: string[], sharedCodexPath?: string }, with the legacy { path } accepted. Canonicalizes/deduplicates up to 32 existing skill directories; [] clears them. Empty sharedCodexPath disables the shared source; omitting it preserves existing source choices. Saves skillsPaths plus the backward-compatible first skillsPath and optional sharedCodexPath to all displayed agents, preserving other fields/modes. Returns the refreshed library plus updated count; invalid input/source TOML/save failure is 400. Writes are staged and rolled back on save failure. GET /api/agents returns per-agent and common skillsPaths/sharedCodexPath, plus defaultSharedCodexPath.
+- POST /api/team-runs: { name, cwd, prompt, coordinationPrompt, leaderId, agentIds }. Selects two to six distinct agent folders; leaderId must be selected. Reads fresh config/role files and snapshots them privately. Returns { session, run }, 201. 409 if a member account is authenticating or 32 sessions are running; 400 for invalid files/input.
+- GET /api/team-runs: saved run metadata with status; completed/failed/stopped records remain after terminal removal.
+- GET /api/team-runs/:sessionId: persisted metadata and { status, messages, result?, error? }; 404 unknown run.
+
+A run executes in its own tmux session. The leader delegates one task at a time, sees worker replies and can request revisions before final synthesis. Maximum 12 delegations, then one mandatory synthesis. Agents share the transcript and working directory. Leader sandbox is read-only, workers workspace-write; approvals never, no sandbox bypass. Model, optional model_reasoning_effort override and scoped Codex account come from each folder config. Selected skillsPaths and shared AGENTS.md/RTK.md instructions are included in each role prompt. At new-session start, shared plugin/cache, marketplace snapshots, skills and rules are linked into the private Codex profile; enabled plugin/marketplace allowlisted settings are passed as TOML CLI overrides. Private auth, config, MCP credentials and sessions are not sourced from the shared directory. A private managed-link ledger supports switching/disabling sources while preserving preexisting private files. Linked resource content remains live. Desktop-only plugins/tools and provider-specific plugin authorization are not transferred automatically.
+
+Closing the browser or restarting the web backend preserves execution. DELETE /api/sessions/:id stops the runner and current Codex child; saved transcripts survive. No unrelated terminals or their history are injected into a team.
+
+## Persistent teams and folder-based profiles
+
+- POST /api/directories: { parent, name } creates one new folder (0700) under an existing absolute parent. Rejects traversal/separators and existing targets.
+- POST /api/accounts additionally accepts path: an empty, separate profile folder (or a new child of an existing parent). Default profile directories, their children, and existing profiles are rejected. GET accounts returns each profile path.
+- GET /api/accounts/:id/login-command returns { command, path, provider } for a named profile. The generated shell command sets provider-scoped environment variables only for that invocation and contains no credentials. Default Mac profiles are rejected.
+- GET /api/teams lists registered real team folders and the existing legacy library.
+- DELETE /api/teams/:id removes the selected team/folder from the registry (200; unknown id 404). It never deletes, archives or logs out source or copied accounts, never changes files, and preserves saved runs and running terminals. Aliases for the same folder are removed together. Reopening the preserved folder restores the team. Requires login and an allowed Origin.
+- POST /api/teams/:id/members: { accountIds }. Adds 1–6 distinct existing accounts to the selected team (200). Saved teams accept Codex accounts and have at most six members; already included source/member accounts return 409. New members receive independent copied profiles and inherited role/model/effort/skills. Existing members, source profiles and saved/running job snapshots are unchanged. Failed copies roll back new account rows, directories and the manifest. Opened profile libraries/legacy views instead store additional account references, preserving native folder locations; these additions survive restart and reimport. Unknown team 404, invalid/unsupported/oversized input 400, authenticating source accounts 409. Requires login and an allowed Origin.
+- POST /api/teams: { name, path, accountIds }. Uses an empty chosen folder, creates team.json and agents/<member>/ with agent.md, config.json and a private auth/ profile. This first team implementation remains Codex, 2–6 selected Codex accounts. File-based auth and config are copied; originals remain independent. Existing role/model/effort/skill settings are inherited where available. Team profiles are registered as separate accounts. No credentials are returned.
+- POST /api/teams/import: { path } opens a native Codex/Claude/Gemini profile folder or a parent containing profiles, without requiring team.json, agent.md or config.json. Native profiles are registered by their existing paths; credentials are not rewritten or returned. The result has profileLibrary:true. Metadata is generated only when saving edits/skills or starting a run. Existing saved team.json folders remain supported and their member paths are validated.
+- GET /api/agents?teamId=... and existing agent model/edit/shared-skill routes accept teamId to target that team's agents. Without teamId, the legacy library remains supported.
+- POST /api/team-runs accepts teamId and selected agentIds. The runner remains alive with status idle after each response, keeping the shared conversation.
+- POST /api/team-runs/:id/resume: opens or restores the terminal without running a model request or replaying the initial prompt; returns { session }. Restores the existing transcript even if the old terminal metadata was deleted.
+- POST /api/team-runs/:id/messages: { prompt }. Queues the next user turn; 409 while busy or a turn is already queued. Restarts a completed old runner in its existing managed terminal if necessary, preserving history. 410 only if the saved job snapshot is missing. If the terminal was deleted, creates a fresh terminal for the same saved conversation. The conversation sessionId stays stable; terminalId identifies its current terminal. Browser disconnects and web-service restarts preserve execution and queued input. Terminal input also accepts a new line while idle.
+
+Follow-up tasks use the saved member/model/effort/auth snapshot of the session. Changing a team template affects new sessions. Existing completed results remain readable; explicit deletion of a terminal stops execution. All routes retain administrator, Origin and VPN protections.
+
+## Logout and profile removal
+
+Successful logout of a named profile archives it automatically: GET /api/accounts excludes it, while its folder, usage data and references in saved teams/conversations remain. Default Mac profiles remain visible. Archive does not delete provider files beyond the official CLI logout itself.
+
+Account snapshots include sourceAccountId, rootAccountId and cloneTeam ({id,name,removed}, or null). Copy operations persist immediate-source and team ownership without storing credential contents. Existing copies are recovered from registered team members and bounded member/team metadata files, including folders of removed teams. GET /api/accounts continues returning every active profile for terminal/team selectors; the Accounts and Usage UI group snapshots into original-only top-level cards. Clone-of-clone descendants belong to the original root.
+
+GET /api/accounts automatically checks local login state in batches of four with a 60-second cache; active authentication operations are skipped. Reads coordinate with login/logout/check locks. Manual POST /api/accounts/:id/check still forces a CLI check. Confirmed signed-in UI profiles retain Check and Logout while hiding Login and the login command.
+
+GET /api/accounts/:id/usage returns fresh usage for exactly that profile, including archived profiles (authenticated; unknown id 404). It preserves the existing provenance/manual-data fields, never sums quota percentages, and does not overwrite another profile's usage. Clone-specific usage is opened inside its original's card.
+
+- GET /api/accounts/archived: archived named profiles, same safe metadata shape, including archivedAt.
+- POST /api/accounts/:id/restore: restores the same profile ID/path to the active list, preserving references and history; does not sign in. 404 unknown, 400 default profile, 409 active-profile limit.
+- POST /api/accounts/:id/logout: after confirming local logged-out status, returns { account, removed: true } for a named profile. Failed/unknown logout does not archive. Gemini records pending removal until its official interactive logout is observed through local credential status; normal account polling finishes the removal, including after a backend restart.
+
+A newly created, not-yet-signed-in profile stays visible until the user requests logout. Archived profiles cannot be selected for new terminals/teams or used for follow-up work until restored. Existing team copies remain independent of their archived source profile.

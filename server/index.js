@@ -1,0 +1,392 @@
+import express from 'express';
+import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { WebSocketServer, WebSocket } from 'ws';
+import pty from 'node-pty';
+import { fileURLToPath } from 'node:url';
+import { join, resolve, dirname, isAbsolute } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { readdir, realpath, stat, mkdir } from 'node:fs/promises';
+import { hostname, homedir } from 'node:os';
+import { openStore, passwordRecord, checkPassword, cookieToken } from './store.js';
+import { createTerminals, providers, executable } from './terminals.js';
+import { createUsage, validateManualUsage } from './usage.js';
+import { createAccounts } from './accounts.js';
+import { createClientGate } from './network.js';
+import { createTeams } from './teams.js';
+
+export async function createMonitor(options = {}) {
+  const port = options.port ?? Number(process.env.PORT || 4310);
+  const localPort = options.localPort ?? (process.env.LOCAL_PORT ? Number(process.env.LOCAL_PORT) : null);
+  const dataDir = resolve(options.dataDir || process.env.DATA_DIR || join(homedir(), '.local/share/terminal-monitor'));
+  const origin = options.origin || process.env.PUBLIC_ORIGIN || 'https://terminal.lab14.io.vn';
+  const allowedOrigins = new Set([origin, `http://localhost:${port}`, `http://127.0.0.1:${port}`]);
+  if (localPort) { allowedOrigins.add(`http://localhost:${localPort}`); allowedOrigins.add(`http://127.0.0.1:${localPort}`); }
+  const allowedHosts = new Set([...allowedOrigins].map(value => new URL(value).host));
+  const clientAllowed = createClientGate(options.allowedClientCidrs ?? process.env.ALLOWED_CLIENT_CIDRS?.split(','));
+  const tls = options.tls || (process.env.TLS_CERT_FILE || process.env.TLS_KEY_FILE ? {
+    cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE),
+  } : null);
+  const store = openStore(dataDir);
+  const accounts = createAccounts(store, dataDir, options.usageHome);
+  const terminals = createTerminals(store, dataDir, accounts);
+  const teams = createTeams(store, dataDir, accounts, terminals);
+  const usage = createUsage(store, options.usageHome, accounts);
+  const accountLocks = new Set();
+  const app = express();
+  const server = tls ? createHttpsServer({ ...tls, minVersion: 'TLSv1.2' }, app) : createServer(app);
+  const localServer = localPort ? createServer(app) : null;
+  const loopback = address => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
+  const networkAllowed = req => clientAllowed(req.socket.remoteAddress) || Boolean(localPort && req.socket.localPort === localPort && loopback(req.socket.localAddress) && loopback(req.socket.remoteAddress));
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
+  const failedLogins = new Map();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    });
+    if (!networkAllowed(req)) return res.status(403).json({ error: 'Cần kết nối Cloudflare One Client/WARP của tổ chức để truy cập.' });
+    if (!allowedHosts.has(req.headers.host)) return res.status(421).json({ error: 'Host không được phép.' });
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !allowedOrigins.has(req.headers.origin)) return res.status(403).json({ error: 'Origin không được phép.' });
+    next();
+  });
+  app.use('/api/agents', express.json({ limit: '256kb' }));
+  app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '16kb' }));
+  const setupAllowed = req => loopback(req.socket.remoteAddress)
+    && [`localhost:${port}`, `127.0.0.1:${port}`, ...(localPort ? [`localhost:${localPort}`, `127.0.0.1:${localPort}`] : [])].includes(req.headers.host)
+    && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
+  function setCookie(req, res, token, expires) {
+    const secure = Boolean(req.socket.encrypted) || (new URL(origin).protocol === 'https:' && req.headers.host === new URL(origin).host);
+    res.cookie('tm_session', token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
+  }
+  function loggedIn(req) { return store.authorized(cookieToken(req)); }
+  function requireLogin(req, res, next) {
+    if (!loggedIn(req)) return res.status(401).json({ error: 'Vui lòng đăng nhập.' });
+    next();
+  }
+  app.get('/api/auth', (req, res) => {
+    const authenticated = loggedIn(req);
+    res.json({ configured: Boolean(store.get('admin')), authenticated, setupAllowed: !store.get('admin') && setupAllowed(req), ...(authenticated ? { username: store.get('admin').username } : {}) });
+  });
+  app.post('/api/setup', (req, res) => {
+    if (store.get('admin')) return res.status(409).json({ error: 'Tài khoản quản trị đã được thiết lập.' });
+    if (!setupAllowed(req)) return res.status(403).json({ error: 'Thiết lập tài khoản tại http://localhost:' + port + ' trên Mac.' });
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || !/^[\w.@-]{3,64}$/.test(username) || typeof password !== 'string' || password.length < 12 || password.length > 256) return res.status(400).json({ error: 'Username 3–64 ký tự (chữ, số, . @ _ -), mật khẩu 12–256 ký tự.' });
+    store.set('admin', { username, password: passwordRecord(password) });
+    const login = store.login();
+    setCookie(req, res, login.token, login.expires);
+    res.status(201).json({ username });
+  });
+  app.post('/api/login', async (req, res) => {
+    // A global window also prevents bypass through proxy/header spoofing.
+    const now = Date.now();
+    const attempts = failedLogins.get('all') || { count: 0, until: now + 15 * 60_000 };
+    if (attempts.until <= now) { attempts.count = 0; attempts.until = now + 15 * 60_000; }
+    if (attempts.count >= 10) return res.status(429).json({ error: 'Quá nhiều lần thử. Vui lòng thử lại sau 15 phút.' });
+    const { username, password } = req.body || {};
+    const admin = store.get('admin');
+    if (!admin) return res.status(503).json({ error: 'Tạo tài khoản trước tại localhost trên Mac.' });
+    const validPassword = typeof password === 'string' && password.length <= 256 && checkPassword(password, admin.password);
+    if (username !== admin.username || !validPassword) {
+      attempts.count++;
+      failedLogins.set('all', attempts);
+      return res.status(401).json({ error: 'Username hoặc mật khẩu không đúng.' });
+    }
+    failedLogins.delete('all');
+    const login = store.login();
+    setCookie(req, res, login.token, login.expires);
+    res.json({ username: admin.username });
+  });
+  app.post('/api/logout', requireLogin, (req, res) => {
+    const token = cookieToken(req);
+    store.logout(token);
+    for (const client of wss.clients) if (client.token === token) client.close(4001, 'Logged out');
+    setCookie(req, res, '', 0);
+    res.json({ ok: true });
+  });
+  app.use('/api', requireLogin);
+  const pendingRemovals = () => store.get('pendingAccountRemovals') || [];
+  function finishRemoval(account) {
+    const updated = account.system ? account : accounts.archive(account);
+    store.set('pendingAccountRemovals', pendingRemovals().filter(id => id !== account.id));
+    return updated;
+  }
+  async function finishPendingRemovals() {
+    for (const id of pendingRemovals()) {
+      const account = accounts.get(id);
+      if (!account || account.archivedAt) { store.set('pendingAccountRemovals', pendingRemovals().filter(value => value !== id)); continue; }
+      if ((await accounts.check(account)).status === 'logged-out') finishRemoval(account);
+    }
+  }
+  app.get('/api/accounts', async (req, res) => {
+    await finishPendingRemovals();
+    const authenticating = new Set(accountLocks);
+    for (const session of terminals.list()) if (session.status === 'running' && ['login', 'logout', 'check'].includes(session.kind)) authenticating.add(session.accountId);
+    const profiles = accounts.list();
+    for (let offset = 0; offset < profiles.length; offset += 4) await Promise.all(profiles.slice(offset, offset + 4).filter(account => !authenticating.has(account.id)).map(async account => {
+      if (accountLocks.has(account.id)) return;
+      accountLocks.add(account.id);
+      try { await accounts.ensureStatus(account); }
+      finally { accountLocks.delete(account.id); }
+    }));
+    const busy = new Set(accountLocks);
+    for (const session of terminals.list()) if (session.kind !== 'team' && session.status === 'running') busy.add(session.accountId);
+    for (const run of teams.list()) if (run.status === 'running' || run.pending) for (const id of run.accountIds) busy.add(id);
+    res.json(accounts.list().map(account => ({ ...accounts.snapshot(account), busy: busy.has(account.id) })));
+  });
+  app.get('/api/accounts/archived', async (req, res) => { await finishPendingRemovals(); res.json(accounts.list(true).filter(account => account.archivedAt).map(accounts.snapshot)); });
+  app.get('/api/accounts/:id/usage', async (req, res) => {
+    if (!accounts.get(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    res.json((await usage(req.params.id, true))[0]);
+  });
+  app.post('/api/accounts', (req, res) => {
+    try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}))); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.get('/api/accounts/:id/login-command', (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (account.archivedAt) return res.status(409).json({ error: 'Khôi phục hồ sơ trong mục Đã gỡ trước khi đăng nhập.' });
+    try { res.json({ command: accounts.loginCommand(account), path: accounts.configPath(account), provider: account.provider }); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.post('/api/accounts/:id/check', async (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (accountLocks.has(account.id)) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Vui lòng thử lại.' });
+    accountLocks.add(account.id);
+    try {
+      const status = await accounts.check(account);
+      const updated = status.status === 'logged-out' && pendingRemovals().includes(account.id) ? finishRemoval(account) : account;
+      res.json(accounts.snapshot(updated));
+    }
+    finally { accountLocks.delete(account.id); }
+  });
+  app.post('/api/accounts/:id/restore', (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    try { res.json(accounts.snapshot(accounts.restore(account))); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  for (const action of ['login', 'logout']) app.post(`/api/accounts/:id/${action}`, async (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (action === 'logout' && req.body?.confirmed !== true) return res.status(400).json({ error: 'Cần xác nhận đăng xuất tài khoản.' });
+    if (account.archivedAt) return action === 'logout' ? res.json({ account: accounts.snapshot(account), removed: true }) : res.status(409).json({ error: 'Khôi phục hồ sơ trong mục Đã gỡ trước khi đăng nhập.' });
+    const running = terminals.list().find(row => row.accountId === account.id && row.kind !== 'team' && row.status === 'running');
+    if (running || teams.busy(account.id) || accountLocks.has(account.id)) return res.status(409).json({ error: 'Tài khoản đang có phiên hoạt động. Dừng phiên đó trước khi đổi đăng nhập.' });
+    accountLocks.add(account.id);
+    try {
+      if (action === 'logout' && (await accounts.check(account)).status === 'logged-out') {
+        const updated = finishRemoval(account);
+        return res.json({ account: accounts.snapshot(updated), removed: !account.system });
+      }
+      if (action === 'logout' && account.provider !== 'gemini') {
+        const status = await accounts.logout(account);
+        store.set(`usageSince:${account.id}`, Date.now());
+        const updated = status.status === 'logged-out' ? finishRemoval(account) : account;
+        return res.json({ account: { ...accounts.snapshot(updated), ...status }, removed: !account.system && Boolean(updated.archivedAt) });
+      }
+      if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
+      const session = terminals.create({ name: `${action === 'login' ? 'Đăng nhập' : 'Đăng xuất'} ${providers[account.provider].name} · ${account.name}`.slice(0, 80), provider: account.provider, accountId: account.id, cwd: accounts.configPath(account) }, action);
+      if (action === 'logout' && !account.system) store.set('pendingAccountRemovals', [...new Set([...pendingRemovals(), account.id])]);
+      store.set(`usageSince:${account.id}`, Date.now());
+      res.status(201).json({ session, instruction: account.provider === 'gemini' ? action === 'logout' && !account.system ? 'Gõ /auth logout để đăng xuất. Hồ sơ sẽ tự gỡ khỏi danh sách khi hoàn tất.' : `${action === 'logout' ? 'Gõ /auth logout để đăng xuất.' : 'Hoàn tất đăng nhập trong Gemini CLI.'} Sau đó dừng phiên xác thực và kiểm tra lại trạng thái.` : 'Hoàn tất đăng nhập theo hướng dẫn của CLI, sau đó kiểm tra lại trạng thái tài khoản.' });
+    } catch (error) { res.status(400).json({ error: error.message }); }
+    finally { accountLocks.delete(account.id); }
+  });
+  app.get('/api/overview', (req, res) => res.json({
+    hostname: hostname(), platform: process.platform,
+    accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
+    sessions: terminals.list(), external: terminals.discover(),
+    providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) })),
+    defaultCwd: terminals.defaultCwd,
+  }));
+  app.get('/api/directories', async (req, res) => {
+    const requested = req.query.path ?? homedir();
+    if (typeof requested !== 'string' || !isAbsolute(requested) || requested.includes('\0')) return res.status(400).json({ error: 'Thư mục phải là đường dẫn tuyệt đối trên Mac.' });
+    try {
+      const path = await realpath(requested);
+      const entries = await readdir(path, { withFileTypes: true });
+      const directories = (await Promise.all(entries.map(async entry => {
+        const child = join(path, entry.name);
+        let isDirectory = entry.isDirectory();
+        if (entry.isSymbolicLink()) {
+          try { isDirectory = (await stat(child)).isDirectory(); } catch { return null; }
+        }
+        return isDirectory ? { name: entry.name, path: child } : null;
+      }))).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+      res.json({ path, parent: dirname(path) === path ? null : dirname(path), directories });
+    } catch (error) {
+      if (['EACCES', 'EPERM'].includes(error.code)) return res.status(403).json({ error: 'Không có quyền đọc thư mục này trên Mac.' });
+      if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return res.status(404).json({ error: 'Thư mục không tồn tại hoặc không mở được.' });
+      throw error;
+    }
+  });
+  app.post('/api/directories', async (req, res) => {
+    const { parent, name } = req.body || {};
+    if (typeof parent !== 'string' || !isAbsolute(parent) || typeof name !== 'string' || !name.trim() || name.length > 100 || /[\/\\\0]/.test(name) || ['.', '..'].includes(name.trim())) return res.status(400).json({ error: 'Tên folder cần từ 1–100 ký tự và không chứa dấu phân cách đường dẫn.' });
+    try {
+      const path = join(await realpath(parent), name.trim());
+      await mkdir(path, { mode: 0o700 });
+      res.status(201).json({ path });
+    } catch (error) { res.status(error.code === 'EEXIST' ? 409 : 400).json({ error: error.code === 'EEXIST' ? 'Folder đã tồn tại.' : 'Không tạo được folder trên Mac.' }); }
+  });
+  app.post('/api/sessions', (req, res) => {
+    if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
+    const accountId = req.body?.accountId || (req.body?.provider === 'shell' ? null : `mac-${req.body?.provider}`);
+    if (accountLocks.has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
+    try { res.status(201).json(terminals.create(req.body || {})); }
+    catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
+  });
+  app.delete('/api/sessions/:id', (req, res) => {
+    if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    res.json({ ok: true });
+  });
+  app.get('/api/teams', (req, res) => res.json(teams.folders.list()));
+  app.post('/api/teams', (req, res) => {
+    try { res.status(201).json(teams.folders.create(req.body || {})); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.post('/api/teams/import', (req, res) => {
+    try { res.json(teams.folders.open(req.body?.path)); }
+    catch (error) { res.status(400).json({ error: error.code ? 'Không mở được folder trên Mac. Kiểm tra đường dẫn và quyền đọc.' : error.message }); }
+  });
+  app.delete('/api/teams/:id', (req, res) => {
+    try { res.json(teams.folders.remove(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.post('/api/teams/:id/members', (req, res) => {
+    try {
+      if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => accountLocks.has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang đăng nhập hoặc đăng xuất. Hoàn tất rồi thử lại.' });
+      res.json(teams.folders.addMembers(req.params.id, req.body || {}));
+    } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.get('/api/agents', (req, res) => {
+    try { res.json(teams.library(req.query.teamId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.get('/api/agents/:id/models', async (req, res) => {
+    try { res.json(await teams.models(req.params.id, req.query.teamId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.put('/api/agents/:id', async (req, res) => {
+    try { res.json(await teams.update(req.params.id, req.body || {}, req.query.teamId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.put('/api/agent-library', (req, res) => {
+    try { res.json(teams.configure(req.body || {})); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.put('/api/agent-library/skills', (req, res) => {
+    try { res.json(teams.setSkills(req.body || {}, req.query.teamId)); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.get('/api/team-runs', (req, res) => res.json(teams.list()));
+  app.get('/api/team-runs/:id', (req, res) => {
+    const run = teams.get(req.params.id);
+    if (!run) return res.status(404).json({ error: 'Không tìm thấy phiên team.' });
+    res.json(run);
+  });
+  app.post('/api/team-runs', (req, res) => {
+    try { res.status(201).json(teams.start(req.body || {}, accountLocks)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được phiên team.' : error.message }); }
+  });
+  app.post('/api/team-runs/:id/messages', (req, res) => {
+    try { res.status(202).json(teams.followup(req.params.id, req.body || {}, accountLocks)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.post('/api/team-runs/:id/resume', (req, res) => {
+    try { res.json(teams.resume(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.get('/api/usage', async (req, res) => res.json(await usage()));
+  app.put('/api/usage/:provider', (req, res) => {
+    if (!['codex', 'claude', 'gemini'].includes(req.params.provider)) return res.status(404).json({ error: 'Agent không hợp lệ.' });
+    const account = accounts.get(req.body?.accountId || `mac-${req.params.provider}`);
+    if (!account || account.provider !== req.params.provider) return res.status(400).json({ error: 'Tài khoản không thuộc agent này.' });
+    try { const report = validateManualUsage(req.body || {}); store.set(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`, report); res.json(report); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  if (existsSync(join(root, 'dist/index.html'))) {
+    app.use(express.static(join(root, 'dist')));
+    app.get('/', (req, res) => res.sendFile(join(root, 'dist/index.html')));
+  } else if (!options.noVite) {
+    const { createServer: createVite } = await import('vite');
+    const vite = await createVite({ server: { middlewareMode: true, allowedHosts: [...allowedHosts].map(h => h.split(':')[0]), hmr: false }, appType: 'spa' });
+    app.use(vite.middlewares);
+    server.once('close', () => vite.close());
+  }
+  app.use((error, req, res, next) => {
+    console.error('Request error:', error.name);
+    if (!res.headersSent) res.status(error.status === 400 ? 400 : 500).json({ error: error.status === 400 ? 'JSON không hợp lệ.' : 'Lỗi máy chủ.' });
+  });
+  function handleUpgrade(req, socket, head) {
+    const reject = status => { socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
+    if (!networkAllowed(req)) return reject('403 Forbidden');
+    if (!allowedHosts.has(req.headers.host) || !allowedOrigins.has(req.headers.origin)) return reject('403 Forbidden');
+    if (!loggedIn(req)) return reject('401 Unauthorized');
+    const id = req.url?.match(/^\/terminal\/(tm-[a-f0-9-]+)$/)?.[1];
+    const session = terminals.list().find(row => row.id === id);
+    if (!session || !session.attachable) return reject('404 Not Found');
+    if ([...wss.clients].filter(client => client.sessionId === id).length >= 8) return reject('429 Too Many Requests');
+    wss.handleUpgrade(req, socket, head, ws => {
+      wss.emit('connection', ws, req);
+      ws.token = cookieToken(req);
+      ws.sessionId = id;
+      let term;
+      try { term = pty.spawn(terminals.tmux, [...terminals.baseArgs, 'attach-session', '-t', id], { name: 'xterm-256color', cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } }); }
+      catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
+      const send = data => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
+      const dataSubscription = term.onData(data => {
+        if (ws.bufferedAmount > 2 * 1024 * 1024) { ws.close(4002, 'Slow connection; reconnect'); return; }
+        send({ type: 'output', data });
+      });
+      const exitSubscription = term.onExit(() => { send({ type: 'exit' }); ws.close(); });
+      ws.on('message', raw => {
+        if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
+        try {
+          const message = JSON.parse(raw.toString());
+          if (message.type === 'input' && typeof message.data === 'string' && message.data.length <= 32_768) term.write(message.data);
+          if (message.type === 'resize' && Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 10 && message.cols <= 500 && message.rows >= 3 && message.rows <= 200) term.resize(message.cols, message.rows);
+        } catch { ws.close(1008, 'Invalid message'); }
+      });
+      ws.on('error', () => ws.close());
+      ws.on('close', () => { dataSubscription.dispose(); exitSubscription.dispose(); try { term.kill(); } catch {} });
+    });
+  }
+  server.on('upgrade', handleUpgrade);
+  localServer?.on('upgrade', handleUpgrade);
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!store.authorized(ws.token) || ws.alive === false) { ws.terminate(); continue; }
+      ws.alive = false;
+      ws.ping();
+    }
+  }, 30_000);
+  heartbeat.unref();
+  wss.on('connection', ws => { ws.alive = true; ws.on('pong', () => { ws.alive = true; }); });
+  async function close() {
+    clearInterval(heartbeat);
+    for (const ws of wss.clients) ws.terminate();
+    await new Promise(resolve => server.close(resolve));
+    if (localServer) await new Promise(resolve => localServer.close(resolve));
+    wss.close();
+    store.db.close();
+  }
+  return { server, localServer, close, store, terminals, accounts };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const monitor = await createMonitor();
+  const port = Number(process.env.PORT || 4310);
+  monitor.server.listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Terminal Monitor: ${process.env.PUBLIC_ORIGIN || `http://localhost:${port}`}`));
+  if (monitor.localServer) monitor.localServer.listen(Number(process.env.LOCAL_PORT), '127.0.0.1', () => console.log(`Local administration: http://localhost:${process.env.LOCAL_PORT}`));
+  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => { await monitor.close(); process.exit(0); });
+}

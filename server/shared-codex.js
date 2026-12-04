@@ -1,0 +1,83 @@
+import { existsSync, statSync, readFileSync, writeFileSync, readdirSync, mkdirSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, realpathSync } from 'node:fs';
+import { join, dirname, relative, isAbsolute } from 'node:path';
+import { parse } from 'smol-toml';
+
+function smallText(path) {
+  if (statSync(path).size > 1024 * 1024) throw new Error('File cấu hình Codex dùng chung vượt 1 MiB.');
+  return readFileSync(path, 'utf8');
+}
+export function inspectSharedCodex(path) {
+  if (!path) return { args: [], instructions: '' };
+  path = realpathSync(path);
+  if (!statSync(path).isDirectory()) throw new Error('Chọn thư mục Codex dùng chung trên Mac.');
+  let config = {};
+  if (existsSync(join(path, 'config.toml'))) {
+    try { config = parse(smallText(join(path, 'config.toml'))); }
+    catch { throw new Error('Không đọc được config.toml trong thư mục Codex dùng chung.'); }
+  }
+  const args = [], plugins = {}, marketplaces = {};
+  for (const [name, plugin] of Object.entries(config.plugins || {})) if (typeof plugin?.enabled === 'boolean') plugins[name] = { enabled: plugin.enabled };
+  for (const [name, marketplace] of Object.entries(config.marketplaces || {})) for (const key of ['source_type', 'source', 'ref']) {
+    if (typeof marketplace[key] === 'string') { marketplaces[name] ||= {}; marketplaces[name][key] = marketplace[key]; }
+  }
+  const inline = value => typeof value === 'object' ? `{ ${Object.entries(value).map(([key, data]) => `${JSON.stringify(key)} = ${inline(data)}`).join(', ')} }` : JSON.stringify(value);
+  if (Object.keys(plugins).length) args.push('-c', `plugins=${inline(plugins)}`);
+  if (Object.keys(marketplaces).length) args.push('-c', `marketplaces=${inline(marketplaces)}`);
+  const instructions = ['AGENTS.md', 'RTK.md'].filter(name => existsSync(join(path, name))).map(name => `SHARED ${name} (${join(path, name)}):\n${smallText(join(path, name))}`).join('\n\n');
+  return { args, instructions };
+}
+
+// Share only code/rules assets. Auth, MCP credentials, sessions and config.toml stay private.
+export function prepareSharedCodex(source, home) {
+  const settings = inspectSharedCodex(source);
+  const ledgerFile = join(home, '.agent-harbor-shared.json');
+  let previous = [];
+  try { previous = JSON.parse(smallText(ledgerFile)).links || []; } catch {}
+  const links = [];
+  const allowed = path => typeof path === 'string' && /^(plugins\/cache(?:\/|$)|\.tmp\/marketplaces(?:\/|$)|skills(?:\/|$)|rules\/agent-harbor-)/.test(path) && !path.split('/').includes('..') && !isAbsolute(path);
+  const removeLink = link => {
+    const file = join(home, link.path);
+    if (allowed(link.path) && lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(file) === link.source) unlinkSync(file);
+  };
+  function link(from, to) {
+    const path = relative(home, to);
+    symlinkSync(from, to);
+    links.push({ path, source: from });
+  }
+  function shareDirectory(from, to, depth = 0) {
+    if (!existsSync(from) || !statSync(from).isDirectory()) return;
+    if (existsSync(to) && realpathSync(from) === realpathSync(to)) return;
+    const target = lstatSync(to, { throwIfNoEntry: false });
+    if (!target) { mkdirSync(dirname(to), { recursive: true, mode: 0o700 }); link(from, to); }
+    else if (target.isDirectory() && depth < 4) {
+      for (const name of readdirSync(from)) {
+        const child = join(from, name), dest = join(to, name);
+        if (!lstatSync(dest, { throwIfNoEntry: false })) link(child, dest);
+        else if (statSync(child).isDirectory()) shareDirectory(child, dest, depth + 1);
+      }
+    }
+  }
+  try {
+    for (const old of previous) removeLink(old);
+    if (source && realpathSync(source) !== realpathSync(home)) {
+      source = realpathSync(source);
+      shareDirectory(join(source, 'plugins', 'cache'), join(home, 'plugins', 'cache'));
+      shareDirectory(join(source, '.tmp', 'marketplaces'), join(home, '.tmp', 'marketplaces'));
+      shareDirectory(join(source, 'skills'), join(home, 'skills'));
+      const rules = join(source, 'rules');
+      if (existsSync(rules)) {
+        mkdirSync(join(home, 'rules'), { recursive: true, mode: 0o700 });
+        for (const name of readdirSync(rules).filter(name => name.endsWith('.rules'))) {
+          const dest = join(home, 'rules', `agent-harbor-${name}`);
+          if (!lstatSync(dest, { throwIfNoEntry: false })) link(join(rules, name), dest);
+        }
+      }
+    }
+    if (links.length || previous.length) writeFileSync(ledgerFile, JSON.stringify({ links }, null, 2) + '\n', { mode: 0o600 });
+  } catch {
+    for (const created of links.reverse()) removeLink(created);
+    for (const old of previous) if (allowed(old.path) && !lstatSync(join(home, old.path), { throwIfNoEntry: false })) symlinkSync(old.source, join(home, old.path));
+    throw new Error('Không nối được tài nguyên Codex dùng chung. Kiểm tra quyền ghi hồ sơ agent.');
+  }
+  return settings;
+}

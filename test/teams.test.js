@@ -1,0 +1,708 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync, statSync, chmodSync, readdirSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { WebSocket } from 'ws';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createMonitor } from '../server/index.js';
+
+const directory = mkdtempSync('/tmp/tm-teams-');
+const library = join(directory, 'agents');
+const skills = join(directory, 'shared skills');
+const bin = join(directory, 'bin');
+const savedPath = process.env.PATH;
+let monitor, base, port, cookie, leader, worker, session, folderTeam, secondFolderTeam;
+async function request(path, method = 'GET', body, anonymous = false) {
+  const response = await fetch(`${base}/api${path}`, { method, headers: { Origin: base, Cookie: anonymous ? '' : cookie || '', 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  return { status: response.status, body: await response.json() };
+}
+async function start() {
+  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory });
+  await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
+}
+async function until(predicate) {
+  for (let n = 0; n < 200; n++) { if (await predicate()) return; await delay(25); }
+  throw new Error('Timed out waiting for team runner');
+}
+const payload = () => ({ name: 'Fixture team', cwd: directory, prompt: 'Implement fixture task', coordinationPrompt: 'Coordinate and review fixture work', leaderId: 'planner', agentIds: ['planner', 'builder'] });
+function folder(id, accountId) {
+  const path = join(library, id);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'agent.md'), `ROLE_${id}`);
+  writeFileSync(join(path, 'config.json'), JSON.stringify({ accountId, model: `fixture-${id}`, skillsPath: skills }));
+}
+before(async () => {
+  for (const path of [bin, library, skills]) mkdirSync(path);
+  writeFileSync(join(bin, 'codex'), `#!${process.execPath}
+const fs=require('node:fs'),path=require('node:path');
+const args=process.argv.slice(2);
+const credential=path.join(process.env.CODEX_HOME||'', 'auth.json');
+if(args.includes('status')){const active=fs.existsSync(credential);console.log(active?'Logged in using ChatGPT':'Not logged in');process.exit(active?0:1);}
+if(args.includes('logout')){fs.rmSync(credential,{force:true});process.exit(0);}
+if(args.includes('app-server')) {
+ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{
+  pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
+   if(m.method==='initialize')console.log(JSON.stringify({id:m.id,result:{}}));
+   if(m.method==='model/list'){
+    fs.appendFileSync(path.join(path.dirname(process.argv[1]),'catalog.jsonl'),JSON.stringify({home:process.env.CODEX_HOME,keyInherited:!!process.env.OPENAI_API_KEY})+'\\n');
+    const data=['fixture-planner','fixture-builder','fixture-alt'].map(model=>({id:model,model,displayName:model,supportedReasoningEfforts:(model==='fixture-alt'?['high']:['low','medium','high','xhigh']).map(reasoningEffort=>({reasoningEffort})),defaultReasoningEffort:'high'}));
+    console.log(JSON.stringify({id:m.id,result:{data,nextCursor:null}}));
+   }
+  }
+ });
+} else {
+let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);
+process.stdin.on('end',()=>{
+ const args=process.argv.slice(2), leader=args.includes('--output-schema');
+ if(!input.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!args.includes('--sandbox')||args.includes('--dangerously-bypass-approvals-and-sandbox'))process.exit(7);
+ if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
+ if(args[args.indexOf('--model')+1]!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
+ fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,home:process.env.CODEX_HOME,sandbox:args[args.indexOf('--sandbox')+1],effort:args.find(a=>a.startsWith('model_reasoning_effort='))||null,shared:input.includes('RTK_SHARED_FIXTURE'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE')})+'\\n');
+ if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));setInterval(()=>{},1000);return;}
+ const output=args[args.indexOf('-o')+1];
+ let result='Fixture worker result';
+ if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent (\"[^\"]+\")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length; result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
+ setTimeout(()=>{fs.writeFileSync(output,result);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:result}}));},150);
+});
+}
+`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${savedPath}`;
+  const reserve = createServer();
+  await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
+  port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
+  base = `http://127.0.0.1:${port}`; await start();
+  const response = await fetch(`${base}/api/setup`, { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'tester', password: 'Fixture-team-password-739' }) });
+  cookie = response.headers.get('set-cookie').split(';')[0];
+  leader = (await request('/accounts', 'POST', { name: 'Planner account', provider: 'codex' })).body;
+  worker = (await request('/accounts', 'POST', { name: 'Builder account', provider: 'codex' })).body;
+  folder('planner', leader.id); folder('builder', worker.id);
+});
+after(async () => {
+  if (monitor) { for (const row of monitor.terminals.list()) monitor.terminals.remove(row.id); await monitor.close(); }
+  process.env.PATH = savedPath; rmSync(directory, { recursive: true, force: true });
+});
+
+test('agent library requires login, validates files and isolates invalid folders', async () => {
+  assert.equal((await request('/agents', 'GET', undefined, true)).status, 401);
+  assert.equal((await request('/team-runs', 'POST', payload(), true)).status, 401);
+  assert.equal((await request('/agent-library', 'PUT', { path: 'relative' })).status, 400);
+  mkdirSync(join(library, 'broken'));
+  writeFileSync(join(library, 'broken', 'agent.md'), 'Broken');
+  writeFileSync(join(library, 'broken', 'config.json'), '{bad');
+  const result = await request('/agent-library', 'PUT', { path: library });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.agents.length, 2);
+  assert.equal(result.body.errors[0].folder, 'broken');
+  assert.equal(result.body.agents.find(agent => agent.id === 'builder').skillsPath, realpathSync(skills));
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), leaderId: 'unknown' })).status, 400);
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', 'planner'] })).status, 400);
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', '../builder'] })).status, 400);
+});
+
+test('auth-only profiles need no role files until added to a team and keep their credentials unchanged', async () => {
+  const path = join(library, 'auth-only');
+  const account = (await request('/accounts', 'POST', { name: 'Auth only', provider: 'codex', path })).body;
+  const auth = JSON.stringify({ fixture: 'DO_NOT_EXPOSE_CREDENTIAL' });
+  writeFileSync(join(path, 'auth.json'), auth);
+  writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n');
+  try {
+    let result = await request('/agent-library', 'PUT', { path: library });
+    assert.ok(!result.body.errors.some(row => row.folder === 'auth-only'));
+    assert.ok(!result.body.agents.some(row => row.id === 'auth-only'));
+    assert.ok(!JSON.stringify(result.body).includes('DO_NOT_EXPOSE_CREDENTIAL'));
+    const created = await request('/teams', 'POST', { name: 'Lazy metadata', path: join(directory, 'Lazy team'), accountIds: [account.id, worker.id] });
+    assert.equal(created.status, 201);
+    const member = created.body.members.find(row => row.sourceAccountId === account.id);
+    const teamAgentPath = join(created.body.agentsPath, member.id);
+    assert.ok(existsSync(join(teamAgentPath, 'agent.md')));
+    assert.equal(JSON.parse(readFileSync(join(teamAgentPath, 'config.json'), 'utf8')).accountId, member.accountId);
+    assert.equal(readFileSync(join(teamAgentPath, 'auth', 'auth.json'), 'utf8'), auth);
+    assert.ok(!existsSync(join(path, 'agent.md')));
+    assert.ok(!existsSync(join(path, 'config.json')));
+    writeFileSync(join(path, 'agent.md'), 'Fixture agent role');
+    writeFileSync(join(path, 'config.json'), JSON.stringify({ accountId: leader.id, model: 'fixture-planner', skillsPath: join(path, 'missing-skills') }));
+    result = await request('/agents');
+    const issue = result.body.errors.find(row => row.folder === 'auth-only');
+    assert.match(issue.error, /skillsPath/);
+    writeFileSync(join(path, 'config.json'), JSON.stringify({ accountId: leader.id, model: 'fixture-planner', skillsPath: skills }));
+    result = await request('/agents');
+    assert.ok(result.body.agents.some(agent => agent.id === 'auth-only'));
+    assert.equal(readFileSync(join(path, 'auth.json'), 'utf8'), auth);
+    assert.equal(readFileSync(join(path, 'config.toml'), 'utf8'), 'cli_auth_credentials_store = "file"\n');
+  } finally { rmSync(path, { recursive: true, force: true }); }
+});
+
+test('shared skill selection saves all displayed agents, preserves other config and survives restart', async () => {
+  assert.equal((await request('/agent-library/skills', 'PUT', { path: skills }, true)).status, 401);
+  const foreign = await fetch(`${base}/api/agent-library/skills`, { method: 'PUT', headers: { Origin: 'https://foreign.test', Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ path: skills }) });
+  assert.equal(foreign.status, 403);
+  assert.equal((await request('/agent-library/skills', 'PUT', { path: 'relative' })).status, 400);
+  assert.equal((await request('/agent-library/skills', 'PUT', { path: join(directory, 'missing') })).status, 400);
+  const chosen = join(skills, 'Skill chung & "mới"'); mkdirSync(chosen);
+  const listing = await request('/directories?path=' + encodeURIComponent(skills));
+  const picked = listing.body.directories.find(row => row.name === 'Skill chung & "mới"');
+  assert.ok(picked);
+  const configs = ['planner', 'builder'].map(id => ({ id, file: join(library, id, 'config.json') }));
+  const original = configs.map(row => ({ ...row, text: readFileSync(row.file, 'utf8'), mode: statSync(row.file).mode & 0o777 }));
+  try {
+    const custom = JSON.parse(original[0].text); custom.extra = { keep: true };
+    writeFileSync(original[0].file, JSON.stringify(custom)); chmodSync(original[0].file, 0o660);
+    const result = await request('/agent-library/skills', 'PUT', { path: picked.path });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.updated, 2);
+    assert.equal(result.body.skillsPath, realpathSync(chosen));
+    for (const { id, file } of configs) {
+      const saved = JSON.parse(readFileSync(file, 'utf8'));
+      assert.equal(saved.skillsPath, realpathSync(chosen));
+      assert.equal(saved.accountId, id === 'planner' ? leader.id : worker.id);
+      assert.equal(saved.model, `fixture-${id}`);
+      assert.equal(readFileSync(join(library, id, 'agent.md'), 'utf8'), `ROLE_${id}`);
+    }
+    assert.deepEqual(JSON.parse(readFileSync(original[0].file, 'utf8')).extra, { keep: true });
+    assert.equal(statSync(original[0].file).mode & 0o777, 0o660);
+    await monitor.close(); await start();
+    assert.equal((await request('/agents')).body.skillsPath, realpathSync(chosen));
+  } finally {
+    for (const row of original) { writeFileSync(row.file, row.text); chmodSync(row.file, row.mode); }
+  }
+});
+
+test('shared skill save failure leaves every agent config unchanged and removes staging files', async () => {
+  const files = ['builder', 'planner'].map(id => join(library, id, 'config.json'));
+  const before = files.map(file => readFileSync(file, 'utf8'));
+  const blocked = join(library, 'planner');
+  const mode = statSync(blocked).mode & 0o777;
+  chmodSync(blocked, 0o500);
+  try {
+    const result = await request('/agent-library/skills', 'PUT', { path: directory });
+    assert.equal(result.status, 400);
+    assert.match(result.body.error, /giữ nguyên/);
+    assert.deepEqual(files.map(file => readFileSync(file, 'utf8')), before);
+    for (const file of files) assert.ok(readdirSync(join(file, '..')).every(name => !/^\.(skills|agent)-/.test(name)));
+  } finally { chmodSync(blocked, mode); }
+});
+
+test('model catalog uses the selected account and reports each model supported efforts', async () => {
+  assert.equal((await request('/agents/planner/models', 'GET', undefined, true)).status, 401);
+  assert.equal((await request('/agents/not-found/models')).status, 404);
+  for (const id of ['planner', 'builder']) {
+    const result = await request(`/agents/${id}/models`);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.models.find(model => model.id === 'fixture-alt').efforts, ['high']);
+    assert.ok(result.body.models.some(model => model.id === `fixture-${id}`));
+  }
+  const calls = readFileSync(join(bin, 'catalog.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(new Set(calls.map(call => call.home)).size, 2);
+  assert.ok(calls.every(call => !call.keyInherited));
+});
+
+test('agent editor persists exact role text, model and effort while preserving other fields and permissions', async () => {
+  const configFile = join(library, 'planner', 'config.json'), roleFile = join(library, 'planner', 'agent.md');
+  const originals = [configFile, roleFile].map(file => ({ file, text: readFileSync(file, 'utf8'), mode: statSync(file).mode & 0o777 }));
+  try {
+    const config = JSON.parse(originals[0].text); config.extra = { retain: true };
+    writeFileSync(configFile, JSON.stringify(config)); chmodSync(configFile, 0o660); chmodSync(roleFile, 0o640);
+    const agent = (await request('/agents')).body.agents.find(row => row.id === 'planner');
+    const instructions = '\n# Planner & <tag>\nVai trò tiếng Việt; giữ nguyên khoảng trắng.\n';
+    const result = await request('/agents/planner', 'PUT', { revision: agent.revision, model: 'fixture-alt', effort: 'high', instructions });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.effort, 'high');
+    assert.notEqual(result.body.revision, agent.revision);
+    assert.equal(readFileSync(roleFile, 'utf8'), instructions);
+    const saved = JSON.parse(readFileSync(configFile, 'utf8'));
+    assert.equal(saved.model, 'fixture-alt'); assert.equal(saved.effort, 'high');
+    assert.equal(saved.accountId, leader.id); assert.equal(saved.skillsPath, skills);
+    assert.deepEqual(saved.extra, { retain: true });
+    assert.equal(statSync(configFile).mode & 0o777, 0o660); assert.equal(statSync(roleFile).mode & 0o777, 0o640);
+    await monitor.close(); await start();
+    const reloaded = (await request('/agents')).body.agents.find(row => row.id === 'planner');
+    assert.equal(reloaded.model, 'fixture-alt'); assert.equal(reloaded.effort, 'high'); assert.equal(reloaded.instructions, instructions);
+  } finally { for (const row of originals) { writeFileSync(row.file, row.text); chmodSync(row.file, row.mode); } }
+});
+
+test('agent editor rejects unauthorized, invalid and stale writes without losing existing files', async () => {
+  const agent = (await request('/agents')).body.agents.find(row => row.id === 'planner');
+  const configFile = join(library, 'planner', 'config.json'), roleFile = join(library, 'planner', 'agent.md');
+  const config = readFileSync(configFile, 'utf8'), role = readFileSync(roleFile, 'utf8');
+  const body = { revision: agent.revision, model: agent.model, effort: null, instructions: agent.instructions };
+  assert.equal((await request('/agents/planner', 'PUT', body, true)).status, 401);
+  const foreign = await fetch(`${base}/api/agents/planner`, { method: 'PUT', headers: { Origin: 'https://foreign.test', Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal(foreign.status, 403);
+  assert.equal((await request('/agents/not-found', 'PUT', body)).status, 404);
+  assert.equal((await request('/agents/..%2Fplanner', 'PUT', body)).status, 404);
+  for (const patch of [{ model: 'unsupported-model' }, { effort: 'invalid-effort' }, { model: 'fixture-alt', effort: 'low' }, { instructions: '  ' }, { instructions: 'ế'.repeat(23_000) }]) {
+    assert.equal((await request('/agents/planner', 'PUT', { ...body, ...patch })).status, 400);
+    assert.equal(readFileSync(configFile, 'utf8'), config); assert.equal(readFileSync(roleFile, 'utf8'), role);
+  }
+  try {
+    writeFileSync(roleFile, role + '\nExternal edit');
+    assert.equal((await request('/agents/planner', 'PUT', body)).status, 409);
+    assert.equal(readFileSync(roleFile, 'utf8'), role + '\nExternal edit');
+    assert.equal(readFileSync(configFile, 'utf8'), config);
+  } finally { writeFileSync(roleFile, role); }
+});
+
+test('role editing remains available when the model catalog cannot be read', async () => {
+  const configFile = join(library, 'planner', 'config.json'), roleFile = join(library, 'planner', 'agent.md');
+  const config = readFileSync(configFile, 'utf8'), role = readFileSync(roleFile, 'utf8');
+  await monitor.close(); await start();
+  chmodSync(join(bin, 'codex'), 0o000);
+  try {
+    assert.equal((await request('/agents/planner/models')).status, 503);
+    const agent = (await request('/agents')).body.agents.find(row => row.id === 'planner');
+    const result = await request('/agents/planner', 'PUT', { revision: agent.revision, model: agent.model, effort: agent.effort, instructions: 'ROLE_planner\nEdited offline\n' });
+    assert.equal(result.status, 200);
+    assert.equal(readFileSync(roleFile, 'utf8'), 'ROLE_planner\nEdited offline\n');
+  } finally { chmodSync(join(bin, 'codex'), 0o700); writeFileSync(configFile, config); writeFileSync(roleFile, role); }
+});
+
+test('agent editor stages both files before saving and preserves symlinks when role target is unwritable', async () => {
+  const configFile = join(library, 'planner', 'config.json'), roleFile = join(library, 'planner', 'agent.md');
+  const config = readFileSync(configFile, 'utf8'), role = readFileSync(roleFile, 'utf8');
+  const protectedDir = join(directory, 'protected-role'); mkdirSync(protectedDir);
+  const target = join(protectedDir, 'agent.md'); writeFileSync(target, role);
+  rmSync(roleFile); symlinkSync(target, roleFile); chmodSync(protectedDir, 0o500);
+  try {
+    const agent = (await request('/agents')).body.agents.find(row => row.id === 'planner');
+    const result = await request('/agents/planner', 'PUT', { revision: agent.revision, model: agent.model, effort: 'high', instructions: 'Changed role' });
+    assert.equal(result.status, 400); assert.match(result.body.error, /giữ nguyên/);
+    assert.equal(readFileSync(configFile, 'utf8'), config); assert.equal(readFileSync(target, 'utf8'), role);
+    assert.equal(realpathSync(roleFile), realpathSync(target));
+    assert.ok(readdirSync(join(library, 'planner')).every(name => !name.startsWith('.agent-')));
+  } finally { chmodSync(protectedDir, 0o700); rmSync(roleFile); writeFileSync(roleFile, role); }
+});
+
+test('real tmux team delegates, revises, scopes models/accounts and survives backend restart', async () => {
+  for (const [id, effort] of [['planner', 'high'], ['builder', 'low']]) {
+    const file = join(library, id, 'config.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), effort }));
+  }
+  const created = await request('/team-runs', 'POST', payload());
+  assert.equal(created.status, 201); session = created.body.session;
+  assert.equal(session.kind, 'team');
+  assert.equal((await request(`/accounts/${worker.id}/logout`, 'POST', { confirmed: true })).status, 409);
+  // The runner is already reading its snapshot; later folder edits must not affect it.
+  writeFileSync(join(library, 'builder', 'agent.md'), 'ROLE_CHANGED_AFTER_START');
+  const builderConfig = join(library, 'builder', 'config.json');
+  writeFileSync(builderConfig, JSON.stringify({ ...JSON.parse(readFileSync(builderConfig, 'utf8')), model: 'fixture-alt', effort: 'xhigh' }));
+  await monitor.close(); await start();
+  await until(async () => (await request(`/team-runs/${session.id}`)).body.status === 'idle');
+  const result = (await request(`/team-runs/${session.id}`)).body;
+  assert.equal(result.result, 'TEAM_FIXTURE_OK reviewed twice');
+  assert.deepEqual(result.messages.map(message => message.kind), ['task', 'assignment', 'reply', 'assignment', 'reply', 'result']);
+  const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(calls.length, 5);
+  assert.equal(new Set(calls.map(call => call.home)).size, 2);
+  assert.ok(calls.filter(call => call.leader).every(call => call.sandbox === 'read-only'));
+  assert.ok(calls.filter(call => !call.leader).every(call => call.sandbox === 'workspace-write'));
+  assert.ok(calls.filter(call => call.leader).every(call => call.effort === 'model_reasoning_effort="high"'));
+  assert.ok(calls.filter(call => !call.leader).every(call => call.effort === 'model_reasoning_effort="low"'));
+  assert.equal(result.members.find(member => member.id === 'builder').effort, 'low');
+  assert.equal((await request('/team-runs')).body[0].status, 'idle');
+  const pid = monitor.terminals.list().find(row => row.id === session.id).pid;
+  assert.equal((await request(`/team-runs/${session.id}/messages`, 'POST', { prompt: 'Next task' }, true)).status, 401);
+  assert.equal((await request(`/team-runs/${session.id}/messages`, 'POST', { prompt: '' })).status, 400);
+  assert.equal((await request(`/team-runs/${session.id}/messages`, 'POST', { prompt: 'FOLLOWUP_API' })).status, 202);
+  await until(async () => { const run = (await request(`/team-runs/${session.id}`)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 2; });
+  assert.equal(monitor.terminals.list().find(row => row.id === session.id).pid, pid);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal/${session.id}`, { headers: { Cookie: cookie, Origin: base } });
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  ws.send(JSON.stringify({ type: 'input', data: 'FOLLOWUP_TERMINAL\r' }));
+  await until(async () => { const run = (await request(`/team-runs/${session.id}`)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 3; });
+  await new Promise(resolve => { ws.once('close', resolve); ws.close(); });
+  assert.equal(monitor.terminals.list().find(row => row.id === session.id).pid, pid);
+  // Recreate an old completed, dead pane without deleting its managed metadata.
+  execFileSync(monitor.terminals.tmux, [...monitor.terminals.baseArgs, 'respawn-pane', '-k', '-t', session.id, '--', '/usr/bin/true']);
+  await until(() => monitor.terminals.list().find(row => row.id === session.id).status === 'stopped');
+  const stateFile = join(directory, 'team-runs', result.id, 'state.json');
+  const oldState = JSON.parse(readFileSync(stateFile, 'utf8')); oldState.status = 'completed'; writeFileSync(stateFile, JSON.stringify(oldState));
+  assert.equal((await request(`/team-runs/${session.id}/messages`, 'POST', { prompt: 'RESTORED_OLD_SESSION' })).status, 202);
+  await until(async () => { const run = (await request(`/team-runs/${session.id}`)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 4; });
+  const continued = (await request(`/team-runs/${session.id}`)).body;
+  assert.deepEqual(continued.messages.filter(row => row.kind === 'task').map(row => row.text), ['Implement fixture task', 'FOLLOWUP_API', 'FOLLOWUP_TERMINAL', 'RESTORED_OLD_SESSION']);
+  await request(`/sessions/${session.id}`, 'DELETE');
+  assert.equal((await request(`/team-runs/${session.id}`)).body.result, result.result);
+  await until(() => JSON.parse(readFileSync(stateFile, 'utf8')).status === 'stopped');
+  assert.equal((await request(`/team-runs/${session.id}/resume`, 'POST', {}, true)).status, 401);
+  const savedHistory = readFileSync(stateFile, 'utf8');
+  writeFileSync(stateFile, '{broken');
+  assert.equal((await request(`/team-runs/${session.id}/resume`, 'POST', {})).status, 400);
+  assert.equal(monitor.terminals.list().length, 0);
+  writeFileSync(stateFile, savedHistory);
+  const restored = await request(`/team-runs/${session.id}/resume`, 'POST', {});
+  assert.equal(restored.status, 200); assert.notEqual(restored.body.session.id, session.id);
+  await until(async () => (await request(`/team-runs/${session.id}`)).body.status === 'idle');
+  assert.equal((await request(`/team-runs/${session.id}`)).body.messages.filter(row => row.kind === 'task').length, 4);
+  assert.equal((await request(`/team-runs/${session.id}/messages`, 'POST', { prompt: 'RESTORED_DELETED_TERMINAL' })).status, 202);
+  await until(async () => { const run = (await request(`/team-runs/${session.id}`)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 5; });
+  assert.equal((await request(`/team-runs/${restored.body.session.id}`)).body.sessionId, session.id);
+  await request(`/sessions/${restored.body.session.id}`, 'DELETE');
+  folder('builder', worker.id);
+  folder('planner', leader.id);
+});
+
+test('stopping a team kills its current Codex process and retains a stopped transcript', async () => {
+  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'HOLD_FIXTURE' });
+  assert.equal(created.status, 201);
+  await until(() => existsSync(join(directory, 'held-pid')));
+  const pid = Number(readFileSync(join(directory, 'held-pid'), 'utf8'));
+  assert.equal((await request('/accounts')).body.find(account => account.id === leader.id).busy, true);
+  assert.equal((await request(`/team-runs/${created.body.session.id}/messages`, 'POST', { prompt: 'busy' })).status, 409);
+  await request(`/sessions/${created.body.session.id}`, 'DELETE');
+  await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+  assert.equal((await request(`/team-runs/${created.body.session.id}`)).body.status, 'stopped');
+});
+
+test('real team folders copy authentication into independent profiles and retain source model/role settings', async () => {
+  assert.equal((await request('/teams', 'GET', undefined, true)).status, 401);
+  const sources = [leader, worker];
+  for (const source of sources) writeFileSync(join(monitor.accounts.configPath(source), 'auth.json'), JSON.stringify({ access_token: 'TEAM_FIXTURE_ONLY_SECRET' }), { mode: 0o600 });
+  const path = join(directory, 'Team Alpha'); mkdirSync(path);
+  const result = await request('/teams', 'POST', { name: 'Alpha', path, accountIds: sources.map(row => row.id) });
+  assert.equal(result.status, 201); folderTeam = result.body;
+  assert.ok(existsSync(join(path, 'team.json')));
+  assert.equal(statSync(path).mode & 0o777, 0o700);
+  assert.equal(JSON.stringify(result.body).includes('TEAM_FIXTURE_ONLY_SECRET'), false);
+  for (const member of folderTeam.members) {
+    const source = sources.find(row => row.id === member.sourceAccountId), copied = monitor.accounts.get(member.accountId);
+    const from = join(monitor.accounts.configPath(source), 'auth.json'), to = join(path, 'agents', member.id, 'auth', 'auth.json');
+    assert.equal(monitor.accounts.configPath(copied), realpathSync(join(path, 'agents', member.id, 'auth')));
+    assert.equal(readFileSync(from, 'utf8'), readFileSync(to, 'utf8')); assert.notEqual(statSync(from).ino, statSync(to).ino);
+    assert.equal(statSync(to).mode & 0o777, 0o600);
+    writeFileSync(to, 'TEAM_COPY_CHANGED');
+    assert.equal(JSON.parse(readFileSync(from, 'utf8')).access_token, 'TEAM_FIXTURE_ONLY_SECRET');
+    writeFileSync(to, readFileSync(from));
+  }
+  const agents = (await request(`/agents?teamId=${folderTeam.id}`)).body.agents;
+  assert.deepEqual(agents.map(row => row.model), ['fixture-planner', 'fixture-builder']);
+  assert.equal(agents[0].instructions, 'ROLE_planner');
+  assert.equal((await request('/teams/import', 'POST', { path })).status, 200);
+  assert.equal((await request('/teams', 'POST', { name: 'Occupied', path, accountIds: sources.map(row => row.id) })).status, 400);
+  const run = await request('/team-runs', 'POST', { ...payload(), teamId: folderTeam.id, agentIds: agents.map(row => row.id), leaderId: agents[0].id });
+  assert.equal(run.status, 201);
+  await until(async () => (await request(`/team-runs/${run.body.session.id}`)).body.status === 'idle');
+  assert.equal((await request(`/team-runs/${run.body.session.id}`)).body.result, 'TEAM_FIXTURE_OK reviewed twice');
+  const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(calls.some(call => call.home === monitor.accounts.configPath(monitor.accounts.get(folderTeam.members[0].accountId))));
+  assert.equal((await request(`/accounts/${leader.id}/logout`, 'POST', { confirmed: true })).body.removed, true);
+  assert.ok(!(await request('/accounts')).body.some(account => account.id === leader.id));
+  assert.ok(existsSync(join(path, 'agents', folderTeam.members[0].id, 'auth', 'auth.json')));
+  assert.equal((await request(`/team-runs/${run.body.session.id}/messages`, 'POST', { prompt: 'Independent copied profile' })).status, 202);
+  await until(async () => { const saved = (await request(`/team-runs/${run.body.session.id}`)).body; return saved.status === 'idle' && saved.messages.filter(message => message.kind === 'task').length === 2; });
+  assert.equal((await request(`/accounts/${leader.id}/restore`, 'POST', {})).status, 200);
+  await request(`/sessions/${run.body.session.id}`, 'DELETE');
+});
+
+test('choosing a different team targets its own files and registered folder survives service restart', async () => {
+  const result = await request('/teams', 'POST', { name: 'Beta', path: join(directory, 'Team Beta'), accountIds: [leader.id, worker.id] });
+  assert.equal(result.status, 201); secondFolderTeam = result.body;
+  const first = (await request(`/agents?teamId=${folderTeam.id}`)).body.agents[0];
+  const second = (await request(`/agents?teamId=${secondFolderTeam.id}`)).body.agents[0];
+  assert.equal((await request(`/agents/${first.id}?teamId=${folderTeam.id}`, 'PUT', { revision: first.revision, model: first.model, effort: first.effort, instructions: 'ROLE_planner\nAlpha only' })).status, 200);
+  assert.equal((await request(`/agents?teamId=${secondFolderTeam.id}`)).body.agents[0].instructions, second.instructions);
+  assert.equal((await request('/agents?teamId=unknown')).status, 404);
+  await monitor.close(); await start();
+  assert.ok((await request('/teams')).body.some(team => team.id === folderTeam.id && team.path === folderTeam.path));
+  assert.equal((await request(`/agents?teamId=${folderTeam.id}`)).body.agents[0].instructions, 'ROLE_planner\nAlpha only');
+});
+
+test('failed team authentication copy rolls back accounts and leaves a chosen folder empty', async () => {
+  const count = (await request('/accounts')).body.length;
+  const sourceFile = join(monitor.accounts.configPath(worker), 'auth.json');
+  const original = readFileSync(sourceFile); rmSync(sourceFile); mkdirSync(sourceFile);
+  const path = join(directory, 'Failed Team'); mkdirSync(path);
+  try {
+    assert.equal((await request('/teams', 'POST', { name: 'Failed', path, accountIds: [leader.id, worker.id] })).status, 400);
+    assert.equal((await request('/accounts')).body.length, count);
+    assert.deepEqual(readdirSync(path), []);
+  } finally { rmSync(sourceFile, { recursive: true }); writeFileSync(sourceFile, original, { mode: 0o600 }); }
+});
+
+test('opening native Codex, Claude and Gemini folders requires no team structure and creates metadata only on save', async () => {
+  const root = join(directory, 'Native profiles'); mkdirSync(root);
+  const codex = join(root, '.codex-native'), claude = join(root, '.claude-native'), gemini = join(root, 'gemini-home');
+  for (const path of [codex, claude, gemini, join(gemini, '.gemini')]) mkdirSync(path);
+  const originals = [
+    [join(codex, 'auth.json'), '{"fixture":"NATIVE_SECRET"}'],
+    [join(codex, 'config.toml'), 'cli_auth_credentials_store = "file"\n'],
+    [join(claude, '.credentials.json'), '{"fixture":"NATIVE_SECRET"}'],
+    [join(gemini, '.gemini', 'oauth_creds.json'), '{"refresh_token":"NATIVE_SECRET"}'],
+  ];
+  for (const [file, content] of originals) writeFileSync(file, content, { mode: 0o600 });
+  assert.equal((await request('/teams/import', 'POST', { path: root }, true)).status, 401);
+  const imported = await request('/teams/import', 'POST', { path: root });
+  assert.equal(imported.status, 200); assert.equal(imported.body.profileLibrary, true);
+  assert.ok(!existsSync(join(root, 'team.json')));
+  let catalog = (await request(`/agents?teamId=${imported.body.id}`)).body;
+  assert.deepEqual(catalog.agents.map(row => row.provider).sort(), ['claude', 'codex', 'gemini']);
+  assert.deepEqual(catalog.errors, []);
+  assert.ok(!JSON.stringify(catalog).includes('NATIVE_SECRET'));
+  for (const agent of catalog.agents) {
+    assert.equal(agent.metadataPending, true);
+    assert.ok(!existsSync(join(agent.path, 'agent.md'))); assert.ok(!existsSync(join(agent.path, 'config.json')));
+  }
+  const count = (await request('/accounts')).body.length;
+  assert.equal((await request('/teams/import', 'POST', { path: root })).body.id, imported.body.id);
+  assert.equal((await request('/accounts')).body.length, count);
+  const direct = (await request('/teams/import', 'POST', { path: join(gemini, '.gemini') })).body;
+  const geminiAgent = (await request(`/agents?teamId=${direct.id}`)).body.agents[0];
+  assert.equal(geminiAgent.provider, 'gemini');
+  assert.equal(geminiAgent.accountId, catalog.agents.find(row => row.provider === 'gemini').accountId);
+  const member = catalog.agents.find(row => row.provider === 'codex');
+  const route = `/agents/${encodeURIComponent(member.id)}?teamId=${imported.body.id}`;
+  const saved = await request(route, 'PUT', { revision: member.revision, model: member.model, effort: member.effort, instructions: 'Role added later\n' });
+  assert.equal(saved.status, 200); assert.equal(saved.body.metadataPending, false);
+  assert.equal(readFileSync(join(codex, 'agent.md'), 'utf8'), 'Role added later\n');
+  assert.equal(JSON.parse(readFileSync(join(codex, 'config.json'), 'utf8')).accountId, member.accountId);
+  const copiedTeam = await request('/teams', 'POST', { name: 'From native profiles', path: join(directory, 'Team from native'), accountIds: [member.accountId, worker.id] });
+  assert.equal(copiedTeam.status, 201);
+  const copiedMember = copiedTeam.body.members.find(row => row.sourceAccountId === member.accountId);
+  assert.equal(readFileSync(join(copiedTeam.body.agentsPath, copiedMember.id, 'agent.md'), 'utf8'), 'Role added later\n');
+  const claudeAgent = catalog.agents.find(row => row.provider === 'claude');
+  assert.equal((await request(`/agents/${encodeURIComponent(claudeAgent.id)}/models?teamId=${imported.body.id}`)).status, 503);
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), teamId: imported.body.id, leaderId: member.id, agentIds: [member.id, claudeAgent.id] })).status, 400);
+  assert.equal((await request(`/agent-library/skills?teamId=${imported.body.id}`, 'PUT', { path: skills })).status, 200);
+  await monitor.close(); await start();
+  catalog = (await request(`/agents?teamId=${imported.body.id}`)).body;
+  assert.equal(catalog.agents.length, 3);
+  assert.ok(catalog.agents.every(agent => agent.skillsPath === realpathSync(skills) && !agent.metadataPending));
+  for (const [file, content] of originals) assert.equal(readFileSync(file, 'utf8'), content);
+  assert.ok(!existsSync(join(root, 'team.json')));
+  assert.equal(monitor.terminals.list().length, 0);
+});
+
+test('adding agents to an existing team preserves originals, existing members and active run snapshots', async () => {
+  await request('/agent-library', 'PUT', { path: library });
+  const path = join(directory, 'Growing team');
+  const team = (await request('/teams', 'POST', { name: 'Growing', path, accountIds: [leader.id, worker.id] })).body;
+  const source = (await request('/accounts', 'POST', { name: 'New member', provider: 'codex' })).body;
+  const home = monitor.accounts.configPath(source);
+  writeFileSync(join(home, 'auth.json'), '{"fixture":"ADD_MEMBER_SECRET"}', { mode: 0o600 });
+  writeFileSync(join(home, 'agent.md'), 'NEW_MEMBER_ROLE\n');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ accountId: source.id, model: 'fixture-alt', effort: 'high', skillsPath: skills }));
+  const originals = ['auth.json', 'config.toml', 'agent.md', 'config.json'].map(file => ({ file: join(home, file), content: readFileSync(join(home, file)) }));
+  const agents = (await request(`/agents?teamId=${team.id}`)).body.agents;
+  const run = (await request('/team-runs', 'POST', { ...payload(), teamId: team.id, agentIds: agents.map(row => row.id), leaderId: agents[0].id })).body;
+  const jobPath = join(directory, 'team-runs', run.run.id, 'job.json'), job = readFileSync(jobPath);
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [source.id] }, true)).status, 401);
+  const foreign = await fetch(`${base}/api/teams/${team.id}/members`, { method: 'POST', headers: { Origin: 'https://foreign.test', Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ accountIds: [source.id] }) });
+  assert.equal(foreign.status, 403);
+  assert.equal((await request('/teams/unknown/members', 'POST', { accountIds: [source.id] })).status, 404);
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [] })).status, 400);
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [source.id, source.id] })).status, 400);
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [leader.id] })).status, 409);
+  const result = await request(`/teams/${team.id}/members`, 'POST', { accountIds: [source.id] });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.members.slice(0, 2), team.members);
+  assert.equal(result.body.members.length, 3);
+  const added = result.body.members[2]; assert.equal(added.sourceAccountId, source.id); assert.notEqual(added.accountId, source.id);
+  const copied = monitor.accounts.configPath(monitor.accounts.get(added.accountId));
+  assert.equal(readFileSync(join(copied, 'auth.json'), 'utf8'), '{"fixture":"ADD_MEMBER_SECRET"}');
+  assert.notEqual(statSync(join(copied, 'auth.json')).ino, statSync(join(home, 'auth.json')).ino);
+  assert.equal(statSync(join(copied, 'auth.json')).mode & 0o777, 0o600);
+  const rolePath = join(team.agentsPath, added.id);
+  assert.equal(readFileSync(join(rolePath, 'agent.md'), 'utf8'), 'NEW_MEMBER_ROLE\n');
+  const config = JSON.parse(readFileSync(join(rolePath, 'config.json'), 'utf8'));
+  assert.equal(config.model, 'fixture-alt'); assert.equal(config.effort, 'high'); assert.equal(config.skillsPath, skills);
+  for (const original of originals) assert.deepEqual(readFileSync(original.file), original.content);
+  assert.deepEqual(readFileSync(jobPath), job);
+  assert.ok(!JSON.stringify(result.body).includes('ADD_MEMBER_SECRET'));
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [source.id] })).status, 409);
+  await until(async () => (await request(`/team-runs/${run.session.id}`)).body.status === 'idle');
+  assert.equal((await request(`/team-runs/${run.session.id}`)).body.members.length, 2);
+  await request(`/sessions/${run.session.id}`, 'DELETE');
+  await monitor.close(); await start();
+  assert.equal((await request(`/agents?teamId=${team.id}`)).body.agents.length, 3);
+  assert.equal((await request('/teams/import', 'POST', { path })).body.members.length, 3);
+});
+
+test('failed or oversized member additions roll back copied profiles, directories and team metadata', async () => {
+  await request('/agent-library', 'PUT', { path: library });
+  const team = (await request('/teams', 'POST', { name: 'Rollback additions', path: join(directory, 'Rollback additions'), accountIds: [leader.id, worker.id] })).body;
+  const first = (await request('/accounts', 'POST', { name: 'Append good', provider: 'codex' })).body;
+  const broken = (await request('/accounts', 'POST', { name: 'Append broken', provider: 'codex' })).body;
+  mkdirSync(join(monitor.accounts.configPath(broken), 'auth.json'));
+  const rows = monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all();
+  const manifest = readFileSync(join(team.path, 'team.json')), folders = readdirSync(team.agentsPath);
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [first.id, broken.id] })).status, 400);
+  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all(), rows);
+  assert.deepEqual(readFileSync(join(team.path, 'team.json')), manifest);
+  assert.deepEqual(readdirSync(team.agentsPath), folders);
+  assert.ok(!readdirSync(team.path).some(name => name.startsWith('.team-')));
+  const extra = [];
+  for (let i = 0; i < 3; i++) extra.push((await request('/accounts', 'POST', { name: `Extra ${i}`, provider: 'codex' })).body.id);
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [first.id, broken.id, ...extra] })).status, 400);
+  assert.deepEqual(readFileSync(join(team.path, 'team.json')), manifest);
+});
+
+test('adding accounts to an opened profile folder stores references without changing original folders', async () => {
+  const path = join(directory, 'Linked profile'); mkdirSync(path);
+  writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n');
+  const team = (await request('/teams/import', 'POST', { path })).body;
+  const rootAccount = (await request(`/agents?teamId=${team.id}`)).body.agents[0].accountId;
+  const count = (await request('/accounts')).body.length;
+  const files = readdirSync(path);
+  const result = await request(`/teams/${team.id}/members`, 'POST', { accountIds: [worker.id] });
+  assert.equal(result.status, 200); assert.deepEqual(result.body.additionalAccountIds, [worker.id]);
+  assert.equal((await request('/accounts')).body.length, count);
+  assert.deepEqual(readdirSync(path), files);
+  assert.ok((await request(`/agents?teamId=${team.id}`)).body.agents.some(agent => agent.accountId === worker.id));
+  assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [worker.id] })).status, 409);
+  assert.deepEqual((await request('/teams/import', 'POST', { path })).body.additionalAccountIds, [worker.id]);
+  await monitor.close(); await start();
+  assert.ok((await request(`/agents?teamId=${team.id}`)).body.agents.some(agent => agent.accountId === worker.id));
+  await request('/agent-library', 'PUT', { path: library });
+  assert.equal((await request('/teams/legacy/members', 'POST', { accountIds: [worker.id] })).status, 409);
+  assert.equal((await request('/teams/legacy/members', 'POST', { accountIds: [rootAccount] })).status, 200);
+  assert.ok((await request('/agents')).body.agents.some(agent => agent.accountId === rootAccount));
+});
+
+test('deleting a team preserves original and copied accounts, files, history and running conversations', async () => {
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/teams', 'POST', { name: 'Remove safely', path: join(directory, 'Remove safely'), accountIds: [leader.id, worker.id] });
+  assert.equal(created.status, 201);
+  const team = created.body;
+  const agents = (await request(`/agents?teamId=${team.id}`)).body.agents;
+  const accountRows = monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all();
+  const files = [join(team.path, 'team.json'), ...[leader.id, worker.id, ...team.members.map(row => row.accountId)].flatMap(id => {
+    const path = monitor.accounts.configPath(monitor.accounts.get(id));
+    return ['config.toml', 'auth.json'].map(file => join(path, file)).filter(existsSync);
+  })];
+  const run = await request('/team-runs', 'POST', { ...payload(), teamId: team.id, agentIds: agents.map(row => row.id), leaderId: agents[0].id });
+  assert.equal(run.status, 201);
+  const contents = files.map(file => ({ file, content: readFileSync(file) }));
+  assert.equal((await request(`/teams/${team.id}`, 'DELETE', undefined, true)).status, 401);
+  const foreign = await fetch(`${base}/api/teams/${team.id}`, { method: 'DELETE', headers: { Origin: 'https://foreign.test', Cookie: cookie } });
+  assert.equal(foreign.status, 403);
+  assert.equal((await request('/teams/unknown', 'DELETE')).status, 404);
+  assert.equal((await request(`/teams/${team.id}`, 'DELETE')).status, 200);
+  assert.ok(!(await request('/teams')).body.some(row => row.id === team.id));
+  assert.equal((await request(`/agents?teamId=${team.id}`)).status, 404);
+  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all(), accountRows);
+  for (const file of contents) assert.deepEqual(readFileSync(file.file), file.content);
+  await until(async () => (await request(`/team-runs/${run.body.session.id}`)).body.status === 'idle');
+  assert.equal((await request(`/team-runs/${run.body.session.id}`)).body.result, 'TEAM_FIXTURE_OK reviewed twice');
+  assert.equal((await request(`/team-runs/${run.body.session.id}/messages`, 'POST', { prompt: 'Continue after removing team' })).status, 202);
+  await until(async () => { const state = (await request(`/team-runs/${run.body.session.id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2; });
+  assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.id, team.id);
+  await request(`/sessions/${run.body.session.id}`, 'DELETE');
+});
+
+test('deleting imported or legacy folder views removes aliases but preserves native account profiles across restart', async () => {
+  const folderPath = join(directory, 'Removable profile'); mkdirSync(folderPath);
+  const path = realpathSync(folderPath);
+  writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n');
+  const auth = '{"fixture":"REMOVE_TEAM_KEEP_AUTH"}'; writeFileSync(join(path, 'auth.json'), auth);
+  const imported = (await request('/teams/import', 'POST', { path })).body;
+  const account = (await request('/accounts')).body.find(row => row.path === path);
+  assert.ok(account);
+  for (const id of [imported.id, 'legacy']) {
+    await request('/teams/import', 'POST', { path });
+    await request('/agent-library', 'PUT', { path });
+    assert.equal((await request(`/teams/${id}`, 'DELETE')).status, 200);
+    assert.ok(!(await request('/teams')).body.some(row => row.path === path));
+    assert.ok((await request('/accounts')).body.some(row => row.id === account.id));
+    assert.equal(readFileSync(join(path, 'auth.json'), 'utf8'), auth);
+    assert.ok(!existsSync(join(path, 'team.json')));
+  }
+  await monitor.close(); await start();
+  assert.ok(!(await request('/teams')).body.some(row => row.path === path));
+  assert.ok((await request('/accounts')).body.some(row => row.id === account.id));
+  await request('/agent-library', 'PUT', { path: library });
+});
+
+test('unknown runs and missing files fail without launching a terminal', async () => {
+  assert.equal((await request('/team-runs/unknown')).status, 404);
+  rmSync(join(library, 'builder', 'agent.md'));
+  assert.equal((await request('/team-runs', 'POST', payload())).status, 400);
+  assert.equal(monitor.terminals.list().length, 0);
+});
+
+test('multiple skills and shared Codex settings persist and reach real runner prompts without sharing credentials', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const secondSkills = join(skills, 'SECOND_SKILLS_FIXTURE'); mkdirSync(secondSkills);
+  const common = join(directory, 'Shared Codex'); mkdirSync(common);
+  for (const path of ['plugins/cache/demo', '.tmp/marketplaces/demo', 'rules', 'skills']) mkdirSync(join(common, path), { recursive: true });
+  writeFileSync(join(common, 'auth.json'), 'COMMON_AUTH_MUST_NOT_COPY');
+  writeFileSync(join(common, 'config.toml'), 'model="MUST_NOT_INHERIT"\n[plugins."demo@local"]\nenabled=true\n');
+  writeFileSync(join(common, 'RTK.md'), 'RTK_SHARED_FIXTURE: always use rtk');
+  writeFileSync(join(common, 'rules/default.rules'), '# COMMON_RULE');
+  const configFiles = ['builder', 'planner'].map(id => join(library, id, 'config.json'));
+  const originals = configFiles.map(path => readFileSync(path));
+  const auth = [leader, worker].map(account => { const file = join(monitor.accounts.configPath(account), 'auth.json'); return { file, content: existsSync(file) ? readFileSync(file) : null }; });
+  let run;
+  try {
+    const result = await request('/agent-library/skills', 'PUT', { paths: [skills, secondSkills, skills + '/'], sharedCodexPath: common });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.skillsPaths, [realpathSync(skills), realpathSync(secondSkills)]);
+    assert.equal(result.body.sharedCodexPath, realpathSync(common));
+    for (const file of configFiles) {
+      const config = JSON.parse(readFileSync(file, 'utf8'));
+      assert.equal(config.skillsPaths.length, 2); assert.equal(config.skillsPath, realpathSync(skills));
+      assert.equal(config.sharedCodexPath, realpathSync(common));
+    }
+    const saved = configFiles.map(file => readFileSync(file));
+    assert.equal((await request('/agent-library/skills', 'PUT', { paths: [join(directory, 'missing')], sharedCodexPath: common })).status, 400);
+    assert.equal((await request('/agent-library/skills', 'PUT', { paths: [skills], sharedCodexPath: 'relative' })).status, 400);
+    for (let i = 0; i < saved.length; i++) assert.deepEqual(readFileSync(configFiles[i]), saved[i]);
+    await monitor.close(); await start();
+    assert.equal((await request('/agents')).body.skillsPaths.length, 2);
+    run = (await request('/team-runs', 'POST', payload())).body;
+    assert.ok(run.session);
+    await until(async () => (await request(`/team-runs/${run.session.id}`)).body.status === 'idle');
+    const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(calls.some(call => call.shared && call.extraSkills));
+    const jobFile = join(directory, 'team-runs', run.run.id, 'job.json'), job = readFileSync(jobFile);
+    for (const member of JSON.parse(job).members) {
+      assert.equal(member.skillsPaths.length, 2); assert.match(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
+      assert.ok(member.args.some(arg => arg.startsWith('plugins=')));
+      assert.ok(!JSON.stringify(member).includes('COMMON_AUTH_MUST_NOT_COPY'));
+    }
+    for (const original of auth) {
+      if (original.content) assert.deepEqual(readFileSync(original.file), original.content);
+      else assert.ok(!existsSync(original.file));
+    }
+    assert.equal((await request('/agent-library/skills', 'PUT', { paths: [], sharedCodexPath: '' })).status, 200);
+    assert.deepEqual((await request('/agents')).body.skillsPaths, []);
+    assert.deepEqual(readFileSync(jobFile), job);
+  } finally {
+    if (run?.session) await request(`/sessions/${run.session.id}`, 'DELETE');
+    for (let i = 0; i < configFiles.length; i++) writeFileSync(configFiles[i], originals[i]);
+  }
+});
+
+test('clone lineage, original grouping and per-profile usage survive restart and removed-team recovery', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const first = folderTeam || (await request('/teams', 'POST', { name: 'Origin team', path: join(directory, 'Origin team'), accountIds: [leader.id, worker.id] })).body;
+  const parentClone = first.members.find(member => member.sourceAccountId === leader.id).accountId;
+  writeFileSync(join(monitor.accounts.configPath(monitor.accounts.get(parentClone)), 'auth.json'), '{"fixture":"LINEAGE_SECRET"}');
+  const secondResult = await request('/teams', 'POST', { name: 'Nested clones', path: join(directory, 'Nested clones'), accountIds: [parentClone, worker.id] });
+  assert.equal(secondResult.status, 201);
+  const second = secondResult.body, nested = second.members.find(member => member.sourceAccountId === parentClone).accountId;
+  let accounts = (await request('/accounts')).body;
+  assert.equal(accounts.find(account => account.id === nested).sourceAccountId, parentClone);
+  assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
+  assert.equal(accounts.find(account => account.id === nested).cloneTeam.name, 'Nested clones');
+  assert.equal(accounts.find(account => account.id === nested).status, 'logged-in');
+  assert.ok(!JSON.stringify(accounts).includes('LINEAGE_SECRET'));
+  await request('/usage/codex', 'PUT', { accountId: leader.id, remainingPercent: 21 });
+  await request('/usage/codex', 'PUT', { accountId: nested, remainingPercent: 67 });
+  assert.equal((await request(`/accounts/${nested}/usage`, 'GET', undefined, true)).status, 401);
+  assert.equal((await request('/accounts/missing/usage')).status, 404);
+  assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);
+  assert.equal((await request(`/accounts/${leader.id}/usage`)).body.manual.remainingPercent, 21);
+  assert.equal((await request(`/accounts/${nested}/check`, 'POST', {})).body.status, 'logged-in');
+  await request(`/teams/${first.id}`, 'DELETE');
+  monitor.store.set('accountOrigins', null);
+  await monitor.close(); await start();
+  accounts = (await request('/accounts')).body;
+  assert.equal(accounts.find(account => account.id === parentClone).cloneTeam.removed, true);
+  assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
+  assert.equal(accounts.find(account => account.id === nested).status, 'logged-in');
+  assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);
+  assert.equal(readFileSync(join(monitor.accounts.configPath(monitor.accounts.get(parentClone)), 'auth.json'), 'utf8'), '{"fixture":"LINEAGE_SECRET"}');
+});

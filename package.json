@@ -1,0 +1,29 @@
+{
+  "name": "terminal-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "postinstall": "node scripts/prepare-pty.js",
+    "dev": "node --watch server/index.js",
+    "start": "node server/index.js",
+    "build": "vite build",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "service:install": "node scripts/service.js install",
+    "service:uninstall": "node scripts/service.js uninstall"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "express": "^5.1.0",
+    "node-pty": "^1.1.0",
+    "smol-toml": "^1.9.1",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "vite": "^7.2.2"
+  }
+}

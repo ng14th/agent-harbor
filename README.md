@@ -1,0 +1,353 @@
+# Agent Harbor — Terminal Monitor
+
+Trang quản lý terminal agents chạy trên Mac. Node.js chạy trên host macOS để dùng
+đúng CLI, cấu hình đăng nhập và thư mục project của bạn. Truy cập từ xa qua IP
+Mesh riêng của Cloudflare One Client/WARP, không xuất bản public tunnel.
+
+## Chạy
+
+Yêu cầu: macOS, Node.js >= 22.13, `tmux`, và các CLI bạn muốn dùng.
+
+```sh
+brew install tmux
+npm install
+npm run build
+npm start
+```
+
+Mở **http://localhost:4310 trên Mac** để tạo username và password lần đầu. Mật khẩu
+cần ít nhất 12 ký tự. Trang thiết lập chỉ cho phép truy cập loopback, không cho
+thiết lập qua tunnel hoặc LAN. Sau đó dùng tài khoản này để đăng nhập qua domain.
+
+Trong lúc phát triển, dùng `npm run dev`; nếu đã có `dist`, server ưu tiên bản
+build. Chạy lại `npm run build` để cập nhật giao diện.
+
+## Chạy nền sau khi ngắt SSH
+
+```sh
+npm run build
+npm run service:install
+```
+
+LaunchAgent `vn.lab14.terminal-monitor` tự chạy khi người dùng macOS đăng nhập,
+tự khởi động lại web server nếu tiến trình thoát. Cài lần đầu chỉ bind
+`127.0.0.1:4310` để thiết lập tài khoản trên Mac. Cấu hình VPN đã lưu được giữ
+khi cài lại dịch vụ; mọi thao tác terminal vẫn yêu cầu đăng nhập.
+
+```sh
+# Trạng thái dịch vụ
+launchctl print gui/$(id -u)/vn.lab14.terminal-monitor
+
+# Restart sau khi thay đổi code/build
+launchctl kickstart -k gui/$(id -u)/vn.lab14.terminal-monitor
+
+# Gỡ dịch vụ web (giữ nguyên agent tmux)
+npm run service:uninstall
+```
+
+Dữ liệu riêng ở `~/.local/share/terminal-monitor/`: SQLite, socket tmux và log
+dịch vụ. Thư mục mode 0700; database chứa băm scrypt của mật khẩu và băm token
+đăng nhập. Không lưu mật khẩu gốc hay lấy token OAuth của nhà cung cấp.
+
+## Triển khai chỉ qua VPN Cloudflare One Client
+
+Địa chỉ triển khai: **https://terminal.lab14.io.vn:8443**.
+
+Mac và thiết bị truy cập phải kết nối Cloudflare One Client/WARP vào cùng tổ chức
+`ngeen`. Mac hiện có Mesh IP `100.96.0.3`. DNS `terminal.lab14.io.vn` là bản ghi
+**A → 100.96.0.3, DNS only**. Không tạo Published application route, Cloudflare
+proxy hoặc cổng public cho hostname này. DNS có thể được tra cứu công khai, nhưng
+IP đích là mạng riêng chỉ các thiết bị trong tổ chức mới định tuyến tới được.
+
+Server chỉ lắng nghe `100.96.0.3:8443`, không bind IP LAN hoặc `0.0.0.0`. HTTP và
+WebSocket còn kiểm tra địa chỉ socket nguồn thuộc `100.96.0.0/12`, không tin các
+header `X-Forwarded-For` hay `CF-Connecting-IP` do client gửi. Username/password
+và kiểm tra Host/Origin tiếp tục được áp dụng. Chứng chỉ TLS được cấp bằng DNS-01,
+không cần công khai HTTP origin. Dùng cổng 8443 để chạy bằng tài khoản macOS thông
+thường, không cần quyền root cho cổng 443.
+
+Trên chính Mac, dùng **http://localhost:4310** để quản trị. Listener này chỉ bind
+`127.0.0.1`, vẫn yêu cầu đăng nhập và không mở trên IP LAN. Nó cũng tránh việc
+client WARP trên máy chủ phải tự đi vòng qua IP Mesh của chính mình.
+
+Sau khi đã cấp chứng chỉ cho hostname và thiết lập admin qua localhost:
+
+```sh
+VPN_ADDRESS=100.96.0.3 npm run service:install
+```
+
+Chứng chỉ và private key đặt trong
+`~/.local/share/terminal-monitor/tls/certificates/terminal.lab14.io.vn.crt` và
+`terminal.lab14.io.vn.key`. Thư mục dữ liệu là 0700, không đưa key vào Git. Cấu hình
+VPN được giữ trong `deployment.json` để `npm run service:install` không vô tình
+mở lại cổng trên LAN. Nếu WARP chưa tạo IP Mesh khi đăng nhập Mac, launchd thử
+khởi động lại cho đến khi địa chỉ đó khả dụng. Nếu enroll lại thiết bị và IP Mesh
+đổi, cập nhật DNS và chạy lại lệnh cài dịch vụ với IP mới.
+
+Để bảo trì cục bộ, `VPN_ADDRESS='' npm run service:install` chuyển về localhost
+4310; lệnh này không mở LAN hoặc public Internet.
+
+### Gia hạn chứng chỉ
+
+Chứng chỉ được cấp qua DNS thủ công bằng `lego`; chưa có API token DNS để tự
+gia hạn. Trước hạn, chạy lệnh sau, đặt TXT challenge mà lego yêu cầu vào Cloudflare,
+nhấn Enter để xác minh, rồi restart dịch vụ khi có chứng chỉ mới:
+
+```sh
+lego run --domains terminal.lab14.io.vn --dns manual --accept-tos \
+  --account-id terminal-monitor --path ~/.local/share/terminal-monitor/tls
+launchctl kickstart -k gui/$(id -u)/vn.lab14.terminal-monitor
+```
+
+Không cần chuyển DNS sang Proxied hay mở public để gia hạn. Tài liệu:
+[Cloudflare device-to-device](https://developers.cloudflare.com/cloudflare-one/setup/replace-vpn/device-to-device/)
+và [lego DNS-01 thủ công](https://go-acme.github.io/lego/dns/manual/).
+
+## Phiên terminal
+
+- Tạo phiên Codex, Claude, Gemini hoặc shell. Bấm **Chọn thư mục** để duyệt các
+  thư mục trên Mac, vào thư mục con, lên một cấp, về thư mục nhà hoặc ổ gốc,
+  rồi bấm **Dùng thư mục này**. Có thể nhập đường dẫn trực tiếp. Trình chọn đọc
+  thư mục trên Mac chạy dịch vụ, kể cả khi bạn đang mở web trên máy khác.
+- Click phiên để xem và gõ trực tiếp; mở nhiều tab cùng phiên sẽ cùng điều khiển
+  một terminal. Kích thước terminal theo client resize gần nhất.
+- Đóng web, ngắt SSH hoặc restart web server chỉ detach client; tmux và agent
+  vẫn chạy. Dừng phiên trong UI sẽ kết thúc tiến trình của phiên đó.
+- Danh sách tiến trình bên ngoài được phát hiện từ `ps`; gom các tiến trình
+  launcher/con cùng agent, không hiển thị command line hoặc nội dung prompt.
+  Không thể lấy lại PTY của một phiên SSH/Desktop có sẵn bằng cách click vào đó.
+- Agent dùng quyền phê duyệt mặc định; không tự bật chế độ bỏ qua xác nhận.
+- Mac phải bật và có mạng. Máy ngủ sẽ tạm ngừng tác vụ; reboot/tắt máy mất tiến
+  trình. Dùng chức năng resume của từng CLI để tiếp tục hội thoại sau reboot.
+  Nếu cần chủ động giữ Mac thức khi cấp nguồn, có thể dùng `caffeinate -i`.
+- Dịch vụ là LaunchAgent của người dùng, không đảm bảo tiếp tục khi đăng xuất
+  tài khoản macOS. Nó không phụ thuộc vào phiên SSH.
+
+tmux dùng socket riêng, không thay đổi cấu hình hoặc dừng phiên tmux khác:
+
+```sh
+tmux -S ~/.local/share/terminal-monitor/tmux.sock list-sessions
+tmux -S ~/.local/share/terminal-monitor/tmux.sock attach -t SESSION_ID
+```
+
+## Agent Teams từ folder cấu hình
+
+Trong tab **Agent Teams**, bấm **Tạo team từ tài khoản**, đặt tên, chọn 2–6
+hồ sơ Codex trong **Tài khoản agents**, rồi chọn một folder trống trên Mac.
+Folder tài khoản chỉ cần xác thực CLI, không cần `agent.md` hay `config.json`.
+Hai file này được tạo trong folder thành viên khi tạo team.
+Bộ duyệt có nút **Tạo folder mới** để bạn đặt tên và tạo folder tại vị trí muốn
+lưu. Team mới sao chép cấu hình và xác thực file sang các hồ sơ riêng trong
+folder này; thay đổi file đăng nhập của team không sửa hồ sơ gốc. Nếu hồ sơ gốc
+chưa có xác thực file, dùng lệnh login của hồ sơ thành viên để đăng nhập riêng.
+
+```text
+My Team/
+  team.json
+  agents/
+    1-codex-business/
+      agent.md
+      config.json
+      auth/
+        auth.json
+        config.toml
+    2-codex-plus/
+      agent.md
+      config.json
+      auth/
+```
+
+Chọn team trong **Team trên Mac**, chọn các thành viên muốn dùng và bấm **Tạo
+phiên team**. **Mở folder agents** nhận folder hồ sơ Codex, Claude, Gemini hoặc
+folder cha chứa nhiều hồ sơ, không cần `team.json`, `agent.md` hay `config.json`.
+Hồ sơ chưa có trong danh sách được đăng ký từ folder hiện có mà không sửa xác
+thực. Mở folder chỉ đọc và hiển thị; file vai trò/cấu hình được bổ sung khi lưu
+chỉnh sửa, áp dụng skill hoặc bắt đầu phiên. Team đã tạo trước đó vẫn mở được.
+Điều phối team hiện hỗ trợ Codex; Claude/Gemini dùng terminal riêng. Thư viện cũ
+vẫn xuất hiện dưới tên **Agents hiện có** để giữ các cấu hình và phiên trước.
+
+Nút **Xóa team** gỡ team đang chọn khỏi danh sách quản lý. Tài khoản agent gốc,
+hồ sơ riêng của team, folder và lịch sử vẫn được giữ; phiên đang chạy tiếp tục
+hoạt động. Dùng **Mở folder agents** để thêm lại team khi cần.
+
+Chọn **Tạo team mới**, hoặc chọn một team có sẵn rồi bấm **Thêm agents** để bổ
+sung tài khoản chưa có trong team. Team đã tạo chứa tối đa sáu thành viên;
+agent mới nhận bản sao xác thực riêng, kế thừa vai trò/model/effort/skills của
+hồ sơ nguồn. Thành viên cũ và tài khoản nguồn được giữ nguyên. Phiên đang chạy
+giữ danh sách thành viên đã chụp khi mở phiên; mở phiên mới để dùng agent vừa thêm.
+Với folder hồ sơ CLI đã mở, nút này thêm liên kết tới tài khoản hiện có, giữ
+nguyên folder và đăng nhập của hồ sơ.
+
+`agent.md` mô tả vai trò, nhiệm vụ và cách làm việc của agent. Ví dụ planner
+phân tích và điều phối, developer thực hiện và báo cáo kiểm tra. `config.json`:
+
+```json
+{
+  "provider": "codex",
+  "accountId": "mac-codex",
+  "model": "gpt-6.1-sol",
+  "effort": "high",
+  "skillsPath": "/Users/ban/skills-chung"
+}
+```
+
+`accountId` là ID tài khoản Codex trong tab **Tài khoản agents**, cũng được liệt
+kê bên dưới mẫu cấu hình trong Agent Teams. Dùng ID hồ sơ riêng nếu muốn từng
+agent dùng tài khoản khác nhau. File config chỉ tham chiếu tài khoản đã đăng
+nhập; không chứa mật khẩu hay API key. Model cần khả dụng với tài khoản đó.
+`effort` có thể để `null` hoặc bỏ qua để dùng mặc định của Codex.
+Trên mỗi thẻ agent, bấm **Chỉnh sửa agent** để chọn model, effort và sửa trực
+tiếp `agent.md`, rồi bấm **Lưu agent**. Menu lấy model và effort được hỗ trợ từ
+Codex theo tài khoản của agent. Thay đổi được lưu vào các file trong folder;
+phiên đang chạy giữ cấu hình đã chụp. Nếu file đã bị sửa ở nơi khác trong lúc
+bạn đang chỉnh, web yêu cầu mở lại để tránh ghi đè thay đổi đó.
+`skillsPaths` là danh sách thư mục chứa skills; agent được hướng dẫn đọc các
+`SKILL.md` phù hợp khi cần. Config cũ có `skillsPath` vẫn đọc được.
+
+Mục **Nhiều thư mục skills** có nút **Thêm thư mục skills**, cho chọn nhiều lần
+và bỏ từng folder. Đường dẫn trùng nhau được gộp lại. Chọn thêm **Thư mục Codex
+dùng chung**, chẳng hạn `/Users/mac-dev05/.codex`, rồi bấm **Áp dụng cho tất cả
+agents** để lưu `skillsPaths` và `sharedCodexPath` vào cấu hình các agent đang
+hiển thị. Bỏ chọn nguồn hoặc bỏ hết skills rồi áp dụng để tắt cấu hình đó.
+
+Khi mở phiên team mới, Codex dùng các thiết lập bật plugin/marketplace và tài
+nguyên cache plugin, skills, rules từ nguồn chung. Nội dung `AGENTS.md` và
+`RTK.md` được đưa vào prompt. Lệnh `rtk` cần có trong PATH trên Mac (máy này đã
+cài). Hồ sơ vẫn giữ CODEX_HOME riêng, auth.json, config.toml, MCP credentials và
+lịch sử riêng. Liên kết tài nguyên do web quản lý được theo dõi riêng để có thể
+đổi/tắt nguồn mà giữ tài nguyên cá nhân có sẵn. Nguồn chia sẻ là tài nguyên sống;
+cập nhật file nguồn cũng cập nhật nội dung được liên kết. Plugin cần hỗ trợ CLI
+và có thể yêu cầu kết nối/xác thực riêng; tính năng chỉ có trên Desktop không tự
+trở thành công cụ của CLI. Mở phiên mới sau khi lưu cấu hình.
+
+Chọn **2–6 thành viên**, bấm **Tạo phiên team**, chọn trưởng nhóm, thư mục làm việc,
+prompt điều phối chung và nhiệm vụ. Trưởng nhóm phân công lần lượt cho thành
+viên, nhận kết quả, có thể yêu cầu sửa hoặc chuyển phát hiện cho thành viên khác,
+rồi tổng hợp trả lời. Hội thoại và kết quả được lưu trong tab; **Mở terminal
+team** xem tiến trình trực tiếp. Mỗi yêu cầu có tối đa 12 lượt phân công và một lượt
+tổng hợp cuối; mỗi lượt Codex tối đa 30 phút. Đây là cơ chế điều phối của ứng
+dụng bằng `codex exec`, với hội thoại chung, không phải ghép các PTY có sẵn.
+
+Trưởng nhóm dùng sandbox read-only; thành viên dùng workspace-write, chỉ tự
+thực hiện các lệnh Codex cho phép trong sandbox. Lệnh cần mở rộng quyền sẽ bị từ
+chối vì phiên chạy tự động không chờ phê duyệt. Không bật bypass sandbox. Các
+agent làm việc lần lượt trong cùng thư mục. Vai trò/model/tài khoản/đường dẫn
+skill được chụp lại khi tạo phiên; nội dung skill vẫn đọc từ thư viện chung.
+
+Sau mỗi kết quả, runner chuyển sang **Chờ yêu cầu tiếp** và terminal vẫn sống.
+Nhập tại ô **Yêu cầu tiếp theo** rồi bấm **Gửi tiếp**, hoặc nhập một dòng trong
+terminal team. Các lượt dùng chung lịch sử hội thoại được lưu; Codex exec mỗi
+lượt nhận lại lịch sử này. Phiên cũ đã hoàn tất có thể được khởi chạy lại trong
+terminal cũ khi gửi tiếp. Nếu terminal đã bị xóa, **Mở terminal team** hoặc
+**Gửi tiếp** tạo một terminal mới cho cùng lịch sử; mở lại không tự chạy lại
+prompt cũ. Cần còn bản cấu hình phiên đã lưu để khôi phục.
+
+Đóng trình duyệt hoặc restart web server không dừng team. Dừng terminal team
+sẽ dừng cả Codex đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử dụng quota
+của tài khoản đã chọn. Bản này hỗ trợ Codex; Claude/Gemini tiếp tục dùng terminal
+riêng.
+
+## Tài khoản agents
+
+Mở **Tài khoản agents** để xem hồ sơ mặc định của Mac và thêm tài khoản Codex,
+Claude hoặc Gemini. Trong **Thêm tài khoản**, chọn **Cá nhân** để dùng folder
+riêng, hoặc **Dùng chung** để dùng folder gốc của CLI qua mục **Mặc định trên Mac**
+đã có. Hồ sơ dùng chung không tạo thêm mục trùng lặp; nếu chưa đăng nhập, web
+mở luồng đăng nhập của hồ sơ gốc. Với hồ sơ cá nhân, chọn folder trống bằng bộ
+duyệt; có thể tạo folder mới ngay tại đó. Các folder mặc định và hồ sơ đang có
+được chặn để tránh ghi đè. Sau khi tạo, web sinh lệnh **Lệnh login terminal**:
+sao chép vào terminal trên Mac và hoàn tất đăng nhập. Biến môi trường chỉ áp
+dụng trong lệnh đó, không đổi cấu hình shell mặc định. Bấm **Kiểm tra đăng
+nhập** sau khi hoàn tất. Bạn vẫn có thể dùng **Đăng nhập** trên web để mở terminal
+xác thực chính thức của CLI:
+
+- Codex: `codex login --device-auth`. Mở URL được CLI hiển thị trên thiết bị của
+  bạn và nhập mã. Tài khoản/workspace cần cho phép device auth.
+- Claude: `claude auth login --claudeai`. Mở URL CLI cung cấp; nếu nhà cung cấp
+  trả mã xác thực, dán mã vào terminal theo hướng dẫn.
+- Gemini: mở CLI và làm theo màn hình xác thực. Đăng xuất bằng nút **Đăng xuất**,
+  sau đó gõ `/auth logout` trong terminal. Dừng phiên xác thực sau khi hoàn tất.
+
+Bấm **Kiểm tra** để cập nhật trạng thái, email/phương thức đăng nhập khi CLI
+cung cấp. Trạng thái chỉ chứng minh đăng nhập đã được lưu cục bộ, không xác nhận
+hiệu lực token, gói trả phí hay quota trên server. Web không nhận mật khẩu của
+OpenAI/Anthropic/Google, và API không trả token hoặc nội dung file credential.
+Khi đã đăng nhập, nhóm điều khiển hiện **Kiểm tra** và **Đăng xuất**, ẩn nút
+**Đăng nhập** cùng lệnh login. Khi tải danh sách, web tự đọc trạng thái cục bộ
+và dùng cache tối đa 60 giây; nút Kiểm tra luôn đọc lại trạng thái từ CLI.
+
+Hai tab **Tài khoản agents** và **Usage & giới hạn** chỉ có thẻ cấp ngoài cho
+agent gốc. Mở danh sách clone trong thẻ để xem số bản sao, tên team, kiểm tra
+hoặc xem usage riêng của từng hồ sơ. Clone của clone vẫn nằm dưới agent gốc ban
+đầu. Nếu team đã gỡ khỏi danh sách, nhãn team cũ vẫn được giữ. Agent gốc đã gỡ
+vẫn làm thẻ chứa nếu còn clone hoạt động. Usage/quota từng hồ sơ giữ nguồn và
+thời điểm riêng, không cộng dồn phần trăm quota giữa các clone.
+
+Hồ sơ riêng tự chuyển sang **Đã gỡ** sau khi đăng xuất thành công; folder, lịch
+sử và usage vẫn được giữ. Bấm **Khôi phục hồ sơ** rồi đăng nhập để dùng lại.
+Hồ sơ mới chưa đăng nhập không tự bị gỡ. Nếu CLI đăng xuất lỗi, hồ sơ vẫn nằm
+trong danh sách. Với Gemini, web hoàn tất gỡ sau khi `/auth logout` xong.
+Các mục **Mặc định trên Mac** luôn được giữ. Team đã sao chép xác thực riêng
+vẫn dùng hồ sơ của team khi hồ sơ gốc bị gỡ.
+
+Khi tạo terminal, chọn **Tài khoản** tương ứng. Các hồ sơ mới dùng folder bạn chọn (hồ sơ cũ giữ vị trí đang có) qua `CODEX_HOME`, `CLAUDE_CONFIG_DIR` và
+`GEMINI_CLI_HOME`. Claude dùng Keychain tương ứng thư mục cấu hình trên macOS;
+Codex dùng file credential riêng. Không di chuyển/đổi tên các thư mục này.
+Biến môi trường xác thực của provider từ tiến trình dịch vụ được loại khỏi hồ
+sơ riêng để tránh dùng nhầm API key hoặc daemon của tài khoản mặc định.
+
+Các mục **Mặc định trên Mac** dùng chung đăng nhập với CLI và ứng dụng ngoài web;
+đổi đăng nhập ở đây có thể ảnh hưởng các ứng dụng đó. Web chặn login/logout nếu
+tài khoản còn phiên được quản lý đang chạy, nhưng không quản lý được phiên ngoài
+web. Muốn dùng tài khoản khác đồng thời, thêm một hồ sơ riêng.
+
+Usage được tách theo hồ sơ. Sau khi bắt đầu đổi đăng nhập, số liệu log trước thời
+điểm đổi không được dùng cho quota tự động của lần đăng nhập mới. Báo cáo nhập tay
+vẫn có nguồn và thời điểm riêng; hãy cập nhật lại nếu đổi chủ tài khoản của hồ sơ.
+
+Tham khảo [Codex authentication](https://developers.openai.com/codex/auth/),
+[Claude nhiều tài khoản](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts)
+và [Gemini user isolation](https://geminicli.com/docs/cli/enterprise/#user-isolation-in-shared-environments).
+
+## Usage: nguồn và giới hạn
+
+| Dữ liệu | Cách lấy |
+| --- | --- |
+| Quota Codex | Ảnh chụp rate_limits trong log `~/.codex/sessions`; hiển thị thời điểm ghi nhận và reset |
+| Tokens Codex | Tổng token của phiên có bản ghi token mới nhất trong 24 log gần đây; không phải toàn bộ tài khoản |
+| Tokens Claude | `~/.claude/stats-cache.json`; hiển thị ngày cache, có thể rất cũ |
+| Quota Claude/Gemini | Xem `/usage` hoặc `/stats model` trong terminal; báo cáo thủ công vào UI |
+| Chi phí và ngân sách API | Nhập tay từ dashboard nhà cung cấp; chưa tự đồng bộ hóa đơn |
+
+Quota thường thuộc tài khoản, nhiều terminal có thể dùng chung. Không quy đổi
+token thành phần trăm quota hoặc coi token/cache là chi phí thực trả. Log là
+dữ liệu được ghi nhận trước đó, không gọi endpoint kiểm tra quota trực tiếp;
+phiên CLI chưa ghi log mới thì số hiển thị có thể cũ. Quota đã qua reset được
+đánh dấu cũ; không tự đoán giá trị mới. Nếu CLI đổi định dạng, mục tự động có
+thể trống. Báo cáo nhập tay luôn được hiển thị riêng với nguồn “Nhập tay”.
+
+Tài liệu tham khảo:
+[Codex usage](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan),
+[Claude usage](https://support.claude.com/en/articles/14552983-models-usage-and-limits-in-claude-code),
+[Gemini quota](https://geminicli.com/docs/get-started/),
+[tmux](https://github.com/tmux/tmux/wiki/Getting-Started).
+
+## Kiểm tra
+
+```sh
+npm test
+npm run build
+```
+
+Integration tests dùng SQLite, tmux và PTY thật trong thư mục `/tmp` riêng. Kiểm
+tra login, CSRF/Origin/Host, WebSocket auth, ngắt client, nhiều client, resize,
+restart server giữ state shell, logout, giới hạn login và usage. Không gọi model
+hay tiêu quota nhà cung cấp. Hợp đồng API: [docs/API.md](docs/API.md).
+
+Biến môi trường: `HOST` (mặc định 127.0.0.1), `PORT` (4310), `PUBLIC_ORIGIN`
+(`https://terminal.lab14.io.vn`), `DATA_DIR`, `WORKSPACE_ROOT`.
+
+Để reset mật khẩu khi bị quên: dừng web server, sao lưu database, dùng `node:sqlite`
+xóa setting `admin` và toàn bộ bảng `logins`, rồi khởi động lại và thiết lập qua
+localhost. Việc này không dừng các agent trong tmux. Không xóa thư mục dữ liệu
+hoặc socket trong khi còn phiên đang chạy.

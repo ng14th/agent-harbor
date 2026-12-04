@@ -1,0 +1,156 @@
+import { existsSync, realpathSync, statSync, lstatSync, readdirSync, readFileSync, mkdirSync, writeFileSync, chmodSync, rmSync, renameSync } from 'node:fs';
+import { join, dirname, basename, isAbsolute } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { profileFolders } from './profile-folders.js';
+
+export function createTeamFolders(store, accounts, legacyLibrary) {
+  const records = () => store.get('teamFolders') || [];
+  function list() {
+    const legacy = store.get('agentLibrary');
+    return [...records(), ...(legacy?.path ? [{ id: 'legacy', name: 'Agents hiện có', path: legacy.path, agentsPath: legacy.path, legacy: true, additionalAccountIds: legacy.additionalAccountIds || [] }] : [])];
+  }
+  function get(id) {
+    const team = list().find(row => row.id === id);
+    if (!team) { const error = new Error('Không tìm thấy team.'); error.status = 404; throw error; }
+    return team;
+  }
+  function remove(id) {
+    const team = get(id);
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      store.set('teamFolders', records().filter(row => row.id !== id && row.path !== team.path));
+      if (store.get('agentLibrary')?.path === team.path) store.set('agentLibrary', null);
+      store.db.exec('COMMIT');
+    } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+    return { ok: true };
+  }
+  function copyMember(source, team, agentsPath, position, inherited, createdFolders) {
+    const slug = source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
+    const memberId = `${position}-${slug}`, folder = join(agentsPath, memberId);
+    mkdirSync(folder, { mode: 0o700 });
+    createdFolders?.push(folder);
+    const account = accounts.copyProfile(source, `${team.name} · ${source.name}`.slice(0, 80), join(folder, 'auth'));
+    accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name });
+    let role = inherited.find(agent => agent.accountId === source.id);
+    for (const sourceFolder of [accounts.configPath(source), dirname(accounts.configPath(source))]) {
+      if (!role && existsSync(join(sourceFolder, 'agent.md')) && existsSync(join(sourceFolder, 'config.json'))) {
+        const config = JSON.parse(readFileSync(join(sourceFolder, 'config.json'), 'utf8'));
+        if (config.accountId === source.id) role = { ...config, instructions: readFileSync(join(sourceFolder, 'agent.md'), 'utf8') };
+      }
+    }
+    writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${source.name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: 'codex', accountId: account.id, sourceAccountId: source.id, model: role?.model || 'gpt-6.1-sol', effort: role?.effort || null, skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    return { id: memberId, name: source.name, accountId: account.id, sourceAccountId: source.id };
+  }
+  function create(input) {
+    if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Tên team cần từ 1 đến 80 ký tự.');
+    if (input.coordinationPrompt !== undefined && (typeof input.coordinationPrompt !== 'string' || !input.coordinationPrompt.trim() || input.coordinationPrompt.length > 6000)) throw new Error('Prompt điều phối cần từ 1 đến 6000 ký tự.');
+    if (!Array.isArray(input.accountIds) || input.accountIds.length < 2 || input.accountIds.length > 6 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 2 đến 6 tài khoản Codex khác nhau.');
+    const sources = input.accountIds.map(id => {
+      const account = accounts.get(id);
+      if (!account || account.archivedAt || account.provider !== 'codex') throw new Error('Chọn tài khoản Codex đang có trong danh sách tài khoản.');
+      return account;
+    });
+    if (typeof input.path !== 'string' || !isAbsolute(input.path) || input.path.includes('\0')) throw new Error('Chọn folder riêng cho team.');
+    const path = join(realpathSync(dirname(input.path)), basename(input.path));
+    if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || readdirSync(path).some(name => name !== '.DS_Store'))) throw new Error('Chọn folder trống cho team mới; dùng Mở folder team nếu team đã có.');
+    const inherited = legacyLibrary().agents;
+    const id = `team-${randomUUID()}`, createdAt = new Date().toISOString();
+    const madeRoot = !existsSync(path);
+    if (madeRoot) mkdirSync(path, { mode: 0o700 });
+    chmodSync(path, 0o700);
+    const agentsPath = join(path, 'agents');
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      mkdirSync(agentsPath, { mode: 0o700 });
+      const members = sources.map((source, index) => copyMember(source, { id, name: input.name.trim() }, agentsPath, index + 1, inherited));
+      const team = { id, name: input.name.trim(), path, agentsPath, createdAt, members };
+      writeFileSync(join(path, 'team.json'), JSON.stringify({ ...team, coordinationPrompt: input.coordinationPrompt || legacyLibrary().coordinationPrompt }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+      store.set('teamFolders', [...records(), team]);
+      store.db.exec('COMMIT');
+      return team;
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      rmSync(agentsPath, { recursive: true, force: true });
+      rmSync(join(path, 'team.json'), { force: true });
+      if (madeRoot) rmSync(path, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  function open(path) {
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('Chọn folder team trên Mac.');
+    path = realpathSync(path);
+    if (!statSync(path).isDirectory()) throw new Error('Chọn một folder đang tồn tại trên Mac.');
+    const file = join(path, 'team.json');
+    if (!existsSync(file)) {
+      store.db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const profile of profileFolders(path, accounts)) accounts.registerProfile({ ...profile, name: basename(profile.folder) });
+        const existing = records().find(row => row.path === path);
+        const folder = { id: existing?.id || `folder-${randomUUID()}`, name: basename(path), path, agentsPath: path, profileLibrary: true, additionalAccountIds: existing?.additionalAccountIds || [], createdAt: existing?.createdAt || new Date().toISOString() };
+        store.set('teamFolders', [...records().filter(row => row.id !== folder.id), folder]);
+        store.db.exec('COMMIT');
+        return folder;
+      } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+    }
+    if (!statSync(file).isFile() || statSync(file).size > 64 * 1024) throw new Error('team.json không hợp lệ.');
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    if (typeof saved.id !== 'string' || !/^team-[a-f0-9-]+$/.test(saved.id) || typeof saved.name !== 'string' || !Array.isArray(saved.members) || saved.members.length < 2 || saved.members.length > 6) throw new Error('Folder không chứa cấu hình team hợp lệ.');
+    if (new Set(saved.members.map(member => member?.id)).size !== saved.members.length || new Set(saved.members.map(member => member?.accountId)).size !== saved.members.length) throw new Error('Thành viên trong team bị trùng.');
+    const agentsPath = realpathSync(join(path, 'agents'));
+    if (!agentsPath.startsWith(path + '/')) throw new Error('Folder agent phải nằm trong team.');
+    for (const member of saved.members) {
+      if (typeof member.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(member.id)) throw new Error('Tên folder thành viên không hợp lệ.');
+      const account = accounts.get(member.accountId);
+      const auth = realpathSync(join(agentsPath, member.id, 'auth'));
+      if (!auth.startsWith(agentsPath + '/') || !account || account.provider !== 'codex' || realpathSync(accounts.configPath(account)) !== auth) throw new Error('Hồ sơ thành viên chưa được đăng ký hoặc không thuộc folder team.');
+    }
+    const team = { id: saved.id, name: saved.name, createdAt: saved.createdAt, path, agentsPath, members: saved.members };
+    store.set('teamFolders', [...records().filter(row => row.id !== team.id), team]);
+    return team;
+  }
+  function addMembers(id, input) {
+    const team = get(id);
+    if (!Array.isArray(input.accountIds) || !input.accountIds.length || input.accountIds.length > 6 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 1 đến 6 tài khoản agent khác nhau.');
+    const sources = input.accountIds.map(accountId => {
+      const account = accounts.get(accountId);
+      if (!account || account.archivedAt || (!team.profileLibrary && !team.legacy && account.provider !== 'codex')) throw new Error('Chọn tài khoản đang có trong danh sách; team điều phối hiện hỗ trợ Codex.');
+      return account;
+    });
+    if (team.profileLibrary || team.legacy) {
+      const existingIds = new Set([...(team.additionalAccountIds || []), ...legacyLibrary(team.id).agents.map(agent => agent.accountId)]);
+      if (sources.some(source => existingIds.has(source.id))) { const error = new Error('Agent đã có trong folder này.'); error.status = 409; throw error; }
+      const updated = { ...team, additionalAccountIds: [...(team.additionalAccountIds || []), ...sources.map(source => source.id)] };
+      if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
+      else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
+      return updated;
+    }
+    if (team.members.length + sources.length > 6) throw new Error('Mỗi team tối đa 6 agent.');
+    const existingIds = new Set(team.members.flatMap(member => [member.accountId, member.sourceAccountId]));
+    if (sources.some(source => existingIds.has(source.id))) { const error = new Error('Tài khoản này đã có trong team.'); error.status = 409; throw error; }
+    const manifest = join(team.path, 'team.json'), original = readFileSync(manifest, 'utf8');
+    const saved = JSON.parse(original);
+    if (saved.id !== team.id || JSON.stringify(saved.members) !== JSON.stringify(team.members)) { const error = new Error('Folder team đã thay đổi. Mở lại folder trước khi thêm agent.'); error.status = 409; throw error; }
+    const agentsPath = realpathSync(team.agentsPath);
+    if (!agentsPath.startsWith(realpathSync(team.path) + '/')) throw new Error('Folder thành viên phải nằm trong team.');
+    const made = [], temp = join(team.path, `.team-${randomUUID()}.tmp`);
+    let replaced = false;
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      const inherited = legacyLibrary().agents;
+      const added = sources.map((source, index) => copyMember(source, team, agentsPath, team.members.length + index + 1, inherited, made));
+      const updated = { ...team, members: [...team.members, ...added] };
+      writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
+      renameSync(temp, manifest); replaced = true;
+      store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
+      store.db.exec('COMMIT');
+      return updated;
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      if (replaced) writeFileSync(manifest, original);
+      for (const path of made) rmSync(path, { recursive: true, force: true });
+      throw error;
+    } finally { rmSync(temp, { force: true }); }
+  }
+  return { list, get, create, open, remove, addMembers };
+}

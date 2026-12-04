@@ -1,0 +1,379 @@
+# Verification — 2026-12-04
+
+## Automated integration checks
+
+`npm test`: **60/60 passed** on this Mac, using real tmux, PTY and SQLite in
+temporary test directories. Covers unauthorized API access, Host/Origin checks,
+local-only setup, password hashing and cookie attributes, invalid login/session
+inputs, PTY input/output, simultaneous clients, resize, reconnection, server
+restart preserving shell variables and metadata/authentication, WebSocket
+authorization, manual usage validation, Codex log parsing, logout revocation,
+and login throttling.
+
+Folder picker checks also cover authentication, folder-only listings, Unicode
+names and spaces, hidden directories, directory symlinks, root/parent navigation,
+invalid paths, permission errors, and a real shell starting in the selected
+directory. The follow-up picker UI was built successfully; it has not yet been
+checked interactively in the browser.
+
+`npm run build`: **passed**, Vite production bundle generated. Dependency install
+audit reported **0 vulnerabilities**.
+
+## Browser checks
+
+Ran a separate disposable instance on port 4311. Logged in, created a shell
+through the UI, typed a command that set a variable, reloaded the page, and
+observed the same variable in the reattached shell (`AFTER_RELOAD:retained`).
+Saved Gemini test quota/cost data and observed the manual source label and
+remaining budget. Checked narrow-screen layout (390px) without page overflow.
+Restored browser viewport, closed test tab, stopped the temporary server and
+tmux, and removed test data. No provider model was called during these checks.
+
+## Account management checks
+
+Account tests use stand-in provider executables with real exec/tmux/PTY and a
+disposable database. They verify separate provider configuration directories,
+selected-account launch environment, removal of inherited API credentials,
+login output remaining accessible after the CLI exits, status/email metadata
+without credential disclosure, account-specific logout, confirmation and active
+session guards, Gemini's interactive logout command, per-account usage/manual
+reports and quota cutoff after reauthentication, and restart persistence.
+
+Separately ran the installed Codex 0.173.0 and Claude 2.1.286 status commands in
+new disposable profiles: both reported logged-out, with no inherited identity.
+No actual account was logged in/out and no real provider OAuth flow was completed.
+Provider browser authentication remains a user action. The new account UI has not
+yet been checked interactively; production build validation passed.
+
+## Agent folder library and team checks
+
+Four new integration checks exercise the real HTTP API, SQLite, tmux and a
+stand-in Codex executable: authenticated library discovery; invalid folders and
+input rejection; selected-account/model/sandbox isolation; leader delegation,
+worker response, revision and final synthesis; configuration snapshots; web
+service restart during execution; stopping a team killing its detached Codex
+child; and preserving results after terminal deletion. The UTF-8 locale
+regression check also passes.
+
+A separate live smoke run called installed Codex 0.173.0 with gpt-6.1-sol:
+leader delegated, worker returned WORKER_LIVE_OK, leader returned TEAM_LIVE_OK.
+This verifies actual CLI stdin, account access, model selection, JSON schema and
+result routing. No tools or project file changes were requested in that run;
+real code-editing workflows and additional account/model combinations remain
+unverified.
+
+The production frontend build passed. Interactive browser verification was
+attempted, but computer-use reported local browser access unavailable for this
+chat. The disposable UI fixture server was stopped and removed; no browser
+result is claimed for the new tab. Deployed static assets contain the new team
+interface. Production /api/agents and /api/team-runs reject unauthenticated
+requests with 401. The library root remains unset for the owner to enter later.
+
+## Folder selection and shared skills update
+
+Agent Teams now reuses the Mac directory browser for the agent library, shared
+skill folder and a team's working directory. Navigation stays in the web app
+and uses the authenticated /api/directories endpoint, including for remote
+clients. The existing terminal folder browser uses the same component.
+
+Two additional integration checks verify saving the selected skill folder to
+all valid displayed agent configs, rejection of anonymous/foreign-Origin and
+invalid-path requests, Unicode/space/quote paths, preservation of account/model,
+extra config fields, role contents and file permissions, persistence after
+restart, and unchanged configs/no staging leftovers on a write-permission
+failure. The production build passed. Interactive browser verification remains
+unavailable as recorded above.
+
+## Agent model, effort and role editor
+
+Five new integration checks cover scoped native model-catalog discovery,
+model-specific effort options, exact UTF-8/whitespace role editing, config field
+and permission preservation, restart persistence, unauthorized/foreign-Origin,
+invalid model/effort/oversized role rejection, stale-edit conflicts, role-only
+editing when the catalog is unavailable, and staging both files before save.
+The existing real tmux test now verifies model/effort snapshots remain unchanged
+after source edits and checks the actual model_reasoning_effort CLI arguments
+for leader and worker. After final validation changes, all 11 team checks passed
+again; the production frontend build also passed.
+
+A live smoke run used the existing Codex Business profile with gpt-6.1-sol/low
+and Codex Plus with gpt-6.1-sol/high. The worker returned EFFORT_WORKER_OK and
+the leader returned EFFORT_TEAM_OK. No tools or project file edits were requested.
+Interactive browser verification was attempted again and remained unavailable;
+no visual verification is claimed for the new editor dialog.
+
+## Persistent sessions, real team folders and custom profile login
+
+The team lifecycle test now covers an idle runner staying alive, authenticated
+API follow-up, a follow-up typed through the real WebSocket/PTY, retained user
+turns, unchanged runner PID across turns, backend restart, revival of a dead
+completed pane in the same session, busy rejection, and restoring a deleted
+terminal into the same saved conversation without replaying its initial prompt.
+
+Five added checks cover custom profile folder validation, protected/default
+folder isolation, directory creation and traversal rejection, provider-specific
+login shell commands executed against fixture CLIs in quoted paths, auth/config
+copies into private real team folders, copied file permissions/inode isolation,
+no credential bytes in responses, per-team file selection/edit isolation,
+folder import/restart persistence, and transaction rollback of copied accounts
+and files when auth copying fails. Existing source model/role settings are
+inherited by a new team. All 43 checks and the production frontend build passed.
+
+A disposable real-server smoke copied the existing Business and Plus auth into
+a private temporary team. It ran a first request to FIRST_LIVE_OK, remained idle,
+then accepted an API follow-up and returned SECOND_LIVE_OK while referencing the
+first result. Both turns used the same runner PID; hashes of both original auth
+files were unchanged. The temporary server, runner, database and copied auth
+were removed after the check. No tools or project edits were requested from the
+model. No real Claude/Gemini browser login was automated; their generated login
+commands were verified with stand-in CLIs and remain an owner action.
+
+Before the production schema migration, a SQLite backup was saved with mode
+0600 under the private service data directory (monitor-before-team-folders-*).
+
+The production saved conversation had no remaining terminal metadata. It was
+restored through the new resume endpoint into an idle terminal, retaining all
+six messages and the previous result; no user turn or model request was replayed.
+The final team checks also reject a corrupt history file before launching a
+runner. Browser inspection was attempted again, but local browser access is
+still unavailable, so the new dialogs have no visual verification claim.
+
+## Logout removes private profiles from the active list
+
+All 45 checks and the production build passed. Account checks now cover automatic
+archiving after confirmed Codex/Claude logout, Gemini's pending logout surviving
+backend restart, unchanged folders/history/manual usage, active-list exclusion,
+authenticated archive/restore endpoints, restored IDs and paths, archived-profile
+launch rejection, default Mac entries staying visible, and failed CLI logout
+leaving the profile and credentials intact. A copied team's follow-up still
+completes after its source profile is logged out and archived. New profiles that
+have not logged in remain active until an explicit logout action.
+
+Backed up the production SQLite database with mode 0600 before the archivedAt
+migration, rebuilt assets, and restarted the LaunchAgent. Both existing Codex
+Business and Codex Plus profiles were checked as logged-out, then archived via
+the authenticated logout API. Their profile folders and the saved team record
+remain present. Gemini công việc and all three Mac defaults remain active.
+The archive endpoint rejects anonymous requests with 401. Listeners remain
+100.96.0.3:8443 and 127.0.0.1:4310 only. No browser visual verification is claimed
+for the new Đã gỡ tab and restore button.
+
+## Personal/shared profile choice and signed-in controls
+
+The account UI now renders only Logout in the authentication controls for a
+confirmed signed-in profile, including Mac defaults and private profiles.
+Add account offers Personal (choose/create a separate empty folder) and Shared
+(reuse the selected provider's existing Mac default entry and root folder).
+Shared selection checks status and offers the existing login flow when logged
+out, without creating a duplicate account or writing a new profile directory.
+
+A disposable Node VM harness executed the actual frontend functions and verified
+button visibility, provider-specific shared paths, hidden/disabled personal form
+fields, switching back to personal, shared status/login routing, required personal
+folder selection and scoped account creation/login-command routing. This is a
+function-level check, not browser visual verification. All 45 integration tests,
+JavaScript syntax checking and the Vite build passed. The production HTTP server
+serves the new bundle and anonymous account API access still returns 401. No
+backend restart or production account/authentication changes were needed.
+
+## Account profiles need no team metadata
+
+Reproduced the reported error: .codex-leader and .codex-agent-one contained
+native Codex auth/config files but no agent.md or config.json. These are account
+profiles, not team member folders. Library discovery now skips a native profile
+with neither team metadata file. Existing team creation generates role/config
+files inside the new team's member folders when accounts are selected. Partial
+legacy agent metadata still reports the missing file, and invalid skillsPath
+reports a separate skills error.
+
+The new regression check first failed against the old scanner, then passed after
+the fix. It verifies discovery, creating a real team from an account with no role
+files, copied auth, generated member metadata, unchanged original auth/config,
+and skills validation. All 46 integration checks and the Vite build passed.
+
+After deployment and LaunchAgent restart, both production profiles were checked
+as logged-in. Their auth hashes were unchanged; neither profile acquired
+agent.md or config.json, and neither was reported as a library error. Anonymous
+agent API access remains 401. VPN/local listener bindings are unchanged. No model
+task was run and no production team was created during this verification. No
+browser visual verification is claimed.
+
+## Open native profile folders without a team structure
+
+The actual Open folder action now accepts a native Codex/Claude/Gemini profile or
+a parent containing profiles. No team.json, agent.md, config.json, agents/ or
+auth/ layout is required. Existing profiles are registered by canonical path
+without rewriting credentials or changing folder permissions. Reopening reuses
+the same account and folder IDs. Missing web metadata is represented in memory
+and materialized on edit/skill save or session start, not on import/discovery.
+Existing saved teams still open through the same action.
+
+The regression check imports all three providers from a structure-free parent,
+opens a .gemini directory directly, checks deduplication, no metadata writes on
+read, later role/config creation, role inheritance into a new copied team,
+provider-scoped model discovery, shared skills, restart persistence, unchanged
+native credentials/config and rejection of unsupported mixed-provider team runs.
+All 47 integration checks and the production Vite build passed. A disposable
+Node VM also exercised the actual Open folder click/submit handler, verifying
+its optional-file wording, parent-path request and selected-folder update.
+This is not browser visual verification.
+
+Backed up SQLite privately before importing the owner's existing Agents folder.
+The deployed API opened /Users/mac-dev05/Agents and returned .codex-leader and
+.codex-agent-one with no errors. Both still lack the optional metadata files;
+credential hashes were unchanged and no team.json was created. Anonymous import
+returns 401 and the private VPN/local listeners are unchanged. No production
+model task was run during verification. Claude/Gemini profile import is supported;
+the existing team orchestrator remains Codex, with other providers using their
+individual terminals.
+
+## Delete a team while preserving agent accounts
+
+Added Delete team beside the team/folder selector. Its dialog explains that the
+action removes the selected team from the registry only. Source and copied
+account records, credentials, folders, saved conversations and running terminals
+remain intact. Views that alias the same folder are removed together so a deleted
+team does not immediately reappear as a legacy entry. Reopening the preserved
+folder restores it.
+
+Two integration checks verify authenticated/Origin-protected deletion, unknown
+IDs, unchanged account database rows and native/team files, a running team
+finishing and accepting a follow-up after deletion, reopening a saved team,
+imported/legacy alias removal, native credential preservation and restart
+persistence. All 49 checks and the Vite build passed. A disposable Node VM
+executed the actual UI delete handler, checking selected-team targeting, the
+retention explanation, clearing local selection and disabling Delete when no
+team remains. This is not browser visual verification. Production teams are not
+deleted as part of deployment validation.
+
+## Create a new team or add agents to an existing team
+
+The selector now explicitly offers existing-team selection beside Create new
+team and Add agents. The add dialog excludes current source/copied member IDs,
+validates the remaining capacity and targets the selected team's member endpoint.
+Saved teams copy new profiles into new member folders and preserve existing
+members and source auth/config. Opened native/legacy libraries store extra profile
+references instead of moving or rewriting original folders.
+
+Three added integration checks cover authentication/Origin guards, unknown teams,
+empty/duplicate/already-present inputs, the six-member limit, independent auth
+copies and file modes, inherited model/effort/role/skills, unchanged source files,
+unchanged active job snapshots, restart/reimport persistence, failed-copy rollback
+without account/directory/staging leftovers, and native/legacy profile references.
+All 52 checks and the Vite build passed. A disposable Node VM exercised the actual
+Add agents UI handler: selected-team targeting, existing-member filtering, empty
+selection validation, request payload and disabled state when no team exists.
+This is not browser visual verification. No production team members are added
+or removed during deployment validation.
+
+## Group originals, clones and per-profile usage
+
+Accounts and Usage now show only original profiles as top-level cards. Each
+original contains a clone count, team names and expandable per-clone status,
+check and usage controls. Accounts retain Check and Logout for signed-in
+profiles, hiding Login and login-command controls. Active profile login status
+is checked automatically in batches with a one-minute cache and coordinated
+authentication locks, including after a backend restart.
+
+Immediate-source/team ownership is persisted on copies and recovered for older
+profiles from registered members or bounded team metadata. Nested copies resolve
+to their original root; removed team names remain available. An archived original
+can still contain active clones. The new per-profile usage endpoint is
+authenticated and refreshes only the selected profile; quota percentages and
+manual billing fields are never summed between profiles.
+
+Three grouping checks and an integration check cover original-only grouping,
+archived/missing sources, deduplication, nested lineage, older/removed-team
+recovery, restart login-state discovery, separate manual usage, exact-profile
+checks and anonymous/unknown usage requests. All 56 checks and the Vite build
+passed. A disposable Node VM also executed the actual render/viewer functions,
+verifying two original cards for four profiles in both tabs, clone/team labels,
+signed-in Check + Logout controls and a clone-specific usage request. This is
+not browser visual verification.
+
+Saved a private SQLite backup before production ownership recovery. The deployed
+API now groups seven active profiles into five original cards. Both Team Agent
+Test copies are identified as logged-in clones under their original profiles,
+and their exact-profile usage endpoints return successfully. Account rows,
+registered team membership and all sampled Codex credential hashes are unchanged.
+Anonymous profile usage access remains 401. No model task was run during checks.
+
+## Multiple skills folders and a shared Codex source
+
+The teams UI now maintains a list of skill folders, supports adding/removing
+entries, and has a separate Shared Codex directory picker and clear control.
+The save endpoint canonicalizes/deduplicates paths, supports clearing, preserves
+legacy skillsPath input/configs, and persists skillsPaths/sharedCodexPath while
+preserving account/model/effort/role and file permissions. New copied members
+inherit these fields. New-session prompts include every selected skills path
+and shared AGENTS.md/RTK.md contents.
+
+Only allowlisted plugin enablement/marketplace settings are passed to Codex.
+Plugin cache, marketplace snapshots, skills and rules assets are linked into each
+private profile, with a managed-link ledger for changing/disabling the source.
+Private auth/config/MCP credentials/session files and preexisting private assets
+are preserved. Shared resource contents remain live; new settings require a new
+session. Plugin compatibility, connector authorization and hook trust remain
+subject to the native CLI/account; Desktop-only tools are not transferred.
+
+Three helper checks and one HTTP/tmux/PTY integration check verify asset sharing,
+private auth/config preservation, idempotence, merging and source switching,
+clearing, invalid TOML, metadata-only sources, multiple/deduplicated paths,
+restart persistence, unchanged existing job snapshots and actual runner prompts
+containing both selected skills folders and RTK instructions. All 60 checks and
+the Vite build passed. A disposable Node VM exercised the picker/save handlers.
+No browser visual verification is claimed.
+
+Installed Codex CLI plugin discovery was also run in a disposable unauthenticated
+profile using the shared source: it found six installed plugins, received RTK
+instructions, and did not acquire auth.json. This checks native discovery, not
+every plugin tool or external provider login. No real model inference was run.
+
+Saved private SQLite and team-config backups, deployed, and applied the source
+/Users/mac-dev05/.codex to both Team Agent Test members while retaining the
+existing /Users/mac-dev05/.agents/skills selection. All sampled source/copied
+Codex credential hashes were unchanged. The updated picker UI is served; a new
+team session is needed to load the saved shared settings.
+
+## Deployment state
+
+Installed user LaunchAgent `vn.lab14.terminal-monitor`, with automatic restart:
+
+- VPN HTTPS listener: `100.96.0.3:8443` only.
+- Owner's local administration: `127.0.0.1:4310` only.
+- No listener on `0.0.0.0` or LAN IP `172.16.90.60`.
+- Cloudflare DNS A `terminal.lab14.io.vn` → `100.96.0.3`, DNS only (reserved IP).
+- No published application route or public Cloudflare proxy for this hostname.
+- TLS certificate issued by Let's Encrypt YE2, expires 2027-03-04 05:44:39 UTC.
+- Web admin remains the existing owner-configured account; credentials preserved.
+
+From a helper container sharing the already-enrolled `cloudflare-mesh` node's
+network namespace (Mesh IP `100.96.0.1`): HTTPS `/api/auth` returned **200**, with
+normal certificate validation; a WSS upgrade without credentials returned **401**.
+The same HTTPS URL from an ordinary Docker bridge namespace without Mesh was
+**blocked**. Direct connections to the Mac's LAN IP on 4310 and 8443 were refused.
+Local administration on `http://localhost:4310` returned **200**.
+
+Tests verify source filtering for HTTP and WebSocket, ignored forged proxy
+headers, IPv4/IPv6 parsing and invalid CIDR fail-closed behavior, HTTPS certificate
+verification, Secure login cookies, and the separate loopback-only exception.
+The Mac's own attempt to reach its Mesh IP timed out, so local owner access uses
+localhost rather than relying on a same-device Mesh loop. Remote access was
+verified using the distinct enrolled Mesh node, not the same-device request.
+
+Certificate renewal currently uses manual DNS-01 with lego; no Cloudflare DNS API
+credential is stored. Renew before expiry using the README procedure.
+
+## Limits
+
+- A live Codex team smoke call passed as recorded above; real coding workloads,
+  Claude/Gemini model calls and provider login flows remain untested.
+- Automatic quota is currently Codex local-log snapshots. Claude/Gemini quota
+  and API billing/budgets are manually reported, not live provider integrations.
+- Existing SSH/Desktop terminals are discovered only; arbitrary PTYs cannot be
+  attached. Codex app-server/exec-server/mcp services are excluded from discovery.
+- No claim of surviving a Mac reboot, logout, sleep, or loss of network.
+- No VPN-disconnect test was performed on the host (which would interrupt its
+  other services). Negative access was verified from a non-Mesh Docker namespace
+  and the LAN address; an owner test from a separate device with WARP off is a
+  useful final environment check.
