@@ -401,6 +401,20 @@ still has its two original members; its registry record and nine sampled native/
 team credential, role and configuration files had unchanged hashes. Available
 Claude and Gemini sources were confirmed without adding them to the user's team.
 
+## Aligned account action rows
+
+Account cards now use shared grid rows for headings, variable account information,
+actions and clone details. Check, Usage, optional Login and Logout share one row
+with equal button widths and heights. Terminal-login commands remain available
+in the information area; signed-in accounts still omit Login. Archived restore
+and usage actions use the same row styling.
+
+Verified the actual account renderer with dummy account data in the in-app
+browser: differing identity/path lengths, three/four actions, clone details,
+desktop row alignment, equal button sizes, and a 320px viewport without action
+text overflow. This used a disposable local fixture, not real account actions.
+Syntax, production build and whitespace checks passed. No backend/auth changes.
+
 ## Deployment state
 
 Installed user LaunchAgent `vn.lab14.terminal-monitor`, with automatic restart:

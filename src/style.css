@@ -30,15 +30,18 @@
 @media(max-width:480px){.directory-input{flex-direction:column}.directory-input .secondary{align-self:flex-start}.folder-toolbar{gap:12px}.folder-list{max-height:180px}}
 .account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:18px}
 .account-card{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:9px}
+#accounts-view .account-card{display:grid;grid-template-rows:subgrid;grid-row:span 4;row-gap:0;min-width:0}
+.account-info{min-width:0;overflow-wrap:anywhere}
 .account-heading{display:flex;gap:12px;align-items:center;margin-bottom:22px;min-width:0}
 .account-heading>div{min-width:0}
 .account-heading h2{font-size:1rem;font-weight:500;overflow-wrap:anywhere;line-height:1.5}
 .account-heading span{display:block;color:var(--muted);font-size:.8125rem;line-height:1.6;margin-top:4px}
 .account-status{font-size:.9375rem;color:#a3afc0;margin-bottom:8px}
 .account-status.signed-in{color:var(--mint)}
-.account-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
-.account-controls .primary,.account-controls .secondary{font-size:.875rem;padding:9px 12px}
-.account-controls .danger-text{font-size:.875rem;margin-left:auto}
+.account-controls{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch;gap:6px;margin-top:20px;container-type:inline-size}
+.account-controls>button{display:flex;align-items:center;justify-content:center;min-width:0;min-height:42px;margin:0;padding:9px 2px;font-size:clamp(.6875rem,4cqi,.8125rem);font-weight:600;line-height:1.4;border:1px solid var(--line);border-radius:7px;white-space:nowrap}
+.account-controls .danger-text{margin-left:0}
+@media(max-width:480px){#accounts-view .account-card{padding-inline:12px}.account-controls{gap:4px}.account-controls>button{padding-inline:0;font-size:clamp(.625rem,4cqi,.8125rem)}}
 .account-clones{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
 .account-clones summary{cursor:pointer;color:var(--mint);font-size:.875rem;line-height:1.6}
 .account-clone{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);min-width:0}
