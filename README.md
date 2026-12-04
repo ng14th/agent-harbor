@@ -313,8 +313,8 @@ và [Gemini user isolation](https://geminicli.com/docs/cli/enterprise/#user-isol
 
 | Dữ liệu | Cách lấy |
 | --- | --- |
-| Quota Codex | Ảnh chụp rate_limits trong log `~/.codex/sessions`; hiển thị thời điểm ghi nhận và reset |
-| Tokens Codex | Tổng token của phiên có bản ghi token mới nhất trong 24 log gần đây; không phải toàn bộ tài khoản |
+| Quota Codex | Nút Xem usage / Làm mới quota đọc `account/rateLimits/read` qua Codex App Server bằng đúng hồ sơ đã chọn; không cần log phiên. Log là nguồn dự phòng, luôn có thời điểm ghi nhận và reset |
+| Tokens Codex | Nếu có, tổng token tài khoản từ `account/usage/read`; nếu không thì token phiên từ log, với nhãn phạm vi riêng |
 | Tokens Claude | `~/.claude/stats-cache.json`; hiển thị ngày cache, có thể rất cũ |
 | Quota Claude/Gemini | Xem `/usage` hoặc `/stats model` trong terminal; báo cáo thủ công vào UI |
 | Chi phí và ngân sách API | Nhập tay từ dashboard nhà cung cấp; chưa tự đồng bộ hóa đơn |

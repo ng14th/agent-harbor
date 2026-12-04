@@ -141,7 +141,10 @@ export async function createMonitor(options = {}) {
   app.get('/api/accounts/archived', async (req, res) => { await finishPendingRemovals(); res.json(accounts.list(true).filter(account => account.archivedAt).map(accounts.snapshot)); });
   app.get('/api/accounts/:id/usage', async (req, res) => {
     if (!accounts.get(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    res.json((await usage(req.params.id, true))[0]);
+    if (accountLocks.has(req.params.id) || terminals.list().some(session => session.accountId === req.params.id && session.status === 'running' && ['login', 'logout', 'check'].includes(session.kind))) return res.status(409).json({ error: 'Tài khoản đang xác thực hoặc kiểm tra. Hoàn tất rồi làm mới usage.' });
+    accountLocks.add(req.params.id);
+    try { res.json((await usage(req.params.id, true))[0]); }
+    finally { accountLocks.delete(req.params.id); }
   });
   app.post('/api/accounts', (req, res) => {
     try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}))); }

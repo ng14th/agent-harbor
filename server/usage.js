@@ -1,6 +1,7 @@
 import { readdir, stat, open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { createCodexUsageReader } from './codex-usage.js';
 
 async function recentLogs(root) {
   const found = [];
@@ -67,11 +68,22 @@ export async function codexUsage(home, codexHome = join(home, '.codex'), since =
 
 export function createUsage(store, home = homedir(), accounts) {
   const cache = new Map();
+  const live = new Map(), pending = new Map(), failures = new Map();
+  const readLive = accounts && createCodexUsageReader(accounts);
   return async function usage(accountId = null, force = false) {
     const profiles = accounts ? accountId ? [accounts.get(accountId)].filter(Boolean) : accounts.list() : ['codex', 'claude', 'gemini'].map(provider => ({ id: `mac-${provider}`, name: 'Mặc định trên Mac', provider, system: true }));
     const result = [];
     for (const account of profiles) {
       const since = store.get(`usageSince:${account.id}`) || 0;
+      let quotaError = failures.get(account.id)?.since === since ? failures.get(account.id).message : null;
+      if (force && account.provider === 'codex' && readLive) {
+        try {
+          if (!pending.has(account.id)) pending.set(account.id, readLive(account).finally(() => pending.delete(account.id)));
+          const data = await pending.get(account.id);
+          live.set(account.id, { since, data });
+          failures.delete(account.id); quotaError = null;
+        } catch (error) { quotaError = error.message; failures.set(account.id, { since, message: quotaError }); }
+      }
       let cached = cache.get(account.id);
       if (force || !cached || cached.since !== since || Date.now() - cached.at > 30_000) {
         let data = { windows: [], tokens: null, source: null, observedAt: null };
@@ -86,7 +98,8 @@ export function createUsage(store, home = homedir(), accounts) {
         cached = { at: Date.now(), since, data };
         cache.set(account.id, cached);
       }
-      result.push({ provider: account.provider, accountId: account.id, accountName: account.name, ...cached.data, manual: store.get(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`) });
+      const current = live.get(account.id);
+      result.push({ provider: account.provider, accountId: account.id, accountName: account.name, ...cached.data, ...(current?.since === since ? current.data : {}), quotaError, manual: store.get(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`) });
     }
     return result;
   };

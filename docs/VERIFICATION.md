@@ -2,7 +2,7 @@
 
 ## Automated integration checks
 
-`npm test`: **60/60 passed** on this Mac, using real tmux, PTY and SQLite in
+`npm test`: **64/64 passed** on this Mac, using real tmux, PTY and SQLite in
 temporary test directories. Covers unauthorized API access, Host/Origin checks,
 local-only setup, password hashing and cookie attributes, invalid login/session
 inputs, PTY input/output, simultaneous clients, resize, reconnection, server
@@ -335,6 +335,36 @@ existing /Users/mac-dev05/.agents/skills selection. All sampled source/copied
 Codex credential hashes were unchanged. The updated picker UI is served; a new
 team session is needed to load the saved shared settings.
 
+## Live usage for logged-in profiles with no local sessions
+
+The reported Codex Leader profile had stored authentication but no session JSONL
+files; the old implementation therefore had no local rate_limits/token_count
+events to display. The per-profile usage action now queries native Codex App
+Server account/rateLimits/read and account/usage/read using the selected profile.
+It creates no thread or model task. Subscription quota works with zero local
+session logs; account-wide token totals use a distinct label from session tokens.
+
+The UI includes Refresh quota, a loading state, source/time labels and safe error
+reasons. Logs and dated last-known live data remain fallback sources. Last-known
+live data/errors remain available for normal polling only within the same login
+generation. Authentication/check operations are serialized with usage reads;
+API spend/budgets remain manual and quota percentages are not summed.
+
+Four new checks exercise fragmented RPC responses, selected-profile environment
+isolation, inherited API-key removal, no-log quota/token retrieval, absence of
+model methods, unsupported token summaries, sanitized errors, last-known data,
+reauthentication cutoffs and timeout child cleanup. The HTTP suite also checks a
+409 during authentication. All 64 checks and the Vite build passed. A disposable
+Node VM checked live quota/token labels, the refresh action and escaped failure
+messages without fake zero values. No browser visual verification is claimed.
+
+After deployment, the actual Codex Leader endpoint returned both subscription
+quota windows and account token statistics with no local session token logs.
+Normal usage polling retained that result, anonymous profile usage remained 401,
+and the updated frontend bundle is served. No model inference was run for this
+verification. The implementation uses the documented Codex App Server account
+rate-limits/token-usage read methods; external provider billing was not fetched.
+
 ## Deployment state
 
 Installed user LaunchAgent `vn.lab14.terminal-monitor`, with automatic restart:
@@ -368,8 +398,8 @@ credential is stored. Renew before expiry using the README procedure.
 
 - A live Codex team smoke call passed as recorded above; real coding workloads,
   Claude/Gemini model calls and provider login flows remain untested.
-- Automatic quota is currently Codex local-log snapshots. Claude/Gemini quota
-  and API billing/budgets are manually reported, not live provider integrations.
+- Codex quota refresh reads live account rate limits, with local-log fallback.
+  Claude/Gemini quota and API billing/budgets are manually reported.
 - Existing SSH/Desktop terminals are discovered only; arbitrary PTYs cannot be
   attached. Codex app-server/exec-server/mcp services are excluded from discovery.
 - No claim of surviving a Mac reboot, logout, sleep, or loss of network.

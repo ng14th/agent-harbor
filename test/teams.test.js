@@ -50,6 +50,7 @@ if(args.includes('app-server')) {
     const data=['fixture-planner','fixture-builder','fixture-alt'].map(model=>({id:model,model,displayName:model,supportedReasoningEfforts:(model==='fixture-alt'?['high']:['low','medium','high','xhigh']).map(reasoningEffort=>({reasoningEffort})),defaultReasoningEffort:'high'}));
     console.log(JSON.stringify({id:m.id,result:{data,nextCursor:null}}));
    }
+   if(m.method.startsWith('account/'))console.log(JSON.stringify({id:m.id,error:{code:-32601,message:'Quota unavailable in this fixture'}}));
   }
  });
 } else {
@@ -696,6 +697,10 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);
   assert.equal((await request(`/accounts/${leader.id}/usage`)).body.manual.remainingPercent, 21);
   assert.equal((await request(`/accounts/${nested}/check`, 'POST', {})).body.status, 'logged-in');
+  const authenticating = await request(`/accounts/${nested}/login`, 'POST', {});
+  assert.equal(authenticating.status, 201);
+  assert.equal((await request(`/accounts/${nested}/usage`)).status, 409);
+  await request(`/sessions/${authenticating.body.session.id}`, 'DELETE');
   await request(`/teams/${first.id}`, 'DELETE');
   monitor.store.set('accountOrigins', null);
   await monitor.close(); await start();
