@@ -365,6 +365,42 @@ and the updated frontend bundle is served. No model inference was run for this
 verification. The implementation uses the documented Codex App Server account
 rate-limits/token-usage read methods; external provider billing was not fetched.
 
+## Mixed Codex, Claude and Gemini teams
+
+Removed the Codex-only restrictions from saved-team creation, member addition,
+library validation, editing and execution. Existing Team Agent Test can now add
+Claude/Gemini source accounts through the same Add agents dialog. Each copied
+member retains its provider and private authentication directory; native models
+use default or a user-entered CLI model/alias. Claude has native effort choices;
+Gemini retains its CLI thinking settings. Codex catalog validation is unchanged.
+This supersedes the earlier Codex-only team limitations recorded above.
+
+The runner calls Codex exec, Claude print JSON/schema structured_output, or
+Gemini prompt JSON/response as appropriate. Leaders delegate with Codex read-only,
+Claude plan plus Read/Glob/Grep (so it can inspect skills), or Gemini plan; workers use Codex workspace-write,
+Claude acceptEdits, or Gemini auto_edit. Claude uses permission-prompts none
+to deny additional approvals without waiting for interactive input. These native permission modes are not
+identical OS sandboxes. No bypass/yolo is enabled. Shared Codex plugins/rules
+apply only to Codex members. Claude Keychain credentials are not exported when
+copying a profile; the independent team profile may need its own login.
+
+Verification: all 71 tests passed and production Vite build passed. Seven added
+checks cover invocation/result normalization plus real tmux execution against
+stand-in CLIs for all three providers: create/append/import, copied credentials,
+native model/effort edits, every provider as coordinator, shared replies,
+follow-ups across backend restarts, safe failure/retry, and worker termination.
+The installed Claude/Gemini help and official headless docs were checked for
+supported flags/envelopes. No real Claude/Gemini model request was made.
+
+A Node VM harness executed the actual UI handlers for mixed source selection,
+selected-team member submission, custom model/effort editing and mixed session
+creation. This is functional handler verification, not visual browser testing.
+After restarting the deployed LaunchAgent, authenticated APIs and the new bundle
+were served successfully; anonymous team access remained 401. Team Agent Test
+still has its two original members; its registry record and nine sampled native/
+team credential, role and configuration files had unchanged hashes. Available
+Claude and Gemini sources were confirmed without adding them to the user's team.
+
 ## Deployment state
 
 Installed user LaunchAgent `vn.lab14.terminal-monitor`, with automatic restart:

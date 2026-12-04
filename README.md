@@ -132,8 +132,8 @@ tmux -S ~/.local/share/terminal-monitor/tmux.sock attach -t SESSION_ID
 
 ## Agent Teams từ folder cấu hình
 
-Trong tab **Agent Teams**, bấm **Tạo team từ tài khoản**, đặt tên, chọn 2–6
-hồ sơ Codex trong **Tài khoản agents**, rồi chọn một folder trống trên Mac.
+Trong tab **Agent Teams**, bấm **Tạo team mới**, đặt tên, chọn 2–6
+hồ sơ Codex, Claude hoặc Gemini trong **Tài khoản agents**, rồi chọn một folder trống trên Mac.
 Folder tài khoản chỉ cần xác thực CLI, không cần `agent.md` hay `config.json`.
 Hai file này được tạo trong folder thành viên khi tạo team.
 Bộ duyệt có nút **Tạo folder mới** để bạn đặt tên và tạo folder tại vị trí muốn
@@ -163,7 +163,9 @@ folder cha chứa nhiều hồ sơ, không cần `team.json`, `agent.md` hay `co
 Hồ sơ chưa có trong danh sách được đăng ký từ folder hiện có mà không sửa xác
 thực. Mở folder chỉ đọc và hiển thị; file vai trò/cấu hình được bổ sung khi lưu
 chỉnh sửa, áp dụng skill hoặc bắt đầu phiên. Team đã tạo trước đó vẫn mở được.
-Điều phối team hiện hỗ trợ Codex; Claude/Gemini dùng terminal riêng. Thư viện cũ
+Team có thể phối hợp Codex, Claude và Gemini; bất kỳ thành viên nào cũng có thể
+làm trưởng nhóm. Hồ sơ Claude lưu xác thực trong Keychain có thể cần đăng nhập
+riêng cho bản sao trong team. Thư viện cũ
 vẫn xuất hiện dưới tên **Agents hiện có** để giữ các cấu hình và phiên trước.
 
 Nút **Xóa team** gỡ team đang chọn khỏi danh sách quản lý. Tài khoản agent gốc,
@@ -191,14 +193,16 @@ phân tích và điều phối, developer thực hiện và báo cáo kiểm tra
 }
 ```
 
-`accountId` là ID tài khoản Codex trong tab **Tài khoản agents**, cũng được liệt
+`accountId` là ID tài khoản Codex, Claude hoặc Gemini trong tab **Tài khoản agents**, cũng được liệt
 kê bên dưới mẫu cấu hình trong Agent Teams. Dùng ID hồ sơ riêng nếu muốn từng
 agent dùng tài khoản khác nhau. File config chỉ tham chiếu tài khoản đã đăng
 nhập; không chứa mật khẩu hay API key. Model cần khả dụng với tài khoản đó.
-`effort` có thể để `null` hoặc bỏ qua để dùng mặc định của Codex.
+`effort` có thể để `null` hoặc bỏ qua để dùng mặc định của CLI.
 Trên mỗi thẻ agent, bấm **Chỉnh sửa agent** để chọn model, effort và sửa trực
 tiếp `agent.md`, rồi bấm **Lưu agent**. Menu lấy model và effort được hỗ trợ từ
-Codex theo tài khoản của agent. Thay đổi được lưu vào các file trong folder;
+Codex theo tài khoản của agent. Với Claude/Gemini, nhập tên model hoặc alias
+hợp lệ của CLI; dùng `default` để giữ model mặc định. Claude cho chọn effort;
+Gemini dùng thiết lập thinking của CLI. Thay đổi được lưu vào các file trong folder;
 phiên đang chạy giữ cấu hình đã chụp. Nếu file đã bị sửa ở nơi khác trong lúc
 bạn đang chỉnh, web yêu cầu mở lại để tránh ghi đè thay đổi đó.
 `skillsPaths` là danh sách thư mục chứa skills; agent được hướng dẫn đọc các
@@ -210,6 +214,7 @@ dùng chung**, chẳng hạn `/Users/mac-dev05/.codex`, rồi bấm **Áp dụng
 agents** để lưu `skillsPaths` và `sharedCodexPath` vào cấu hình các agent đang
 hiển thị. Bỏ chọn nguồn hoặc bỏ hết skills rồi áp dụng để tắt cấu hình đó.
 
+Nguồn Codex dùng chung chỉ áp dụng cho thành viên Codex.
 Khi mở phiên team mới, Codex dùng các thiết lập bật plugin/marketplace và tài
 nguyên cache plugin, skills, rules từ nguồn chung. Nội dung `AGENTS.md` và
 `RTK.md` được đưa vào prompt. Lệnh `rtk` cần có trong PATH trên Mac (máy này đã
@@ -225,27 +230,28 @@ prompt điều phối chung và nhiệm vụ. Trưởng nhóm phân công lần 
 viên, nhận kết quả, có thể yêu cầu sửa hoặc chuyển phát hiện cho thành viên khác,
 rồi tổng hợp trả lời. Hội thoại và kết quả được lưu trong tab; **Mở terminal
 team** xem tiến trình trực tiếp. Mỗi yêu cầu có tối đa 12 lượt phân công và một lượt
-tổng hợp cuối; mỗi lượt Codex tối đa 30 phút. Đây là cơ chế điều phối của ứng
-dụng bằng `codex exec`, với hội thoại chung, không phải ghép các PTY có sẵn.
+tổng hợp cuối; mỗi lượt CLI tối đa 30 phút. Ứng dụng gọi CLI ở chế độ headless
+và đưa lịch sử hội thoại chung vào mỗi lượt.
 
-Trưởng nhóm dùng sandbox read-only; thành viên dùng workspace-write, chỉ tự
-thực hiện các lệnh Codex cho phép trong sandbox. Lệnh cần mở rộng quyền sẽ bị từ
-chối vì phiên chạy tự động không chờ phê duyệt. Không bật bypass sandbox. Các
-agent làm việc lần lượt trong cùng thư mục. Vai trò/model/tài khoản/đường dẫn
+Codex dùng sandbox read-only cho trưởng nhóm và workspace-write cho thành viên.
+Claude dùng plan với Read/Glob/Grep cho trưởng nhóm, acceptEdits cho thành viên;
+thao tác cần hỏi quyền thêm được từ chối để không treo phiên.
+Gemini dùng plan cho trưởng nhóm và auto_edit cho thành viên. Đây là các cơ chế
+quyền riêng của từng CLI; lệnh cần phê duyệt thêm có thể bị từ chối. Không bật
+bypass/yolo. Các agent làm việc lần lượt trong cùng thư mục. Vai trò/model/tài khoản/đường dẫn
 skill được chụp lại khi tạo phiên; nội dung skill vẫn đọc từ thư viện chung.
 
 Sau mỗi kết quả, runner chuyển sang **Chờ yêu cầu tiếp** và terminal vẫn sống.
 Nhập tại ô **Yêu cầu tiếp theo** rồi bấm **Gửi tiếp**, hoặc nhập một dòng trong
-terminal team. Các lượt dùng chung lịch sử hội thoại được lưu; Codex exec mỗi
+terminal team. Các lượt dùng chung lịch sử hội thoại được lưu; CLI mỗi
 lượt nhận lại lịch sử này. Phiên cũ đã hoàn tất có thể được khởi chạy lại trong
 terminal cũ khi gửi tiếp. Nếu terminal đã bị xóa, **Mở terminal team** hoặc
 **Gửi tiếp** tạo một terminal mới cho cùng lịch sử; mở lại không tự chạy lại
 prompt cũ. Cần còn bản cấu hình phiên đã lưu để khôi phục.
 
 Đóng trình duyệt hoặc restart web server không dừng team. Dừng terminal team
-sẽ dừng cả Codex đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử dụng quota
-của tài khoản đã chọn. Bản này hỗ trợ Codex; Claude/Gemini tiếp tục dùng terminal
-riêng.
+sẽ dừng cả CLI thành viên đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử
+dụng quota của tài khoản đã chọn.
 
 ## Tài khoản agents
 

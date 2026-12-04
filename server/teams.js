@@ -2,13 +2,14 @@ import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFile
 import { join, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
-import { executable } from './terminals.js';
+import { executable, providers } from './terminals.js';
 import { createModelCatalog, efforts } from './codex-models.js';
 import { createTeamFolders } from './team-folders.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from './profile-folders.js';
 import { inspectSharedCodex, prepareSharedCodex } from './shared-codex.js';
 import { homedir } from 'node:os';
+import { providerEfforts } from './provider-runs.js';
 
 const defaultPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 function text(value, label, max) {
@@ -106,15 +107,16 @@ export function createTeams(store, dataDir, accounts, terminals) {
         const configText = missing.includes('config.json') ? JSON.stringify(defaults, null, 2) + '\n' : readSmall(join(path, 'config.json'));
         const config = JSON.parse(configText);
         if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('config.json phải chứa một object.');
-        if (!entry.profile && config.provider !== undefined && config.provider !== 'codex') throw new Error('Bản team hiện hỗ trợ provider codex.');
         const account = accounts.get(config.accountId);
-        if (!account || (!entry.profile && account.provider !== 'codex')) throw new Error('accountId phải trỏ tới tài khoản agent đã thêm trên web.');
+        if (!account || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('accountId phải trỏ tới tài khoản agent đã thêm trên web.');
+        if (config.provider !== undefined && config.provider !== account.provider) throw new Error('provider phải khớp loại tài khoản của agent.');
         const model = text(config.model, 'Model', 100);
         if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
         const skillsPaths = skillDirectories(config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : []));
         const skillsPath = skillsPaths[0] || '';
         const sharedCodexPath = config.sharedCodexPath ? directory(config.sharedCodexPath) : '';
         const effort = parseEffort(config.effort);
+        if (account.provider !== 'codex' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
         result.agents.push({ id: entry.name, name: entry.name, path, provider: account.provider, instructions, accountId: account.id, accountName: account.name, model, effort, skillsPath, skillsPaths, sharedCodexPath, metadataPending: missing.length > 0, revision: revision(path, configText, instructions) });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
@@ -164,7 +166,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
   }
   async function models(id, teamId) {
     const agent = getAgent(id, teamId);
-    if (agent.provider !== 'codex') { const error = new Error('Danh sách model tự động hiện hỗ trợ Codex. Bạn vẫn có thể lưu vai trò của agent.'); error.status = 503; throw error; }
+    if (agent.provider !== 'codex') return { models: [], custom: true, efforts: providerEfforts[agent.provider] };
     try { return { models: await modelCatalog(accounts.get(agent.accountId)) }; }
     catch (error) { error.status = 503; throw error; }
   }
@@ -176,9 +178,10 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const model = text(input.model, 'Model', 100);
     if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
     const effort = parseEffort(input.effort);
+    if (agent.provider !== 'codex' && effort && !providerEfforts[agent.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
     text(input.instructions, 'agent.md', 64 * 1024);
     if (Buffer.byteLength(input.instructions, 'utf8') > 64 * 1024) throw new Error('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
-    if (model !== agent.model || effort !== agent.effort) {
+    if (agent.provider === 'codex' && (model !== agent.model || effort !== agent.effort)) {
       const catalog = await models(id, teamId);
       const selected = catalog.models.find(row => row.id === model);
       if (!selected || (effort && !selected.efforts.includes(effort))) throw new Error('Model hoặc effort không được tài khoản Codex này hỗ trợ.');
@@ -219,9 +222,10 @@ export function createTeams(store, dataDir, accounts, terminals) {
       const agent = catalog.agents.find(row => row.id === id);
       if (!agent) throw new Error(`Folder agent không hợp lệ: ${String(id).slice(0, 80)}. Tải lại thư viện để kiểm tra.`);
       const account = accounts.get(agent.accountId);
-      if (account.provider !== 'codex') throw new Error('Điều phối team hiện hỗ trợ Codex. Hồ sơ Claude/Gemini có thể mở bằng terminal riêng.');
       if (account.archivedAt) throw new Error(`Khôi phục hồ sơ ${account.name} trong Tài khoản agents trước khi mở phiên.`);
-      return { ...agent, scope: accounts.environment(account), args: accounts.args(account) };
+      const command = executable(providers[account.provider].command);
+      if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
+      return { ...agent, command, scope: accounts.environment(account), args: accounts.args(account) };
     });
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
@@ -229,8 +233,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
       const error = new Error('Tối đa 32 phiên; tài khoản thành viên cần hoàn tất đăng nhập/đăng xuất trước.');
       error.status = 409; throw error;
     }
-    const command = executable('codex');
-    if (!command) throw new Error('Codex chưa được cài trên Mac.');
+    const command = members.find(member => member.id === input.leaderId).command;
     if (input.teamId && input.teamId !== 'legacy' && !folders.get(input.teamId).profileLibrary) {
       const manifestFile = join(folders.get(input.teamId).path, 'team.json');
       const original = readSmall(manifestFile);
@@ -238,6 +241,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     }
     for (const member of members) {
       ensureMetadata(member);
+      if (member.provider !== 'codex') continue;
       const shared = prepareSharedCodex(member.sharedCodexPath, accounts.configPath(accounts.get(member.accountId)));
       member.args = [...member.args, ...shared.args];
       member.sharedInstructions = shared.instructions;
@@ -248,8 +252,8 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const job = { id, name, cwd, prompt, coordinationPrompt, leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
     writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
     const leader = members.find(member => member.id === input.leaderId);
-    const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: 'codex', cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-    const run = { id, sessionId: session.id, name, cwd, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, model, effort, accountId }) => ({ id, name, model, effort, accountId })), accountIds: [...new Set(members.map(member => member.accountId))] };
+    const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
+    const run = { id, sessionId: session.id, name, cwd, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, model, effort, accountId }) => ({ id, name, provider, model, effort, accountId })), accountIds: [...new Set(members.map(member => member.accountId))] };
     store.set('teamRuns', [run, ...records()]);
     if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
     return { session, run: { ...run, status: 'running' } };
@@ -273,7 +277,8 @@ export function createTeams(store, dataDir, accounts, terminals) {
       catch { throw new Error('Không đọc được lịch sử phiên. Giữ các file hiện có và tạo phiên mới để tiếp tục.'); }
     } else writeFileSync(join(path, 'state.json'), JSON.stringify({ status: 'idle', messages: [], result: null, error: null }), { mode: 0o600 });
     const launch = { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), jobFile] };
-    const session = existing ? terminals.restart(existing.id, launch) : terminals.create({ name: `Team · ${record.name}`.slice(0, 80), provider: 'codex', cwd: job.cwd, accountId: job.members.find(member => member.id === job.leaderId).accountId }, 'team', launch);
+    const leader = job.members.find(member => member.id === job.leaderId);
+    const session = existing ? terminals.restart(existing.id, launch) : terminals.create({ name: `Team · ${record.name}`.slice(0, 80), provider: leader.provider || accounts.get(leader.accountId).provider, cwd: job.cwd, accountId: leader.accountId }, 'team', launch);
     if (!existing) {
       try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, terminalId: session.id } : row)); }
       catch (error) { terminals.remove(session.id); throw error; }

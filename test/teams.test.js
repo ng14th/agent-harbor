@@ -462,8 +462,9 @@ test('opening native Codex, Claude and Gemini folders requires no team structure
   const copiedMember = copiedTeam.body.members.find(row => row.sourceAccountId === member.accountId);
   assert.equal(readFileSync(join(copiedTeam.body.agentsPath, copiedMember.id, 'agent.md'), 'utf8'), 'Role added later\n');
   const claudeAgent = catalog.agents.find(row => row.provider === 'claude');
-  assert.equal((await request(`/agents/${encodeURIComponent(claudeAgent.id)}/models?teamId=${imported.body.id}`)).status, 503);
-  assert.equal((await request('/team-runs', 'POST', { ...payload(), teamId: imported.body.id, leaderId: member.id, agentIds: [member.id, claudeAgent.id] })).status, 400);
+  const nativeModels = await request(`/agents/${encodeURIComponent(claudeAgent.id)}/models?teamId=${imported.body.id}`);
+  assert.equal(nativeModels.status, 200); assert.equal(nativeModels.body.custom, true);
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), teamId: imported.body.id, leaderId: 'missing-leader', agentIds: [member.id, claudeAgent.id] })).status, 400);
   assert.equal((await request(`/agent-library/skills?teamId=${imported.body.id}`, 'PUT', { path: skills })).status, 200);
   await monitor.close(); await start();
   catalog = (await request(`/agents?teamId=${imported.body.id}`)).body;
