@@ -425,3 +425,17 @@ Biến môi trường: `HOST` (mặc định 127.0.0.1), `PORT` (4310), `PUBLIC_
 xóa setting `admin` và toàn bộ bảng `logins`, rồi khởi động lại và thiết lập qua
 localhost. Việc này không dừng các agent trong tmux. Không xóa thư mục dữ liệu
 hoặc socket trong khi còn phiên đang chạy.
+
+### Chọn thư mục và cài CLI trực tiếp
+
+Nút Chọn folder mở hộp thoại thư mục gốc của macOS trên máy chủ đang chọn, hỗ trợ chọn hoặc tạo folder và hiển thị folder ẩn. Hộp thoại xuất hiện trên máy chủ, không phải thiết bị đang mở trình duyệt. Máy chủ cần có phiên đăng nhập đồ họa và quyền Automation cho Finder.
+
+Trong Thêm tài khoản agent, chọn **CLI · cài bằng lệnh**, dán lệnh nhà cung cấp và chọn folder hồ sơ riêng. Bấm **Cài CLI ngay** để chạy trong terminal quản lý của app, xem kết quả hoặc dừng tiến trình. Folder hiện có được dùng lại để cài đè; hồ sơ đã gỡ được khôi phục và chế độ API cũ chuyển sang CLI. Không cài đè khi hồ sơ đang có phiên chạy. Lệnh dùng thư mục làm việc và các biến CLAUDE_CONFIG_DIR / CODEX_HOME / GEMINI_CLI_HOME tương ứng; Tiến trình cài có thư mục home riêng và liên kết .claude/.codex/.gemini về đúng hồ sơ, nên script dùng đường dẫn mặc định theo home cũng ghi vào hồ sơ đã chọn. Thư mục home của dịch vụ và cấu hình mặc định trên máy chủ không bị thay đổi. Lệnh không được lưu vào metadata tài khoản; file chạy tạm mode 0600 tự xóa khi bắt đầu. Các tài khoản API cũ vẫn hoạt động; form tạo mới chỉ cung cấp các lựa chọn CLI.
+
+### Ảnh trong terminal và phiên team
+
+Dán ảnh bằng Cmd+V / Ctrl+V vào ô nhập, hoặc dùng nút **Ảnh**. Mỗi lượt tối đa 4 ảnh PNG/JPEG/WebP/GIF; ảnh lớn được tối ưu trong trình duyệt xuống tối đa 1 MB trước khi tải lên. Có thumbnail và nút bỏ ảnh trước khi gửi. Ảnh chưa gửi chỉ giữ trong RAM trình duyệt; bấm Gửi mới tạo file tạm cho agent đọc. Terminal CLI nhận đường dẫn ảnh trên máy chủ để agent đọc bằng công cụ của nó; phiên team gửi ảnh qua giao thức hình ảnh của Codex, Claude hoặc Gemini. Model được chọn phải hỗ trợ hình ảnh.
+
+Mục **Ảnh trong phiên** ghi nhãn **Ảnh bạn gửi**, **Ảnh AI tạo** và **Ảnh trong thư mục** theo nguồn. Ảnh đang chọn nhưng chưa gửi có nhãn riêng. Thư viện tự mở khi có ảnh mới; link ảnh trong terminal mở bằng trình xem của app. Với Codex CLI, app nhận diện file exec-UUID được nhắc trong output của chính terminal, chỉ đọc ảnh mới hơn thời điểm bắt đầu phiên trong generated_images của đúng hồ sơ Codex. Thư viện hiển thị ảnh đã tải lên, ảnh mới tạo trong workspace (quét tối đa 4 cấp, bỏ folder ẩn và node_modules) và kết quả ảnh từ giao thức Codex/Gemini được lưu riêng. Markdown ảnh trong phản hồi cũng được hiển thị; bấm thumbnail để phóng to. Ảnh trên máy chủ chỉ đọc trong workspace hoặc vùng ảnh riêng của phiên, hỗ trợ ảnh kết quả tối đa 8 MB. Link ảnh HTTPS do AI trả về tải trực tiếp từ máy chủ ảnh qua trình duyệt; không chuyển tiếp cookie ứng dụng. Không có quyền đọc ảnh từ phiên khác qua API.
+
+Ảnh đính kèm và bản sao ảnh AI do app quản lý được xóa khi kết thúc/xóa phiên; phiên dừng tự nhiên được dọn nền mỗi 5 giây. Team đang idle vẫn là phiên tiếp tục làm việc nên giữ ảnh đến khi kết thúc. Upload dang dở chưa gắn với phiên chạy sẽ hết hạn sau 5 phút. Cache/thumbnail và bản nháp ảnh được giải phóng khi phiên kết thúc; lịch sử sau đó hiển thị ảnh đã được dọn. File ảnh sản phẩm trong workspace không bị xóa. Restart web server không xóa ảnh của các tiến trình vẫn đang chạy; kết nối tmux chưa xác định được trạng thái không được coi là kết thúc phiên.
