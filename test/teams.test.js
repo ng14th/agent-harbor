@@ -564,6 +564,23 @@ test('adding accounts to an opened profile folder stores references without chan
   assert.ok((await request('/agents')).body.agents.some(agent => agent.accountId === rootAccount));
 });
 
+test('renaming a team validates names and persists across restart and folder reopening', async () => {
+  const team = folderTeam;
+  const url = `/teams/${team.id}`;
+  assert.equal((await request(url, 'PUT', { name: '  ' })).status, 400);
+  assert.equal((await request(url, 'PUT', { name: 'a'.repeat(81) })).status, 400);
+  assert.equal((await request(url, 'PUT', { name: 'Unauthorized' }, true)).status, 401);
+  const renamed = await request(url, 'PUT', { name: '  Renamed team  ' });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.name, 'Renamed team');
+  assert.equal(renamed.body.path, team.path);
+  assert.deepEqual(renamed.body.members, team.members);
+  assert.equal(JSON.parse(readFileSync(join(team.path, 'team.json'), 'utf8')).name, 'Renamed team');
+  await monitor.close(); await start();
+  assert.equal((await request('/teams')).body.find(row => row.id === team.id).name, 'Renamed team');
+  assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.name, 'Renamed team');
+});
+
 test('deleting a team preserves original and copied accounts, files, history and running conversations', async () => {
   await request('/agent-library', 'PUT', { path: library });
   const created = await request('/teams', 'POST', { name: 'Remove safely', path: join(directory, 'Remove safely'), accountIds: [leader.id, worker.id] });

@@ -2,6 +2,11 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
+import './theme.css';
+import codexLogo from './assets/ai/codex.svg?raw';
+import claudeLogo from './assets/ai/claude.svg?raw';
+import geminiLogoUrl from './assets/ai/gemini-color.svg';
+import { createThemeToggle, terminalTheme } from './theme.js';
 import { createTeamsView } from './teams.js';
 import { bindFolderPicker } from './folders.js';
 import { groupAccounts } from './account-groups.js';
@@ -11,7 +16,11 @@ import { createServerControls } from './servers.js';
 const root = document.querySelector('#app');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const names = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini', shell: 'Shell' };
-const marks = { codex: 'C›', claude: '✳', gemini: '✦', shell: '>_' };
+const marks = {
+  codex: codexLogo.replace('<svg ', '<svg aria-hidden="true" '),
+  claude: claudeLogo.replace('<svg ', '<svg aria-hidden="true" '),
+  gemini: `<img src="${geminiLogoUrl}" width="20" height="20" alt="" aria-hidden="true">`,
+};
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${({ terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', chart: '<path d="M4 4v16h17M9 15v-4m5 4V7m5 8v-6"/>', server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01m5-11h5m-5 11h5"/>', plus: '<path d="M12 5v14M5 12h14"/>', logout: '<path d="M9 4H4v16h5m6-12 4 4-4 4M9 12h10"/>', refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', shield: '<path d="m12 3 8 3v5c0 5-8 10-8 10S4 16 4 11V6l8-3Z"/><path d="m8 12 3 3 5-6"/>', search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>', folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/>' })[name] || ''}</svg>`;
 let overview;
 let usage = [];
@@ -38,6 +47,7 @@ let retryTimer;
 let retry = 0;
 let poll;
 let teamsView;
+const themeToggle = createThemeToggle(() => { if (terminal) terminal.options.theme = terminalTheme(); });
 
 function toast(message) {
   const target = document.querySelector('#toast');
@@ -60,12 +70,13 @@ async function api(path, options = {}) {
 const date = value => value ? new Date(value).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Chưa có dữ liệu';
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 }).format(value) : '—';
 const usd = value => value == null ? '—' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
-const badge = provider => `<span class="agent-mark ${esc(provider)}">${marks[provider]}</span>`;
+const badge = provider => `<span class="agent-mark ${esc(provider)}">${marks[provider] || icon('terminal', 18)}</span>`;
 
 function renderAuth() {
   teamsView?.dispose();
   const setup = !auth.configured && auth.setupAllowed;
   root.innerHTML = `<main class="login-layout"><div class="login-story"><a class="brand" href="/">${icon('terminal', 26)}<span>agent<span class="brand-light">harbor</span><small>YOUR AGENTS. ONE HOME.</small></span></a><div class="login-heading"><span class="eyebrow">TERMINAL CONTROL CENTER</span><h1>Mọi agent.<br>Một nơi làm việc.</h1><p>Mở terminal, giao việc và quay lại bất cứ lúc nào.<br>Các phiên tiếp tục chạy trên máy chủ của bạn.</p><div class="login-providers">${['codex', 'claude', 'gemini'].map(p => `<span>${badge(p)}${names[p]}</span>`).join('')}</div></div><div class="login-foot">${icon('shield', 16)} Truy cập riêng · Chạy trên máy của bạn</div></div><div class="login-panel"><form id="auth-form"><span class="eyebrow">${setup ? 'THIẾT LẬP LẦN ĐẦU' : 'CHÀO MỪNG TRỞ LẠI'}</span><h2>${setup ? 'Tạo tài khoản quản trị' : 'Đăng nhập workspace'}</h2><p>${setup ? 'Tài khoản này có quyền mở và điều khiển terminal trên máy chủ.' : 'Dùng tài khoản quản trị để kết nối với Mac của bạn.'}</p>${!auth.configured && !setup ? '<div class="notice">Mở <strong>http://localhost:4310</strong> trên máy chủ để tạo tài khoản trước.</div>' : ''}<label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="64" placeholder="Tên đăng nhập" ${!auth.configured && !setup ? 'disabled' : ''}></label><label>Mật khẩu<input name="password" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 12 : 1}" maxlength="256" placeholder="${setup ? 'Ít nhất 12 ký tự' : 'Nhập mật khẩu'}" ${!auth.configured && !setup ? 'disabled' : ''}></label><p id="auth-error" class="error" role="alert"></p><button class="primary full" ${!auth.configured && !setup ? 'disabled' : ''}>${setup ? 'Tạo tài khoản & mở workspace' : 'Đăng nhập'}</button><div class="auth-note">${icon('shield', 16)} Mật khẩu được lưu dưới dạng băm scrypt.</div></form></div></main>`;
+  root.querySelector('.login-panel').prepend(themeToggle);
   document.querySelector('#auth-form').onsubmit = async event => {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button');
@@ -82,9 +93,10 @@ function renderAuth() {
 
 function renderShell() {
   root.innerHTML = `<div class="workspace"><aside class="sidebar"><a class="brand" href="/">${icon('terminal', 25)}<span>agent<span class="brand-light">harbor</span><small>TERMINAL WORKSPACE</small></span></a><span class="nav-caption">WORKSPACE</span><nav><button data-view="terminals">${icon('grid')}<span>Terminals</span><span id="nav-count" class="nav-count"></span></button><button data-view="usage">${icon('chart')}<span>Usage & giới hạn</span></button><button data-view="host">${icon('server')}<span>Máy chủ</span></button></nav><div class="sidebar-divider"></div><span class="nav-caption">AGENTS</span><div class="provider-nav">${Object.entries(names).map(([id, name]) => `<button data-filter="${id}">${badge(id)}<span>${name}</span><span id="count-${id}" class="provider-count">0</span></button>`).join('')}</div><div class="sidebar-bottom"><div class="host-mini">${icon('server')}<div><strong id="host-name">Mac</strong><span id="host-status">Đã kết nối</span></div><span class="online-dot"></span></div><button id="logout" class="user-button"><span class="avatar">${esc(auth.username?.slice(0, 1).toUpperCase())}</span><span>${esc(auth.username)}<small>Quản trị viên</small></span>${icon('logout', 17)}</button></div></aside><main class="main"><header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><strong id="page-breadcrumb">Terminals</strong></div><div class="topbar-right"><span class="connection-tag"><span class="online-dot"></span>Mac connected</span><span class="domain">terminal.lab14.io.vn</span></div></header><div class="page-content"><div class="page-title"><div><span class="eyebrow">YOUR LOCAL AGENT WORKSPACE</span><h1 id="page-title">Terminal agents<span class="title-dot">.</span></h1><p id="page-description">Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.</p></div><button id="create" class="primary">${icon('plus', 18)}Tạo terminal</button></div><section id="stats" class="stats"></section><div id="terminals-view"><div class="section-toolbar"><div class="tabs"><button data-status="all" class="active">Tất cả phiên <span id="total-count">0</span></button><button data-status="running">Đang chạy</button><button data-status="stopped">Đã dừng</button></div><div class="search">${icon('search', 17)}<input id="search" aria-label="Tìm terminal" placeholder="Tìm terminal…"></div></div><div class="terminal-layout"><section class="session-panel"><div class="panel-heading"><span>PHIÊN LÀM VIỆC</span><button id="refresh" class="icon-button" aria-label="Làm mới">${icon('refresh', 16)}</button></div><div id="sessions" class="session-list"></div><div class="session-footer">${icon('shield', 14)} Đóng web, phiên vẫn tiếp tục.</div></section><section class="terminal-panel"><div id="terminal-heading"></div><div id="terminal-placeholder"></div><div id="terminal" aria-label="Nội dung terminal"></div><div id="terminal-input"></div><div id="terminal-footer" class="terminal-footer"></div></section></div><section id="external" class="external-section"></section></div><section id="usage-view" hidden></section><section id="host-view" hidden></section><footer class="page-footer"><span>AGENT HARBOR <span class="footer-separator">/</span> Chạy trên máy chủ của bạn</span><span id="last-updated"></span></footer></div></main></div><dialog id="modal"></dialog>`;
+  document.querySelector('.topbar-right').prepend(themeToggle);
   document.querySelector('[data-view="usage"]').insertAdjacentHTML('beforebegin', `<button data-view="accounts">${icon('shield')}<span>Tài khoản agents</span></button>`);
   document.querySelector('#usage-view').insertAdjacentHTML('beforebegin', '<section id="accounts-view" hidden></section>');
-  document.querySelector('[data-view="accounts"]').insertAdjacentHTML('afterend', `<button data-view="teams">${icon('grid')}<span>Agent Teams</span></button>`);
+  document.querySelector('[data-view="terminals"]').insertAdjacentHTML('afterend', `<button data-view="teams">${icon('grid')}<span>Agent Teams</span></button>`);
   document.querySelector('#accounts-view').insertAdjacentHTML('afterend', '<section id="teams-view" hidden></section>');
   teamsView = createTeamsView({ serverId: selectedServer, api, esc, icon, openDialog, toast, refreshWorkspace: refresh, defaultCwd: () => overview.defaultCwd, openSession: async id => {
     await refresh();
@@ -219,7 +231,7 @@ function selectSession(id, force = false) {
   if (!session) return;
   mountedId = id;
   document.querySelector('#terminal-placeholder').hidden = true;
-  terminal = new Terminal({ cursorBlink: terminalInput.direct, fontSize: 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, theme: { background: '#0b0f15', foreground: '#d4dbe5', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' } });
+  terminal = new Terminal({ cursorBlink: terminalInput.direct, fontSize: 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, theme: terminalTheme() });
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(document.querySelector('#terminal'));

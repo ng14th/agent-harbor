@@ -286,6 +286,10 @@ export async function createMonitor(options = {}) {
     try { res.json(teams.folders.open(req.body?.path)); }
     catch (error) { res.status(400).json({ error: error.code ? 'Không mở được folder trên Mac. Kiểm tra đường dẫn và quyền đọc.' : error.message }); }
   });
+  app.put('/api/teams/:id', (req, res) => {
+    try { res.json(teams.folders.rename(req.params.id, req.body || {})); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
   app.delete('/api/teams/:id', (req, res) => {
     try { res.json(teams.folders.remove(req.params.id)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }

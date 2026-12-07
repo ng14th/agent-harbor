@@ -7,12 +7,39 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
   const records = () => store.get('teamFolders') || [];
   function list() {
     const legacy = store.get('agentLibrary');
-    return [...records(), ...(legacy?.path ? [{ id: 'legacy', name: 'Agents hiện có', path: legacy.path, agentsPath: legacy.path, legacy: true, additionalAccountIds: legacy.additionalAccountIds || [] }] : [])];
+    return [...records(), ...(legacy?.path ? [{ id: 'legacy', name: legacy.name || 'Agents hiện có', path: legacy.path, agentsPath: legacy.path, legacy: true, additionalAccountIds: legacy.additionalAccountIds || [] }] : [])];
   }
   function get(id) {
     const team = list().find(row => row.id === id);
     if (!team) { const error = new Error('Không tìm thấy team.'); error.status = 404; throw error; }
     return team;
+  }
+  function rename(id, input) {
+    const team = get(id);
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > 80) throw new Error('Tên team phải có từ 1 đến 80 ký tự.');
+    const updated = { ...team, name };
+    const manifest = !team.legacy && !team.profileLibrary ? join(team.path, 'team.json') : null;
+    const original = manifest ? readFileSync(manifest, 'utf8') : null;
+    const temp = manifest ? join(team.path, `.team-${randomUUID()}.tmp`) : null;
+    let replaced = false;
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (manifest) {
+        const saved = JSON.parse(original);
+        if (saved.id !== team.id) throw new Error('Folder team đã thay đổi. Mở lại folder trước khi đổi tên.');
+        writeFileSync(temp, JSON.stringify({ ...saved, name }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
+        renameSync(temp, manifest); replaced = true;
+      }
+      if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), name });
+      else store.set('teamFolders', records().map(row => row.id === id ? updated : row));
+      store.db.exec('COMMIT');
+      return updated;
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      if (replaced) writeFileSync(manifest, original);
+      throw error;
+    } finally { if (temp) rmSync(temp, { force: true }); }
   }
   function remove(id) {
     const team = get(id);
@@ -87,7 +114,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       try {
         for (const profile of profileFolders(path, accounts)) accounts.registerProfile({ ...profile, name: basename(profile.folder) });
         const existing = records().find(row => row.path === path);
-        const folder = { id: existing?.id || `folder-${randomUUID()}`, name: basename(path), path, agentsPath: path, profileLibrary: true, additionalAccountIds: existing?.additionalAccountIds || [], createdAt: existing?.createdAt || new Date().toISOString() };
+        const folder = { id: existing?.id || `folder-${randomUUID()}`, name: existing?.name || basename(path), path, agentsPath: path, profileLibrary: true, additionalAccountIds: existing?.additionalAccountIds || [], createdAt: existing?.createdAt || new Date().toISOString() };
         store.set('teamFolders', [...records().filter(row => row.id !== folder.id), folder]);
         store.db.exec('COMMIT');
         return folder;
@@ -152,5 +179,5 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       throw error;
     } finally { rmSync(temp, { force: true }); }
   }
-  return { list, get, create, open, remove, addMembers };
+  return { list, get, create, open, remove, addMembers, rename };
 }
