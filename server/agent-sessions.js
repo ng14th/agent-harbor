@@ -1,0 +1,222 @@
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { claudeAnswer } from './provider-runs.js';
+
+const turnTimeout = 30 * 60_000;
+const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
+
+// A private stdio connection lives for the whole team conversation, including idle time.
+class Connection {
+  constructor(member, args, cwd, onExit) {
+    const env = { ...process.env, LANG: 'en_US.UTF-8', NO_COLOR: '1' };
+    for (const key of member.scope.unset) delete env[key];
+    Object.assign(env, member.scope.values);
+    this.provider = member.provider || 'codex'; this.pending = new Map(); this.nextId = 0;
+    this.child = spawn(member.command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.closed = false;
+    let buffer = '';
+    const fail = () => this.close(new Error(`${this.provider}: kết nối CLI đã đóng. Gửi tiếp để khôi phục đúng phiên.`));
+    this.onExit = onExit;
+    this.child.stderr.on('data', () => {});
+    this.child.stdin.on('error', fail); this.child.once('error', fail); this.child.once('close', fail);
+    this.child.stdout.setEncoding('utf8');
+    this.child.stdout.on('data', chunk => {
+      buffer += chunk;
+      if (buffer.length > 2 * 1024 * 1024) { this.close(new Error(`${this.provider}: dữ liệu CLI vượt 2 MiB.`)); return; }
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      for (const line of lines) {
+        if (this.closed || !line.trim()) continue;
+        let message; try { message = JSON.parse(line); } catch { continue; }
+        if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
+        const request = this.pending.get(message.id);
+        if (request && !message.method) {
+          this.pending.delete(message.id); clearTimeout(request.timer);
+          if (message.error) request.reject(new Error(`${this.provider}: yêu cầu ${request.method} thất bại. Kiểm tra đăng nhập và cấu hình phiên.`));
+          else request.resolve(message.result);
+        } else this.onMessage?.(message);
+      }
+    });
+  }
+  send(message) {
+    if (this.closed) throw new Error(`${this.provider}: CLI đã dừng.`);
+    this.child.stdin.write(JSON.stringify(message) + '\n');
+  }
+  request(method, params, timeout = 20_000) {
+    if (this.closed) return Promise.reject(new Error(`${this.provider}: CLI đã dừng.`));
+    return new Promise((resolve, reject) => {
+      const id = ++this.nextId;
+      const timer = setTimeout(() => this.close(new Error(`${this.provider}: quá thời gian ${method}. Gửi tiếp để khôi phục phiên.`)), timeout);
+      this.pending.set(id, { resolve, reject, timer, method });
+      this.send({ ...(this.provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id, method, params });
+    });
+  }
+  close(error = new Error('Phiên agent đã dừng.')) {
+    if (this.closed) return;
+    this.closed = true;
+    for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(error); }
+    this.pending.clear(); this.failTurn?.(error);
+    if (this.child.pid) { try { process.kill(-this.child.pid, 'SIGKILL'); } catch {} }
+    this.onExit?.();
+  }
+}
+
+function waitForTurn(connection, send, receive) {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const timer = setTimeout(() => connection.close(new Error(`${connection.provider}: lượt xử lý vượt 30 phút.`)), turnTimeout);
+    const finish = (error, answer) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer); connection.failTurn = null; connection.receiveTurn = null;
+      if (error) reject(error); else resolve(answer);
+    };
+    connection.failTurn = error => finish(error);
+    connection.receiveTurn = message => { try { receive(message, finish); } catch (error) { finish(error); } };
+    Promise.resolve().then(send).catch(error => finish(error));
+  });
+}
+
+async function connect(member, record, job, structured, schema, changed, exited) {
+  const provider = member.provider || 'codex';
+  const model = member.model && member.model !== 'default' ? ['--model', member.model] : [];
+  let args;
+  if (provider === 'codex') args = [...member.args, 'app-server', '--stdio'];
+  else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none', '--permission-mode', structured ? 'plan' : 'acceptEdits', ...(structured ? ['--tools', 'Read,Glob,Grep', '--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  else if (provider === 'gemini') args = ['--acp', '--approval-mode', structured ? 'plan' : 'auto_edit', ...model];
+  else throw new Error('Loại agent không được hỗ trợ.');
+  const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
+  connection.onMessage = message => {
+    if (provider === 'claude') {
+      if (message.type === 'control_request') connection.send({ type: 'control_response', response: { request_id: message.request_id, ...(message.request?.subtype === 'can_use_tool' ? { subtype: 'success', response: { behavior: 'deny', message: 'Phiên team tự động không cấp thêm quyền.' } } : { subtype: 'error', error: 'Tương tác này không được hỗ trợ trong phiên team tự động.' }) } });
+    } else if (message.method && message.id !== undefined) {
+      let result;
+      if (provider === 'gemini' && message.method === 'session/request_permission') result = { outcome: { outcome: 'cancelled' } };
+      if (provider === 'codex') {
+        if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(message.method)) result = { decision: 'decline' };
+        if (message.method === 'item/permissions/requestApproval') result = { permissions: {}, scope: 'turn' };
+        if (message.method === 'item/tool/requestUserInput') result = { answers: {} };
+        if (message.method === 'mcpServer/elicitation/request') result = { action: 'decline' };
+      }
+      connection.send({ ...(provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id: message.id, ...(result ? { result } : { error: { code: -32601, message: 'Tương tác này không được hỗ trợ trong phiên team tự động.' } }) });
+    }
+    connection.receiveTurn?.(message);
+  };
+  try {
+    if (provider === 'codex') {
+      await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
+      connection.send({ method: 'initialized' });
+      const settings = { cwd: job.cwd, approvalPolicy: 'never', sandbox: structured ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
+      const result = await connection.request(record.sessionId ? 'thread/resume' : 'thread/start', { ...settings, ...(record.sessionId ? { threadId: record.sessionId, excludeTurns: true } : { ephemeral: false }) });
+      if (!sessionId(result?.thread?.id) || record.sessionId && result.thread.id !== record.sessionId) throw new Error('Codex không khôi phục đúng thread đã lưu.');
+      record.sessionId = result.thread.id;
+    } else if (provider === 'gemini') {
+      const capabilities = await connection.request('initialize', { protocolVersion: 1, clientInfo: { name: 'agent-harbor', version: '0.2.0' }, clientCapabilities: {} });
+      if (capabilities?.protocolVersion !== 1) throw new Error('Gemini không hỗ trợ phiên bản ACP cần thiết.');
+      if (record.sessionId && !capabilities.agentCapabilities?.loadSession) throw new Error('Gemini CLI này không hỗ trợ khôi phục phiên đã lưu.');
+      const result = await connection.request(record.sessionId ? 'session/load' : 'session/new', { cwd: job.cwd, mcpServers: [], ...(record.sessionId ? { sessionId: record.sessionId } : {}) });
+      if (!record.sessionId) {
+        if (!sessionId(result?.sessionId)) throw new Error('Gemini không trả mã phiên hợp lệ.');
+        record.sessionId = result.sessionId;
+      }
+      const modeId = structured ? 'plan' : 'auto_edit';
+      if (result.modes?.currentModeId !== modeId) await connection.request('session/set_mode', { sessionId: record.sessionId, modeId });
+    }
+    changed();
+    return connection;
+  } catch (error) { connection.close(); throw error; }
+}
+
+async function turn(connection, member, record, prompt, structured, schema) {
+  const provider = member.provider || 'codex';
+  if (provider === 'codex') {
+    let answer = '', turnId;
+    return waitForTurn(connection, async () => {
+      const result = await connection.request('turn/start', { threadId: record.sessionId, input: [{ type: 'text', text: prompt, text_elements: [] }], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
+      turnId = result.turn?.id;
+    }, (message, finish) => {
+      if (message.params?.threadId !== record.sessionId) return;
+      if (message.method === 'item/completed' && message.params.item?.type === 'agentMessage') {
+        const item = message.params.item;
+        if (item.phase === 'final_answer' || !item.phase) answer = item.text;
+      }
+      if (message.method === 'turn/completed' && (!turnId || message.params.turn?.id === turnId)) {
+        if (message.params.turn?.status !== 'completed') finish(new Error('Codex: lượt xử lý thất bại hoặc bị ngắt.'));
+        else finish(null, answer);
+      }
+    });
+  }
+  if (provider === 'claude') return waitForTurn(connection, () => {
+    connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: prompt } });
+  }, (message, finish) => {
+    if (message.parent_tool_use_id) return;
+    if (message.session_id && message.session_id !== record.sessionId) {
+      if (message.type === 'result' || message.type === 'system' && message.subtype === 'init') connection.close(new Error('Claude không khôi phục đúng mã phiên đã lưu.'));
+      return;
+    }
+    if (message.type === 'result') finish(null, claudeAnswer(message, structured));
+  });
+  let answer = '';
+  connection.receiveTurn = message => {
+    const params = message.params;
+    if (message.method === 'session/update' && params?.sessionId === record.sessionId && params.update?.sessionUpdate === 'agent_message_chunk' && params.update.content?.type === 'text') {
+      answer += params.update.content.text;
+      if (answer.length > 64 * 1024) connection.close(new Error('Gemini: phản hồi vượt 64 KiB.'));
+    }
+  };
+  try {
+    const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }] }, turnTimeout);
+    if (result?.stopReason !== 'end_turn') throw new Error('Gemini: lượt xử lý chưa hoàn tất hoặc đã bị hủy.');
+    return answer.trim();
+  } finally { connection.receiveTurn = null; }
+}
+
+export function createAgentSessions(job) {
+  const file = join(job.path, 'agent-sessions.json'), live = new Map();
+  let records = Object.create(null);
+  if (existsSync(file)) {
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    if (!saved || Array.isArray(saved) || typeof saved !== 'object' || Object.values(saved).some(record => !record || !sessionId(record.sessionId) || !Number.isInteger(record.cursor) || record.cursor < 0)) throw new Error('Không đọc được mã phiên agent đã lưu. Giữ file hiện có để khôi phục.');
+    records = Object.assign(records, saved);
+  }
+  if (existsSync(join(job.path, 'state.json'))) {
+    const state = JSON.parse(readFileSync(join(job.path, 'state.json'), 'utf8'));
+    if (Array.isArray(state.agentSessions) && state.agentSessions.some(agent => agent.sessionId && records[agent.id]?.sessionId !== agent.sessionId)) throw new Error('Thiếu mã phiên agent hoặc không khớp lịch sử. Khôi phục agent-sessions.json trước khi tiếp tục.');
+  }
+  const runtime = {
+    onChange: null,
+    snapshot: () => job.members.map(member => {
+      const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
+      return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child.pid : null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
+    }),
+    async request(member, buildPrompt, cursor, structured, schema) {
+      const provider = member.provider || 'codex';
+      const record = records[member.id] ||= { provider, sessionId: null, cursor: 0, seeded: false };
+      if (record.provider !== provider) throw new Error('Loại agent không khớp với phiên đã lưu.');
+      if (record.cursor > cursor) throw new Error('Lịch sử team không khớp với phiên agent đã lưu.');
+      let connection = live.get(member.id);
+      if (!connection || connection.closed) {
+        connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.());
+        live.set(member.id, connection); runtime.onChange?.();
+      }
+      const prompt = buildPrompt(record);
+      if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
+      connection.busy = true; runtime.onChange?.();
+      let answer;
+      try { answer = await turn(connection, member, record, prompt, structured, schema); }
+      finally { connection.busy = false; runtime.onChange?.(); }
+      if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
+      record.cursor = cursor; record.seeded = true; persist();
+      return answer.trim();
+    },
+    close() { for (const connection of live.values()) connection.close(); },
+  };
+  function persist() {
+    // Do not persist a partially initialized record as a resumable conversation.
+    const saved = Object.fromEntries(Object.entries(records).filter(([, record]) => record.sessionId));
+    writeFileSync(file + '.tmp', JSON.stringify(saved), { mode: 0o600 }); renameSync(file + '.tmp', file);
+    runtime.onChange?.();
+  }
+  return runtime;
+}

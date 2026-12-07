@@ -31,34 +31,63 @@ const credential = (provider, home) => join(home, provider === 'codex' ? 'auth.j
 before(async () => {
   mkdirSync(bin);
   const script = `#!${process.execPath}
-const fs=require('node:fs'),path=require('node:path');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const provider=path.basename(process.argv[1]),args=process.argv.slice(2);
 const home=process.env[({codex:'CODEX_HOME',claude:'CLAUDE_CONFIG_DIR',gemini:'GEMINI_CLI_HOME'})[provider]];
 if(args.includes('status')){console.log(provider==='claude'?JSON.stringify({loggedIn:true}):'Logged in using ChatGPT');process.exit(0);}
-if(args.includes('app-server')){let pending='';process.stdin.on('data',chunk=>{pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);if(m.id!==undefined)console.log(JSON.stringify({id:m.id,...(m.method==='initialize'?{result:{}}:{error:{code:-32601,message:'Fixture unsupported'}})}));}});}
-else {let input='';process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end',()=>{
- const leader=provider==='codex'?args.includes('--output-schema'):provider==='claude'?args.includes('--json-schema'):args[args.indexOf('--approval-mode')+1]==='plan';
+const file=path.join(home||process.cwd(),'fixture-sessions.json');let sessions={};try{sessions=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
+const save=()=>fs.writeFileSync(file,JSON.stringify(sessions));
+const send=message=>console.log(JSON.stringify(message));
+let claudeId=args[args.indexOf(args.includes('--resume')?'--resume':'--session-id')+1];
+function respond(id,text,leader,done){
+ const thread=sessions[id];thread.history+=text+'\\n';save();const input=thread.history;
  const expected=leader?'plan':provider==='claude'?'acceptEdits':'auto_edit';
  if(!home||!home.includes('/auth')||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
- if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'))process.exit(9);
+ if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);
  if(provider==='gemini'&&args[args.indexOf('--approval-mode')+1]!==expected)process.exit(10);
  if(provider==='claude'&&args[args.indexOf('--permission-prompts')+1]!=='none')process.exit(12);
  if(args.some(a=>/bypass|yolo/.test(a)))process.exit(11);
- fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader})+'\\n');
- const task=input.match(/USER TASK:\\n([\\s\\S]*?)\\n\\nTEAM:/)[1];
- if(!leader&&task==='HOLD_WORKER'){fs.writeFileSync(path.join(process.cwd(),'mixed-held-pid'),String(process.pid));setInterval(()=>{},1000);return;}
- if(!leader&&provider==='claude'&&task==='FAIL_CLAUDE'){console.log(JSON.stringify({is_error:true,result:'PRIVATE_SECRET'}));return;}
+ fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,pid:process.pid,sessionId:id,prompt:text})+'\\n');
+ const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\nTEAM:/g)].at(-1)[1];
+ if(!leader&&task==='HOLD_WORKER'){fs.writeFileSync(path.join(process.cwd(),'mixed-held-pid'),String(process.pid));return;}
+ if(!leader&&provider==='claude'&&task==='FAIL_CLAUDE'){done(null,true);return;}
  let result=provider+'_WORKER_OK';
- if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]),id=JSON.parse(input.match(/^You are agent (\"[^\"]+\")/)[1]);
- const conversation=JSON.parse(input.match(/SHARED CONVERSATION[^\\n]*\\n([^\\n]+)/)[1]);
+ if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]),ownId=JSON.parse(input.match(/^You are agent (\"[^\"]+\")/)[1]);
+ const conversation=[...input.matchAll(/SHARED CONVERSATION[^\\n]*\\n([^\\n]+)/g)].flatMap(match=>JSON.parse(match[1]));
  const history=conversation.slice(conversation.findLastIndex(m=>m.kind==='task'));
- const next=roster.find(m=>m.id!==id&&!history.some(reply=>reply.kind==='reply'&&reply.agentId===m.id));
+ const next=roster.find(m=>m.id!==ownId&&!history.some(reply=>reply.kind==='reply'&&reply.agentId===m.id));
  result=next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'};
  }
- if(provider==='codex'){const text=leader?JSON.stringify(result):result;fs.writeFileSync(args[args.indexOf('-o')+1],text);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}));}
- else if(provider==='claude')console.log(JSON.stringify(leader?{structured_output:result,is_error:false}:{result,is_error:false}));
- else console.log(JSON.stringify({response:leader?'\x60\x60\x60json\\n'+JSON.stringify(result)+'\\n\x60\x60\x60':result}));
-});}
+ done(result,false);
+}
+let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
+ if(provider==='claude'){
+  if(m.type!=='user')continue;
+  if(!sessions[claudeId]){if(args.includes('--resume')){send({type:'result',session_id:claudeId,is_error:true,result:'PRIVATE_SECRET'});continue;}sessions[claudeId]={history:''};save();}
+  send({type:'system',subtype:'init',session_id:claudeId});
+  const leader=args.includes('--json-schema');respond(claudeId,m.message.content,leader,(result,error)=>send({type:'result',session_id:claudeId,is_error:error,...(error?{result:'PRIVATE_SECRET'}:leader?{structured_output:result}:{result})}));continue;
+ }
+ if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1,agentCapabilities:{loadSession:true}}:{}});
+ if(m.method?.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Fixture unsupported'}});
+ if(['thread/start','session/new'].includes(m.method)){
+  const id=crypto.randomUUID();sessions[id]={history:''};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,modes:{currentModeId:args[args.indexOf('--approval-mode')+1]}}});
+ }
+ if(['thread/resume','session/load'].includes(m.method)){
+  const id=m.params.threadId||m.params.sessionId;
+  if(!sessions[id]){send({id:m.id,error:{code:404,message:'Missing native session'}});continue;}
+  if(provider==='gemini')send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OLD_REPLAY_SHOULD_NOT_BE_FINAL'}}}});
+  send({id:m.id,result:provider==='codex'?{thread:{id}}:{modes:{currentModeId:args[args.indexOf('--approval-mode')+1]}}});
+ }
+ if(['turn/start','session/prompt'].includes(m.method)){
+  const id=m.params.threadId||m.params.sessionId,leader=provider==='codex'?!!m.params.outputSchema:args[args.indexOf('--approval-mode')+1]==='plan';
+  const text=provider==='codex'?m.params.input[0].text:m.params.prompt[0].text,turnId=crypto.randomUUID();
+  if(provider==='codex')send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
+  respond(id,text,leader,result=>{
+   if(provider==='codex'){send({method:'item/completed',params:{threadId:id,turnId,item:{type:'agentMessage',phase:'final_answer',text:leader?JSON.stringify(result):result}}});send({method:'turn/completed',params:{threadId:id,turn:{id:turnId,status:'completed'}}});}
+   else{send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:leader?'\x60\x60\x60json\\n'+JSON.stringify(result)+'\\n\x60\x60\x60':result}}}});send({id:m.id,result:{stopReason:'end_turn'}});}
+  });
+ }
+}});
 `;
   for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider), script, { mode: 0o700 });
   process.env.PATH = `${bin}:${savedPath}`;
@@ -121,11 +150,23 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
     let state = await idle(id);
     assert.equal(state.lastStatus, 'completed', JSON.stringify(state)); assert.equal(state.result, `${provider}_TEAM_OK`);
     assert.equal(state.messages.filter(row => row.kind === 'reply').length, 2);
+    const identities = state.agentSessions.map(({ id, sessionId, pid }) => ({ id, sessionId, pid }));
+    assert.equal(new Set(identities.map(row => row.pid)).size, 3);
+    assert.ok(identities.every(row => row.sessionId && row.pid));
+    assert.equal((await request(`/accounts/${state.members[0].accountId}/logout`, 'POST', { confirmed: true })).status, 409);
     await monitor.close(); await start();
     assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Follow up mixed task' })).status, 202);
     await until(async () => { const state = (await request(`/team-runs/${id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2; });
     state = (await request(`/team-runs/${id}`)).body;
     assert.equal(state.result, `${provider}_TEAM_OK`); assert.equal(state.messages.filter(row => row.kind === 'reply').length, 4);
+    assert.deepEqual(state.agentSessions.map(({ id, sessionId, pid }) => ({ id, sessionId, pid })), identities);
+    const calls = readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(call => identities.some(row => row.sessionId === call.sessionId));
+    for (const identity of identities) {
+      const turns = calls.filter(call => call.sessionId === identity.sessionId);
+      assert.equal(new Set(turns.map(call => call.pid)).size, 1);
+      assert.equal(turns.filter(call => call.prompt.includes('ROLE INSTRUCTIONS')).length, 1);
+      assert.ok(turns.slice(1).every(call => !call.prompt.includes('Complete mixed fixture"')));
+    }
     await request(`/sessions/${id}`, 'DELETE');
   }
   const calls = readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
@@ -134,6 +175,86 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
     assert.ok(calls.some(row => row.provider === provider && !row.leader));
     assert.ok(calls.filter(row => row.provider === provider).every(row => row.home.includes('/auth')));
   }
+});
+
+test('a missing native conversation reports resume failure instead of starting a replacement', async () => {
+  const id = await launch('gemini');
+  const before = await idle(id), native = before.agentSessions.find(row => row.provider === 'codex');
+  const member = before.members.find(row => row.id === native.id);
+  const file = join(monitor.accounts.configPath(monitor.accounts.get(member.accountId)), 'fixture-sessions.json');
+  const original = readFileSync(file), sessions = JSON.parse(original);
+  delete sessions[native.sessionId]; writeFileSync(file, JSON.stringify(sessions));
+  process.kill(native.pid, 'SIGKILL');
+  await until(async () => (await request(`/team-runs/${id}`)).body.agentSessions.find(row => row.id === native.id).status === 'stopped');
+  await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Resume missing native context' });
+  await until(async () => { const current = (await request(`/team-runs/${id}`)).body; return current.status === 'idle' && current.messages.filter(row => row.kind === 'task').length === 2; });
+  const failed = (await request(`/team-runs/${id}`)).body;
+  assert.equal(failed.lastStatus, 'failed'); assert.match(failed.error, /thread\/resume/);
+  assert.equal(failed.agentSessions.find(row => row.id === native.id).sessionId, native.sessionId);
+  assert.ok(!JSON.parse(readFileSync(file, 'utf8'))[native.sessionId]);
+  writeFileSync(file, original);
+  await request(`/sessions/${id}`, 'DELETE');
+});
+
+test('stopping and reopening a team restores every native session without replaying the initial request', async () => {
+  const id = await launch('gemini');
+  const before = await idle(id);
+  const identities = before.agentSessions;
+  const callCount = () => readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').length;
+  const count = callCount();
+  await request(`/sessions/${id}`, 'DELETE');
+  await until(() => identities.every(row => { try { process.kill(row.pid, 0); return false; } catch { return true; } }));
+  const resumed = await request(`/team-runs/${id}/resume`, 'POST', {});
+  assert.equal(resumed.status, 200);
+  await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+  assert.equal(callCount(), count);
+  assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue the same native sessions' })).status, 202);
+  await until(async () => { const state = (await request(`/team-runs/${id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2; });
+  const after = (await request(`/team-runs/${id}`)).body;
+  assert.equal(after.result, 'gemini_TEAM_OK');
+  assert.deepEqual(after.agentSessions.map(row => row.sessionId), identities.map(row => row.sessionId));
+  assert.ok(after.agentSessions.every(row => row.pid !== identities.find(old => old.id === row.id).pid));
+  await request(`/sessions/${resumed.body.session.id}`, 'DELETE');
+});
+
+test('an older idle runner upgrades on follow-up and seeds its saved conversation once', async () => {
+  const id = await launch('codex');
+  const before = await idle(id);
+  await request(`/sessions/${id}`, 'DELETE');
+  await until(() => before.agentSessions.every(row => { try { process.kill(row.pid, 0); return false; } catch { return true; } }));
+  const record = monitor.store.get('teamRuns').find(row => row.sessionId === id);
+  const path = join(directory, 'team-runs', record.id);
+  const legacyState = { status: 'idle', lastStatus: 'completed', messages: before.messages, result: before.result, error: null };
+  writeFileSync(join(path, 'state.json'), JSON.stringify(legacyState));
+  rmSync(join(path, 'agent-sessions.json'));
+  const legacy = monitor.terminals.create({ name: 'Legacy idle runner', provider: 'codex', accountId: record.accountIds[0], cwd: directory }, 'team', { command: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'] });
+  monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(row => row.sessionId === id ? { ...row, terminalId: legacy.id } : row));
+  assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Upgrade and continue legacy history' })).status, 202);
+  await until(async () => { const state = (await request(`/team-runs/${id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2 && state.agentSessions?.every(row => row.sessionId); });
+  const after = (await request(`/team-runs/${id}`)).body;
+  assert.equal(after.result, 'codex_TEAM_OK');
+  assert.deepEqual(after.messages.slice(0, before.messages.length), before.messages);
+  const pid = monitor.terminals.list().find(row => row.id === legacy.id).pid;
+  assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).body.session.id, legacy.id);
+  assert.equal(monitor.terminals.list().find(row => row.id === legacy.id).pid, pid);
+  await request(`/sessions/${legacy.id}`, 'DELETE');
+});
+
+test('a crashed native process reconnects to the same session ID for each provider', async () => {
+  const id = await launch('claude');
+  let state = await idle(id);
+  for (const provider of ['codex', 'claude', 'gemini']) {
+    const before = state.agentSessions.find(row => row.provider === provider);
+    process.kill(before.pid, 'SIGKILL');
+    await until(async () => (await request(`/team-runs/${id}`)).body.agentSessions.find(row => row.provider === provider).status === 'stopped');
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: `Continue after ${provider} reconnect` })).status, 202);
+    await until(async () => { const current = (await request(`/team-runs/${id}`)).body; return current.status === 'idle' && current.messages.filter(row => row.kind === 'task').length === state.messages.filter(row => row.kind === 'task').length + 1; });
+    state = (await request(`/team-runs/${id}`)).body;
+    assert.equal(state.result, 'claude_TEAM_OK');
+    const after = state.agentSessions.find(row => row.provider === provider);
+    assert.equal(after.sessionId, before.sessionId); assert.notEqual(after.pid, before.pid);
+  }
+  await request(`/sessions/${id}`, 'DELETE');
 });
 
 test('native CLI failures keep a safe transcript and allow retry in the same conversation', async () => {

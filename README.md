@@ -230,8 +230,12 @@ prompt điều phối chung và nhiệm vụ. Trưởng nhóm phân công lần 
 viên, nhận kết quả, có thể yêu cầu sửa hoặc chuyển phát hiện cho thành viên khác,
 rồi tổng hợp trả lời. Hội thoại và kết quả được lưu trong tab; **Mở terminal
 team** xem tiến trình trực tiếp. Mỗi yêu cầu có tối đa 12 lượt phân công và một lượt
-tổng hợp cuối; mỗi lượt CLI tối đa 30 phút. Ứng dụng gọi CLI ở chế độ headless
-và đưa lịch sử hội thoại chung vào mỗi lượt.
+tổng hợp cuối; mỗi lượt xử lý tối đa 30 phút. Mỗi agent giữ một tiến trình CLI
+và một phiên hội thoại riêng xuyên suốt phiên team, kể cả lúc đang chờ. Codex
+dùng App Server thread, Claude dùng stream JSON hai chiều, Gemini dùng ACP.
+Vai trò và cấu hình được nạp ở lượt đầu; các lượt sau chỉ nhận yêu cầu cùng
+những thông điệp chung mới. Ngữ cảnh và kết quả công cụ được CLI giữ trong
+chính phiên của agent.
 
 Codex dùng sandbox read-only cho trưởng nhóm và workspace-write cho thành viên.
 Claude dùng plan với Read/Glob/Grep cho trưởng nhóm, acceptEdits cho thành viên;
@@ -243,15 +247,22 @@ skill được chụp lại khi tạo phiên; nội dung skill vẫn đọc từ
 
 Sau mỗi kết quả, runner chuyển sang **Chờ yêu cầu tiếp** và terminal vẫn sống.
 Nhập tại ô **Yêu cầu tiếp theo** rồi bấm **Gửi tiếp**, hoặc nhập một dòng trong
-terminal team. Các lượt dùng chung lịch sử hội thoại được lưu; CLI mỗi
-lượt nhận lại lịch sử này. Phiên cũ đã hoàn tất có thể được khởi chạy lại trong
+terminal team. Lịch sử chung được lưu để hiển thị và chuyển phần trao đổi mới
+cho đúng agent; mỗi agent tiếp tục trong phiên native đã mở. Phiên cũ đã hoàn tất có thể được khởi chạy lại trong
 terminal cũ khi gửi tiếp. Nếu terminal đã bị xóa, **Mở terminal team** hoặc
 **Gửi tiếp** tạo một terminal mới cho cùng lịch sử; mở lại không tự chạy lại
-prompt cũ. Cần còn bản cấu hình phiên đã lưu để khôi phục.
+prompt cũ. Mã phiên từng agent được lưu riêng trong `agent-sessions.json`.
+Khi phải mở lại tiến trình, ứng dụng dùng đúng thread/session ID đó; nếu không
+khôi phục được, phiên báo lỗi để bạn xử lý. Cần giữ cả dữ liệu phiên của CLI
+và cấu hình/lịch sử của ứng dụng. Phiên team cũ đang chờ được chuyển sang cơ
+chế này khi mở lại hoặc gửi tiếp, nạp lịch sử cũ một lần; công việc đang chạy
+được giữ nguyên cho đến khi hoàn tất.
 
 Đóng trình duyệt hoặc restart web server không dừng team. Dừng terminal team
 sẽ dừng cả CLI thành viên đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử
-dụng quota của tài khoản đã chọn.
+dụng quota của tài khoản đã chọn. Để đổi đăng nhập của hồ sơ đang giữ kết nối
+trong team, dừng terminal team trước. Mở **Phiên riêng của từng agent** trong
+chi tiết phiên để xem trạng thái, mã phiên và PID.
 
 ## Tài khoản agents
 

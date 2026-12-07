@@ -135,7 +135,7 @@ export async function createMonitor(options = {}) {
     }));
     const busy = new Set(accountLocks);
     for (const session of terminals.list()) if (session.kind !== 'team' && session.status === 'running') busy.add(session.accountId);
-    for (const run of teams.list()) if (run.status === 'running' || run.pending) for (const id of run.accountIds) busy.add(id);
+    for (const run of teams.list()) if (['running', 'idle'].includes(run.status) || run.pending) for (const id of run.accountIds) busy.add(id);
     res.json(accounts.list().map(account => ({ ...accounts.snapshot(account), busy: busy.has(account.id) })));
   });
   app.get('/api/accounts/archived', async (req, res) => { await finishPendingRemovals(); res.json(accounts.list(true).filter(account => account.archivedAt).map(accounts.snapshot)); });

@@ -209,7 +209,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
   }
   function busy(accountId) {
     const active = new Set(terminals.list().filter(session => session.status === 'running').map(session => session.id));
-    return records().some(record => record.accountIds.includes(accountId) && active.has(record.terminalId || record.sessionId) && (state(record).status === 'running' || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
+    return records().some(record => record.accountIds.includes(accountId) && active.has(record.terminalId || record.sessionId) && (['running', 'idle'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
   }
   function start(input, accountLocks) {
     const name = text(input.name, 'Tên phiên', 80);
@@ -267,7 +267,8 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const record = findRun(sessionId), current = state(record, true);
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
-    if (existing?.status === 'running' && ['running', 'idle'].includes(current.status)) return { session: existing };
+    // Reopen older idle runners with native sessions; never interrupt active work.
+    if (existing?.status === 'running' && (current.status === 'running' || current.status === 'idle' && Array.isArray(current.agentSessions))) return { session: existing };
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     const job = JSON.parse(readFileSync(jobFile, 'utf8'));

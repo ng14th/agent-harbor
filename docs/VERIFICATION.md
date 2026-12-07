@@ -415,6 +415,49 @@ desktop row alignment, equal button sizes, and a 320px viewport without action
 text overflow. This used a disposable local fixture, not real account actions.
 Syntax, production build and whitespace checks passed. No backend/auth changes.
 
+## Persistent native sessions per team member
+
+Replaced per-turn CLI spawning with one private, long-lived stdio connection per
+member: Codex App Server thread/start + turn/start, Claude bidirectional stream
+JSON, and Gemini ACP session/new + session/prompt. CLI processes stay alive while
+the team is idle. Role/config context is seeded once, and per-member cursors send
+only new shared messages on subsequent turns. Native session IDs/cursors are
+stored in a mode-0600 agent-sessions.json journal. Reconnect resumes the exact
+native ID; missing/corrupt metadata or unavailable native history fails safely
+rather than silently resetting the conversation. The UI exposes per-agent native
+IDs, PID and connection status. Authentication changes require stopping the team;
+status/usage checks remain available. Older idle runners upgrade when opened or
+sent a follow-up; active legacy work is not interrupted.
+
+Regression checks now assert native PID/session identity across delegations,
+follow-ups and backend restarts, native session restoration after stop/reopen,
+recovery from each provider process exiting, one-time context seeding, incremental
+shared history, no automatic model replay on reopen, safe missing-session errors,
+corrupt metadata rejection, idle account locks, legacy-runner migration, and
+termination of all workers. A macOS PTY-close failure was reproduced and sampled:
+lazy stderr initialization after tmux teardown blocked shutdown and child reaping.
+Initializing output streams before teardown and handling TTY input/output errors
+resolved it; stop tests now verify native processes are gone.
+
+A real installed Codex smoke run used a disposable private profile and working
+directory: it remembered a random marker over two turns on the same PID/thread,
+then remembered it after process reconnect with the same native thread ID and
+without prompt-history replay. The source credential hash stayed unchanged and
+the disposable profile was removed. Three small read-only model turns were used.
+Claude/Gemini full lifecycle checks use protocol-compatible stand-in CLIs; their
+installed flags and official stream/ACP protocol were verified, but no live
+Claude/Gemini inference was performed for this change. The installed Gemini
+ACP initialize handshake was also exercised without inference and confirmed
+protocolVersion 1 plus loadSession support.
+
+Final verification: all 76 tests, production build, syntax/whitespace checks and
+an actual team-detail renderer harness passed. After restarting the LaunchAgent,
+authenticated local APIs were healthy, and HTML/JS/CSS hashes matched the built
+files over both localhost and verified HTTPS through the separate enrolled Mesh
+node. Five sampled production credential/team files retained their hashes.
+Listeners remain only 127.0.0.1:4310 and 100.96.0.3:8443; anonymous team API access
+still returns 401. No production team members or saved tasks were changed.
+
 ## Deployment state
 
 Installed user LaunchAgent `vn.lab14.terminal-monitor`, with automatic restart:

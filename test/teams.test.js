@@ -41,33 +41,36 @@ const args=process.argv.slice(2);
 const credential=path.join(process.env.CODEX_HOME||'', 'auth.json');
 if(args.includes('status')){const active=fs.existsSync(credential);console.log(active?'Logged in using ChatGPT':'Not logged in');process.exit(active?0:1);}
 if(args.includes('logout')){fs.rmSync(credential,{force:true});process.exit(0);}
-if(args.includes('app-server')) {
- let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{
-  pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
-   if(m.method==='initialize')console.log(JSON.stringify({id:m.id,result:{}}));
-   if(m.method==='model/list'){
-    fs.appendFileSync(path.join(path.dirname(process.argv[1]),'catalog.jsonl'),JSON.stringify({home:process.env.CODEX_HOME,keyInherited:!!process.env.OPENAI_API_KEY})+'\\n');
-    const data=['fixture-planner','fixture-builder','fixture-alt'].map(model=>({id:model,model,displayName:model,supportedReasoningEfforts:(model==='fixture-alt'?['high']:['low','medium','high','xhigh']).map(reasoningEffort=>({reasoningEffort})),defaultReasoningEffort:'high'}));
-    console.log(JSON.stringify({id:m.id,result:{data,nextCursor:null}}));
-   }
-   if(m.method.startsWith('account/'))console.log(JSON.stringify({id:m.id,error:{code:-32601,message:'Quota unavailable in this fixture'}}));
-  }
- });
-} else {
-let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);
-process.stdin.on('end',()=>{
- const args=process.argv.slice(2), leader=args.includes('--output-schema');
- if(!input.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!args.includes('--sandbox')||args.includes('--dangerously-bypass-approvals-and-sandbox'))process.exit(7);
- if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
- if(args[args.indexOf('--model')+1]!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
- fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,home:process.env.CODEX_HOME,sandbox:args[args.indexOf('--sandbox')+1],effort:args.find(a=>a.startsWith('model_reasoning_effort='))||null,shared:input.includes('RTK_SHARED_FIXTURE'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE')})+'\\n');
- if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));setInterval(()=>{},1000);return;}
- const output=args[args.indexOf('-o')+1];
- let result='Fixture worker result';
- if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent (\"[^\"]+\")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length; result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
- setTimeout(()=>{fs.writeFileSync(output,result);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:result}}));},150);
+const sessionsFile=path.join(process.env.CODEX_HOME||path.dirname(process.argv[1]),'fixture-native-sessions.json');
+let sessions={};try{sessions=JSON.parse(fs.readFileSync(sessionsFile,'utf8'));}catch{}
+const save=()=>fs.writeFileSync(sessionsFile,JSON.stringify(sessions));
+const send=message=>console.log(JSON.stringify(message));
+let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{
+ pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
+ if(m.method==='initialize')send({id:m.id,result:{}});
+ if(m.method==='model/list'){
+  fs.appendFileSync(path.join(path.dirname(process.argv[1]),'catalog.jsonl'),JSON.stringify({home:process.env.CODEX_HOME,keyInherited:!!process.env.OPENAI_API_KEY})+'\\n');
+  const data=['fixture-planner','fixture-builder','fixture-alt'].map(model=>({id:model,model,displayName:model,supportedReasoningEfforts:(model==='fixture-alt'?['high']:['low','medium','high','xhigh']).map(reasoningEffort=>({reasoningEffort})),defaultReasoningEffort:'high'}));
+  send({id:m.id,result:{data,nextCursor:null}});
+ }
+ if(m.method.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Quota unavailable in this fixture'}});
+ if(m.method==='thread/start'){const id=require('node:crypto').randomUUID();sessions[id]={settings:m.params,history:''};save();send({id:m.id,result:{thread:{id}}});}
+ if(m.method==='thread/resume'){if(sessions[m.params.threadId])send({id:m.id,result:{thread:{id:m.params.threadId}}});else send({id:m.id,error:{code:404,message:'Missing fixture thread'}});}
+ if(m.method==='turn/start'){
+  const thread=sessions[m.params.threadId],prompt=m.params.input[0].text,leader=!!m.params.outputSchema;
+  thread.history+=prompt+'\\n';save();const input=thread.history;
+  if(!input.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write'].includes(thread.settings.sandbox))process.exit(7);
+  if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
+  if(thread.settings.model!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
+  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('RTK_SHARED_FIXTURE'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
+  const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
+  if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
+  let result='Fixture worker result';
+  if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length;result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
+  setTimeout(()=>{send({method:'item/completed',params:{threadId:m.params.threadId,turnId,item:{type:'agentMessage',text:result,phase:'final_answer'}}});send({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:turnId,status:'completed'}}});},150);
+ }
+ }
 });
-}
 `, { mode: 0o700 });
   process.env.PATH = `${bin}:${savedPath}`;
   const reserve = createServer();
