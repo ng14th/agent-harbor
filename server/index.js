@@ -14,6 +14,10 @@ import { createUsage, validateManualUsage } from './usage.js';
 import { createAccounts } from './accounts.js';
 import { createClientGate } from './network.js';
 import { createTeams } from './teams.js';
+import { createImageStore } from './images.js';
+import { codexImages } from './codex-images.js';
+import { chooseNativeFolder } from './native-folder.js';
+import { startCliInstaller } from './cli-installer.js';
 import { createServers } from './servers.js';
 
 export async function createMonitor(options = {}) {
@@ -32,6 +36,20 @@ export async function createMonitor(options = {}) {
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
   const teams = createTeams(store, dataDir, accounts, terminals);
+  const images = createImageStore(dataDir, id => {
+    const run = teams.get(id);
+    const session = run || terminals.list().find(row => row.id === id);
+    const account = session?.provider === 'codex' && accounts.get(session.accountId || 'mac-codex');
+    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue), active: terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (row.status === 'running' || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), terminals.imageOutput(session.id), session.createdAt) : undefined } : null;
+  });
+  function reapImages() {
+    const active = new Set(terminals.list().filter(session => session.status === 'running' || session.statusKnown === false).map(session => session.id));
+    for (const run of store.get('teamRuns') || []) if (active.has(run.terminalId || run.sessionId)) active.add(run.id);
+    images.reap(active);
+  }
+  const imageCleanup = setInterval(() => { try { reapImages(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
+  imageCleanup.unref();
+  reapImages();
   const usage = createUsage(store, options.usageHome, accounts);
   const accountLocks = new Set();
   const servers = createServers(store, dataDir, { sshCommand: options.sshCommand });
@@ -47,14 +65,15 @@ export async function createMonitor(options = {}) {
     res.set({
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     if (!networkAllowed(req)) return res.status(403).json({ error: 'Cần kết nối Cloudflare One Client/WARP của tổ chức để truy cập.' });
     if (!allowedHosts.has(req.headers.host)) return res.status(421).json({ error: 'Host không được phép.' });
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !allowedOrigins.has(req.headers.origin)) return res.status(403).json({ error: 'Origin không được phép.' });
     next();
   });
-  app.use('/api/agents', express.json({ limit: '256kb' }));
+  app.use('/api/images', express.json({ limit: '2mb' }));
+  app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
   app.use(express.json({ limit: '16kb' }));
   const setupAllowed = req => options.allowSetup !== false && loopback(req.socket.remoteAddress)
@@ -142,7 +161,7 @@ export async function createMonitor(options = {}) {
   app.get('/api/accounts', async (req, res) => {
     await finishPendingRemovals();
     const authenticating = new Set(accountLocks);
-    for (const session of terminals.list()) if (session.status === 'running' && ['login', 'logout', 'check'].includes(session.kind)) authenticating.add(session.accountId);
+    for (const session of terminals.list()) if (session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)) authenticating.add(session.accountId);
     const profiles = accounts.list();
     for (let offset = 0; offset < profiles.length; offset += 4) await Promise.all(profiles.slice(offset, offset + 4).filter(account => !authenticating.has(account.id)).map(async account => {
       if (accountLocks.has(account.id)) return;
@@ -158,14 +177,30 @@ export async function createMonitor(options = {}) {
   app.get('/api/accounts/archived', async (req, res) => { await finishPendingRemovals(); res.json(accounts.list(true).filter(account => account.archivedAt).map(accounts.snapshot)); });
   app.get('/api/accounts/:id/usage', async (req, res) => {
     if (!accounts.get(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    if (accountLocks.has(req.params.id) || terminals.list().some(session => session.accountId === req.params.id && session.status === 'running' && ['login', 'logout', 'check'].includes(session.kind))) return res.status(409).json({ error: 'Tài khoản đang xác thực hoặc kiểm tra. Hoàn tất rồi làm mới usage.' });
+    if (accountLocks.has(req.params.id) || terminals.list().some(session => session.accountId === req.params.id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind))) return res.status(409).json({ error: 'Tài khoản đang xác thực hoặc kiểm tra. Hoàn tất rồi làm mới usage.' });
     accountLocks.add(req.params.id);
     try { res.json((await usage(req.params.id, true))[0]); }
     finally { accountLocks.delete(req.params.id); }
   });
   app.post('/api/accounts', (req, res) => {
-    try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}))); }
+    try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}, account => accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')))); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.post('/api/accounts/:id/install', (req, res) => {
+    const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    const sessions = terminals.list();
+    if (accountLocks.has(account.id) || teams.busy(account.id) || sessions.some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi cài đè CLI.' });
+    if (sessions.filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
+    try { res.status(201).json(startCliInstaller({ account, command: req.body?.command, dataDir, accounts, terminals })); }
     catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.put('/api/accounts/:id/profile-json', (req, res) => {
+    const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi nhập JSON.' });
+    try {
+      const updated = accounts.configureProfileJson(account, req.body || {});
+      store.set(`usageSince:${account.id}`, Date.now()); res.json(accounts.snapshot(updated));
+    } catch (error) { res.status(400).json({ error: error.code ? 'Không lưu được file cấu hình hồ sơ.' : error.message }); }
   });
   app.put('/api/accounts/:id/connection', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
@@ -182,7 +217,7 @@ export async function createMonitor(options = {}) {
   app.post('/api/accounts/:id/check', async (req, res) => {
     const account = accounts.get(req.params.id);
     if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    if (accountLocks.has(account.id)) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Vui lòng thử lại.' });
+    if (accountLocks.has(account.id) || terminals.list().some(row => row.accountId === account.id && row.kind === 'install' && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Vui lòng thử lại.' });
     accountLocks.add(account.id);
     try {
       const status = await accounts.check(account);
@@ -232,10 +267,26 @@ export async function createMonitor(options = {}) {
   app.get('/api/overview', (req, res) => res.json({
     hostname: hostname(), platform: process.platform,
     accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
-    sessions: terminals.list(), external: terminals.discover(),
-    providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && account.connectionMode === 'api') })),
+    sessions: terminals.list().map(session => ({ ...session, imageScopeId: session.kind === 'team' ? teams.get(session.id)?.sessionId || session.id : session.id })), external: terminals.discover(),
+    providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && (account.connectionMode === 'api' || Boolean(accounts.cliCommand(account)))) })),
     defaultCwd: terminals.defaultCwd,
   }));
+  app.post('/api/images', (req, res) => {
+    try { res.status(201).json(images.upload(req.body || {})); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được ảnh.' : error.message }); }
+  });
+  app.get('/api/images', (req, res) => {
+    try { res.json(images.list(req.query.scopeId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được danh sách ảnh.' : error.message }); }
+  });
+  app.get('/api/images/read', (req, res) => {
+    try { res.json(images.read(req.query.scopeId, req.query.source)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không tìm thấy ảnh trong phiên.' : error.message }); }
+  });
+  app.post('/api/directories/select', async (req, res) => {
+    try { res.json(await (options.chooseFolder || chooseNativeFolder)(req.body?.path)); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
   app.get('/api/directories', async (req, res) => {
     const requested = req.query.path ?? homedir();
     if (typeof requested !== 'string' || !isAbsolute(requested) || requested.includes('\0')) return res.status(400).json({ error: 'Thư mục phải là đường dẫn tuyệt đối trên Mac.' });
@@ -269,13 +320,15 @@ export async function createMonitor(options = {}) {
   app.post('/api/sessions', (req, res) => {
     if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     const accountId = req.body?.accountId || (req.body?.provider === 'shell' ? null : `mac-${req.body?.provider}`);
-    if (accountLocks.has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
+    if (accountLocks.has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
     try { res.status(201).json(terminals.create(req.body || {})); }
     catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
   });
   app.delete('/api/sessions/:id', (req, res) => {
+    const run = teams.get(req.params.id);
     if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
-    res.json({ ok: true });
+    images.clear(run?.id || req.params.id);
+    res.json({ ok: true, imageScopeIds: [...new Set([req.params.id, run?.sessionId, run?.terminalId].filter(Boolean))] });
   });
   app.get('/api/teams', (req, res) => res.json(teams.folders.list()));
   app.post('/api/teams', (req, res) => {
@@ -296,7 +349,7 @@ export async function createMonitor(options = {}) {
   });
   app.post('/api/teams/:id/members', (req, res) => {
     try {
-      if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => accountLocks.has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang đăng nhập hoặc đăng xuất. Hoàn tất rồi thử lại.' });
+      if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => accountLocks.has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang đăng nhập hoặc đăng xuất. Hoàn tất rồi thử lại.' });
       res.json(teams.folders.addMembers(req.params.id, req.body || {}));
     } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
@@ -462,6 +515,7 @@ export async function createMonitor(options = {}) {
   wss.on('connection', ws => { ws.alive = true; ws.on('pong', () => { ws.alive = true; }); });
   async function close() {
     clearInterval(heartbeat);
+    clearInterval(imageCleanup);
     servers.close();
     for (const ws of wss.clients) ws.terminate();
     await new Promise(resolve => server.close(resolve));

@@ -66,7 +66,8 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   if(m.type!=='user')continue;
   if(!sessions[claudeId]){if(args.includes('--resume')){send({type:'result',session_id:claudeId,is_error:true,result:'PRIVATE_SECRET'});continue;}sessions[claudeId]={history:''};save();}
   send({type:'system',subtype:'init',session_id:claudeId});
-  const leader=args.includes('--json-schema');respond(claudeId,m.message.content,leader,(result,error)=>send({type:'result',session_id:claudeId,is_error:error,...(error?{result:'PRIVATE_SECRET'}:leader?{structured_output:result}:{result})}));continue;
+  if(Array.isArray(m.message.content))fs.appendFileSync(path.join(process.cwd(),'image-inputs.jsonl'),JSON.stringify({provider,blocks:m.message.content})+'\\n');
+  const leader=args.includes('--json-schema');respond(claudeId,typeof m.message.content==='string'?m.message.content:m.message.content.filter(b=>b.type==='text').map(b=>b.text).join(' '),leader,(result,error)=>send({type:'result',session_id:claudeId,is_error:error,...(error?{result:'PRIVATE_SECRET'}:leader?{structured_output:result}:{result})}));continue;
  }
  if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1,agentCapabilities:{loadSession:true}}:{}});
  if(m.method?.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Fixture unsupported'}});
@@ -82,8 +83,10 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(['turn/start','session/prompt'].includes(m.method)){
   const id=m.params.threadId||m.params.sessionId,leader=provider==='codex'?!!m.params.outputSchema:args[args.indexOf('--approval-mode')+1]==='plan';
   const text=provider==='codex'?m.params.input[0].text:m.params.prompt[0].text,turnId=crypto.randomUUID();
+  const blocks=provider==='codex'?m.params.input:m.params.prompt;if(blocks.length>1)fs.appendFileSync(path.join(process.cwd(),'image-inputs.jsonl'),JSON.stringify({provider,blocks})+'\\n');
   if(provider==='codex')send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   respond(id,text,leader,result=>{
+   if(provider==='codex'&&!leader&&text.includes('IMAGE_INPUT')){const output=path.join(process.cwd(),'fixture-generated.png');fs.writeFileSync(output,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=','base64'));send({method:'item/completed',params:{threadId:id,turnId,item:{type:'imageGeneration',status:'completed',savedPath:output}}});}
    if(provider==='codex'){send({method:'item/completed',params:{threadId:id,turnId,item:{type:'agentMessage',phase:'final_answer',text:leader?JSON.stringify(result):result}}});send({method:'turn/completed',params:{threadId:id,turn:{id:turnId,status:'completed'}}});}
    else{send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:leader?'\x60\x60\x60json\\n'+JSON.stringify(result)+'\\n\x60\x60\x60':result}}}});send({id:m.id,result:{stopReason:'end_turn'}});}
   });
@@ -312,4 +315,23 @@ test('stopping a mixed team terminates its native worker process', async () => {
   assert.equal((await request(`/sessions/${id}`, 'DELETE')).status, 200);
   await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
   assert.equal((await request(`/team-runs/${id}`)).body.status, 'stopped');
+});
+
+test('team image paste reaches all three native providers and generated Codex images remain viewable', async () => {
+  const id = await launch('claude'); await idle(id);
+  const uploaded = await request('/images', 'POST', { scopeId: id, name: 'pasted.png', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=' });
+  assert.equal(uploaded.status, 201);
+  assert.equal((await request('/team-runs/' + id + '/messages', 'POST', { prompt: 'IMAGE_INPUT ![Ảnh](' + uploaded.body.source + ')' })).status, 202);
+  await until(async () => { const run = (await request('/team-runs/' + id)).body; return run.status === 'idle' && run.messages.filter(message => message.kind === 'task').length === 2; });
+  const calls = readFileSync(join(directory, 'image-inputs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(calls.some(call => call.provider === 'codex' && call.blocks.some(block => block.type === 'localImage' && block.path === uploaded.body.path)));
+  assert.ok(calls.some(call => call.provider === 'claude' && call.blocks.some(block => block.type === 'image' && block.source.media_type === 'image/png')));
+  assert.ok(calls.some(call => call.provider === 'gemini' && call.blocks.some(block => block.type === 'image' && block.mimeType === 'image/png')));
+  const run = (await request('/team-runs/' + id)).body;
+  assert.ok(run.messages.some(message => message.kind === 'reply' && message.text.includes('![Ảnh AI tạo](harbor-image:')));
+  const listed = await request('/images?scopeId=' + id); assert.equal(listed.status, 200);
+  assert.ok(listed.body.images.some(image => image.name === 'Ảnh AI tạo'));
+  const image = listed.body.images.find(image => image.name === 'Ảnh AI tạo');
+  assert.match((await request('/images/read?scopeId=' + id + '&source=' + encodeURIComponent(image.source))).body.dataUrl, /^data:image\/png;base64,/);
+  await request('/sessions/' + id, 'DELETE');
 });

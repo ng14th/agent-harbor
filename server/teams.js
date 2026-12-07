@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFile
 import { join, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
-import { executable, providers } from './terminals.js';
+import { providers } from './terminals.js';
 import { createModelCatalog, efforts } from './codex-models.js';
 import { createTeamFolders } from './team-folders.js';
 import { queueTeamPrompt } from './team-inbox.js';
@@ -225,13 +225,13 @@ export function createTeams(store, dataDir, accounts, terminals) {
       if (!agent) throw new Error(`Folder agent không hợp lệ: ${String(id).slice(0, 80)}. Tải lại thư viện để kiểm tra.`);
       const account = accounts.get(agent.accountId);
       if (account.archivedAt) throw new Error(`Khôi phục hồ sơ ${account.name} trong Tài khoản agents trước khi mở phiên.`);
-      const command = account.connectionMode === 'api' ? process.execPath : executable(providers[account.provider].command);
+      const command = account.connectionMode === 'api' ? process.execPath : accounts.cliCommand(account);
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
       return { ...agent, command, scope: accounts.environment(account), args: accounts.args(account) };
     });
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
-    if (active.length >= 32 || members.some(member => accountLocks.has(member.accountId) || active.some(session => session.accountId === member.accountId && ['login', 'logout', 'check'].includes(session.kind)))) {
+    if (active.length >= 32 || members.some(member => accountLocks.has(member.accountId) || active.some(session => session.accountId === member.accountId && ['login', 'logout', 'check', 'install'].includes(session.kind)))) {
       const error = new Error('Tối đa 32 phiên; tài khoản thành viên cần hoàn tất đăng nhập/đăng xuất trước.');
       error.status = 409; throw error;
     }
@@ -296,7 +296,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
     const sessions = terminals.list();
     if (record.accountIds.some(id => accounts.get(id)?.archivedAt)) { const error = new Error('Một hồ sơ đã gỡ. Khôi phục hồ sơ trong Tài khoản agents để gửi tiếp.'); error.status = 409; throw error; }
-    if (record.accountIds.some(id => accountLocks.has(id) || sessions.some(session => session.accountId === id && ['login', 'logout', 'check'].includes(session.kind) && session.status === 'running'))) {
+    if (record.accountIds.some(id => accountLocks.has(id) || sessions.some(session => session.accountId === id && ['login', 'logout', 'check', 'install'].includes(session.kind) && session.status === 'running'))) {
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);

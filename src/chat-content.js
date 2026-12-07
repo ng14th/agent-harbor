@@ -3,9 +3,12 @@ import DOMPurify from 'dompurify';
 
 // Provider output is untrusted, including any embedded HTML or links.
 export function renderMarkdown(text) {
-  return DOMPurify.sanitize(marked.parse(String(text || ''), { gfm: true, breaks: true }), {
-    ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'code', 'a', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-    ALLOWED_ATTR: ['href', 'title', 'start', 'align'],
+  const escape = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  const renderer = new marked.Renderer();
+  renderer.image = ({ href, text }) => '<img data-image-source="' + escape(href) + '" alt="' + escape(text) + '" loading="lazy">';
+  return DOMPurify.sanitize(marked.parse(String(text || ''), { gfm: true, breaks: true, renderer }), {
+    ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'code', 'a', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img'],
+    ALLOWED_ATTR: ['href', 'title', 'start', 'align', 'alt', 'loading', 'data-image-source'],
     ALLOW_DATA_ATTR: false,
   });
 }

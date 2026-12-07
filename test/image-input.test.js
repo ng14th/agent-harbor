@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setImmediate as nextTick } from 'node:timers/promises';
+import { createImageInput, clearImageScope, openSessionImage, resetImageCaches } from '../src/images.js';
+
+test('clipboard images stay in memory until send and upload only to their original session', async () => {
+  const previous = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  try {
+    let scope = 'first', finish, calls = 0;
+    const api = async (_path, options) => { calls++; assert.equal(JSON.parse(options.body).scopeId, 'first'); await new Promise(resolve => { finish = resolve; }); return { source: 'harbor-image:fixture', path: '/private/fixture.png', name: 'fixture.png' }; };
+    const input = createImageInput(api, () => scope);
+    let prevented = false;
+    const event = { preventDefault() { prevented = true; }, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'fixture.png' }) }] } };
+    assert.equal(input.paste(event), true); assert.equal(prevented, true); assert.equal(input.pending, true);
+    await nextTick(); assert.equal(calls, 0); assert.equal(input.hasImages, true);
+    const images = input.snapshot(), sending = input.prepare('first', images);
+    await nextTick(); assert.equal(calls, 1); scope = 'second'; finish(); const prepared = await sending;
+    assert.equal(input.hasImages, false); scope = 'first'; assert.equal(input.hasImages, true);
+    assert.match(input.prompt('Question', prepared), /harbor-image:fixture/);
+    assert.match(input.prompt('', prepared), /Hãy xem và phân tích/);
+    input.clear('first', images); assert.equal(input.hasImages, false);
+    assert.equal(input.prompt('  echo test  '), '  echo test  '); input.dispose();
+  } finally { if (previous) globalThis.FileReader = previous; else delete globalThis.FileReader; }
+});
+test('ordinary text paste and image paste without a selected session are left untouched', () => {
+  const input = createImageInput(async () => { throw new Error('must not upload'); }, () => null);
+  assert.equal(input.paste({}), false);
+  const selected = createImageInput(async () => { throw new Error('must not upload'); }, () => 'scope');
+  assert.equal(selected.paste({ clipboardData: { items: [{ kind: 'string', type: 'text/plain' }] } }), false);
+});
+
+test('pending image viewers cannot reopen after session cleanup, logout or server switching', async () => {
+  const previous = globalThis.document;
+  let created = 0;
+  globalThis.document = { querySelectorAll: () => [], createElement() { created++; throw new Error('Expired preview must not open'); } };
+  try {
+    for (const cleanup of [() => clearImageScope('ending-preview'), resetImageCaches]) {
+      resetImageCaches();
+      let finish;
+      const opening = openSessionImage(() => new Promise(resolve => { finish = resolve; }), 'ending-preview', 'harbor-image:fixture');
+      cleanup();
+      finish({ name: 'private.png', dataUrl: 'data:image/png;base64,fixture' });
+      await opening;
+    }
+    assert.equal(created, 0);
+  } finally { resetImageCaches(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
+});
+
+test('ending the session releases in-memory image drafts and cancels an in-flight preparation', async () => {
+  const previous = Object.fromEntries(['FileReader','addEventListener','removeEventListener','dispatchEvent'].map(key => [key, globalThis[key]]));
+  const bus = new EventTarget();
+  globalThis.addEventListener = bus.addEventListener.bind(bus); globalThis.removeEventListener = bus.removeEventListener.bind(bus); globalThis.dispatchEvent = bus.dispatchEvent.bind(bus);
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  try {
+    let finish;
+    const input = createImageInput(async () => { await new Promise(resolve => { finish = resolve; }); return { source: 'harbor-image:fixture', path: '/fixture.png' }; }, () => 'ending');
+    input.paste({ preventDefault() {}, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'fixture.png' }) }] } });
+    await nextTick(); assert.equal(input.hasImages, true);
+    const preparing = input.prepare('ending', input.snapshot()); await nextTick();
+    clearImageScope('ending'); assert.equal(input.hasImages, false); finish();
+    await assert.rejects(preparing, /Phiên đã kết thúc/); input.dispose();
+  } finally { for (const [key,value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } }
+});

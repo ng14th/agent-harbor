@@ -1,8 +1,9 @@
+import { promptImages, storeGeneratedImage } from './images.js';
 import { createApiConversation } from './api-agent.js';
 import { applyApiCredential } from './api-credentials.js';
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync, renameSync, existsSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { claudeAnswer } from './provider-runs.js';
 
@@ -29,7 +30,7 @@ class Connection {
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
       buffer += chunk;
-      if (buffer.length > 2 * 1024 * 1024) { this.close(new Error(`${this.provider}: dữ liệu CLI vượt 2 MiB.`)); return; }
+      if (buffer.length > 12 * 1024 * 1024) { this.close(new Error(`${this.provider}: dữ liệu CLI vượt 12 MiB.`)); return; }
       const lines = buffer.split('\n'); buffer = lines.pop();
       for (const line of lines) {
         if (this.closed || !line.trim()) continue;
@@ -133,12 +134,12 @@ async function connect(member, record, job, structured, schema, changed, exited)
   } catch (error) { connection.close(); throw error; }
 }
 
-async function turn(connection, member, record, prompt, structured, schema) {
+async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null) {
   const provider = member.provider || 'codex';
   if (provider === 'codex') {
-    let answer = '', turnId;
+    let answer = '', turnId; const generated = [];
     return waitForTurn(connection, async () => {
-      const result = await connection.request('turn/start', { threadId: record.sessionId, input: [{ type: 'text', text: prompt, text_elements: [] }], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
+      const result = await connection.request('turn/start', { threadId: record.sessionId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id;
     }, (message, finish) => {
       if (message.params?.threadId !== record.sessionId) return;
@@ -146,14 +147,17 @@ async function turn(connection, member, record, prompt, structured, schema) {
         const item = message.params.item;
         if (item.phase === 'final_answer' || !item.phase) answer = item.text;
       }
+      if (message.method === 'item/completed' && message.params.item?.type === 'imageGeneration') {
+        const image = saveImage(message.params.item); if (image) generated.push(image);
+      }
       if (message.method === 'turn/completed' && (!turnId || message.params.turn?.id === turnId)) {
         if (message.params.turn?.status !== 'completed') finish(new Error('Codex: lượt xử lý thất bại hoặc bị ngắt.'));
-        else finish(null, answer);
+        else finish(null, structured ? answer : [answer, ...generated].filter(Boolean).join('\n\n'));
       }
     });
   }
   if (provider === 'claude') return waitForTurn(connection, () => {
-    connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: prompt } });
+    connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } }))] : prompt } });
   }, (message, finish) => {
     if (message.parent_tool_use_id) return;
     if (message.session_id && message.session_id !== record.sessionId) {
@@ -171,7 +175,7 @@ async function turn(connection, member, record, prompt, structured, schema) {
     }
   };
   try {
-    const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }] }, turnTimeout);
+    const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
     if (result?.stopReason !== 'end_turn') throw new Error('Gemini: lượt xử lý chưa hoàn tất hoặc đã bị hủy.');
     return answer.trim();
   } finally { connection.receiveTurn = null; }
@@ -207,7 +211,7 @@ export function createAgentSessions(job, { apiFetch = fetch } = {}) {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured, fetcher: apiFetch });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured, fetcher: apiFetch, imageRoot: join(dirname(dirname(job.path)), 'images'), imageScope: job.id });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.());
         live.set(member.id, connection); runtime.onChange?.();
@@ -216,7 +220,12 @@ export function createAgentSessions(job, { apiFetch = fetch } = {}) {
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.busy = true; runtime.onChange?.();
       let answer;
-      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema); }
+      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, join(dirname(dirname(job.path)), 'images'), job.id), item => {
+        if (!item.savedPath && !item.result) return null;
+        if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
+        const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
+        return storeGeneratedImage(join(dirname(dirname(job.path)), 'images'), job.id, data);
+      }); }
       finally { connection.busy = false; runtime.onChange?.(); }
       if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
       record.cursor = cursor; record.seeded = true; persist();

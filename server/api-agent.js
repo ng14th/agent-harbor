@@ -1,3 +1,4 @@
+import { promptImages, storeGeneratedImage } from './images.js';
 import { readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync, statSync, mkdirSync, lstatSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { apiKeyName, readApiCredential } from './api-credentials.js';
@@ -38,7 +39,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false) {
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, fetcher = fetch }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, fetcher = fetch, imageRoot, imageScope }) {
   let history = [];
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -61,15 +62,24 @@ export function createApiConversation({ provider, model, credentialFile, file, s
       controller = new AbortController();
       for (let turn = 0; turn < 24; turn++) {
         let path, body;
-        if (provider === 'codex') { path = '/chat/completions'; body = { model, messages: [{ role: 'system', content: instructions }, ...messages], max_completion_tokens: 8192, store: false, tools: selectedTools.map(tool => ({ type: 'function', function: tool })) }; }
-        else if (provider === 'claude') { path = '/messages'; body = { model, system: instructions, messages, max_tokens: 8192, tools: selectedTools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) }; }
-        else { path = '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent'; body = { systemInstruction: { parts: [{ text: instructions }] }, contents: messages, generationConfig: { maxOutputTokens: 8192 }, tools: [{ functionDeclarations: selectedTools }] }; }
-        if (JSON.stringify(body).length > 2 * 1024 * 1024) throw new Error('Lịch sử API vượt 2 MiB. Mở phiên mới để tiếp tục.');
+        let imageBudget = 4;
+        const outgoing = [...messages].reverse().map(message => {
+          const text = provider === 'gemini' ? message.parts?.length && message.parts.every(part => typeof part.text === 'string') && message.parts.map(part => part.text).join('\n') : message.role === 'user' && typeof message.content === 'string' && message.content;
+          const images = text && imageBudget ? promptImages(text, imageRoot, imageScope).slice(-imageBudget) : [];
+          imageBudget -= images.length;
+          if (!images.length) return message;
+          if (provider === 'gemini') return { ...message, parts: [{ text }, ...images.map(image => ({ inlineData: { mimeType: image.mime, data: image.data.toString('base64') } }))] };
+          return { ...message, content: [{ type: 'text', text }, ...images.map(image => provider === 'codex' ? { type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data.toString('base64') } } : { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } })] };
+        }).reverse();
+        if (provider === 'codex') { path = '/chat/completions'; body = { model, messages: [{ role: 'system', content: instructions }, ...outgoing], max_completion_tokens: 8192, store: false, tools: selectedTools.map(tool => ({ type: 'function', function: tool })) }; }
+        else if (provider === 'claude') { path = '/messages'; body = { model, system: instructions, messages: outgoing, max_tokens: 8192, tools: selectedTools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) }; }
+        else { path = '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent'; body = { systemInstruction: { parts: [{ text: instructions }] }, contents: outgoing, generationConfig: { maxOutputTokens: 8192 }, tools: [{ functionDeclarations: selectedTools }] }; }
+        if (JSON.stringify(body).length > (imageBudget < 4 ? 8 : 2) * 1024 * 1024) throw new Error('Nội dung API vượt giới hạn dung lượng. Chia yêu cầu thành phần nhỏ hơn.');
         let data;
         try {
           const response = await fetcher(endpoints[provider] + path, { method: 'POST', headers: apiHeaders(provider, key), body: JSON.stringify(body), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]), redirect: 'error' });
           if (!response.ok) throw new Error('HTTP ' + response.status);
-          const raw = await response.text(); if (raw.length > 2 * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
+          const raw = await response.text(); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
         } catch (error) { throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }
         let calls, answer;
         if (provider === 'codex') {
@@ -83,7 +93,12 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         } else {
           const content = data.candidates?.[0]?.content; if (!content?.parts) throw new Error('API không trả về nội dung hoặc yêu cầu bị chặn.');
           if (data.candidates[0].finishReason === 'MAX_TOKENS') throw new Error('API dừng vì giới hạn token; chưa có câu trả lời hoàn chỉnh.');
-          messages.push(content); calls = content.parts.filter(item => item.functionCall).map(item => ({ ...item.functionCall, args: item.functionCall.args || {} })); answer = content.parts.filter(item => item.text && !item.thought).map(item => item.text).join('\n');
+          messages.push({ ...content, parts: content.parts.filter(part => !part.inlineData?.mimeType?.startsWith('image/')) }); calls = content.parts.filter(item => item.functionCall).map(item => ({ ...item.functionCall, args: item.functionCall.args || {} })); answer = content.parts.filter(item => item.text && !item.thought).map(item => item.text).join('\n');
+        }
+        if (imageRoot && imageScope) {
+          const parts = provider === 'gemini' ? data.candidates?.[0]?.content?.parts || [] : [];
+          const generated = parts.filter(part => part.inlineData?.mimeType?.startsWith('image/')).map(part => storeGeneratedImage(imageRoot, imageScope, Buffer.from(part.inlineData.data, 'base64')));
+          if (generated.length) { answer = [answer, ...generated].filter(Boolean).join('\n\n'); messages.at(-1).parts.push({ text: generated.join('\n') }); }
         }
         if (!calls.length) {
           if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error('Phản hồi API trống hoặc vượt 64 KiB.');

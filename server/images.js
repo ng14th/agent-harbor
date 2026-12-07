@@ -1,0 +1,139 @@
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync } from 'node:fs';
+import { join, resolve, relative, isAbsolute, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+export const imageUploadLimit = 1024 * 1024;
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export function imageType(data) {
+  if (data.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'image/png';
+  if (data[0] === 255 && data[1] === 216 && data[2] === 255) return 'image/jpeg';
+  if (['GIF87a', 'GIF89a'].includes(data.subarray(0, 6).toString())) return 'image/gif';
+  if (data.subarray(0, 4).toString() === 'RIFF' && data.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
+  throw new Error('Chỉ hỗ trợ ảnh PNG, JPEG, WebP và GIF.');
+}
+function imageFile(file) {
+  const info = statSync(file);
+  if (!info.isFile() || info.size > 8 * 1024 * 1024) throw new Error('Ảnh tối đa 8 MB.');
+  const data = readFileSync(file), mime = imageType(data);
+  return { data, mime };
+}
+export function readUploadedImage(root, scope, id) {
+  if (!uuid.test(id)) throw new Error('Mã ảnh không hợp lệ.');
+  const meta = JSON.parse(readFileSync(join(root, id + '.json'), 'utf8'));
+  if (meta.scope !== scope || !['png', 'jpeg', 'gif', 'webp'].includes(meta.ext)) throw new Error('Ảnh không thuộc phiên này.');
+  const path = join(realpathSync(root), id + '.' + meta.ext);
+  if (realpathSync(path) !== path) throw new Error('Đường dẫn ảnh không hợp lệ.');
+  return { ...imageFile(path), path, name: meta.name, source: 'harbor-image:' + id };
+}
+export function promptImages(text, root, scope) {
+  const ids = [...new Set([...String(text).matchAll(/harbor-image:([0-9a-f-]{36})/g)].map(match => match[1]))];
+  return root && scope ? ids.slice(-4).flatMap(id => { try { return [readUploadedImage(root, scope, id)]; } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }) : [];
+}
+export function storeGeneratedImage(root, scope, data) {
+  if (!root || !scope) throw new Error('Phiên chưa hỗ trợ lưu ảnh kết quả.');
+  if (data.length > 8 * 1024 * 1024) throw new Error('Ảnh kết quả tối đa 8 MB.');
+  const mime = imageType(data), ext = mime.split('/')[1], id = randomUUID();
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, id + '.' + ext), data, { mode: 0o600, flag: 'wx' });
+  writeFileSync(join(root, id + '.json'), JSON.stringify({ scope, ext, name: 'Ảnh AI tạo', kind: 'generated', createdAt: Date.now(), wasActive: true }), { mode: 0o600, flag: 'wx' });
+  return '![Ảnh AI tạo](harbor-image:' + id + ')';
+}
+export function createImageStore(dataDir, getScope) {
+  const root = join(realpathSync(dataDir), 'images');
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const scopeFor = id => {
+    const scope = typeof id === 'string' && getScope(id);
+    if (!scope) { const error = new Error('Không tìm thấy phiên cho ảnh.'); error.status = 404; throw error; }
+    return scope;
+  };
+  const metadata = () => readdirSync(root).filter(name => name.endsWith('.json') && uuid.test(name.slice(0, -5)));
+  function removeImage(entry, meta) {
+    if (!['png', 'jpeg', 'gif', 'webp'].includes(meta.ext)) return;
+    rmSync(join(root, entry.slice(0, -5) + '.' + meta.ext), { force: true });
+    rmSync(join(root, entry), { force: true });
+  }
+  return {
+    clear(scope) {
+      for (const entry of metadata()) {
+        const meta = JSON.parse(readFileSync(join(root, entry), 'utf8'));
+        if (meta.scope === scope) removeImage(entry, meta);
+      }
+    },
+    reap(activeScopes, now = Date.now()) {
+      for (const entry of metadata()) {
+        let meta;
+        try { meta = JSON.parse(readFileSync(join(root, entry), 'utf8')); } catch { continue; }
+        if (activeScopes.has(meta.scope)) {
+          if (!meta.wasActive) writeFileSync(join(root, entry), JSON.stringify({ ...meta, wasActive: true }), { mode: 0o600 });
+        } else if (meta.wasActive !== false || now - (meta.createdAt || statSync(join(root, entry)).mtimeMs) >= 5 * 60_000) removeImage(entry, meta);
+      }
+      // Clean interrupted uploads that never reached metadata creation.
+      const remaining = new Set(readdirSync(root));
+      for (const file of remaining) {
+        const match = file.match(/^([0-9a-f-]{36})\.(png|jpeg|gif|webp)$/);
+        if (match && uuid.test(match[1]) && !remaining.has(match[1] + '.json') && now - statSync(join(root, file)).mtimeMs >= 5 * 60_000) rmSync(join(root, file), { force: true });
+      }
+    },
+    upload(input) {
+      const scope = scopeFor(input.scopeId);
+      if (scope.active === false && !scope.canResume) { const error = new Error('Phiên đã kết thúc.'); error.status = 410; throw error; }
+      const match = typeof input.dataUrl === 'string' && input.dataUrl.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+      if (!match || match[2].length > Math.ceil(imageUploadLimit / 3) * 4) throw new Error('Ảnh tải lên tối đa 1 MB sau khi tối ưu.');
+      const data = Buffer.from(match[2], 'base64'), mime = imageType(data);
+      if (data.length > imageUploadLimit || mime !== match[1]) throw new Error('Dữ liệu ảnh không hợp lệ.');
+      const id = randomUUID(), ext = mime.split('/')[1], path = join(root, id + '.' + ext);
+      const name = typeof input.name === 'string' ? basename(input.name).replace(/[\x00-\x1f]/g, '').slice(0, 120) : 'Ảnh đính kèm';
+      writeFileSync(path, data, { mode: 0o600, flag: 'wx' });
+      writeFileSync(join(root, id + '.json'), JSON.stringify({ scope: scope.key, ext, name, kind: 'input', createdAt: Date.now(), wasActive: scope.active === true }), { mode: 0o600, flag: 'wx' });
+      return { source: 'harbor-image:' + id, name, path };
+    },
+    read(scopeId, source) {
+      const scope = scopeFor(scopeId);
+      if (scope.active === false) { const error = new Error('Ảnh đã được dọn khi kết thúc phiên.'); error.status = 410; throw error; }
+      let image;
+      if (typeof source !== 'string' || source.length > 4096) throw new Error('Đường dẫn ảnh không hợp lệ.');
+      if (source.startsWith('harbor-image:')) image = readUploadedImage(root, scope.key, source.slice(13));
+      else {
+        const cwd = realpathSync(scope.cwd);
+        let target = source;
+        if (target.startsWith('file://')) target = new URL(target).pathname;
+        try { target = decodeURIComponent(target); } catch {}
+        const generated = scope.generatedImages?.() || [];
+        let matched = generated.find(image => image.source === target || image.name === target);
+        const path = matched?.source || realpathSync(resolve(cwd, target));
+        matched ||= generated.find(image => image.source === path);
+        const rel = relative(cwd, path);
+        if (!matched && (rel.startsWith('..') || isAbsolute(rel))) throw new Error('Chỉ xem ảnh trong workspace của phiên.');
+        image = { ...imageFile(path), path, name: basename(path) };
+      }
+      return { name: image.name, dataUrl: 'data:' + image.mime + ';base64,' + image.data.toString('base64') };
+    },
+    list(scopeId) {
+      const scope = scopeFor(scopeId), images = [];
+      for (const entry of readdirSync(root).filter(name => name.endsWith('.json')).slice(-2000)) {
+        const meta = JSON.parse(readFileSync(join(root, entry), 'utf8'));
+        if (meta.scope === scope.key && scope.active === false && meta.wasActive !== false) { removeImage(entry, meta); continue; }
+        if (meta.scope === scope.key) images.push({ source: 'harbor-image:' + entry.slice(0, -5), name: meta.name, kind: meta.kind || (meta.name === 'Ảnh AI tạo' ? 'generated' : 'input'), version: entry, createdAt: meta.createdAt || statSync(join(root, entry)).mtimeMs });
+      }
+      let visited = 0;
+      const walk = (directory, depth) => {
+        if (depth > 4 || visited > 2000 || images.length >= 40) return;
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          if (++visited > 2000 || images.length >= 40) break;
+          if (entry.name.startsWith('.') || ['node_modules', 'vendor', 'venv'].includes(entry.name) || entry.isSymbolicLink()) continue;
+          const path = join(directory, entry.name);
+          if (entry.isDirectory()) { try { walk(path, depth + 1); } catch {} }
+          else if (/\.(png|jpe?g|webp|gif)$/i.test(entry.name)) {
+            const info = statSync(path);
+            if (info.mtimeMs >= Date.parse(scope.createdAt) && info.size <= 8 * 1024 * 1024) images.push({ source: path, name: entry.name, kind: 'workspace', version: String(info.mtimeMs), createdAt: info.mtimeMs });
+          }
+        }
+      };
+      if (scope.active !== false) {
+        images.push(...(scope.generatedImages?.() || []));
+        try { walk(realpathSync(scope.cwd), 0); } catch {}
+      }
+      return { images: images.sort((a, b) => a.createdAt - b.createdAt).slice(-12) };
+    },
+  };
+}

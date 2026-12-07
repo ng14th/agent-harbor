@@ -26,22 +26,25 @@ export function createTerminals(store, directory, accounts) {
   const socket = join(directory, 'tmux.sock');
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
+  const imageNames = new Map();
   function run(args) { return execFileSync(tmux, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+  let discoveryHealthy = true;
   function live() {
     try {
+      discoveryHealthy = true;
       return new Map(run(['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}'])
         .split('\n').map(line => { const [id, pid, command, dead, viewers] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers) }]; }));
-    } catch { return new Map(); }
+    } catch (error) { discoveryHealthy = error.status === 1 && /no server running|No such file or directory/.test(String(error.stderr || '')); return new Map(); }
   }
   function list() {
     const active = live();
-    return store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all().map(row => ({ ...row, accountId: row.accountId || (row.provider === 'shell' ? null : `mac-${row.provider}`), ...active.get(row.id), attachable: active.has(row.id), status: active.get(row.id)?.running ? 'running' : 'stopped' }));
+    return store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all().map(row => ({ ...row, accountId: row.accountId || (row.provider === 'shell' ? null : `mac-${row.provider}`), ...active.get(row.id), attachable: active.has(row.id), statusKnown: active.has(row.id) || discoveryHealthy, status: active.get(row.id)?.running ? 'running' : 'stopped' }));
   }
   function create({ name, provider, cwd, accountId }, kind = 'agent', launch = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên phiên cần từ 1 đến 80 ký tự.');
     const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
-    let command = launch?.command || (account?.connectionMode === 'api' ? process.execPath : executable(providers[provider].command));
+    let command = launch?.command || (account?.connectionMode === 'api' ? process.execPath : account ? accounts.cliCommand(account) : executable(providers[provider].command));
     if (!command) throw new Error(`${providers[provider].name} chưa được cài trên Mac.`);
     if (typeof cwd !== 'string' || !isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Thư mục làm việc phải là đường dẫn tuyệt đối đang tồn tại.');
     cwd = realpathSync(cwd);
@@ -51,6 +54,7 @@ export function createTerminals(store, directory, accounts) {
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = `tm-${randomUUID()}`;
+    if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
     if (!launch && account?.connectionMode === 'api') args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
     else if (!launch && account?.authMode === 'api-key') { args = [fileURLToPath(new URL('./credential-launcher.js', import.meta.url)), command, ...args]; command = process.execPath; }
@@ -74,6 +78,7 @@ export function createTerminals(store, directory, accounts) {
     if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return false;
     if (live().has(id)) run(['kill-session', '-t', id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
+    imageNames.delete(id);
     return true;
   }
   function restart(id, launch) {
@@ -114,5 +119,16 @@ export function createTerminals(store, directory, accounts) {
       return true;
     });
   }
-  return { tmux, baseArgs, list, create, remove, restart, discover, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  function imageOutput(id) {
+    if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return '';
+    const names = imageNames.get(id) || new Set();
+    try {
+      const output = run(['capture-pane', '-p', '-J', '-S', '-2000', '-t', id]);
+      for (const name of output.match(/exec-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpe?g|webp|gif)/gi) || []) names.add(name);
+      while (names.size > 100) names.delete(names.values().next().value);
+      imageNames.set(id, names);
+    } catch {}
+    return [...names].join('\n');
+  }
+  return { tmux, baseArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

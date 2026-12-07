@@ -8,16 +8,19 @@ import { apiKeyName, readApiCredential, applyApiCredential } from './api-credent
 import { verifyApiKey } from './api-agent.js';
 import { executable, providers } from './terminals.js';
 
+import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
+import { parseProfileImport, saveProfileFiles, saveProfileJson } from './profile-json.js';
+
 const exec = promisify(execFile);
 const supported = ['codex', 'claude', 'gemini'];
 const inheritedAuth = {
   codex: ['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CODEX_EXEC_SERVER_URL', 'CODEX_ACCESS_TOKEN', 'CODEX_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_WORKLOAD_IDENTITY_CONTEXT', 'CODEX_CLOUD_TASKS_MODE'],
-  claude: ['CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'],
+  claude: ['CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'],
   gemini: ['GEMINI_CLI_HOME', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GENAI_USE_VERTEXAI'],
 };
 
 export function createAccounts(store, directory, home = homedir(), apiFetch = fetch) {
-  const statusCache = new Map();
+  const statusCache = new Map(), statusVersions = new Map();
   const pendingChecks = new Map();
   function setOrigin(account, origin) {
     store.set('accountOrigins', { ...(store.get('accountOrigins') || {}), [account.id]: origin });
@@ -75,30 +78,72 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (!account.system) return account.profilePath || join(directory, 'accounts', account.id.slice(-16), account.provider);
     return ({ codex: process.env.CODEX_HOME || join(home, '.codex'), claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), gemini: process.env.GEMINI_CLI_HOME || home })[account.provider];
   }
-  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '' }) {
+  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, installProfile = false }, isBusy = () => false) {
+    if (installProfile && (authMode !== 'cli' || connectionMode !== 'cli' || profileJson !== undefined || configToml !== undefined)) throw new Error('Cài bằng lệnh chỉ dùng cho hồ sơ CLI.');
+    const imported = profileJson === undefined && configToml === undefined ? null : parseProfileImport(provider, { profileJson, configToml });
+    if (imported && (authMode !== 'cli' || connectionMode !== 'cli')) throw new Error('Nhập JSON chỉ dùng cho hồ sơ CLI riêng.');
     validateConnection({ authMode, connectionMode, apiKey, model }, true);
     if (!supported.includes(provider)) throw new Error('Chỉ hỗ trợ tài khoản Codex, Claude và Gemini.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên tài khoản cần từ 1 đến 80 ký tự.');
-    if (store.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE archivedAt IS NULL').get().count >= 32) throw new Error('Tối đa 32 tài khoản thêm mới.');
     const account = { id: `account-${randomUUID()}`, name: name.trim(), provider, createdAt: new Date().toISOString(), system: false, authMode, connectionMode, model };
     if (chosenPath !== undefined) {
       if (typeof chosenPath !== 'string' || !isAbsolute(chosenPath) || chosenPath.includes('\0')) throw new Error('Chọn đường dẫn tuyệt đối cho hồ sơ riêng.');
       const parent = realpathSync(dirname(chosenPath));
       const path = join(parent, basename(chosenPath));
-      if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || readdirSync(path).some(entry => entry !== '.DS_Store'))) throw new Error('Folder hồ sơ phải trống và không phải symlink.');
+      if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || !installProfile && readdirSync(path).some(entry => entry !== '.DS_Store'))) throw new Error('Folder hồ sơ phải trống và không phải symlink.');
+      if (installProfile) {
+        const existing = list(true).find(row => {
+          const root = configPath(row);
+          return (existsSync(root) ? realpathSync(root) : root) === path;
+        });
+        if (existing) {
+          if (existing.system) throw new Error('Chọn folder hồ sơ riêng, không dùng folder mặc định trên máy chủ.');
+          if (existing.provider !== provider) throw new Error('Folder này thuộc ' + providers[existing.provider].name + '. Chọn đúng loại agent hoặc folder khác.');
+          if (existing.archivedAt || existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
+            if (isBusy(existing)) { const error = new Error('Dừng phiên đang dùng hồ sơ trước khi chuyển sang CLI cài bằng lệnh.'); error.status = 409; throw error; }
+            if (existing.archivedAt && list().filter(row => !row.system).length >= 32) throw new Error('Tối đa 32 hồ sơ riêng đang hoạt động.');
+            store.db.exec('BEGIN IMMEDIATE');
+            try {
+              store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(existing.id);
+              store.set('accountConnections', { ...(store.get('accountConnections') || {}), [existing.id]: { authMode: 'cli', connectionMode: 'cli', model: '' } });
+              store.db.exec('COMMIT');
+            } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+            statusCache.delete(existing.id);
+          }
+          return get(existing.id);
+        }
+      }
       const protectedPaths = [join(home, '.codex'), join(home, '.claude'), join(home, '.gemini'), ...list(true).filter(row => row.provider !== 'gemini' || !row.system).map(configPath)].map(path => existsSync(path) ? realpathSync(path) : path);
       if (path === realpathSync(home) || protectedPaths.some(root => path === root || path.startsWith(root + '/'))) throw new Error('Chọn folder riêng bên ngoài hồ sơ mặc định và các tài khoản đã có.');
       account.profilePath = path;
     }
+    if (store.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE archivedAt IS NULL').get().count >= 32) throw new Error('Tối đa 32 tài khoản thêm mới.');
     const path = configPath(account);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
-    if (provider === 'codex') writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
-    if (provider === 'gemini') mkdirSync(join(path, '.gemini'), { mode: 0o700 });
+    if (provider === 'codex' && (!installProfile || !existsSync(join(path, 'config.toml')))) writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
+    if (provider === 'gemini') mkdirSync(join(path, '.gemini'), { mode: 0o700, recursive: true });
+    if (imported) saveProfileFiles(path, imported);
     store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, account.profilePath || null);
     if (authMode === 'api-key') saveKey(account, apiKey);
     store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode, connectionMode, model } });
     return account;
+  }
+  function cliCommand(account) {
+    const seen = new Set(); let current = account;
+    while (current && !current.system && !seen.has(current.id)) {
+      seen.add(current.id);
+      const candidate = join(configPath(current), '.harbor-installer-home', '.local', 'bin', providers[account.provider].command);
+      try { if (statSync(candidate).isFile()) return candidate; } catch {}
+      current = get(lineage(current).sourceAccountId);
+    }
+    return executable(providers[account.provider].command);
+  }
+  function credentialVersion(account) {
+    const files = account.provider === 'claude' ? ['settings.json', '.credentials.json', '.claude.json'] : account.provider === 'codex' ? ['auth.json', 'config.toml'] : ['.gemini/oauth_creds.json', '.gemini/settings.json'];
+    return [...files, apiKeyName].map(file => {
+      try { const info = statSync(join(configPath(account), file)); return [info.mtimeMs, info.ctimeMs, info.size].join(':'); } catch { return '-'; }
+    }).join('|');
   }
   function environment(account) {
     if (account.system) return { unset: [], values: {} };
@@ -108,6 +153,8 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       claude: { CLAUDE_CONFIG_DIR: path, CLAUDE_SECURESTORAGE_CONFIG_DIR: path },
       gemini: { GEMINI_CLI_HOME: path },
     })[account.provider];
+    const command = cliCommand(account);
+    if (command?.includes('/.harbor-installer-home/')) values.PATH = dirname(command) + ':' + (process.env.PATH || '');
     if (account.authMode === 'api-key') Object.assign(values, { HARBOR_API_KEY_FILE: join(path, apiKeyName), HARBOR_API_PROVIDER: account.provider });
     return { unset: [...inheritedAuth[account.provider], 'HARBOR_API_KEY_FILE', 'HARBOR_API_PROVIDER'], values };
   }
@@ -159,7 +206,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return account;
   }
   async function run(account, action) {
-    const command = executable(providers[account.provider].command);
+    const command = cliCommand(account);
     if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
     const scope = environment(account);
     const env = { ...process.env };
@@ -190,6 +237,13 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     }
     statusCache.delete(account.id);
   }
+  function configureProfileJson(account, input) {
+    if (account.system || account.archivedAt || account.authMode !== 'cli' || account.connectionMode !== 'cli') throw new Error('Chỉ nhập JSON vào hồ sơ CLI riêng đang hoạt động.');
+    const files = parseProfileImport(account.provider, input);
+    saveProfileFiles(configPath(account), files);
+    statusCache.delete(account.id);
+    return get(account.id);
+  }
   function configureConnection(account, input) {
     if (account.system || account.authMode !== 'api-key') throw new Error('Chỉ cập nhật key của hồ sơ API riêng. Thêm hồ sơ mới để đổi chế độ kết nối.');
     const value = { authMode: account.authMode, connectionMode: account.connectionMode, model: input.model ?? account.model, apiKey: input.apiKey };
@@ -199,6 +253,8 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     statusCache.delete(account.id); return get(account.id);
   }
   async function check(account, verify = true) {
+    statusVersions.set(account.id, credentialVersion(account));
+    let gatewayWithoutToken = false;
     if (account.authMode === 'api-key') {
       let result;
       try {
@@ -209,6 +265,24 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       statusCache.set(account.id, result); return result;
     }
 
+    if (account.provider === 'codex' && !account.system) {
+      let config;
+      try { config = parseToml(readFileSync(join(configPath(account), 'config.toml'), 'utf8')); } catch {}
+      const provider = config?.model_providers?.[config.model_provider];
+      if (typeof provider?.experimental_bearer_token === 'string' && provider.experimental_bearer_token.trim()) {
+        const result = { status: 'logged-in', email: null, loginMethod: 'TOML API · chưa xác minh', keyVerified: false, checkedAt: new Date().toISOString() };
+        statusCache.set(account.id, result); return result;
+      }
+    }
+    if (account.provider === 'claude' && !account.system) {
+      let env;
+      try { env = JSON.parse(readFileSync(join(configPath(account), 'settings.json'), 'utf8')).env; } catch {}
+      gatewayWithoutToken = Boolean(env?.ANTHROPIC_BASE_URL && !env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_API_KEY);
+      if (env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY) {
+        const result = { status: 'logged-in', email: null, loginMethod: 'JSON API · chưa xác minh', needsApiSetup: false, keyVerified: false, checkedAt: new Date().toISOString() };
+        statusCache.set(account.id, result); return result;
+      }
+    }
     let loggedIn = false;
     let status = 'logged-out';
     let email = null;
@@ -241,23 +315,41 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       }
       if (loggedIn) status = 'logged-in';
     } catch { status = 'unknown'; }
-    const result = { status, email, loginMethod, checkedAt: new Date().toISOString() };
+    const needsApiSetup = gatewayWithoutToken && status === 'logged-out';
+    if (needsApiSetup) loginMethod = 'Thiếu token API trong hồ sơ riêng · cần cài lại CLI';
+    const result = { status, email, loginMethod, needsApiSetup, checkedAt: new Date().toISOString() };
     statusCache.set(account.id, result);
     return result;
   }
   async function ensureStatus(account) {
     const cached = statusCache.get(account.id);
-    if (cached && (account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)) || Date.now() - Date.parse(cached.checkedAt) < 60_000)) return cached;
+    if (cached && statusVersions.get(account.id) === credentialVersion(account) && (account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)) || Date.now() - Date.parse(cached.checkedAt) < 60_000)) return cached;
     if (!pendingChecks.has(account.id)) pendingChecks.set(account.id, check(account, false).finally(() => pendingChecks.delete(account.id)));
     return pendingChecks.get(account.id);
   }
-  function snapshot(account) { return { ...account, ...lineage(account), path: configPath(account), apiKeyConfigured: account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)), installed: account.connectionMode === 'api' || Boolean(executable(providers[account.provider].command)), ...(statusCache.get(account.id) || { status: 'unchecked', checkedAt: null }) }; }
+  function snapshot(account) { return { ...account, ...lineage(account), path: configPath(account), apiKeyConfigured: account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)), installed: account.connectionMode === 'api' || Boolean(cliCommand(account)), ...(statusCache.get(account.id) || { status: 'unchecked', checkedAt: null }) }; }
   async function logout(account) {
     if (account.authMode === 'api-key') { rmSync(join(configPath(account), apiKeyName), { force: true }); if (account.provider === 'codex') rmSync(join(configPath(account), 'auth.json'), { force: true }); statusCache.delete(account.id); return check(account, false); }
     if (account.provider === 'gemini') throw new Error('Gemini đăng xuất bằng /auth logout trong terminal.');
+    if (account.provider === 'codex' && !account.system) {
+      let config;
+      try { config = parseToml(readFileSync(join(configPath(account), 'config.toml'), 'utf8')); } catch {}
+      if (config?.model_providers && Object.values(config.model_providers).some(provider => provider.experimental_bearer_token)) {
+        for (const provider of Object.values(config.model_providers)) delete provider.experimental_bearer_token;
+        saveProfileFiles(configPath(account), [{ name: 'config.toml', content: stringifyToml(config) }]);
+      }
+    }
+    if (account.provider === 'claude' && !account.system) {
+      let settings;
+      try { settings = JSON.parse(readFileSync(join(configPath(account), 'settings.json'), 'utf8')); } catch {}
+      if (settings?.env?.ANTHROPIC_AUTH_TOKEN || settings?.env?.ANTHROPIC_API_KEY) {
+        delete settings.env.ANTHROPIC_AUTH_TOKEN; delete settings.env.ANTHROPIC_API_KEY;
+        saveProfileJson(configPath(account), account.provider, settings);
+      }
+    }
     await run(account, 'logout');
     return check(account);
   }
   recoverOrigins();
-  return { list, get, archive, restore, create, registerProfile, environment, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, check, ensureStatus, snapshot, logout };
+  return { list, get, archive, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, check, ensureStatus, snapshot, logout };
 }
