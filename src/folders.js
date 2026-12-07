@@ -11,7 +11,7 @@ export function bindFolderPicker({ api, esc, icon, input, button, picker, onSele
     const id = ++requestId;
     picker.hidden = false;
     button.setAttribute('aria-expanded', 'true');
-    picker.innerHTML = '<p class="folder-message" role="status">Đang đọc thư mục trên Mac…</p>';
+    picker.innerHTML = '<p class="folder-message" role="status">Đang đọc thư mục trên máy chủ…</p>';
     try {
       const listing = await api('/directories' + (path == null ? '' : `?path=${encodeURIComponent(path)}`));
       if (id !== requestId || !picker.isConnected) return;

@@ -1,4 +1,4 @@
-export function watchTeamRun(id, api, onRun, onStatus) {
+export function watchTeamRun(id, api, onRun, onStatus, serverId = 'local') {
   let stopped = false, socket, retry, loading = false, again = false;
   async function refresh() {
     if (stopped) return;
@@ -18,6 +18,7 @@ export function watchTeamRun(id, api, onRun, onStatus) {
     onStatus('connecting');
     const url = new URL(`/team-runs/${encodeURIComponent(id)}`, location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (serverId !== 'local') url.searchParams.set('serverId', serverId);
     const current = new WebSocket(url); socket = current;
     current.onopen = () => { if (!stopped && current === socket) { onStatus('live'); refresh(); } };
     current.onmessage = event => {

@@ -47,7 +47,35 @@ npm run service:uninstall
 
 Dữ liệu riêng ở `~/.local/share/terminal-monitor/`: SQLite, socket tmux và log
 dịch vụ. Thư mục mode 0700; database chứa băm scrypt của mật khẩu và băm token
-đăng nhập. Không lưu mật khẩu gốc hay lấy token OAuth của nhà cung cấp.
+đăng nhập web. Mật khẩu quản trị chỉ được lưu dưới dạng băm.
+
+## Chọn máy chủ và cách kết nối agent
+
+Menu **Máy chủ** trên thanh trên cùng cho phép chọn **Máy hiện tại** hoặc thêm
+máy qua SSH. SSH hỗ trợ key/ssh-agent, alias trong `~/.ssh/config`, và mật khẩu.
+Xác minh fingerprint của máy đích trong `known_hosts` trước khi kết nối. Máy
+đích cần Node.js ≥22.13, tmux và bản repo hiện tại đã chạy `npm ci`; điền folder
+repo đó trong cấu hình. Companion chạy qua SSH stdio, không cần mở cổng public.
+Mỗi máy giữ terminal, tài khoản và team riêng. Đổi máy hoặc đóng trình duyệt chỉ
+ngắt phần xem; các phiên tmux vẫn chạy. Kết nối lỗi sẽ hiển thị lỗi của máy đã chọn.
+
+Trong **Tài khoản agents → Thêm tài khoản**, chọn một trong ba cách:
+
+- **CLI · đăng nhập**: dùng luồng đăng nhập của Codex, Claude hoặc Gemini.
+- **CLI · API Key**: dùng CLI đã cài với key của nhà cung cấp tương ứng.
+- **API trực tiếp**: gọi OpenAI Chat Completions, Anthropic Messages hoặc Gemini
+  GenerateContent mà không cần CLI. Nhập tên model được cấp quyền cho key đó.
+
+Hai chế độ API Key dùng hồ sơ riêng. Nút **Cấu hình key** thay key/model; key đã
+lưu không hiển thị lại. Key và mật khẩu SSH nằm trong file riêng mode 0600 dưới
+thư mục dữ liệu/hồ sơ, không trả về giao diện hoặc lưu trong Git. Đây là bảo vệ
+bằng quyền file, không phải mã hóa ổ đĩa. Nút **Kiểm tra** xác nhận quyền truy cập
+API models; chi phí API và ngân sách vẫn nhập thủ công.
+
+Agent API trực tiếp giữ hội thoại theo phiên và có công cụ đọc/liệt kê/ghi file
+trong workspace; skills được chia sẻ chỉ đọc. Chế độ này không chạy shell, test
+hoặc plugin của CLI. Chọn CLI nếu cần các khả năng đó. Team có thể phối hợp các
+chế độ trên; mỗi thành viên giữ phiên và thông tin xác thực riêng.
 
 ## Triển khai chỉ qua VPN Cloudflare One Client
 

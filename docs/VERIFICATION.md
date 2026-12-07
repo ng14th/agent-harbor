@@ -568,6 +568,57 @@ its existing idle run remained available. Listener addresses remain
 temporary data and browser tab were cleaned up. Browser model responses used
 protocol-compatible fixtures; no live model inference was needed for this UI.
 
+
+## Local/SSH servers and CLI/API connections — 2026-12-07
+
+The topbar server selector now switches operational HTTP and WebSocket traffic
+between the current machine and saved SSH companions. SSH supports ssh-agent,
+identity files, aliases/config and password askpass, with strict known_hosts
+checking. The remote companion needs the current checkout, Node >=22.13, tmux
+and installed npm dependencies. It runs over SSH stdio and opens only a temporary
+loopback listener; setup is disabled and its temporary web login is revoked on
+shutdown. A failed connection stays on the selected server's error screen.
+Switching/closing viewers leaves detached native jobs running.
+
+Accounts support CLI login, API Key through CLI, and direct provider API without
+CLI. Keys and SSH passwords are write-only in HTTP responses, saved in private
+0600 files, and absent from command arguments, settings JSON and browser values.
+Team profile copies retain independent credentials and mode/model metadata.
+Direct API conversations persist their IDs and message/tool history. Their tools
+read/list/write within the workspace and read shared skills; no shell or CLI
+plugins are available, and coordinators cannot write files. Billing stays manual.
+
+`npm test` passed 98/98. Fourteen new tests exercise authenticated server CRUD,
+password redaction, actual companion HTTP/PTY/WebSocket traffic via an SSH-process
+fixture, detached-session continuity, safe quoting, disabled companion setup,
+malformed JSON/ready metadata, independent API profiles and rotation, all three
+provider tool protocols, persisted follow-ups, mixed API/CLI teams, path/symlink
+restrictions, sanitized upstream errors and multiline terminal request framing.
+Vite build and `git diff --check` passed. The bundle-size advisory remains
+nonblocking (526.30 kB entry, 144.85 kB gzip); no dependencies were added.
+
+Browser checks covered password SSH profile creation/check/edit, remote terminal
+output SSH_UI_OK, switching hosts and reattaching, failure recovery without local
+fallback, API account creation/check/key editing, and responsive widths 375, 768
+and 1440 without horizontal overflow. Server controls disable while connecting.
+An actual API-terminal process received a two-line prompt from the browser and
+returned API_UI_MULTILINE_OK; the provider fixture recorded exactly one request
+with the newline intact. No real SaaS key, model inference or external SSH host
+was supplied: provider HTTP and SSH negotiation used isolated fixtures. Native
+Codex 0.173 recognized the private API-key auth file without modifying default
+credentials. Postman CLI was available but signed out; no Postman workspace or
+hosted simulation was created or claimed as verification.
+
+Production launchd was restarted after installing the verified build. Localhost
+and a separate enrolled Docker Mesh node served identical HTML/JS/CSS hashes
+(`index-BZUzSBjE.js`, `index-BOFadL1S.css`) with normal TLS validation. Bindings
+remain 127.0.0.1:4310 and 100.96.0.3:8443. Production /api/servers returned 200
+with an authenticated short-lived login and 401 anonymously; that login was
+revoked. All three existing team run IDs/statuses survived (one idle, two stopped).
+Eighteen original auth/config files, seven account records and nine settings
+were byte/value unchanged after deployment. Test browser/backend and owned
+fixture processes were closed; fixture data does not enter Git.
+
 ## Limits
 
 - A live Codex team smoke call passed as recorded above; real coding workloads,

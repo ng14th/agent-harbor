@@ -1,0 +1,50 @@
+export function createServerControls({ api, esc, openDialog, selected, onSelect, onError }) {
+  const host = document.createElement('div'); host.className = 'server-controls';
+  host.innerHTML = '<select aria-label="Máy chủ đang kết nối" id="active-server"><option value="local">Máy hiện tại</option></select><button type="button" class="secondary" id="manage-servers">Máy chủ</button>';
+  document.querySelector('.topbar-right').prepend(host);
+  let profiles = [];
+  async function refresh() {
+    profiles = await api('/servers');
+    host.querySelector('select').innerHTML = profiles.map(profile => `<option value="${esc(profile.id)}" ${profile.id === selected ? 'selected' : ''}>${esc(profile.name)}${profile.type === 'ssh' ? ' · SSH' : ''}</option>`).join('');
+    if (!profiles.some(profile => profile.id === selected)) host.querySelector('select').insertAdjacentHTML('beforeend', `<option value="${esc(selected)}" selected>Máy chủ không còn trong danh sách</option>`);
+  }
+  host.querySelector('select').onchange = event => onSelect(event.target.value);
+  host.querySelector('button').onclick = () => manage().catch(error => onError(error.message));
+  async function manage() {
+    await refresh();
+    if (!host.isConnected) return;
+    openDialog('Máy chủ kết nối', `<p class="dialog-description">Chọn máy hiện tại hoặc kết nối SSH từ máy đang chạy Agent Harbor. Mỗi máy giữ tài khoản, team và terminal riêng; đổi máy không dừng phiên.</p><div class="server-profile-list">${profiles.map(profile => `<article><div><strong>${esc(profile.name)}</strong><p>${esc(profile.type === 'local' ? profile.hostname : `${profile.username ? profile.username + '@' : ''}${profile.host}${profile.port ? ':' + profile.port : ''}`)}</p><small>${profile.id === selected ? 'Đang chọn' : profile.type === 'local' ? 'Máy hiện tại' : profile.status === 'connected' ? 'SSH đã kết nối' : 'Chưa kết nối'}${profile.authMethod === 'password' ? ' · Mật khẩu' : profile.type === 'ssh' ? ' · SSH key / agent' : ''}</small></div><div><button type="button" class="primary" data-select-server="${esc(profile.id)}">Chọn máy</button><button type="button" class="secondary" data-check-server="${esc(profile.id)}">Kiểm tra</button>${profile.type === 'ssh' ? `<button type="button" class="text-button" data-edit-server="${esc(profile.id)}">Sửa</button><button type="button" class="danger-text" data-remove-server="${esc(profile.id)}">Gỡ</button>` : ''}</div></article>`).join('')}</div><p id="server-check-result" role="status"></p><button type="button" id="add-ssh-server" class="secondary">Thêm máy chủ SSH</button>`, 'Đóng', async () => {});
+    document.querySelector('#add-ssh-server').onclick = () => edit();
+    document.querySelectorAll('[data-select-server]').forEach(button => { button.onclick = () => { document.querySelector('#modal').close(); onSelect(button.dataset.selectServer); }; });
+    document.querySelectorAll('[data-edit-server]').forEach(button => { button.onclick = () => edit(profiles.find(row => row.id === button.dataset.editServer)); });
+    document.querySelectorAll('[data-check-server]').forEach(button => { button.onclick = async () => {
+      button.disabled = true; const result = document.querySelector('#server-check-result'); result.textContent = 'Đang kiểm tra SSH và Agent Harbor…';
+      try { const profile = await api(`/servers/${button.dataset.checkServer}/check`, { method: 'POST' }); result.textContent = `Đã kết nối ${profile.remote?.hostname || profile.hostname} · ${profile.remote?.platform || profile.platform}`; }
+      catch (error) { result.textContent = error.message; } finally { button.disabled = false; }
+    }; });
+    document.querySelectorAll('[data-remove-server]').forEach(button => { button.onclick = () => {
+      const id = button.dataset.removeServer;
+      openDialog('Gỡ cấu hình máy chủ?', '<p class="dialog-description">Gỡ kết nối đã lưu và mật khẩu SSH của cấu hình này. File, tài khoản và terminal trên máy đích được giữ nguyên.</p>', 'Gỡ cấu hình', async () => {
+        await api(`/servers/${id}`, { method: 'DELETE' }); await refresh();
+        return () => id === selected ? onSelect('local') : manage();
+      });
+    }; });
+  }
+  function edit(profile = {}) {
+    openDialog(profile.id ? 'Cấu hình máy chủ SSH' : 'Thêm máy chủ SSH', `<p class="dialog-description">SSH dùng key/ssh-agent hoặc mật khẩu trên máy chạy Agent Harbor. Host có thể là alias trong ~/.ssh/config. Máy đích cần Node.js ≥22.13, tmux và bản Agent Harbor mới.</p><label>Tên máy chủ<input name="name" value="${esc(profile.name || '')}" maxlength="80" required></label><div class="form-grid"><label>Host / SSH alias<input name="host" value="${esc(profile.host || '')}" required placeholder="server.example.com"></label><label>Username<input name="username" value="${esc(profile.username || '')}" placeholder="Để trống để dùng SSH config"></label><label>Port<input type="number" name="port" min="1" max="65535" value="${profile.port || ''}" placeholder="SSH config hoặc 22"></label><label>Xác thực<select name="authMethod"><option value="key">SSH key / ssh-agent</option><option value="password" ${profile.authMethod === 'password' ? 'selected' : ''}>Mật khẩu SSH</option></select></label></div><label id="ssh-key-field">File private key trên máy chạy Agent Harbor<input name="identityFile" value="${esc(profile.identityFile || '')}" placeholder="Để trống để dùng ssh-agent / SSH config"></label><label id="ssh-password-field">Mật khẩu SSH<input type="password" name="password" autocomplete="new-password" placeholder="${profile.passwordConfigured ? 'Đã lưu · nhập để thay đổi' : 'Nhập mật khẩu'}"></label><label>Folder Agent Harbor trên máy đích<input name="appPath" value="${esc(profile.appPath || '~/agent-harbor')}" required></label><p class="directory-help">Chỉ kết nối host đã được xác minh trong known_hosts. Nếu đây là lần đầu, xác minh fingerprint bằng SSH trên máy chạy Agent Harbor trước.</p><details class="server-install-help"><summary>Chuẩn bị Agent Harbor trên máy đích</summary><p>Cài Node.js và tmux, sau đó chạy một lần trên máy đích:</p><pre>git clone https://github.com/ng14th/agent-harbor.git ~/agent-harbor
+cd ~/agent-harbor
+npm ci</pre><p>Nếu đã cài, cập nhật bản mới bằng git pull và npm ci. Điền đúng folder ở trên. Kết nối SSH không mở cổng web public trên máy đích.</p></details>`, 'Lưu cấu hình', async fields => {
+      if (!fields.password) delete fields.password;
+      await api(profile.id ? `/servers/${profile.id}` : '/servers', { method: profile.id ? 'PUT' : 'POST', body: JSON.stringify(fields) });
+      await refresh(); return () => manage();
+    });
+    const form = document.querySelector('#dialog-form');
+    function update() {
+      const password = form.elements.authMethod.value === 'password';
+      document.querySelector('#ssh-key-field').hidden = password; form.elements.identityFile.disabled = password;
+      document.querySelector('#ssh-password-field').hidden = !password; form.elements.password.disabled = !password; form.elements.password.required = password && !profile.passwordConfigured;
+    }
+    form.elements.authMethod.onchange = update; update();
+  }
+  return { refresh };
+}

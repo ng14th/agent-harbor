@@ -6,6 +6,7 @@ import { createTeamsView } from './teams.js';
 import { bindFolderPicker } from './folders.js';
 import { groupAccounts } from './account-groups.js';
 import { createTerminalInput } from './terminal-input.js';
+import { createServerControls } from './servers.js';
 
 const root = document.querySelector('#app');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -20,7 +21,9 @@ let showArchivedAccounts = false;
 const accountBusy = new Set();
 const expandedAccountGroups = new Set();
 let auth;
-let selected = localStorage.getItem('selected-terminal');
+let selectedServer = localStorage.getItem('selected-server') || 'local', serverEpoch = 0, switchingServer = false, serverControls;
+const terminalStorageKey = () => selectedServer === 'local' ? 'selected-terminal' : 'selected-terminal:' + selectedServer;
+let selected = localStorage.getItem(terminalStorageKey());
 let view = 'terminals';
 let filter = 'all';
 let query = '';
@@ -44,8 +47,10 @@ function toast(message) {
   toast.timer = setTimeout(() => target.classList.remove('visible'), 5000);
 }
 async function api(path, options = {}) {
-  const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
+  const scoped = !/^\/(auth|login|logout|setup|servers)(?:[/?]|$)/.test(path), epoch = serverEpoch;
+  const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(scoped ? { 'X-Harbor-Server': selectedServer } : {}), ...options.headers } });
   const body = await response.json();
+  if (scoped && epoch !== serverEpoch) throw new Error('Đã đổi máy chủ; bỏ qua phản hồi của máy trước.');
   if (!response.ok) {
     if (response.status === 401 && path !== '/login') { clearInterval(poll); disposeTerminal(); auth = await api('/auth'); renderAuth(); }
     throw new Error(body.error || 'Không thể kết nối.');
@@ -60,7 +65,7 @@ const badge = provider => `<span class="agent-mark ${esc(provider)}">${marks[pro
 function renderAuth() {
   teamsView?.dispose();
   const setup = !auth.configured && auth.setupAllowed;
-  root.innerHTML = `<main class="login-layout"><div class="login-story"><a class="brand" href="/">${icon('terminal', 26)}<span>agent<span class="brand-light">harbor</span><small>YOUR AGENTS. ONE HOME.</small></span></a><div class="login-heading"><span class="eyebrow">TERMINAL CONTROL CENTER</span><h1>Mọi agent.<br>Một nơi làm việc.</h1><p>Mở terminal, giao việc và quay lại bất cứ lúc nào.<br>Các phiên tiếp tục chạy trên Mac của bạn.</p><div class="login-providers">${['codex', 'claude', 'gemini'].map(p => `<span>${badge(p)}${names[p]}</span>`).join('')}</div></div><div class="login-foot">${icon('shield', 16)} Truy cập riêng · Chạy trên máy của bạn</div></div><div class="login-panel"><form id="auth-form"><span class="eyebrow">${setup ? 'THIẾT LẬP LẦN ĐẦU' : 'CHÀO MỪNG TRỞ LẠI'}</span><h2>${setup ? 'Tạo tài khoản quản trị' : 'Đăng nhập workspace'}</h2><p>${setup ? 'Tài khoản này có quyền mở và điều khiển terminal trên Mac.' : 'Dùng tài khoản quản trị để kết nối với Mac của bạn.'}</p>${!auth.configured && !setup ? '<div class="notice">Mở <strong>http://localhost:4310</strong> trên Mac để tạo tài khoản trước.</div>' : ''}<label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="64" placeholder="Tên đăng nhập" ${!auth.configured && !setup ? 'disabled' : ''}></label><label>Mật khẩu<input name="password" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 12 : 1}" maxlength="256" placeholder="${setup ? 'Ít nhất 12 ký tự' : 'Nhập mật khẩu'}" ${!auth.configured && !setup ? 'disabled' : ''}></label><p id="auth-error" class="error" role="alert"></p><button class="primary full" ${!auth.configured && !setup ? 'disabled' : ''}>${setup ? 'Tạo tài khoản & mở workspace' : 'Đăng nhập'}</button><div class="auth-note">${icon('shield', 16)} Mật khẩu được lưu dưới dạng băm scrypt.</div></form></div></main>`;
+  root.innerHTML = `<main class="login-layout"><div class="login-story"><a class="brand" href="/">${icon('terminal', 26)}<span>agent<span class="brand-light">harbor</span><small>YOUR AGENTS. ONE HOME.</small></span></a><div class="login-heading"><span class="eyebrow">TERMINAL CONTROL CENTER</span><h1>Mọi agent.<br>Một nơi làm việc.</h1><p>Mở terminal, giao việc và quay lại bất cứ lúc nào.<br>Các phiên tiếp tục chạy trên máy chủ của bạn.</p><div class="login-providers">${['codex', 'claude', 'gemini'].map(p => `<span>${badge(p)}${names[p]}</span>`).join('')}</div></div><div class="login-foot">${icon('shield', 16)} Truy cập riêng · Chạy trên máy của bạn</div></div><div class="login-panel"><form id="auth-form"><span class="eyebrow">${setup ? 'THIẾT LẬP LẦN ĐẦU' : 'CHÀO MỪNG TRỞ LẠI'}</span><h2>${setup ? 'Tạo tài khoản quản trị' : 'Đăng nhập workspace'}</h2><p>${setup ? 'Tài khoản này có quyền mở và điều khiển terminal trên máy chủ.' : 'Dùng tài khoản quản trị để kết nối với Mac của bạn.'}</p>${!auth.configured && !setup ? '<div class="notice">Mở <strong>http://localhost:4310</strong> trên máy chủ để tạo tài khoản trước.</div>' : ''}<label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="64" placeholder="Tên đăng nhập" ${!auth.configured && !setup ? 'disabled' : ''}></label><label>Mật khẩu<input name="password" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 12 : 1}" maxlength="256" placeholder="${setup ? 'Ít nhất 12 ký tự' : 'Nhập mật khẩu'}" ${!auth.configured && !setup ? 'disabled' : ''}></label><p id="auth-error" class="error" role="alert"></p><button class="primary full" ${!auth.configured && !setup ? 'disabled' : ''}>${setup ? 'Tạo tài khoản & mở workspace' : 'Đăng nhập'}</button><div class="auth-note">${icon('shield', 16)} Mật khẩu được lưu dưới dạng băm scrypt.</div></form></div></main>`;
   document.querySelector('#auth-form').onsubmit = async event => {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button');
@@ -76,22 +81,23 @@ function renderAuth() {
 }
 
 function renderShell() {
-  root.innerHTML = `<div class="workspace"><aside class="sidebar"><a class="brand" href="/">${icon('terminal', 25)}<span>agent<span class="brand-light">harbor</span><small>TERMINAL WORKSPACE</small></span></a><span class="nav-caption">WORKSPACE</span><nav><button data-view="terminals">${icon('grid')}<span>Terminals</span><span id="nav-count" class="nav-count"></span></button><button data-view="usage">${icon('chart')}<span>Usage & giới hạn</span></button><button data-view="host">${icon('server')}<span>Máy chủ</span></button></nav><div class="sidebar-divider"></div><span class="nav-caption">AGENTS</span><div class="provider-nav">${Object.entries(names).map(([id, name]) => `<button data-filter="${id}">${badge(id)}<span>${name}</span><span id="count-${id}" class="provider-count">0</span></button>`).join('')}</div><div class="sidebar-bottom"><div class="host-mini">${icon('server')}<div><strong id="host-name">Mac</strong><span id="host-status">Đã kết nối</span></div><span class="online-dot"></span></div><button id="logout" class="user-button"><span class="avatar">${esc(auth.username?.slice(0, 1).toUpperCase())}</span><span>${esc(auth.username)}<small>Quản trị viên</small></span>${icon('logout', 17)}</button></div></aside><main class="main"><header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><strong id="page-breadcrumb">Terminals</strong></div><div class="topbar-right"><span class="connection-tag"><span class="online-dot"></span>Mac connected</span><span class="domain">terminal.lab14.io.vn</span></div></header><div class="page-content"><div class="page-title"><div><span class="eyebrow">YOUR LOCAL AGENT WORKSPACE</span><h1 id="page-title">Terminal agents<span class="title-dot">.</span></h1><p id="page-description">Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.</p></div><button id="create" class="primary">${icon('plus', 18)}Tạo terminal</button></div><section id="stats" class="stats"></section><div id="terminals-view"><div class="section-toolbar"><div class="tabs"><button data-status="all" class="active">Tất cả phiên <span id="total-count">0</span></button><button data-status="running">Đang chạy</button><button data-status="stopped">Đã dừng</button></div><div class="search">${icon('search', 17)}<input id="search" aria-label="Tìm terminal" placeholder="Tìm terminal…"></div></div><div class="terminal-layout"><section class="session-panel"><div class="panel-heading"><span>PHIÊN LÀM VIỆC</span><button id="refresh" class="icon-button" aria-label="Làm mới">${icon('refresh', 16)}</button></div><div id="sessions" class="session-list"></div><div class="session-footer">${icon('shield', 14)} Đóng web, phiên vẫn tiếp tục.</div></section><section class="terminal-panel"><div id="terminal-heading"></div><div id="terminal-placeholder"></div><div id="terminal" aria-label="Nội dung terminal"></div><div id="terminal-input"></div><div id="terminal-footer" class="terminal-footer"></div></section></div><section id="external" class="external-section"></section></div><section id="usage-view" hidden></section><section id="host-view" hidden></section><footer class="page-footer"><span>AGENT HARBOR <span class="footer-separator">/</span> Chạy trên Mac của bạn</span><span id="last-updated"></span></footer></div></main></div><dialog id="modal"></dialog>`;
+  root.innerHTML = `<div class="workspace"><aside class="sidebar"><a class="brand" href="/">${icon('terminal', 25)}<span>agent<span class="brand-light">harbor</span><small>TERMINAL WORKSPACE</small></span></a><span class="nav-caption">WORKSPACE</span><nav><button data-view="terminals">${icon('grid')}<span>Terminals</span><span id="nav-count" class="nav-count"></span></button><button data-view="usage">${icon('chart')}<span>Usage & giới hạn</span></button><button data-view="host">${icon('server')}<span>Máy chủ</span></button></nav><div class="sidebar-divider"></div><span class="nav-caption">AGENTS</span><div class="provider-nav">${Object.entries(names).map(([id, name]) => `<button data-filter="${id}">${badge(id)}<span>${name}</span><span id="count-${id}" class="provider-count">0</span></button>`).join('')}</div><div class="sidebar-bottom"><div class="host-mini">${icon('server')}<div><strong id="host-name">Mac</strong><span id="host-status">Đã kết nối</span></div><span class="online-dot"></span></div><button id="logout" class="user-button"><span class="avatar">${esc(auth.username?.slice(0, 1).toUpperCase())}</span><span>${esc(auth.username)}<small>Quản trị viên</small></span>${icon('logout', 17)}</button></div></aside><main class="main"><header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><strong id="page-breadcrumb">Terminals</strong></div><div class="topbar-right"><span class="connection-tag"><span class="online-dot"></span>Mac connected</span><span class="domain">terminal.lab14.io.vn</span></div></header><div class="page-content"><div class="page-title"><div><span class="eyebrow">YOUR LOCAL AGENT WORKSPACE</span><h1 id="page-title">Terminal agents<span class="title-dot">.</span></h1><p id="page-description">Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.</p></div><button id="create" class="primary">${icon('plus', 18)}Tạo terminal</button></div><section id="stats" class="stats"></section><div id="terminals-view"><div class="section-toolbar"><div class="tabs"><button data-status="all" class="active">Tất cả phiên <span id="total-count">0</span></button><button data-status="running">Đang chạy</button><button data-status="stopped">Đã dừng</button></div><div class="search">${icon('search', 17)}<input id="search" aria-label="Tìm terminal" placeholder="Tìm terminal…"></div></div><div class="terminal-layout"><section class="session-panel"><div class="panel-heading"><span>PHIÊN LÀM VIỆC</span><button id="refresh" class="icon-button" aria-label="Làm mới">${icon('refresh', 16)}</button></div><div id="sessions" class="session-list"></div><div class="session-footer">${icon('shield', 14)} Đóng web, phiên vẫn tiếp tục.</div></section><section class="terminal-panel"><div id="terminal-heading"></div><div id="terminal-placeholder"></div><div id="terminal" aria-label="Nội dung terminal"></div><div id="terminal-input"></div><div id="terminal-footer" class="terminal-footer"></div></section></div><section id="external" class="external-section"></section></div><section id="usage-view" hidden></section><section id="host-view" hidden></section><footer class="page-footer"><span>AGENT HARBOR <span class="footer-separator">/</span> Chạy trên máy chủ của bạn</span><span id="last-updated"></span></footer></div></main></div><dialog id="modal"></dialog>`;
   document.querySelector('[data-view="usage"]').insertAdjacentHTML('beforebegin', `<button data-view="accounts">${icon('shield')}<span>Tài khoản agents</span></button>`);
   document.querySelector('#usage-view').insertAdjacentHTML('beforebegin', '<section id="accounts-view" hidden></section>');
   document.querySelector('[data-view="accounts"]').insertAdjacentHTML('afterend', `<button data-view="teams">${icon('grid')}<span>Agent Teams</span></button>`);
   document.querySelector('#accounts-view').insertAdjacentHTML('afterend', '<section id="teams-view" hidden></section>');
-  teamsView = createTeamsView({ api, esc, icon, openDialog, toast, refreshWorkspace: refresh, defaultCwd: () => overview.defaultCwd, openSession: async id => {
+  teamsView = createTeamsView({ serverId: selectedServer, api, esc, icon, openDialog, toast, refreshWorkspace: refresh, defaultCwd: () => overview.defaultCwd, openSession: async id => {
     await refresh();
     if (!overview.sessions.some(session => session.id === id)) { toast('Terminal đã bị xóa. Hội thoại và kết quả vẫn được lưu tại đây.'); return; }
     changeView('terminals'); selectSession(id);
   } });
+  serverControls = createServerControls({ api, esc, openDialog, selected: selectedServer, onSelect: switchServer, onError: toast });
   terminalInput = createTerminalInput(document.querySelector('#terminal-input'), {
     send: data => {
       if (socket?.readyState !== WebSocket.OPEN || mountedId !== selected) return false;
       socket.send(JSON.stringify({ type: 'input', data })); return true;
     },
-    bracketed: () => terminal?.modes.bracketedPasteMode,
+    bracketed: () => { const session = overview?.sessions.find(row => row.id === selected); return terminal?.modes.bracketedPasteMode || session?.kind === 'agent' && agentAccounts.find(account => account.id === session.accountId)?.connectionMode === 'api'; },
     onDirect: enabled => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled) terminal.focus(); } },
   });
   document.querySelector('#terminal').addEventListener('paste', event => { if (!terminalInput.direct) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
@@ -142,7 +148,7 @@ function renderStats() {
   document.querySelector('#stats').innerHTML = [
     ['Phiên đang chạy', active, `${overview.sessions.length} phiên được quản lý`, 'terminal', 'mint'],
     ['Agents khả dụng', `${installed}<span class="stat-denominator">/ 3</span>`, 'Codex · Claude · Gemini', 'grid', 'blue'],
-    ['Tiến trình bên ngoài', overview.external.length, 'Được phát hiện trên máy Mac', 'server', 'amber'],
+    ['Tiến trình bên ngoài', overview.external.length, 'Được phát hiện trên máy chủ', 'server', 'amber'],
     ['Lưu phiên', '<span class="stat-text">Đang bật</span>', 'tmux · độc lập với trình duyệt', 'shield', 'mint'],
   ].map(([label, value, subtitle, glyph, color]) => `<article class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon ${color}">${icon(glyph, 18)}</span></div><strong class="stat-number">${value}</strong><small>${subtitle}</small></article>`).join('');
   document.querySelector('#nav-count').textContent = active;
@@ -179,7 +185,7 @@ function renderTerminalHeader(session) {
   if (['login', 'logout', 'check'].includes(session.kind)) document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', `<div class="auth-terminal-notice">${session.provider === 'gemini' && session.kind === 'logout' ? 'Gõ /auth logout để đăng xuất Gemini.' : 'Làm theo hướng dẫn CLI: mở URL đăng nhập trên thiết bị của bạn và nhập mã khi được yêu cầu.'} ${session.provider === 'gemini' ? 'Hoàn tất xong, dừng phiên xác thực này. ' : ''}Kiểm tra lại trạng thái trong Tài khoản agents.</div>`);
   if (session.kind === 'team') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', '<div class="auth-terminal-notice">Phiên team tự điều phối. Xem hội thoại và kết quả trong tab Agent Teams.</div>');
   document.querySelector('#stop').onclick = () => stopDialog(session);
-  document.querySelector('#terminal-footer').innerHTML = `<span><span class="online-dot"></span> ${esc(session.command || names[session.provider])}</span><div>${session.provider !== 'shell' && session.kind !== 'team' ? `<button id="usage-command">Sao chép lệnh usage</button>` : ''}<button id="interrupt">Ctrl + C</button><span id="terminal-size"></span></div>`;
+  document.querySelector('#terminal-footer').innerHTML = `<span><span class="online-dot"></span> ${esc(session.command || names[session.provider])}</span><div>${session.provider !== 'shell' && session.kind !== 'team' && account?.connectionMode !== 'api' ? `<button id="usage-command">Sao chép lệnh usage</button>` : ''}<button id="interrupt">Ctrl + C</button><span id="terminal-size"></span></div>`;
   document.querySelector('#interrupt').onclick = () => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'input', data: '\x03' })); };
   document.querySelector('#usage-command')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(overview.providers.find(p => p.id === session.provider).usageCommand); toast('Đã sao chép lệnh. Dán vào agent khi agent đang chờ nhập.'); } catch { toast('Lệnh: ' + overview.providers.find(p => p.id === session.provider).usageCommand); } });
 }
@@ -205,7 +211,7 @@ function fitTerminal() {
 }
 function selectSession(id, force = false) {
   selected = id;
-  localStorage.setItem('selected-terminal', id);
+  localStorage.setItem(terminalStorageKey(), id);
   renderSessions();
   if (mountedId === id && !force) return;
   disposeTerminal();
@@ -221,7 +227,7 @@ function selectSession(id, force = false) {
   terminal.textarea.readOnly = !terminalInput.direct;
   terminal.attachCustomKeyEventHandler(() => terminalInput.direct);
   if (!session.attachable) { terminal.writeln('\r\nPhiên này đã dừng và không còn terminal để mở lại.'); return; }
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}`);
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}${selectedServer === 'local' ? '' : '?serverId=' + encodeURIComponent(selectedServer)}`);
   socket.onopen = () => { retry = 0; fitTerminal(); updateTerminalInput(); const state = document.querySelector('#socket-state'); if (state) state.textContent = 'Đã kết nối'; };
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
@@ -265,14 +271,14 @@ function bindUsageActions() {
   document.querySelectorAll('[data-copy]').forEach(button => { button.onclick = async () => { try { await navigator.clipboard.writeText(button.dataset.copy); toast('Đã sao chép ' + button.dataset.copy); } catch { toast(button.dataset.copy); } }; });
 }
 function renderHost() {
-  document.querySelector('#host-view').innerHTML = `<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy bằng tài khoản macOS của dịch vụ, sử dụng CLI và cấu hình đăng nhập sẵn có trên máy.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>tmux · không phụ thuộc trình duyệt hay SSH</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : 'Truy cập cục bộ'}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div></div><div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.</p></article><article>${icon('server', 24)}<h3>Mac cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại Mac sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Web không bật chế độ bỏ qua phê duyệt của Codex, Claude hay Gemini. Agent vẫn có thể hỏi bạn xác nhận trong terminal.</p></article></div>`;
+  document.querySelector('#host-view').innerHTML = `<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy trên máy chủ đang chọn bằng CLI hoặc API trực tiếp, với tài khoản và thư mục của máy đó.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>tmux · không phụ thuộc trình duyệt hay SSH</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : 'Truy cập cục bộ'}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div></div><div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.</p></article><article>${icon('server', 24)}<h3>Máy chủ cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Web không bật chế độ bỏ qua phê duyệt của Codex, Claude hay Gemini. Agent vẫn có thể hỏi bạn xác nhận trong terminal.</p></article></div>`;
 }
 const accountStates = { 'logged-in': 'Đã lưu đăng nhập', 'logged-out': 'Chưa đăng nhập', unknown: 'Chưa xác định', unchecked: 'Chưa kiểm tra' };
 function accountBody(account) {
   if (account.archivedAt) return `<div class="account-info"><p class="account-status">Đã gỡ hồ sơ · ${date(account.archivedAt)}</p><p class="directory-help">${esc(account.path)}</p></div><div class="account-controls"><button type="button" class="secondary" data-account-restore="${account.id}">Khôi phục hồ sơ</button><button type="button" class="text-button" data-view-profile-usage="${account.id}">Xem usage</button></div>`;
   const running = overview.sessions.filter(session => session.accountId === account.id && session.kind !== 'team' && session.status === 'running');
   const busy = accountBusy.has(account.id) || account.busy;
-  return `<div class="account-info"><p class="account-status ${account.status === 'logged-in' ? 'signed-in' : ''}">${accountStates[account.status] || accountStates.unknown}</p>${account.email || account.loginMethod ? `<p class="account-identity">${esc(account.email || '')}${account.loginMethod ? ` · ${esc(account.loginMethod)}` : ''}</p>` : ''}<p class="directory-help">${esc(account.path)}</p><p class="metric-note">${account.checkedAt ? `Kiểm tra ${date(account.checkedAt)}` : 'Bấm kiểm tra để đọc trạng thái từ CLI.'}</p>${running.length ? `<p class="account-running">${running.length} phiên đang hoạt động.</p><button type="button" class="text-button" data-account-session="${running[0].id}">Mở phiên đang hoạt động</button>` : ''}${account.status !== 'logged-in' && !account.system ? `<button type="button" class="text-button" data-account-command="${account.id}">Lệnh login terminal</button>` : ''}${!account.installed ? '<p class="metric-note">CLI chưa được cài trên Mac.</p>' : ''}</div><div class="account-controls"><button type="button" class="secondary" data-account-check="${account.id}" ${accountBusy.has(account.id) || !account.installed ? 'disabled' : ''}>Kiểm tra</button><button type="button" class="text-button" data-view-profile-usage="${account.id}">Xem usage</button>${account.status !== 'logged-in' ? `<button type="button" class="primary" data-account-login="${account.id}" ${busy || !account.installed ? 'disabled' : ''}>Đăng nhập</button>` : ''}<button type="button" class="danger-text" data-account-logout="${account.id}" ${busy || !account.installed ? 'disabled' : ''}>Đăng xuất</button></div>`;
+  return `<div class="account-info"><p class="account-status ${account.status === 'logged-in' ? 'signed-in' : ''}">${account.authMode === 'api-key' && account.apiKeyConfigured ? account.keyVerified ? 'API Key đã xác minh' : 'Đã lưu API Key · chưa xác minh' : accountStates[account.status] || accountStates.unknown}</p>${account.authMode === 'api-key' ? `<p class="account-identity">${account.connectionMode === 'api' ? 'API trực tiếp · ' + esc(account.model) : 'CLI dùng API Key'}</p>` : ''}${account.email || account.loginMethod ? `<p class="account-identity">${esc(account.email || '')}${account.loginMethod ? ` · ${esc(account.loginMethod)}` : ''}</p>` : ''}<p class="directory-help">${esc(account.path)}</p><p class="metric-note">${account.checkedAt ? `Kiểm tra ${date(account.checkedAt)}` : 'Bấm kiểm tra để đọc trạng thái từ CLI.'}</p>${running.length ? `<p class="account-running">${running.length} phiên đang hoạt động.</p><button type="button" class="text-button" data-account-session="${running[0].id}">Mở phiên đang hoạt động</button>` : ''}${account.status !== 'logged-in' && !account.system && account.authMode !== 'api-key' ? `<button type="button" class="text-button" data-account-command="${account.id}">Lệnh login terminal</button>` : ''}${!account.installed ? '<p class="metric-note">CLI chưa được cài trên máy chủ.</p>' : ''}</div><div class="account-controls"><button type="button" class="secondary" data-account-check="${account.id}" ${accountBusy.has(account.id) || !account.installed ? 'disabled' : ''}>Kiểm tra</button><button type="button" class="text-button" data-view-profile-usage="${account.id}">Xem usage</button>${account.authMode === 'api-key' ? `<button type="button" class="secondary" data-account-connection="${account.id}" ${busy ? 'disabled' : ''}>Cấu hình key</button>` : ''}${account.status !== 'logged-in' && account.authMode !== 'api-key' ? `<button type="button" class="primary" data-account-login="${account.id}" ${busy || !account.installed ? 'disabled' : ''}>Đăng nhập</button>` : ''}<button type="button" class="danger-text" data-account-logout="${account.id}" ${busy || !account.installed ? 'disabled' : ''}>Đăng xuất</button></div>`;
 }
 function cloneSection(group, variant = 'accounts') {
   if (!group.clones.length) return '<p class="directory-help clone-count">0 agent clone</p>';
@@ -281,7 +287,7 @@ function cloneSection(group, variant = 'accounts') {
 function renderAccounts() {
   const groups = accountGroups(), active = groups.filter(group => group.active), archived = groups.filter(group => !group.active);
   const displayed = showArchivedAccounts ? archived : active;
-  document.querySelector('#accounts-view').innerHTML = `<div class="notice usage-notice">${icon('shield', 20)}<div><strong>Quản lý theo agent gốc</strong><p>Mỗi thẻ là một agent gốc. Mở danh sách clone để xem team, kiểm tra đăng nhập và usage từng hồ sơ. Các bản sao giữ đăng nhập riêng.</p></div></div><div class="section-toolbar"><div class="tabs"><button data-account-tab="active" class="${showArchivedAccounts ? '' : 'active'}">Đang quản lý <span>${active.length}</span></button><button data-account-tab="archived" class="${showArchivedAccounts ? 'active' : ''}">Đã gỡ <span>${archived.length}</span></button></div></div><div class="account-grid">${displayed.length ? displayed.map(group => `<article class="account-card" data-root-account="${group.root.id}"><div class="account-heading">${badge(group.root.provider)}<div><h2>${esc(group.root.name)}</h2><span>${names[group.root.provider]} · ${group.root.system ? 'Dùng chung trên Mac' : 'Agent gốc'}</span></div></div>${accountBody(group.root)}${cloneSection(group)}</article>`).join('') : '<p class="team-empty">Chưa có agent gốc trong danh sách này.</p>'}</div>`;
+  document.querySelector('#accounts-view').innerHTML = `<div class="notice usage-notice">${icon('shield', 20)}<div><strong>Quản lý theo agent gốc</strong><p>Mỗi thẻ là một agent gốc. Mở danh sách clone để xem team, kiểm tra đăng nhập và usage từng hồ sơ. Các bản sao giữ đăng nhập riêng.</p></div></div><div class="section-toolbar"><div class="tabs"><button data-account-tab="active" class="${showArchivedAccounts ? '' : 'active'}">Đang quản lý <span>${active.length}</span></button><button data-account-tab="archived" class="${showArchivedAccounts ? 'active' : ''}">Đã gỡ <span>${archived.length}</span></button></div></div><div class="account-grid">${displayed.length ? displayed.map(group => `<article class="account-card" data-root-account="${group.root.id}"><div class="account-heading">${badge(group.root.provider)}<div><h2>${esc(group.root.name)}</h2><span>${names[group.root.provider]} · ${group.root.system ? 'Dùng chung trên máy chủ' : 'Agent gốc'}</span></div></div>${accountBody(group.root)}${cloneSection(group)}</article>`).join('') : '<p class="team-empty">Chưa có agent gốc trong danh sách này.</p>'}</div>`;
   bindAccountActions();
 }
 function bindAccountActions() {
@@ -299,6 +305,7 @@ function bindAccountActions() {
     catch (error) { toast(error.message); if (button.isConnected) button.disabled = false; }
   }; });
   document.querySelectorAll('[data-account-check]').forEach(button => { button.onclick = () => checkAccount(button.dataset.accountCheck); });
+  document.querySelectorAll('[data-account-connection]').forEach(button => { button.onclick = () => editAccountConnection(button.dataset.accountConnection); });
   document.querySelectorAll('[data-account-login]').forEach(button => { button.onclick = () => loginAccount(button.dataset.accountLogin); });
   document.querySelectorAll('[data-account-logout]').forEach(button => { button.onclick = () => logoutAccountDialog(button.dataset.accountLogout); });
   document.querySelectorAll('[data-account-session]').forEach(button => { button.onclick = () => { changeView('terminals'); selectSession(button.dataset.accountSession); }; });
@@ -311,7 +318,7 @@ async function checkAccount(id) {
     const checked = await api(`/accounts/${id}/check`, { method: 'POST' });
     agentAccounts = agentAccounts.map(account => account.id === id ? { ...account, ...checked } : account);
     archivedAccounts = archivedAccounts.map(account => account.id === id ? { ...account, ...checked } : account);
-    toast(checked.status === 'logged-in' ? 'CLI đã lưu đăng nhập cho tài khoản này.' : checked.status === 'logged-out' ? 'Tài khoản chưa đăng nhập.' : 'Chưa xác định được trạng thái. Kiểm tra trong CLI.');
+    toast(checked.authMode === 'api-key' ? checked.keyVerified ? 'Nhà cung cấp đã xác minh API Key.' : 'Chưa xác minh được API Key. Kiểm tra key, quyền và kết nối.' : checked.status === 'logged-in' ? 'CLI đã lưu đăng nhập cho tài khoản này.' : checked.status === 'logged-out' ? 'Tài khoản chưa đăng nhập.' : 'Chưa xác định được trạng thái. Kiểm tra trong CLI.');
   } catch (error) { toast(error.message); }
   finally { accountBusy.delete(id); renderAccounts(); renderUsage(); }
 }
@@ -325,7 +332,7 @@ async function loginAccount(id) {
   const account = agentAccounts.find(row => row.id === id);
   if (!account || accountBusy.has(id)) return;
   if (account.system) {
-    openDialog(`Đăng nhập ${names[account.provider]} trên Mac`, '<p class="dialog-description">Đây là đăng nhập mặc định dùng chung với các CLI và ứng dụng ngoài web trên Mac. Nếu muốn giữ tài khoản hiện tại, hãy thêm một tài khoản riêng.</p>', 'Mở đăng nhập', () => openAccountSession(id, 'login'));
+    openDialog(`Đăng nhập ${names[account.provider]} trên máy chủ`, '<p class="dialog-description">Đây là đăng nhập mặc định dùng chung với các CLI và ứng dụng ngoài web trên máy chủ. Nếu muốn giữ tài khoản hiện tại, hãy thêm một tài khoản riêng.</p>', 'Mở đăng nhập', () => openAccountSession(id, 'login'));
     return;
   }
   accountBusy.add(id); renderAccounts();
@@ -336,42 +343,60 @@ async function loginAccount(id) {
 function logoutAccountDialog(id) {
   const account = agentAccounts.find(row => row.id === id);
   if (!account) return;
-  openDialog(`Đăng xuất · ${esc(account.name)}`, `<p class="dialog-description">${account.system ? 'Thao tác này thay đổi đăng nhập mặc định của CLI trên Mac; mục mặc định vẫn được giữ trong danh sách. ' : 'Đăng xuất thành công sẽ tự gỡ hồ sơ khỏi danh sách. Folder và lịch sử được giữ; có thể khôi phục ở mục Đã gỡ. '}${account.provider === 'gemini' ? 'Terminal Gemini sẽ mở để bạn gõ /auth logout.' : 'CLI sẽ xóa thông tin đăng nhập đã lưu của hồ sơ này.'}</p>`, account.system ? 'Đăng xuất' : 'Đăng xuất & gỡ hồ sơ', () => openAccountSession(id, 'logout'));
+  openDialog(`Đăng xuất · ${esc(account.name)}`, `<p class="dialog-description">${account.system ? 'Thao tác này thay đổi đăng nhập mặc định của CLI trên máy chủ; mục mặc định vẫn được giữ trong danh sách. ' : 'Đăng xuất thành công sẽ tự gỡ hồ sơ khỏi danh sách. Folder và lịch sử được giữ; có thể khôi phục ở mục Đã gỡ. '}${account.authMode === 'api-key' ? 'API Key lưu trong hồ sơ riêng sẽ được xóa; các bản clone và tài khoản gốc khác giữ nguyên.' : account.provider === 'gemini' ? 'Terminal Gemini sẽ mở để bạn gõ /auth logout.' : 'CLI sẽ xóa thông tin đăng nhập đã lưu của hồ sơ này.'}</p>`, account.system ? 'Đăng xuất' : 'Đăng xuất & gỡ hồ sơ', () => openAccountSession(id, 'logout'));
 }
 function addAccountDialog() {
-  openDialog('Thêm tài khoản agent', `<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên Mac.</p><label>Agent<select name="provider">${['codex', 'claude', 'gemini'].map(provider => `<option value="${provider}">${names[provider]}</option>`).join('')}</select></label><label>Loại hồ sơ<select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên Mac</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label>Tên tài khoản<input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label><label for="account-path">Folder hồ sơ cá nhân</label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder trống"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder trống hoặc bấm Tạo folder mới trong bộ duyệt. Sau khi tạo hồ sơ, sao chép lệnh login vào terminal để đăng nhập.</p></fieldset><div id="shared-account-fields" hidden><label>Folder gốc trên Mac<input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên Mac của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div>`, 'Tạo hồ sơ & lấy lệnh login', async fields => {
+  openDialog('Thêm tài khoản agent', `<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><label>Agent<select name="provider">${['codex', 'claude', 'gemini'].map(provider => `<option value="${provider}">${names[provider]}</option>`).join('')}</select></label><label>Loại hồ sơ<select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label>Tên tài khoản<input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label><label for="account-path">Folder hồ sơ cá nhân</label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder trống"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder trống hoặc bấm Tạo folder mới trong bộ duyệt. Sau khi tạo hồ sơ, sao chép lệnh login vào terminal để đăng nhập.</p></fieldset><div id="shared-account-fields" hidden><label>Folder gốc trên máy chủ<input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div>`, 'Tạo hồ sơ & lấy lệnh login', async fields => {
     if (fields.scope === 'shared') {
       const checked = await api(`/accounts/mac-${fields.provider}/check`, { method: 'POST' });
       showArchivedAccounts = false;
       await refresh(); changeView('accounts');
       if (checked.status === 'logged-out') return () => loginAccount(checked.id);
-      toast(checked.status === 'logged-in' ? `Đang dùng ${names[fields.provider]} đã đăng nhập trong folder gốc trên Mac.` : 'Đã chọn hồ sơ dùng chung. Chưa xác định được trạng thái đăng nhập từ CLI.');
+      toast(checked.status === 'logged-in' ? `Đang dùng ${names[fields.provider]} đã đăng nhập trong folder gốc trên máy chủ.` : 'Đã chọn hồ sơ dùng chung. Chưa xác định được trạng thái đăng nhập từ CLI.');
       return;
     }
     if (!fields.path) throw new Error('Chọn hoặc tạo folder cho hồ sơ cá nhân.');
-    const account = await api('/accounts', { method: 'POST', body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path }) });
+    const account = await api('/accounts', { method: 'POST', body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path, connectionMode: fields.connectionChoice === 'api' ? 'api' : 'cli', authMode: fields.connectionChoice === 'cli' ? 'cli' : 'api-key', ...(fields.apiKey ? { apiKey: fields.apiKey } : {}), ...(fields.model ? { model: fields.model } : {}) }) });
     showArchivedAccounts = false;
     await refresh(); changeView('accounts');
-    return () => showLoginCommand(account.id);
+    return fields.connectionChoice === 'cli' ? () => showLoginCommand(account.id) : () => toast('Đã lưu hồ sơ API Key riêng. Bấm Kiểm tra để xác minh với nhà cung cấp.');
   });
   const form = document.querySelector('#dialog-form');
+  const mode = document.createElement('div'); mode.className = 'agent-connection-fields';
+  mode.innerHTML = '<label>Cách kết nối<select name="connectionChoice"><option value="cli">CLI · đăng nhập tài khoản</option><option value="cli-key">CLI · dùng API Key</option><option value="api">API trực tiếp · không cần CLI</option></select></label><div id="api-connection-fields" hidden><label>API Key<input name="apiKey" type="password" autocomplete="off" maxlength="8192" placeholder="Nhập key OpenAI / Anthropic / Google"></label><label id="api-model-field">Model API<input name="model" maxlength="100" placeholder="Tên model mà API Key được quyền sử dụng"></label><p class="directory-help" id="api-mode-help"></p></div>';
+  form.elements.provider.closest('label').after(mode);
   const updateScope = () => {
+    const choice = form.elements.connectionChoice.value, keyMode = choice !== 'cli';
+    if (keyMode) form.elements.scope.value = 'personal';
+    form.elements.scope.disabled = keyMode;
+    document.querySelector('#api-connection-fields').hidden = !keyMode; form.elements.apiKey.disabled = !keyMode; form.elements.apiKey.required = keyMode;
+    document.querySelector('#api-model-field').hidden = choice !== 'api'; form.elements.model.disabled = choice !== 'api'; form.elements.model.required = choice === 'api';
+    document.querySelector('#api-mode-help').textContent = choice === 'api' ? 'API trực tiếp giữ hội thoại và có công cụ đọc/list/ghi file trong workspace; không chạy shell hoặc plugin CLI. Key chỉ lưu phía máy chủ trong folder riêng. API tính phí riêng với gói đăng ký.' : 'CLI tiếp tục cung cấp công cụ và terminal của agent; dùng API Key để xác thực. Cần cài CLI trên máy chủ đang chọn. Key không thay đổi tài khoản mặc định.';
     const shared = form.elements.scope.value === 'shared';
+    document.querySelector('#personal-account-fields .directory-help').textContent = keyMode ? 'Chọn hoặc tạo folder trống để lưu key và lịch sử riêng trên máy chủ đang chọn. Không cần chạy lệnh login.' : 'Chọn folder trống hoặc tạo folder mới; sau đó lấy lệnh đăng nhập CLI cho hồ sơ này.';
     const personalFields = document.querySelector('#personal-account-fields');
     personalFields.hidden = shared;
     personalFields.disabled = shared;
     document.querySelector('#shared-account-fields').hidden = !shared;
     document.querySelector('#shared-account-path').value = agentAccounts.find(account => account.id === `mac-${form.elements.provider.value}`)?.path || '';
-    document.querySelector('#submit-dialog').textContent = shared ? 'Dùng hồ sơ gốc trên Mac' : 'Tạo hồ sơ & lấy lệnh login';
+    document.querySelector('#submit-dialog').textContent = keyMode ? 'Lưu hồ sơ API Key' : shared ? 'Dùng hồ sơ gốc trên máy chủ' : 'Tạo hồ sơ & lấy lệnh login';
   };
+  form.elements.connectionChoice.onchange = updateScope;
   form.elements.scope.onchange = updateScope;
   form.elements.provider.onchange = updateScope;
   updateScope();
   bindFolderPicker({ api, esc, icon, input: document.querySelector('#account-path'), button: document.querySelector('#browse-account-path'), picker: document.querySelector('#account-path-picker'), allowCreate: true });
 }
+function editAccountConnection(id) {
+  const account = agentAccounts.find(row => row.id === id) || archivedAccounts.find(row => row.id === id); if (!account) return;
+  openDialog(`Kết nối · ${esc(account.name)}`, `<p class="dialog-description">${account.connectionMode === 'api' ? 'API trực tiếp' : 'CLI dùng API Key'} · ${esc(names[account.provider])}. Key cũ không được gửi về trình duyệt. Các bản clone có key riêng; cập nhật hồ sơ này không đổi key của clone.</p><label>API Key mới<input type="password" name="apiKey" autocomplete="off" maxlength="8192" placeholder="Để trống để giữ key hiện tại"></label>${account.connectionMode === 'api' ? `<label>Model API<input name="model" value="${esc(account.model)}" maxlength="100" required></label>` : ''}`, 'Lưu kết nối', async fields => {
+    if (!fields.apiKey) delete fields.apiKey;
+    await api(`/accounts/${id}/connection`, { method: 'PUT', body: JSON.stringify(fields) }); await refresh();
+  });
+}
 async function showLoginCommand(id) {
   const result = await api(`/accounts/${encodeURIComponent(id)}/login-command`);
-  openDialog('Đăng nhập trong terminal', `<p class="dialog-description">Dán đoạn lệnh này vào terminal trên Mac và hoàn tất đăng nhập ${esc(names[result.provider])}. Lệnh dùng hồ sơ riêng tại ${esc(result.path)}.</p><textarea id="account-login-command" aria-label="Lệnh đăng nhập" rows="8" readonly spellcheck="false"></textarea><button type="button" id="copy-login-command" class="secondary">Sao chép lệnh</button><p class="directory-help">Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.</p>`, 'Kiểm tra đăng nhập', async () => {
+  openDialog('Đăng nhập trong terminal', `<p class="dialog-description">Dán đoạn lệnh này vào terminal trên máy chủ và hoàn tất đăng nhập ${esc(names[result.provider])}. Lệnh dùng hồ sơ riêng tại ${esc(result.path)}.</p><textarea id="account-login-command" aria-label="Lệnh đăng nhập" rows="8" readonly spellcheck="false"></textarea><button type="button" id="copy-login-command" class="secondary">Sao chép lệnh</button><p class="directory-help">Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.</p>`, 'Kiểm tra đăng nhập', async () => {
     const checked = await api(`/accounts/${encodeURIComponent(id)}/check`, { method: 'POST' });
     await refresh();
     if (checked.status !== 'logged-in') throw new Error('CLI chưa xác nhận đăng nhập. Hoàn tất lệnh trong terminal rồi kiểm tra lại.');
@@ -400,7 +425,7 @@ function openDialog(title, body, submitText, submit) {
   dialog.showModal();
 }
 function createDialog() {
-  openDialog('Tạo terminal mới', `<p class="dialog-description">Agent chạy trên Mac và tiếp tục làm việc khi bạn đóng web.</p><label>Agent<select name="provider">${overview.providers.map(p => `<option value="${p.id}" ${p.installed ? '' : 'disabled'}>${p.name}${p.installed ? '' : ' · Chưa cài'}</option>`).join('')}</select></label><label>Tên phiên<input name="name" placeholder="Ví dụ: Backend · sửa API" maxlength="80" required></label><label for="cwd">Thư mục làm việc</label><div class="directory-input"><input id="cwd" name="cwd" value="${esc(overview.defaultCwd)}" aria-describedby="cwd-help" required><button type="button" id="browse-directory" class="secondary" aria-expanded="false" aria-controls="folder-picker">${icon('folder', 16)}Chọn thư mục</button></div><p id="cwd-help" class="directory-help">Chọn thư mục trên Mac hoặc nhập đường dẫn tuyệt đối.</p><section id="folder-picker" class="folder-picker" aria-label="Chọn thư mục trên Mac" hidden></section>`, 'Tạo & mở terminal', async fields => {
+  openDialog('Tạo terminal mới', `<p class="dialog-description">Agent chạy trên máy chủ và tiếp tục làm việc khi bạn đóng web.</p><label>Agent<select name="provider">${overview.providers.map(p => `<option value="${p.id}" ${p.installed ? '' : 'disabled'}>${p.name}${p.installed ? '' : ' · Chưa cài'}</option>`).join('')}</select></label><label>Tên phiên<input name="name" placeholder="Ví dụ: Backend · sửa API" maxlength="80" required></label><label for="cwd">Thư mục làm việc</label><div class="directory-input"><input id="cwd" name="cwd" value="${esc(overview.defaultCwd)}" aria-describedby="cwd-help" required><button type="button" id="browse-directory" class="secondary" aria-expanded="false" aria-controls="folder-picker">${icon('folder', 16)}Chọn thư mục</button></div><p id="cwd-help" class="directory-help">Chọn thư mục trên máy chủ hoặc nhập đường dẫn tuyệt đối.</p><section id="folder-picker" class="folder-picker" aria-label="Chọn thư mục trên máy chủ" hidden></section>`, 'Tạo & mở terminal', async fields => {
     const session = await api('/sessions', { method: 'POST', body: JSON.stringify(fields) });
     await refresh(); changeView('terminals'); filter = 'all'; statusFilter = 'all'; query = ''; document.querySelector('#search').value = ''; document.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('active', b.dataset.status === 'all')); selectSession(session.id); toast('Đã tạo terminal ' + session.name);
   });
@@ -425,7 +450,7 @@ function createDialog() {
 function stopDialog(session) {
   openDialog(session.status === 'running' ? 'Dừng terminal?' : 'Xóa phiên đã dừng?', `<p class="dialog-description">${session.status === 'running' ? 'Agent và lệnh đang chạy trong phiên sẽ bị dừng. Đóng hộp thoại này nếu bạn chỉ muốn rời terminal.' : 'Xóa phiên khỏi danh sách quản lý.'}</p><div class="stop-session">${badge(session.provider)}<strong>${esc(session.name)}</strong></div>`, session.status === 'running' ? 'Dừng phiên' : 'Xóa phiên', async () => {
     await api(`/sessions/${session.id}`, { method: 'DELETE' });
-    if (selected === session.id) { disposeTerminal(); selected = null; localStorage.removeItem('selected-terminal'); }
+    if (selected === session.id) { disposeTerminal(); selected = null; localStorage.removeItem(terminalStorageKey()); }
     await refresh(); toast('Đã xóa phiên.');
   });
 }
@@ -465,21 +490,45 @@ async function refresh() {
     renderStats(); renderSessions(); renderUsage(); renderHost(); renderAccounts();
     await teamsView.refresh(agentAccounts);
     document.querySelector('#host-status').textContent = 'Đã kết nối';
-    document.querySelector('.connection-tag').innerHTML = '<span class="online-dot"></span>Mac connected';
+    document.querySelector('.connection-tag').innerHTML = '<span class="online-dot"></span>' + esc(overview.hostname);
   })();
   try { await refreshing; }
   finally { refreshing = null; }
 }
+async function switchServer(id) {
+  if (switchingServer) { const selector = document.querySelector('#active-server'); if (selector) selector.value = selectedServer; return; }
+  if (id === selectedServer) return;
+  switchingServer = true; clearInterval(poll); teamsView?.dispose(); disposeTerminal(); serverEpoch++;
+  selectedServer = id; localStorage.setItem('selected-server', id); selected = localStorage.getItem(terminalStorageKey());
+  root.querySelector('#modal')?.close();
+  const content = document.querySelector('.page-content'); if (content) content.inert = true;
+  document.querySelectorAll('[data-view],[data-filter],.server-controls select,.server-controls button').forEach(button => { button.disabled = true; });
+  try { while (refreshing) { try { await refreshing; } catch {} } await start(); }
+  finally { switchingServer = false; document.querySelectorAll('.server-controls select,.server-controls button').forEach(button => { button.disabled = false; }); }
+}
 async function start() {
   renderShell();
-  await refresh();
-  if (selected && overview.sessions.some(s => s.id === selected)) selectSession(selected);
-  clearInterval(poll);
-  poll = setInterval(() => refresh().catch(error => {
-    const status = document.querySelector('#host-status'); if (status) status.textContent = 'Mất kết nối';
-    const tag = document.querySelector('.connection-tag'); if (tag) tag.textContent = 'Đang kết nối lại…';
-  }), 10_000);
+  document.querySelector('.page-content').inert = true;
+  document.querySelector('.topbar').insertAdjacentHTML('afterend', '<p class="server-loading" role="status">Đang kết nối máy chủ đã chọn…</p>');
+  document.querySelectorAll('.server-controls select,.server-controls button').forEach(button => { button.disabled = true; });
+  try {
+    await serverControls.refresh(); await refresh();
+    document.querySelector('.page-content').inert = false;
+    if (selected && overview.sessions.some(s => s.id === selected)) selectSession(selected);
+    clearInterval(poll);
+    poll = setInterval(() => refresh().catch(() => {
+      const status = document.querySelector('#host-status'); if (status) status.textContent = 'Mất kết nối';
+      const tag = document.querySelector('.connection-tag'); if (tag) tag.textContent = 'Đang kết nối lại…';
+    }), 10_000);
+  } catch (error) {
+    if (!auth.authenticated) return;
+    const content = document.querySelector('.page-content'); if (!content) return;
+    content.inert = false; content.innerHTML = `<div class="server-connection-error" role="alert"><h2>Chưa kết nối được máy chủ đã chọn</h2><p>${esc(error.message)}</p><p>Chọn lại máy bằng thanh Máy chủ phía trên. Ứng dụng không tự chuyển thao tác về máy hiện tại.</p><button type="button" class="secondary" id="retry-server">Thử kết nối lại</button></div>`;
+    document.querySelectorAll('[data-view],[data-filter]').forEach(button => { button.disabled = true; });
+    document.querySelector('#retry-server').onclick = () => start();
+  } finally { document.querySelector('.server-loading')?.remove(); if (!switchingServer) document.querySelectorAll('.server-controls select,.server-controls button').forEach(button => { button.disabled = false; }); }
 }
+
 try {
   auth = await api('/auth');
   if (auth.authenticated) await start(); else renderAuth();
