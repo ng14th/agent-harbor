@@ -1,0 +1,121 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { hostname, platform } from 'node:os';
+import { join, isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, chmodSync, existsSync, statSync, rmSync } from 'node:fs';
+
+const quote = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
+const failure = () => Object.assign(new Error('Không kết nối được SSH. Kiểm tra xác thực, known_hosts, Node.js/tmux và thư mục Agent Harbor trên máy đích.'), { status: 502 });
+export function sshArguments(profile) {
+  const path = profile.appPath.startsWith('~/') ? '"$HOME"/' + quote(profile.appPath.slice(2)) : quote(profile.appPath);
+  return ['-T', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
+    '-o', `BatchMode=${profile.authMethod === 'password' ? 'no' : 'yes'}`, ...(profile.authMethod === 'password' ? ['-o', 'NumberOfPasswordPrompts=1', '-o', 'PreferredAuthentications=password,keyboard-interactive'] : []),
+    ...(profile.port ? ['-p', String(profile.port)] : []), ...(profile.username ? ['-l', profile.username] : []), ...(profile.identityFile && profile.authMethod !== 'password' ? ['-i', profile.identityFile] : []),
+    profile.host, `cd ${path} && exec node server/ssh-worker.js`];
+}
+
+class Connection {
+  constructor(profile, secretFile, sshCommand) {
+    this.pending = new Map(); this.channels = new Map(); this.status = 'connecting'; this.counter = 0;
+    const env = { ...process.env };
+    for (const name of Object.keys(env)) if (/^(OPENAI_|CODEX_|ANTHROPIC_|CLAUDE_|GEMINI_|HARBOR_API_)/.test(name) || name === 'GOOGLE_API_KEY') delete env[name];
+    if (profile.authMethod === 'password') Object.assign(env, { SSH_ASKPASS: fileURLToPath(new URL('./ssh-askpass.js', import.meta.url)), SSH_ASKPASS_REQUIRE: 'force', DISPLAY: env.DISPLAY || ':0', HARBOR_SSH_SECRET_FILE: secretFile });
+    this.child = spawn(sshCommand, sshArguments(profile), { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
+    this.timer = setTimeout(() => this.close(), 20_000);
+    let buffer = '';
+    this.child.stdout.on('data', chunk => {
+      buffer += chunk.toString(); if (buffer.length > 16 * 1024 * 1024) { this.close(); return; }
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      for (const line of lines) {
+        let message; try { message = JSON.parse(line); } catch { continue; }
+        if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
+        if (message.type === 'ready' && message.protocol === 1 && this.status === 'connecting') {
+          if (![ ['hostname', 256], ['platform', 40], ['nodeVersion', 40] ].every(([key, limit]) => typeof message[key] === 'string' && message[key].length > 0 && message[key].length <= limit && !/[\x00-\x1f]/.test(message[key]))) { this.close(); return; }
+          this.status = 'connected'; this.info = { hostname: message.hostname, platform: message.platform, nodeVersion: message.nodeVersion };
+          clearTimeout(this.timer); this.resolveReady();
+        } else if (message.id && this.pending.has(message.id)) {
+          const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
+          message.error ? pending.reject(failure()) : pending.resolve(message.result);
+        } else if (message.type === 'socket-data') {
+          if (typeof message.data !== 'string' || message.data.length > 2 * 1024 * 1024) { this.close(); return; }
+          this.channels.get(message.channel)?.data(message.data);
+        }
+        else if (message.type === 'socket-close') { this.channels.get(message.channel)?.close(); this.channels.delete(message.channel); }
+      }
+    });
+    this.child.stderr.resume();
+    this.child.stdin.on('error', () => this.close()); this.child.on('error', () => this.close()); this.child.on('exit', () => this.close());
+  }
+  send(message) {
+    if (this.status === 'closed' || this.child.stdin.writableLength > 8 * 1024 * 1024) throw failure();
+    this.child.stdin.write(JSON.stringify(message) + '\n');
+  }
+  async request(type, fields) {
+    await this.ready;
+    if (this.pending.size >= 64) throw failure();
+    return new Promise((resolve, reject) => {
+      const id = String(++this.counter), timer = setTimeout(() => { this.pending.delete(id); reject(failure()); }, 45_000);
+      this.pending.set(id, { resolve, reject, timer });
+      try { this.send({ id, type, ...fields }); } catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
+    });
+  }
+  async socket(path, handlers) {
+    const channel = randomUUID(); this.channels.set(channel, handlers);
+    try { await this.request('socket-open', { path, channel }); }
+    catch (error) { this.channels.delete(channel); throw error; }
+    return { send: data => this.send({ type: 'socket-write', channel, data }), close: () => { this.channels.delete(channel); try { this.send({ type: 'socket-close', channel }); } catch {} } };
+  }
+  close() {
+    if (this.status === 'closed') return;
+    this.status = 'closed'; clearTimeout(this.timer); this.rejectReady(failure()); this.child.kill('SIGTERM');
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(failure()); } this.pending.clear();
+    for (const handlers of this.channels.values()) handlers.close(); this.channels.clear();
+  }
+}
+
+export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
+  const connections = new Map(), errors = new Map();
+  const secrets = join(directory, 'ssh-secrets'); mkdirSync(secrets, { recursive: true, mode: 0o700 }); chmodSync(secrets, 0o700);
+  const saved = () => store.get('servers') || [];
+  const get = id => id === 'local' ? { id: 'local', name: 'Máy hiện tại', type: 'local', hostname: hostname(), platform: platform() } : saved().find(row => row.id === id);
+  const secretFile = id => join(secrets, id + '.json');
+  function snapshot(profile) {
+    return { ...profile, status: profile.type === 'local' ? 'connected' : connections.get(profile.id)?.status || 'disconnected', ...(connections.get(profile.id)?.info ? { remote: connections.get(profile.id).info } : {}), passwordConfigured: profile.type === 'ssh' && existsSync(secretFile(profile.id)), error: errors.get(profile.id) || null };
+  }
+  function save(input, id) {
+    const previous = id && get(id); if (id && (!previous || id === 'local')) throw Object.assign(new Error('Không chỉnh sửa được máy chủ này.'), { status: 404 });
+    if (!id && saved().length >= 16) throw new Error('Tối đa 16 máy chủ SSH.');
+    const value = { ...previous, ...input }, authMethod = value.authMethod || 'key';
+    if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 80 || typeof value.host !== 'string' || !/^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*|[a-fA-F0-9:]+)$/.test(value.host) || value.host.length > 253) throw new Error('Tên hoặc host SSH không hợp lệ.');
+    if (value.username && (typeof value.username !== 'string' || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(value.username))) throw new Error('Username SSH không hợp lệ.');
+    const port = value.port === '' || value.port == null ? null : Number(value.port);
+    if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('Port SSH cần từ 1–65535.');
+    if (!['key', 'password'].includes(authMethod)) throw new Error('Chọn xác thực SSH key hoặc mật khẩu.');
+    if (typeof value.appPath !== 'string' || !/^(\/|~\/)/.test(value.appPath) || value.appPath.length > 1000 || /[\0\r\n]/.test(value.appPath)) throw new Error('Folder Agent Harbor phải là đường dẫn tuyệt đối hoặc bắt đầu bằng ~/.');
+    if (value.identityFile && (!isAbsolute(value.identityFile) || !statSync(value.identityFile, { throwIfNoEntry: false })?.isFile())) throw new Error('File SSH key phải tồn tại trên máy chạy giao diện.');
+    const profile = { id: id || 'server-' + randomUUID(), type: 'ssh', name: value.name.trim(), host: value.host, username: value.username || '', port, authMethod, identityFile: value.identityFile || '', appPath: value.appPath };
+    if (input.password !== undefined && (typeof input.password !== 'string' || !input.password || input.password.length > 4096 || /[\0\r\n]/.test(input.password))) throw new Error('Mật khẩu SSH không hợp lệ.');
+    if (authMethod === 'password' && !input.password && !existsSync(secretFile(profile.id))) throw new Error('Nhập mật khẩu SSH.');
+    if (input.password) { writeFileSync(secretFile(profile.id), JSON.stringify({ password: input.password }), { mode: 0o600 }); chmodSync(secretFile(profile.id), 0o600); }
+    if (authMethod === 'key') rmSync(secretFile(profile.id), { force: true });
+    connections.get(profile.id)?.close(); connections.delete(profile.id); errors.delete(profile.id);
+    store.set('servers', [...saved().filter(row => row.id !== profile.id), profile]); return snapshot(profile);
+  }
+  async function connection(id) {
+    const profile = get(id); if (!profile || id === 'local') throw Object.assign(new Error('Không tìm thấy máy chủ SSH.'), { status: 404 });
+    let current = connections.get(id);
+    if (!current || current.status === 'closed') { current = new Connection(profile, secretFile(id), sshCommand); connections.set(id, current); }
+    try { await current.ready; errors.delete(id); return current; }
+    catch (error) { errors.set(id, error.message); throw error; }
+  }
+  return {
+    get, save, list: () => [get('local'), ...saved()].map(snapshot),
+    async check(id) { const profile = get(id); if (!profile) throw Object.assign(new Error('Không tìm thấy máy chủ.'), { status: 404 }); if (id !== 'local') await connection(id); return snapshot(profile); },
+    async request(id, fields) { return (await connection(id)).request('request', fields); },
+    async socket(id, path, handlers) { return (await connection(id)).socket(path, handlers); },
+    remove(id) { if (!get(id) || id === 'local') return false; connections.get(id)?.close(); connections.delete(id); errors.delete(id); store.set('servers', saved().filter(row => row.id !== id)); rmSync(secretFile(id), { force: true }); return true; },
+    close() { for (const current of connections.values()) current.close(); connections.clear(); },
+  };
+}

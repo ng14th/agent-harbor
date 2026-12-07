@@ -14,6 +14,7 @@ import { createUsage, validateManualUsage } from './usage.js';
 import { createAccounts } from './accounts.js';
 import { createClientGate } from './network.js';
 import { createTeams } from './teams.js';
+import { createServers } from './servers.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -28,11 +29,12 @@ export async function createMonitor(options = {}) {
     cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE),
   } : null);
   const store = openStore(dataDir);
-  const accounts = createAccounts(store, dataDir, options.usageHome);
+  const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
   const teams = createTeams(store, dataDir, accounts, terminals);
   const usage = createUsage(store, options.usageHome, accounts);
   const accountLocks = new Set();
+  const servers = createServers(store, dataDir, { sshCommand: options.sshCommand });
   const app = express();
   const server = tls ? createHttpsServer({ ...tls, minVersion: 'TLSv1.2' }, app) : createServer(app);
   const localServer = localPort ? createServer(app) : null;
@@ -55,7 +57,7 @@ export async function createMonitor(options = {}) {
   app.use('/api/agents', express.json({ limit: '256kb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
   app.use(express.json({ limit: '16kb' }));
-  const setupAllowed = req => loopback(req.socket.remoteAddress)
+  const setupAllowed = req => options.allowSetup !== false && loopback(req.socket.remoteAddress)
     && [`localhost:${port}`, `127.0.0.1:${port}`, ...(localPort ? [`localhost:${localPort}`, `127.0.0.1:${localPort}`] : [])].includes(req.headers.host)
     && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
   function setCookie(req, res, token, expires) {
@@ -109,6 +111,21 @@ export async function createMonitor(options = {}) {
     res.json({ ok: true });
   });
   app.use('/api', requireLogin);
+  app.get('/api/servers', (_req, res) => res.json(servers.list()));
+  app.post('/api/servers', (req, res) => { try { res.status(201).json(servers.save(req.body || {})); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
+  app.put('/api/servers/:id', (req, res) => { try { res.json(servers.save(req.body || {}, req.params.id)); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
+  app.delete('/api/servers/:id', (req, res) => { if (!servers.remove(req.params.id)) return res.status(404).json({ error: 'Không gỡ được máy chủ này.' }); res.json({ ok: true }); });
+  app.post('/api/servers/:id/check', async (req, res) => { try { res.json(await servers.check(req.params.id)); } catch (error) { res.status(error.status || 502).json({ error: error.message }); } });
+  app.use('/api', async (req, res, next) => {
+    const id = req.headers['x-harbor-server'];
+    if (!id || id === 'local') return next();
+    if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
+    try {
+      const response = await servers.request(id, { path: req.originalUrl, method: req.method, ...(req.body === undefined ? {} : { body: req.body }) });
+      if (req.path === '/overview' && response.status === 200) Object.assign(response.body, { accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1', server: { id, name: servers.get(id).name, type: 'ssh' } });
+      res.status(response.status === 401 ? 502 : response.status).json(response.status === 401 ? { error: 'Phiên SSH đã hết hiệu lực. Kết nối lại máy chủ.' } : response.body);
+    } catch (error) { res.status(error.status || 502).json({ error: error.message }); }
+  });
   const pendingRemovals = () => store.get('pendingAccountRemovals') || [];
   function finishRemoval(account) {
     const updated = account.system ? account : accounts.archive(account);
@@ -150,6 +167,11 @@ export async function createMonitor(options = {}) {
     try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}))); }
     catch (error) { res.status(400).json({ error: error.message }); }
   });
+  app.put('/api/accounts/:id/connection', (req, res) => {
+    const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi đổi key/model.' });
+    try { const updated = accounts.configureConnection(account, req.body || {}); store.set(`usageSince:${account.id}`, Date.now()); res.json(accounts.snapshot(updated)); } catch (error) { res.status(400).json({ error: error.message }); }
+  });
   app.get('/api/accounts/:id/login-command', (req, res) => {
     const account = accounts.get(req.params.id);
     if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
@@ -184,6 +206,11 @@ export async function createMonitor(options = {}) {
     if (running || teams.busy(account.id) || accountLocks.has(account.id)) return res.status(409).json({ error: 'Tài khoản đang có phiên hoạt động. Dừng phiên đó trước khi đổi đăng nhập.' });
     accountLocks.add(account.id);
     try {
+      if (account.authMode === 'api-key') {
+        if (action === 'login') return res.status(400).json({ error: 'Cập nhật API Key trong cấu hình kết nối.' });
+        const status = await accounts.logout(account), updated = finishRemoval(account); store.set(`usageSince:${account.id}`, Date.now());
+        return res.json({ account: { ...accounts.snapshot(updated), ...status }, removed: !account.system });
+      }
       if (action === 'logout' && (await accounts.check(account)).status === 'logged-out') {
         const updated = finishRemoval(account);
         return res.json({ account: accounts.snapshot(updated), removed: !account.system });
@@ -206,7 +233,7 @@ export async function createMonitor(options = {}) {
     hostname: hostname(), platform: process.platform,
     accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
     sessions: terminals.list(), external: terminals.discover(),
-    providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) })),
+    providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && account.connectionMode === 'api') })),
     defaultCwd: terminals.defaultCwd,
   }));
   app.get('/api/directories', async (req, res) => {
@@ -317,9 +344,10 @@ export async function createMonitor(options = {}) {
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  if (existsSync(join(root, 'dist/index.html'))) {
-    app.use(express.static(join(root, 'dist')));
-    app.get('/', (req, res) => res.sendFile(join(root, 'dist/index.html')));
+  const staticDir = options.staticDir || join(root, 'dist');
+  if (existsSync(join(staticDir, 'index.html'))) {
+    app.use(express.static(staticDir));
+    app.get('/', (req, res) => res.sendFile(join(staticDir, 'index.html')));
   } else if (!options.noVite) {
     const { createServer: createVite } = await import('vite');
     const vite = await createVite({ server: { middlewareMode: true, allowedHosts: [...allowedHosts].map(h => h.split(':')[0]), hmr: false }, appType: 'spa' });
@@ -330,11 +358,35 @@ export async function createMonitor(options = {}) {
     console.error('Request error:', error.name);
     if (!res.headersSent) res.status(error.status === 400 ? 400 : 500).json({ error: error.status === 400 ? 'JSON không hợp lệ.' : 'Lỗi máy chủ.' });
   });
-  function handleUpgrade(req, socket, head) {
+  async function handleUpgrade(req, socket, head) {
     const reject = status => { socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
     if (!networkAllowed(req)) return reject('403 Forbidden');
     if (!allowedHosts.has(req.headers.host) || !allowedOrigins.has(req.headers.origin)) return reject('403 Forbidden');
     if (!loggedIn(req)) return reject('401 Unauthorized');
+    const url = new URL(req.url, 'http://localhost'), selectedServer = url.searchParams.get('serverId') || 'local';
+    if (selectedServer !== 'local') {
+      if (!servers.get(selectedServer)) return reject('404 Not Found');
+      if (!/^\/(terminal|team-runs)\/tm-[a-f0-9-]+$/.test(url.pathname)) return reject('404 Not Found');
+      if ([...wss.clients].filter(client => client.serverId === selectedServer).length >= 32) return reject('429 Too Many Requests');
+      try { await servers.check(selectedServer); } catch { return reject('502 Bad Gateway'); }
+      if (socket.destroyed) return;
+      if (!loggedIn(req)) return reject('401 Unauthorized');
+      wss.handleUpgrade(req, socket, head, ws => {
+        wss.emit('connection', ws, req); ws.token = cookieToken(req); ws.serverId = selectedServer;
+        let remote, queue = [], queuedBytes = 0;
+        ws.on('message', raw => {
+          if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
+          try { if (remote) remote.send(raw.toString()); else { queuedBytes += raw.length; if (queuedBytes > 64 * 1024) ws.close(4002, 'Connection pending'); else queue.push(raw.toString()); } } catch { ws.close(1011, 'SSH unavailable'); }
+        });
+        ws.on('close', () => remote?.close()); ws.on('error', () => ws.close());
+        servers.socket(selectedServer, url.pathname, {
+          data: data => { if (ws.readyState !== WebSocket.OPEN) return; if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; } if (ws.bufferedAmount > 2 * 1024 * 1024) ws.close(4002, 'Slow connection'); else ws.send(data); },
+          close: () => ws.close(1011, 'SSH channel closed'),
+        }).then(channel => { remote = channel; if (ws.readyState !== WebSocket.OPEN) { remote.close(); return; } for (const data of queue) remote.send(data); queue = []; }).catch(() => ws.close(1011, 'SSH unavailable'));
+      });
+      return;
+    }
+    req.url = url.pathname;
     const teamId = req.url?.match(/^\/team-runs\/(tm-[a-f0-9-]+)$/)?.[1];
     if (teamId) {
       const run = teams.get(teamId);
@@ -406,6 +458,7 @@ export async function createMonitor(options = {}) {
   wss.on('connection', ws => { ws.alive = true; ws.on('pong', () => { ws.alive = true; }); });
   async function close() {
     clearInterval(heartbeat);
+    servers.close();
     for (const ws of wss.clients) ws.terminate();
     await new Promise(resolve => server.close(resolve));
     if (localServer) await new Promise(resolve => localServer.close(resolve));

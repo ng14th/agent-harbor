@@ -39,7 +39,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       }
     }
     writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${source.name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: role?.model || (source.provider === 'codex' ? 'gpt-6.1-sol' : 'default'), effort: role?.effort || null, skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: source.connectionMode === 'api' ? source.model : role?.model || (source.authMode === 'api-key' ? 'default' : source.provider === 'codex' ? 'gpt-6.1-sol' : 'default'), effort: role?.effort || null, skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     return { id: memberId, name: source.name, accountId: account.id, sourceAccountId: source.id };
   }
   function create(input) {

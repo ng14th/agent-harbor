@@ -1,3 +1,4 @@
+import { applyApiCredential } from './api-credentials.js';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { executable } from './terminals.js';
@@ -9,6 +10,7 @@ export function createCodexUsageReader(accounts, timeoutMs = 12_000) {
     const scope = accounts.environment(account), env = { ...process.env };
     for (const key of scope.unset) delete env[key];
     Object.assign(env, scope.values);
+    applyApiCredential(env);
     const result = await new Promise((resolve, reject) => {
       const child = spawn(command, [...accounts.args(account), 'app-server', '--stdio'], { cwd: homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
       let pending = '', finished = false, limits, activity;

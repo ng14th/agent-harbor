@@ -1,5 +1,51 @@
 # Terminal Monitor API
 
+## Server selection
+
+Server management always belongs to the local administration service and requires
+its normal login, Host/Origin and VPN checks. `GET /api/servers` returns the
+non-removable `local` server plus saved SSH profiles. `POST /api/servers` creates
+`{name, host, username?, port?, authMethod: "key"|"password", identityFile?, password?, appPath}` (201);
+`PUT /api/servers/:id` updates the same fields and `DELETE` removes a profile,
+without deleting files or stopping native jobs on that machine. Credentials and
+SSH process output are never returned. `POST /api/servers/:id/check` verifies the
+connection and reports machine metadata (200), or a sanitized error (502).
+
+Operational API calls select a saved server with `X-Harbor-Server: <id>`; omitted
+or `local` keeps existing behavior. Terminal and team-live WebSockets select the
+same server with `?serverId=<id>`. Unknown servers fail 404 and failed SSH
+connections fail 502, with no fallback to the local machine. Login/logout and
+server management remain local. Each machine owns its accounts, files, sessions
+and team state. Switching the UI only disconnects viewers.
+
+SSH uses the administration machine's SSH key/agent, strict known-host checks,
+and the selected user's installed Agent Harbor directory (`appPath`). The remote
+companion exposes its HTTP listener only on loopback and bridges authenticated
+API/WebSocket traffic over SSH stdio. Closing it stops its web listener and
+revokes its temporary login; detached tmux/native agent jobs remain on that host.
+
+## Agent connection modes
+
+Named account creation additionally accepts `connectionMode: "cli"|"api"`,
+`authMode: "cli"|"api-key"`, write-only `apiKey`, and `model` for direct API.
+Direct API requires a key and explicit model; default/shared CLI profiles stay
+unchanged. Keys live in private 0600 profile files and are omitted from API
+responses, process arguments, job metadata and source control. Account snapshots
+include mode, model and `apiKeyConfigured`. PUT `/api/accounts/:id/connection`
+rotates a key/model of a named key profile (409 while its terminal/team is active).
+Check explicitly validates the key through the provider's model-list endpoint;
+normal polling reports saved-key state without repeated provider requests.
+
+CLI key mode retains the native coding CLI. Direct API uses OpenAI Chat
+Completions, Anthropic Messages or Gemini GenerateContent without that CLI.
+It retains a private conversation per member and bounded read/list/write tools
+inside the chosen workspace (coordinator read-only). Skill directories are
+additional read-only roots. Direct API does not execute shell commands or load
+native CLI plugins; choose CLI for those capabilities. Team members can mix
+these connection modes. A normal terminal for a direct API account opens a
+persistent API conversation with the selected model. Provider subscription quotas
+do not describe API billing; existing API cost fields remain manually reported.
+
 Single administrator; all terminal operations run as the Mac user running the service.
 JSON requests and responses. Errors use `{ "error": "message" }`.
 Mutating requests and WebSocket upgrades require an exact allowed Origin.

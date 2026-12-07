@@ -1,3 +1,5 @@
+import { createApiConversation } from './api-agent.js';
+import { applyApiCredential } from './api-credentials.js';
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +15,7 @@ class Connection {
     const env = { ...process.env, LANG: 'en_US.UTF-8', NO_COLOR: '1' };
     for (const key of member.scope.unset) delete env[key];
     Object.assign(env, member.scope.values);
+    applyApiCredential(env);
     this.provider = member.provider || 'codex'; this.pending = new Map(); this.nextId = 0;
     this.command = ({ codex: 'codex app-server --stdio', claude: 'claude --print --input-format stream-json --output-format stream-json', gemini: 'gemini --acp' })[this.provider];
     this.transport = this.provider === 'claude' ? 'stream-json stdio' : 'JSON-RPC stdio';
@@ -174,7 +177,7 @@ async function turn(connection, member, record, prompt, structured, schema) {
   } finally { connection.receiveTurn = null; }
 }
 
-export function createAgentSessions(job) {
+export function createAgentSessions(job, { apiFetch = fetch } = {}) {
   const file = join(job.path, 'agent-sessions.json'), live = new Map();
   let records = Object.create(null);
   if (existsSync(file)) {
@@ -190,23 +193,30 @@ export function createAgentSessions(job) {
     onChange: null,
     snapshot: () => job.members.map(member => {
       const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
-      return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child.pid : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
+      return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child?.pid || null : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
     }),
     async request(member, buildPrompt, cursor, structured, schema) {
       const provider = member.provider || 'codex';
-      const record = records[member.id] ||= { provider, sessionId: null, cursor: 0, seeded: false };
+      const record = records[member.id] ||= { provider, connectionMode: member.connectionMode || 'cli', sessionId: null, cursor: 0, seeded: false };
+      if ((record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) throw new Error('Chế độ kết nối không khớp phiên đã lưu.');
       if (record.provider !== provider) throw new Error('Loại agent không khớp với phiên đã lưu.');
       if (record.cursor > cursor) throw new Error('Lịch sử team không khớp với phiên agent đã lưu.');
       let connection = live.get(member.id);
       if (!connection || connection.closed) {
-        connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.());
+        if (member.connectionMode === 'api') {
+          const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
+          const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
+          if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured, fetcher: apiFetch });
+          connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
+        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.());
         live.set(member.id, connection); runtime.onChange?.();
       }
       const prompt = buildPrompt(record);
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.busy = true; runtime.onChange?.();
       let answer;
-      try { answer = await turn(connection, member, record, prompt, structured, schema); }
+      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema); }
       finally { connection.busy = false; runtime.onChange?.(); }
       if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
       record.cursor = cursor; record.seeded = true; persist();

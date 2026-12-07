@@ -1,3 +1,4 @@
+import { applyApiCredential } from './api-credentials.js';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { executable } from './terminals.js';
@@ -15,6 +16,7 @@ export function createModelCatalog(accounts) {
     const env = { ...process.env };
     for (const key of scope.unset) delete env[key];
     Object.assign(env, scope.values);
+    applyApiCredential(env);
     const models = await new Promise((resolve, reject) => {
       const child = spawn(command, [...accounts.args(account), 'app-server', '--stdio'], { cwd: homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
       let pending = '', finished = false;

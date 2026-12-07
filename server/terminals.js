@@ -3,6 +3,8 @@ import { existsSync, statSync, realpathSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { apiKeyName } from './api-credentials.js';
 
 export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
@@ -38,18 +40,20 @@ export function createTerminals(store, directory, accounts) {
   function create({ name, provider, cwd, accountId }, kind = 'agent', launch = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên phiên cần từ 1 đến 80 ký tự.');
-    const command = launch?.command || executable(providers[provider].command);
+    const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
+    let command = launch?.command || (account?.connectionMode === 'api' ? process.execPath : executable(providers[provider].command));
     if (!command) throw new Error(`${providers[provider].name} chưa được cài trên Mac.`);
     if (typeof cwd !== 'string' || !isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Thư mục làm việc phải là đường dẫn tuyệt đối đang tồn tại.');
     cwd = realpathSync(cwd);
-    const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
     if (account?.archivedAt) throw new Error('Hồ sơ đã gỡ. Khôi phục trong Tài khoản agents trước khi dùng.');
     if (accountId && (!account || account.provider !== provider)) throw new Error('Tài khoản không tồn tại hoặc không thuộc agent đã chọn.');
     if (kind !== 'agent' && !account) throw new Error('Không tìm thấy tài khoản đăng nhập.');
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = `tm-${randomUUID()}`;
-    const args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
+    let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
+    if (!launch && account?.connectionMode === 'api') args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
+    else if (!launch && account?.authMode === 'api-key') { args = [fileURLToPath(new URL('./credential-launcher.js', import.meta.url)), command, ...args]; command = process.execPath; }
     // Set remain-on-exit before starting quick commands such as login status.
     run(['new-session', '-d', '-s', id, '-c', cwd, '-x', '120', '-y', '35', '--', '/bin/sh', '-i']);
     try {
