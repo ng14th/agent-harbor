@@ -5,6 +5,7 @@ import './style.css';
 import { createTeamsView } from './teams.js';
 import { bindFolderPicker } from './folders.js';
 import { groupAccounts } from './account-groups.js';
+import { createTerminalInput } from './terminal-input.js';
 
 const root = document.querySelector('#app');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -28,6 +29,7 @@ let fit;
 let socket;
 let observer;
 let mountedId;
+let terminalInput;
 let refreshing = null;
 let retryTimer;
 let retry = 0;
@@ -74,7 +76,7 @@ function renderAuth() {
 }
 
 function renderShell() {
-  root.innerHTML = `<div class="workspace"><aside class="sidebar"><a class="brand" href="/">${icon('terminal', 25)}<span>agent<span class="brand-light">harbor</span><small>TERMINAL WORKSPACE</small></span></a><span class="nav-caption">WORKSPACE</span><nav><button data-view="terminals">${icon('grid')}<span>Terminals</span><span id="nav-count" class="nav-count"></span></button><button data-view="usage">${icon('chart')}<span>Usage & giới hạn</span></button><button data-view="host">${icon('server')}<span>Máy chủ</span></button></nav><div class="sidebar-divider"></div><span class="nav-caption">AGENTS</span><div class="provider-nav">${Object.entries(names).map(([id, name]) => `<button data-filter="${id}">${badge(id)}<span>${name}</span><span id="count-${id}" class="provider-count">0</span></button>`).join('')}</div><div class="sidebar-bottom"><div class="host-mini">${icon('server')}<div><strong id="host-name">Mac</strong><span id="host-status">Đã kết nối</span></div><span class="online-dot"></span></div><button id="logout" class="user-button"><span class="avatar">${esc(auth.username?.slice(0, 1).toUpperCase())}</span><span>${esc(auth.username)}<small>Quản trị viên</small></span>${icon('logout', 17)}</button></div></aside><main class="main"><header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><strong id="page-breadcrumb">Terminals</strong></div><div class="topbar-right"><span class="connection-tag"><span class="online-dot"></span>Mac connected</span><span class="domain">terminal.lab14.io.vn</span></div></header><div class="page-content"><div class="page-title"><div><span class="eyebrow">YOUR LOCAL AGENT WORKSPACE</span><h1 id="page-title">Terminal agents<span class="title-dot">.</span></h1><p id="page-description">Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.</p></div><button id="create" class="primary">${icon('plus', 18)}Tạo terminal</button></div><section id="stats" class="stats"></section><div id="terminals-view"><div class="section-toolbar"><div class="tabs"><button data-status="all" class="active">Tất cả phiên <span id="total-count">0</span></button><button data-status="running">Đang chạy</button><button data-status="stopped">Đã dừng</button></div><div class="search">${icon('search', 17)}<input id="search" aria-label="Tìm terminal" placeholder="Tìm terminal…"></div></div><div class="terminal-layout"><section class="session-panel"><div class="panel-heading"><span>PHIÊN LÀM VIỆC</span><button id="refresh" class="icon-button" aria-label="Làm mới">${icon('refresh', 16)}</button></div><div id="sessions" class="session-list"></div><div class="session-footer">${icon('shield', 14)} Đóng web, phiên vẫn tiếp tục.</div></section><section class="terminal-panel"><div id="terminal-heading"></div><div id="terminal-placeholder"></div><div id="terminal" aria-label="Terminal tương tác"></div><div id="terminal-footer" class="terminal-footer"></div></section></div><section id="external" class="external-section"></section></div><section id="usage-view" hidden></section><section id="host-view" hidden></section><footer class="page-footer"><span>AGENT HARBOR <span class="footer-separator">/</span> Chạy trên Mac của bạn</span><span id="last-updated"></span></footer></div></main></div><dialog id="modal"></dialog>`;
+  root.innerHTML = `<div class="workspace"><aside class="sidebar"><a class="brand" href="/">${icon('terminal', 25)}<span>agent<span class="brand-light">harbor</span><small>TERMINAL WORKSPACE</small></span></a><span class="nav-caption">WORKSPACE</span><nav><button data-view="terminals">${icon('grid')}<span>Terminals</span><span id="nav-count" class="nav-count"></span></button><button data-view="usage">${icon('chart')}<span>Usage & giới hạn</span></button><button data-view="host">${icon('server')}<span>Máy chủ</span></button></nav><div class="sidebar-divider"></div><span class="nav-caption">AGENTS</span><div class="provider-nav">${Object.entries(names).map(([id, name]) => `<button data-filter="${id}">${badge(id)}<span>${name}</span><span id="count-${id}" class="provider-count">0</span></button>`).join('')}</div><div class="sidebar-bottom"><div class="host-mini">${icon('server')}<div><strong id="host-name">Mac</strong><span id="host-status">Đã kết nối</span></div><span class="online-dot"></span></div><button id="logout" class="user-button"><span class="avatar">${esc(auth.username?.slice(0, 1).toUpperCase())}</span><span>${esc(auth.username)}<small>Quản trị viên</small></span>${icon('logout', 17)}</button></div></aside><main class="main"><header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><strong id="page-breadcrumb">Terminals</strong></div><div class="topbar-right"><span class="connection-tag"><span class="online-dot"></span>Mac connected</span><span class="domain">terminal.lab14.io.vn</span></div></header><div class="page-content"><div class="page-title"><div><span class="eyebrow">YOUR LOCAL AGENT WORKSPACE</span><h1 id="page-title">Terminal agents<span class="title-dot">.</span></h1><p id="page-description">Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.</p></div><button id="create" class="primary">${icon('plus', 18)}Tạo terminal</button></div><section id="stats" class="stats"></section><div id="terminals-view"><div class="section-toolbar"><div class="tabs"><button data-status="all" class="active">Tất cả phiên <span id="total-count">0</span></button><button data-status="running">Đang chạy</button><button data-status="stopped">Đã dừng</button></div><div class="search">${icon('search', 17)}<input id="search" aria-label="Tìm terminal" placeholder="Tìm terminal…"></div></div><div class="terminal-layout"><section class="session-panel"><div class="panel-heading"><span>PHIÊN LÀM VIỆC</span><button id="refresh" class="icon-button" aria-label="Làm mới">${icon('refresh', 16)}</button></div><div id="sessions" class="session-list"></div><div class="session-footer">${icon('shield', 14)} Đóng web, phiên vẫn tiếp tục.</div></section><section class="terminal-panel"><div id="terminal-heading"></div><div id="terminal-placeholder"></div><div id="terminal" aria-label="Nội dung terminal"></div><div id="terminal-input"></div><div id="terminal-footer" class="terminal-footer"></div></section></div><section id="external" class="external-section"></section></div><section id="usage-view" hidden></section><section id="host-view" hidden></section><footer class="page-footer"><span>AGENT HARBOR <span class="footer-separator">/</span> Chạy trên Mac của bạn</span><span id="last-updated"></span></footer></div></main></div><dialog id="modal"></dialog>`;
   document.querySelector('[data-view="usage"]').insertAdjacentHTML('beforebegin', `<button data-view="accounts">${icon('shield')}<span>Tài khoản agents</span></button>`);
   document.querySelector('#usage-view').insertAdjacentHTML('beforebegin', '<section id="accounts-view" hidden></section>');
   document.querySelector('[data-view="accounts"]').insertAdjacentHTML('afterend', `<button data-view="teams">${icon('grid')}<span>Agent Teams</span></button>`);
@@ -84,6 +86,15 @@ function renderShell() {
     if (!overview.sessions.some(session => session.id === id)) { toast('Terminal đã bị xóa. Hội thoại và kết quả vẫn được lưu tại đây.'); return; }
     changeView('terminals'); selectSession(id);
   } });
+  terminalInput = createTerminalInput(document.querySelector('#terminal-input'), {
+    send: data => {
+      if (socket?.readyState !== WebSocket.OPEN || mountedId !== selected) return false;
+      socket.send(JSON.stringify({ type: 'input', data })); return true;
+    },
+    bracketed: () => terminal?.modes.bracketedPasteMode,
+    onDirect: enabled => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled) terminal.focus(); } },
+  });
+  document.querySelector('#terminal').addEventListener('paste', event => { if (!terminalInput.direct) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
   document.querySelectorAll('[data-view]').forEach(button => {
     button.setAttribute('aria-label', { terminals: 'Terminals', teams: 'Agent Teams', accounts: 'Tài khoản agents', usage: 'Usage & giới hạn', host: 'Máy chủ' }[button.dataset.view]);
     button.onclick = () => changeView(button.dataset.view);
@@ -117,6 +128,7 @@ function changeView(next) {
   const copy = { terminals: ['Terminals', 'Terminal agents', 'Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.'], teams: ['Agent Teams', 'Agent Teams', 'Chọn folder agent, giao nhiệm vụ và theo dõi trưởng nhóm điều phối.'], accounts: ['Tài khoản agents', 'Tài khoản agents', 'Thêm tài khoản, quản lý đăng nhập và chọn tài khoản cho từng terminal.'], usage: ['Usage & giới hạn', 'Usage & giới hạn', 'Quota tài khoản và chi phí API, với nguồn dữ liệu rõ ràng.'], host: ['Máy chủ', 'Mac workspace', 'Kết nối, tiến trình và cách truy cập workspace của bạn.'] }[view];
   for (const key of ['terminals', 'teams', 'accounts', 'usage', 'host']) document.querySelector(`#${key}-view`).hidden = key !== view;
   teamsView?.setVisible(view === 'teams');
+  document.querySelector('.main').dataset.view = view;
   document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === view));
   document.querySelector('#page-breadcrumb').textContent = copy[0];
   document.querySelector('#page-title').innerHTML = `${copy[1]}<span class="title-dot">.</span>`;
@@ -156,6 +168,7 @@ function renderSessions() {
     document.querySelector('#terminal-create').onclick = createDialog;
     document.querySelector('#terminal-footer').innerHTML = '<span>tmux persistent session</span><span>Không cần SSH</span>';
   }
+  updateTerminalInput();
   renderExternal();
 }
 function renderTerminalHeader(session) {
@@ -170,12 +183,16 @@ function renderTerminalHeader(session) {
   document.querySelector('#interrupt').onclick = () => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'input', data: '\x03' })); };
   document.querySelector('#usage-command')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(overview.providers.find(p => p.id === session.provider).usageCommand); toast('Đã sao chép lệnh. Dán vào agent khi agent đang chờ nhập.'); } catch { toast('Lệnh: ' + overview.providers.find(p => p.id === session.provider).usageCommand); } });
 }
+function updateTerminalInput() {
+  const session = overview?.sessions.find(row => row.id === selected);
+  terminalInput?.update(session?.id || null, socket?.readyState === WebSocket.OPEN && mountedId === selected, Boolean(session?.attachable));
+}
 function disposeTerminal() {
   clearTimeout(retryTimer);
   if (socket) { socket.onclose = null; socket.close(); socket = null; }
   observer?.disconnect();
   terminal?.dispose();
-  terminal = null; fit = null; mountedId = null;
+  terminal = null; fit = null; mountedId = null; updateTerminalInput();
 }
 function fitTerminal() {
   if (!fit || !terminal || view !== 'terminals') return;
@@ -196,19 +213,23 @@ function selectSession(id, force = false) {
   if (!session) return;
   mountedId = id;
   document.querySelector('#terminal-placeholder').hidden = true;
-  terminal = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, theme: { background: '#0b0f15', foreground: '#d4dbe5', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' } });
+  terminal = new Terminal({ cursorBlink: terminalInput.direct, fontSize: 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, theme: { background: '#0b0f15', foreground: '#d4dbe5', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' } });
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(document.querySelector('#terminal'));
+  // Keep terminal protocol replies enabled while directing keyboard input to the composer.
+  terminal.textarea.readOnly = !terminalInput.direct;
+  terminal.attachCustomKeyEventHandler(() => terminalInput.direct);
   if (!session.attachable) { terminal.writeln('\r\nPhiên này đã dừng và không còn terminal để mở lại.'); return; }
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}`);
-  socket.onopen = () => { retry = 0; fitTerminal(); terminal.focus(); const state = document.querySelector('#socket-state'); if (state) state.textContent = 'Đã kết nối'; };
+  socket.onopen = () => { retry = 0; fitTerminal(); updateTerminalInput(); const state = document.querySelector('#socket-state'); if (state) state.textContent = 'Đã kết nối'; };
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
     if (message.type === 'output') terminal?.write(message.data);
     if (message.type === 'exit') { terminal?.writeln('\r\n[Kết nối terminal đã kết thúc]'); refresh().catch(() => {}); }
   };
   socket.onclose = event => {
+    updateTerminalInput();
     if (document.querySelector('#socket-state')) document.querySelector('#socket-state').textContent = 'Mất kết nối';
     if (event.code === 4001) { api('/auth').then(data => { if (!data.authenticated) { clearInterval(poll); disposeTerminal(); auth = data; renderAuth(); } }); return; }
     if (retry++ < 3 && selected === id) retryTimer = setTimeout(async () => {

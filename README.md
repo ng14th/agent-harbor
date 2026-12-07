@@ -258,7 +258,15 @@ và cấu hình/lịch sử của ứng dụng. Phiên team cũ đang chờ đư
 chế này khi mở lại hoặc gửi tiếp, nạp lịch sử cũ một lần; công việc đang chạy
 được giữ nguyên cho đến khi hoàn tất.
 
-Đầu tab **Agent Teams** có **Sơ đồ luồng làm việc**: chọn phiên để xem agent
+Tab **Agent Teams** dùng bố cục hội thoại: lịch sử phiên ở cột trái, các câu hỏi
+của phiên ở cột kế bên và câu trả lời ở giữa. Chọn một câu hỏi để quay lại đúng
+lượt hỏi–đáp. Kết quả hiển thị Markdown với tiêu đề, danh sách, bảng và khối mã;
+trao đổi nội bộ của agent nằm trong phần thu gọn của mỗi lượt. Ô prompt nằm
+dưới khung chat: Enter để gửi, Shift + Enter xuống dòng. Có thể soạn bản nháp
+trong lúc team đang xử lý; chỉ gửi được sau khi team xong lượt hiện tại.
+Trên màn hình nhỏ, dùng nút **Phiên** và **Câu hỏi** để mở lịch sử.
+
+Bấm **Luồng agent** để mở **Sơ đồ luồng làm việc**: chọn phiên để xem agent
 đang xử lý, trưởng nhóm giao việc cho ai và phản hồi đi qua Team Runner.
 Chọn một agent để xem lệnh khởi chạy, PID, thread/session ID và trao đổi gần
 nhất; bấm **Xem trên sơ đồ** trong lịch sử để đọc một thông điệp cụ thể.
@@ -270,6 +278,14 @@ tab chỉ ngắt xem, team vẫn làm việc. Nội dung phản hồi xuất hi�
 hoàn tất lượt; đây là các thông điệp được chia sẻ giữa agent, không phải
 luồng suy nghĩ nội bộ. Phiên cũ chưa ghi nhận lệnh/PID sẽ hiện thiếu dữ liệu
 cho đến khi runner được mở lại; xem sơ đồ không khởi chạy lại agent.
+
+Terminal có ô **Nhập lệnh / prompt** riêng dưới vùng kết quả; Enter gửi vào
+terminal, Shift + Enter xuống dòng. Nội dung được giữ riêng khi đổi terminal
+hoặc mất kết nối. **Phím điều khiển** cung cấp Enter, Tab, Esc, mũi tên và
+Ctrl + C. Bật **Tương tác trực tiếp** khi cần thao tác trong màn hình CLI.
+Chế độ nhập riêng vẫn cho phép terminal trả lời các truy vấn giao thức của CLI.
+Markdown được xử lý bằng Marked rồi lọc qua DOMPurify; HTML thực thi, ảnh và
+liên kết JavaScript không được đưa vào hội thoại.
 
 Đóng trình duyệt hoặc restart web server không dừng team. Dừng terminal team
 sẽ dừng cả CLI thành viên đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử

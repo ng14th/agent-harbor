@@ -524,6 +524,50 @@ checks showed only 127.0.0.1:4310 and 100.96.0.3:8443, preserving WARP isolation
 This feature's browser verification used fixtures; it did not add another live
 model-inference verification beyond the earlier native Codex smoke test.
 
+## Team chat and separate terminal composer — 2026-12-07
+
+Team sessions now use a three-column chat workspace: session history, per-session
+question history, and a readable response stream with an anchored composer.
+Question links scroll to the original turn without hiding context. Internal
+agent exchanges are collapsible within each turn; final results are not repeated
+in a separate result panel. The live flow diagram remains accessible through
+the chat header, and team configuration is in a separate disclosure. Narrow
+screens expose history through the Phiên/Câu hỏi controls.
+
+Markdown uses Marked 18.4.0 followed by DOMPurify 3.5.1 with an allowlist limited
+to prose, links, tables and code. Images, scripts, forms, event handlers and
+JavaScript URLs are excluded. The isolated browser fixture included hostile HTML
+and confirmed zero script/image/event-handler/JavaScript-link nodes in rendered
+answers, with no browser console errors. Tables, headings, lists and fenced code
+rendered correctly. Ordinary prose used the app's text font rather than monospace.
+
+The terminal composer sends through the existing authenticated WebSocket/PTY,
+with Enter to submit and Shift+Enter for multiline text. Multiline pastes respect
+the terminal's bracketed-paste mode. Keyboard input goes through the composer by
+default; direct interaction can be enabled for CLI menus. Terminal protocol
+replies remain enabled. Drafts stay separate for each terminal and team session.
+The browser sent a printf command through the new composer and visibly received
+COMPOSER_OK from a real disposable shell. Direct-mode readonly state toggled
+correctly. Switching terminals restored the right draft.
+
+`npm test` passed 84/84, including turn grouping, legacy results, no stale answer
+on an in-progress turn, and terminal payload framing. Browser checks exercised
+Enter submission, busy-turn draft retention, question navigation, switching
+sessions, and opening the live WebSocket graph. Widths 375, 768, 1024 and 1440
+showed no horizontal document overflow; the composer stayed within the viewport.
+Production dependency audit reported zero vulnerabilities. Build and whitespace
+checks passed; Vite reports a nonblocking chunk-size advisory for the 512.93 kB
+entry bundle (141.24 kB gzip) after adding the Markdown dependencies.
+
+The rebuilt frontend is served by the existing macOS process; no backend or
+running native agent needed restarting. Localhost and the distinct enrolled
+Docker Mesh node returned matching HTML/JS/CSS hashes (`index-DW_OW1SW.js`,
+`index-DSVnml5Y.css`). The authenticated production team API returned 200 and
+its existing idle run remained available. Listener addresses remain
+127.0.0.1:4310 and 100.96.0.3:8443. The disposable UI backend, shell/team processes,
+temporary data and browser tab were cleaned up. Browser model responses used
+protocol-compatible fixtures; no live model inference was needed for this UI.
+
 ## Limits
 
 - A live Codex team smoke call passed as recorded above; real coding workloads,
