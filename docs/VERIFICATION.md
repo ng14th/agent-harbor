@@ -487,6 +487,43 @@ verified using the distinct enrolled Mesh node, not the same-device request.
 Certificate renewal currently uses manual DNS-01 with lego; no Cloudflare DNS API
 credential is stored. Renew before expiry using the README procedure.
 
+## Live team flow diagram — 2026-12-07
+
+Agent Teams now renders a selectable session diagram with the Team Runner as
+the hub. Observed activity highlights the working member and routes the latest
+assignment or worker reply through that hub. Nodes expose safe launch-command
+descriptions, transport, PID and native thread/session IDs. The inspector shows
+the complete selected shared message; history links can select older messages.
+Older runners without telemetry remain readable without restarting their CLIs.
+
+`npm test` passed 81/81, including authenticated/Origin-protected read-only team
+WebSockets, activity/assignment/reply notifications, revision advancement, logout
+revocation and preservation of running processes after viewer closure. Frontend
+checks cover routing, idle states, escaped message text, absent legacy telemetry,
+coalesced refreshes, disposal and reconnection after a stale-data failure.
+`npm run build` and `git diff --check` passed. No dependencies were added.
+
+The real application was exercised in the in-app browser against an isolated
+temporary backend and protocol-compatible dummy CLIs, without model calls or
+real account credentials. A delayed worker visibly received its leader's task
+over WebSocket; mint arrows pointed leader → Runner → worker, and the inspector
+displayed the assignment. After completion it displayed the worker reply and
+idle state. Follow-ups retained both native PIDs/session IDs. Message selection,
+draft preservation across polling/tab changes and workspace logout were checked.
+Widths 375, 768 and 1440 had no horizontal document overflow; narrow layouts
+used vertical connections. No browser console errors were recorded. Test data,
+processes and the temporary browser tab were removed.
+
+The macOS launchd service was redeployed. Loopback administration and HTTPS from
+the separate enrolled Docker Mesh node returned identical HTML/JS/CSS hashes
+(`index-RDEushln.js`, `index-CdnPtBpD.css`). A short-lived verification login read
+the existing production run and received `team-changed` over its live channel;
+the run remained available and reached idle after deployment. Twelve sampled
+provider authentication/config files were byte-identical before/after. Listener
+checks showed only 127.0.0.1:4310 and 100.96.0.3:8443, preserving WARP isolation.
+This feature's browser verification used fixtures; it did not add another live
+model-inference verification beyond the earlier native Codex smoke test.
+
 ## Limits
 
 - A live Codex team smoke call passed as recorded above; real coding workloads,

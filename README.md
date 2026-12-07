@@ -258,6 +258,19 @@ và cấu hình/lịch sử của ứng dụng. Phiên team cũ đang chờ đư
 chế này khi mở lại hoặc gửi tiếp, nạp lịch sử cũ một lần; công việc đang chạy
 được giữ nguyên cho đến khi hoàn tất.
 
+Đầu tab **Agent Teams** có **Sơ đồ luồng làm việc**: chọn phiên để xem agent
+đang xử lý, trưởng nhóm giao việc cho ai và phản hồi đi qua Team Runner.
+Chọn một agent để xem lệnh khởi chạy, PID, thread/session ID và trao đổi gần
+nhất; bấm **Xem trên sơ đồ** trong lịch sử để đọc một thông điệp cụ thể.
+Hai Codex vẫn là hai tiến trình CLI riêng, mỗi tiến trình chạy
+`codex app-server --stdio`; Team Runner gửi/nhận JSON-RPC qua stdin/stdout
+và tiếp tục thread của từng agent. Không có executable tên `codex-server`.
+Sơ đồ nhận thông báo WebSocket và đối chiếu trạng thái mỗi hai giây; đóng
+tab chỉ ngắt xem, team vẫn làm việc. Nội dung phản hồi xuất hiện khi agent
+hoàn tất lượt; đây là các thông điệp được chia sẻ giữa agent, không phải
+luồng suy nghĩ nội bộ. Phiên cũ chưa ghi nhận lệnh/PID sẽ hiện thiếu dữ liệu
+cho đến khi runner được mở lại; xem sơ đồ không khởi chạy lại agent.
+
 Đóng trình duyệt hoặc restart web server không dừng team. Dừng terminal team
 sẽ dừng cả CLI thành viên đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử
 dụng quota của tài khoản đã chọn. Để đổi đăng nhập của hồ sơ đang giữ kết nối

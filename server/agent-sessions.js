@@ -14,6 +14,8 @@ class Connection {
     for (const key of member.scope.unset) delete env[key];
     Object.assign(env, member.scope.values);
     this.provider = member.provider || 'codex'; this.pending = new Map(); this.nextId = 0;
+    this.command = ({ codex: 'codex app-server --stdio', claude: 'claude --print --input-format stream-json --output-format stream-json', gemini: 'gemini --acp' })[this.provider];
+    this.transport = this.provider === 'claude' ? 'stream-json stdio' : 'JSON-RPC stdio';
     this.child = spawn(member.command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.closed = false;
     let buffer = '';
@@ -188,7 +190,7 @@ export function createAgentSessions(job) {
     onChange: null,
     snapshot: () => job.members.map(member => {
       const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
-      return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child.pid : null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
+      return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child.pid : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
     }),
     async request(member, buildPrompt, cursor, structured, schema) {
       const provider = member.provider || 'codex';

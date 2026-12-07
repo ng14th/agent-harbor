@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
+import { WebSocket } from 'ws';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
 
@@ -58,7 +59,7 @@ function respond(id,text,leader,done){
  const next=roster.find(m=>m.id!==ownId&&!history.some(reply=>reply.kind==='reply'&&reply.agentId===m.id));
  result=next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'};
  }
- done(result,false);
+ if(task==='LIVE_FLOW'&&!leader)setTimeout(()=>done(result,false),350);else done(result,false);
 }
 let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
  if(provider==='claude'){
@@ -143,6 +144,42 @@ async function launch(provider, prompt = 'Complete mixed fixture') {
   return result.body.session.id;
 }
 async function idle(id) { await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle'); return (await request(`/team-runs/${id}`)).body; }
+
+test('live team channel enforces authentication and Origin, updates real activity and stays read-only', async () => {
+  const id = await launch('codex', 'LIVE_FLOW');
+  const url = base.replace('http:', 'ws:') + `/team-runs/${id}`;
+  async function rejected(headers, expected, target = url) {
+    const ws = new WebSocket(target, { headers }); ws.on('error', () => {});
+    const status = await new Promise(resolve => ws.once('unexpected-response', (_req, response) => { response.resume(); resolve(response.statusCode); ws.terminate(); }));
+    assert.equal(status, expected);
+  }
+  await rejected({ Origin: base }, 401);
+  await rejected({ Origin: 'https://foreign.test', Cookie: cookie }, 403);
+  await rejected({ Origin: base, Cookie: cookie }, 404, base.replace('http:', 'ws:') + '/team-runs/tm-00000000-0000-0000-0000-000000000000');
+  const snapshots = [], jobs = [];
+  const ws = new WebSocket(url, { headers: { Origin: base, Cookie: cookie } });
+  ws.on('message', raw => {
+    assert.equal(JSON.parse(raw).type, 'team-changed');
+    jobs.push(request(`/team-runs/${id}`).then(response => snapshots.push(response.body)));
+  });
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  const completed = await idle(id); await delay(100); await Promise.all(jobs);
+  assert.ok(snapshots.some(state => state.activity?.agentId && state.agentSessions.some(agent => agent.id === state.activity.agentId && agent.status === 'running')));
+  assert.ok(snapshots.some(state => state.messages.some(message => message.kind === 'assignment')));
+  assert.ok(snapshots.some(state => state.messages.some(message => message.kind === 'reply')));
+  assert.ok(completed.agentSessions.every(agent => agent.command && agent.transport && agent.pid));
+  assert.equal(completed.agentSessions.find(agent => agent.provider === 'codex').command, 'codex app-server --stdio');
+  assert.ok(snapshots.some(state => (state.revision || 0) < completed.revision));
+  const closed = new Promise(resolve => ws.once('close', resolve)); ws.send('{}'); assert.equal(await closed, 1008);
+  for (const agent of completed.agentSessions) process.kill(agent.pid, 0);
+  const second = monitor.store.login();
+  const revoked = new WebSocket(url, { headers: { Origin: base, Cookie: `tm_session=${second.token}` } });
+  await new Promise((resolve, reject) => { revoked.once('open', resolve); revoked.once('error', reject); });
+  const revokedClose = new Promise(resolve => revoked.once('close', resolve));
+  await fetch(base+'/api/logout', { method: 'POST', headers: { Origin: base, Cookie: `tm_session=${second.token}` } });
+  assert.equal(await revokedClose, 4001);
+  await request(`/sessions/${id}`, 'DELETE');
+});
 
 test('each CLI can coordinate a mixed team and accept follow-ups across service restarts', async () => {
   for (const provider of ['codex', 'claude', 'gemini']) {

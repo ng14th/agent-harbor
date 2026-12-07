@@ -5,7 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import pty from 'node-pty';
 import { fileURLToPath } from 'node:url';
 import { join, resolve, dirname, isAbsolute } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { readdir, realpath, stat, mkdir } from 'node:fs/promises';
 import { hostname, homedir } from 'node:os';
 import { openStore, passwordRecord, checkPassword, cookieToken } from './store.js';
@@ -335,6 +335,35 @@ export async function createMonitor(options = {}) {
     if (!networkAllowed(req)) return reject('403 Forbidden');
     if (!allowedHosts.has(req.headers.host) || !allowedOrigins.has(req.headers.origin)) return reject('403 Forbidden');
     if (!loggedIn(req)) return reject('401 Unauthorized');
+    const teamId = req.url?.match(/^\/team-runs\/(tm-[a-f0-9-]+)$/)?.[1];
+    if (teamId) {
+      const run = teams.get(teamId);
+      if (!run || !run.canContinue) return reject('404 Not Found');
+      if ([...wss.clients].filter(client => client.teamRunId === teamId).length >= 8) return reject('429 Too Many Requests');
+      wss.handleUpgrade(req, socket, head, ws => {
+        wss.emit('connection', ws, req);
+        ws.token = cookieToken(req); ws.teamRunId = teamId;
+        let watcher, timer;
+        const changed = () => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
+          if (ws.bufferedAmount > 64 * 1024) { ws.close(4002, 'Slow connection'); return; }
+          ws.send(JSON.stringify({ type: 'team-changed' }));
+        };
+        try {
+          watcher = watch(join(dataDir, 'team-runs', run.id), (_event, file) => {
+            if (String(file) !== 'state.json') return;
+            clearTimeout(timer); timer = setTimeout(changed, 50);
+          });
+          watcher.on('error', () => ws.close(1011, 'State unavailable'));
+          changed();
+        } catch { ws.close(1011, 'State unavailable'); }
+        ws.on('message', () => ws.close(1008, 'Read-only channel'));
+        ws.on('error', () => ws.close());
+        ws.on('close', () => { clearTimeout(timer); watcher?.close(); });
+      });
+      return;
+    }
     const id = req.url?.match(/^\/terminal\/(tm-[a-f0-9-]+)$/)?.[1];
     const session = terminals.list().find(row => row.id === id);
     if (!session || !session.attachable) return reject('404 Not Found');

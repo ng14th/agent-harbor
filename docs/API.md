@@ -59,6 +59,23 @@ All routes use the existing administrator cookie, Origin and VPN gate.
 - GET /api/team-runs: saved run metadata with status; completed/failed/stopped records remain after terminal removal.
 - GET /api/team-runs/:sessionId: persisted metadata and { status, messages, result?, error? }; 404 unknown run.
 
+Detailed runs additionally expose monotonically increasing `revision`, observed
+`runnerPid`, and `activity: { agentId, phase, startedAt } | null` while processing
+a turn. Native `agentSessions` include observed `command` and `transport` when
+their connection was launched by the updated runner. Older saved runs can omit
+these fields; reading the diagram never restarts a runner to populate them.
+
+`/team-runs/:sessionId` is a read-only WebSocket notification channel, separate
+from the HTTP `/api` routes. It uses the same authenticated cookie, exact
+Host/Origin and socket-source VPN guards as terminal sockets. Unknown or
+unrestorable runs return 404, and a run is limited to eight viewers. Atomic state
+changes emit `{ "type": "team-changed" }`; the client then fetches the normal
+authenticated detail endpoint. Client application messages close the channel
+with 1008. Logout/session expiry closes it; closing a viewer does not stop team
+processes. The UI reconciles every two seconds and reconnects after interruption.
+Full shared assignment/reply text is available after each turn completes, not
+private chain-of-thought or an in-progress model token stream.
+
 A run executes in its own tmux session. The leader delegates one task at a time, sees worker replies and can request revisions before final synthesis. Maximum 12 delegations, then one mandatory synthesis. Agents share the transcript and working directory. Codex uses read-only/workspace-write sandboxes for leader/workers with approvals never. Claude uses bidirectional stream JSON with plan and Read/Glob/Grep for the coordinator, acceptEdits for workers, permission-prompts none to deny additional approvals; result frames carry schema decisions. Gemini uses persistent ACP sessions with plan/auto_edit modes and streamed agent text. Codex uses a persistent App Server thread per member. Native permission modes differ; no bypass/yolo flags are used. Model, optional provider-supported effort and scoped account come from each folder config. Selected skillsPaths and shared AGENTS.md/RTK.md instructions are included in the initial role prompt. Later turns deliver only new shared messages and the current task/assignment; native sessions retain their own prior turns and tool context. For Codex members only, at new-session start shared plugin/cache, marketplace snapshots, skills and rules are linked into the private Codex profile; enabled plugin/marketplace allowlisted settings are passed as TOML CLI overrides. Private auth, config, MCP credentials and sessions are not sourced from the shared directory. A private managed-link ledger supports switching/disabling sources while preserving preexisting private files. Linked resource content remains live. Desktop-only plugins/tools and provider-specific plugin authorization are not transferred automatically.
 
 Closing the browser or restarting the web backend preserves execution. DELETE /api/sessions/:id stops the runner and all native CLI processes, including idle members; saved transcripts survive. No unrelated terminals or their history are injected into a team.
