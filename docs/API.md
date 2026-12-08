@@ -5,11 +5,13 @@
 Server management always belongs to the local administration service and requires
 its normal login, Host/Origin and VPN checks. `GET /api/servers` returns the
 non-removable `local` server plus saved SSH profiles. `POST /api/servers` creates
-`{name, host, username?, port?, authMethod: "key"|"password", identityFile?, password?, appPath}` (201);
+`{name, host, username?, port?, authMethod: "key"|"password", identityFile?, password?, appPath, proxy?, proxyPassword?}` (201);
 `PUT /api/servers/:id` updates the same fields and `DELETE` removes a profile,
 without deleting files or stopping native jobs on that machine. Credentials and
 SSH process output are never returned. `POST /api/servers/:id/check` verifies the
 connection and reports machine metadata (200), or a sanitized error (502).
+
+`POST /api/servers/identity-file/select` accepts `{path?}` and opens the native macOS file chooser on the local administration machine, even when a remote server is selected. Returns `{path}` (200) for a regular file, `{cancelled:true}` (200) on cancel, or `{error}` (400) when unavailable. Requires login and an allowed Origin. The chooser returns only the canonical file path; it never reads or returns private key bytes.
 
 Operational API calls select a saved server with `X-Harbor-Server: <id>`; omitted
 or `local` keeps existing behavior. Terminal and team-live WebSockets select the
@@ -192,3 +194,13 @@ CLI installers receive a private child-process home under the selected profile, 
 Session image lifetime: clipboard/file-picker drafts stay in browser RAM until Send. App-managed upload/generated copies are cleared by DELETE /api/sessions/:id (response includes imageScopeIds for clearing client caches), and a 5-second background reaper cleans confirmed stopped/removed scopes. Resumable team uploads awaiting submission have a 5-minute grace period. Missing expired image references are skipped by provider adapters so saved conversations remain resumable. Reads from ended scopes return 410; normal stopped terminals reject new uploads, while stopped resumable teams allow staging an upload for the next follow-up. The cleanup only removes UUID-named images/metadata in the app image store, never workspace/project image files. Running and indeterminate tmux sessions retain their files during service restarts or transient discovery failures.
 
 SSH proxy configuration: `proxy` is `{type:"none"|"socks5"|"http"|"jump",host?,port?,username?,identityFile?}`. SOCKS5 and HTTP CONNECT require a host and port; username/password authentication is optional (HTTP uses Basic). Jump Host uses SSH key/agent, optionally its own local identityFile and port, preserving strict host verification. `none` adds no override to the user’s SSH config. Only one explicit route is selected per server. Invalid hosts, ports, credentials and jump keys return 400. `proxyPassword` is write-only; snapshots return `proxyPasswordConfigured`. Omitted passwords are retained when the endpoint and username are unchanged; changing them requires re-entering credentials. Clearing the proxy removes its saved password. Proxy secrets and helper configuration are in private mode-0600 files, never SQLite profiles or process arguments. Save closes the old connection so subsequent requests use the new route.
+
+Team session configuration:
+- GET /api/team-runs/:id/configuration returns {name,cwd,coordinationPrompt,leaderId,agentIds,revision}; excludes private environment and authentication data. Unknown run: 404; missing saved job: 410.
+- PUT /api/team-runs/:id/configuration accepts the same fields. Validates 2–6 distinct agents from the existing team, selected leader, existing absolute project directory, nonempty name (80 characters) and coordination prompt (6000 characters). Returns the updated configuration (200). Invalid input: 400; stale revision, active/paused/pausing turn, pause marker, queued input or authenticating member account: 409. Requires login, allowed Origin and selected-server routing as other team endpoints.
+- Changes apply on the next user turn. Existing transcript is retained; agent connections and native conversation IDs are recreated and seeded from that transcript to apply the new project/member configuration. Editing a saved run does not change the team's defaults or another run. Original task and transcript are not replayed. Configuration and terminal metadata survive a backend restart.
+
+Team member removal and source selection:
+- POST /api/teams/:id/members only accepts original accounts (400 for a clone source).
+- DELETE /api/teams/:id/members/:agentId permanently removes the member folder and account record when it is a clone owned by that team. It keeps original accounts, shared skills and saved transcripts. Running/idle/paused team sessions, authentication operations or other active terminals using the clone block deletion with 409; end those sessions first. Clones linked into other teams must be unlinked there first. Imported original profiles are only unlinked, preserving their files and account records.
+- Owned folder paths and profile ownership are validated before removal. Folder staging, manifest and account changes roll back on a metadata failure. Re-adding an original creates a new clone rather than recovering the deleted profile. Old saved sessions with deleted members must choose replacements through configuration before resuming.
