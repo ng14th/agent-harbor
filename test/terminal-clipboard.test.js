@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bindTerminalClipboard } from '../src/terminal-clipboard.js';
+
+function fixture() {
+  const listeners = new Map(), data = new Map(), fallback = [], messages = [];
+  let text = 'Chữ trên tablet ✓', active = true, native = true, selection = null;
+  const textarea = { tagName: 'TEXTAREA' };
+  const document = {
+    activeElement: textarea,
+    getSelection: () => selection,
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    removeEventListener: type => listeners.delete(type),
+    execCommand(command) {
+      assert.equal(command, 'copy');
+      if (!native) return false;
+      listeners.get('copy')(event('copy', document.activeElement, { clipboardData: { setData: (format, value) => data.set(format, value) } }));
+      return true;
+    },
+  };
+  const terminal = { textarea, element: { ownerDocument: document, contains: () => false }, getSelection: () => text };
+  const binding = bindTerminalClipboard(terminal, { active: () => active, copy: value => fallback.push(value), copied: () => messages.push('copied locally') });
+  return { listeners, data, fallback, messages, document, textarea, binding,
+    select(value) { text = value; }, setActive(value) { active = value; }, setNative(value) { native = value; },
+    selectPageText() { selection = { isCollapsed: false, anchorNode: {} }; },
+  };
+}
+function event(type, target, extra = {}) {
+  return { type, target, key: 'c', ctrlKey: true, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra };
+}
+
+test('Ctrl+C reaches the tablet clipboard when focus is in the composer, not xterm', () => {
+  const app = fixture();
+  app.document.activeElement = { tagName: 'TEXTAREA', id: 'terminal-command', selectionStart: 0, selectionEnd: 0 };
+  const key = event('keydown', app.document.activeElement);
+  app.listeners.get('keydown')(key);
+  assert.equal(key.prevented, true); assert.equal(key.stopped, true);
+  assert.equal(app.data.get('text/plain'), 'Chữ trên tablet ✓');
+  assert.deepEqual(app.fallback, []); assert.deepEqual(app.messages, ['copied locally']);
+  app.binding.dispose(); assert.equal(app.listeners.size, 0);
+});
+
+test('copy button and keyboard share the native Copy path and only use the async fallback if necessary', () => {
+  const app = fixture();
+  app.binding.copy(); assert.equal(app.data.get('text/plain'), 'Chữ trên tablet ✓');
+  app.setNative(false); app.select('fallback text');
+  app.binding.copy(); assert.deepEqual(app.fallback, ['fallback text']);
+  assert.deepEqual(app.messages, ['copied locally']);
+  app.binding.dispose();
+});
+
+test('native Copy from the tablet edit menu writes the selected terminal text', () => {
+  const app = fixture();
+  const copy = event('copy', app.textarea, { clipboardData: { setData: (format, value) => app.data.set(format, value) } });
+  app.listeners.get('copy')(copy);
+  assert.equal(copy.stopped, true); assert.equal(copy.prevented, true);
+  assert.equal(app.data.get('text/plain'), 'Chữ trên tablet ✓');
+  app.binding.dispose();
+});
+
+test('copying text inside another field or dialog keeps the browser behavior', () => {
+  const app = fixture();
+  for (const target of [
+    { tagName: 'TEXTAREA', id: 'terminal-command', selectionStart: 0, selectionEnd: 4 },
+    { tagName: 'INPUT', selectionStart: 0, selectionEnd: 4 },
+    { isContentEditable: true },
+    { closest: selector => selector === 'dialog' ? {} : null },
+  ]) {
+    const key = event('keydown', target);
+    app.listeners.get('keydown')(key);
+    assert.equal(key.prevented, undefined); assert.equal(key.stopped, undefined);
+  }
+  assert.equal(app.data.size, 0); assert.deepEqual(app.fallback, []);
+  app.binding.dispose();
+});
+
+test('no selection, hidden terminal and Ctrl+V do not trigger copying or steal terminal input', () => {
+  const app = fixture();
+  const paste = event('keydown', app.textarea, { key: 'v' });
+  app.listeners.get('keydown')(paste); assert.equal(paste.prevented, undefined);
+  app.select('');
+  const interrupt = event('keydown', app.textarea);
+  app.listeners.get('keydown')(interrupt); assert.equal(interrupt.prevented, undefined);
+  app.select('selected'); app.setActive(false);
+  const hidden = event('keydown', app.textarea);
+  app.listeners.get('keydown')(hidden); assert.equal(hidden.prevented, undefined);
+  assert.deepEqual(app.fallback, []); assert.equal(app.data.size, 0);
+  app.binding.dispose();
+});
+
+test('a selection elsewhere on the page wins over an old terminal range, while the Copy button remains explicit', () => {
+  const app = fixture(); app.selectPageText();
+  const key = event('keydown', { tagName: 'SPAN' });
+  app.listeners.get('keydown')(key);
+  assert.equal(key.prevented, undefined); assert.equal(app.data.size, 0);
+  app.binding.copy();
+  assert.equal(app.data.get('text/plain'), 'Chữ trên tablet ✓');
+  app.binding.dispose();
+});
+
+test('a reported command success without a Copy event does not claim the clipboard was updated', () => {
+  const app = fixture(); app.document.execCommand = () => true;
+  app.binding.copy();
+  assert.deepEqual(app.fallback, ['Chữ trên tablet ✓']);
+  assert.deepEqual(app.messages, []);
+  app.binding.dispose();
+});

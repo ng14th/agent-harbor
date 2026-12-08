@@ -1,0 +1,185 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../src/terminal-input.js';
+import { createPromptDecoder } from '../server/prompt-decoder.js';
+
+function fixture({ bracketed = true, codex = false } = {}) {
+  const input = { value: '', style: {}, scrollHeight: 44, focus() {} };
+  const form = {}, submit = {}, status = {}, direct = { checked: false };
+  const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
+  const modifiers = ['ctrl', 'shift', 'alt'].map(key => ({ dataset: { terminalModifier: key }, setAttribute(name, value) { this[name] = value; } }));
+  const elements = { form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-direct': direct };
+  const root = { querySelector: selector => elements[selector], querySelectorAll: selector => selector === '[data-terminal-modifier]' ? modifiers : controls };
+  let id = 'one', online = true, submitting, composer;
+  const sessions = new Map();
+  function session(key = id) {
+    if (!sessions.has(key)) {
+      const state = { prompts: [], packets: [] };
+      state.decode = createPromptDecoder({ submit: text => state.prompts.push(text), echo() {}, interrupt() {}, end() {} });
+      sessions.set(key, state);
+    }
+    return sessions.get(key);
+  }
+  function send(data) {
+    if (!online) return false;
+    const state = session(); state.packets.push(data); state.decode(data);
+    if (data === '\x03') composer.cancelDraft();
+    return true;
+  }
+  composer = createTerminalInput(root, { send, bracketed: () => bracketed, onDirect() {}, sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
+  const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
+  update();
+  return {
+    composer, input, controls, modifiers, direct, session, update, send,
+    type(text, event = {}) { input.value = text; input.oninput(event); },
+    async key(key, extra = {}) {
+      let prevented = false;
+      input.onkeydown({ key, preventDefault() { prevented = true; }, ...extra });
+      await submitting;
+      return prevented;
+    },
+  };
+}
+
+test('typing streams immediately, edits replace the remote draft and Enter submits it exactly once', async () => {
+  const app = fixture();
+  app.type('echo hell'); app.type('echo hello');
+  assert.deepEqual(app.session().packets, ['echo hell', 'o']);
+  assert.deepEqual(app.session().prompts, []);
+  app.type('echo brave hello'); app.type('echo hello ✓');
+  assert.equal(await app.key('Enter'), true);
+  assert.deepEqual(app.session().prompts, ['echo hello ✓']);
+  assert.equal(app.input.value, '');
+  assert.equal(app.session().packets.at(-1), '\r');
+  app.update(); assert.equal(app.session().packets.at(-1), '\r');
+  app.composer.dispose();
+});
+
+test('decomposed accents and pasted tabs stay literal while editing the streamed draft', async () => {
+  const app = fixture();
+  app.type('Tie\u0302\u0301ng'); app.type('Tiếng Việt\tcode');
+  assert.deepEqual(app.session().prompts, []);
+  await app.key('Enter');
+  assert.deepEqual(app.session().prompts, ['Tiếng Việt\tcode']);
+  app.composer.dispose();
+});
+
+test('IME composition waits for the completed Vietnamese text and Shift+Enter never submits', async () => {
+  const app = fixture({ codex: true });
+  app.input.oncompositionstart(); app.type('tiee', { isComposing: true });
+  assert.deepEqual(app.session().packets, []);
+  assert.equal(await app.key('Enter', { isComposing: true }), false);
+  app.input.value = 'tiếng Việt'; app.input.oncompositionend();
+  assert.deepEqual(app.session().packets, ['tiếng Việt']);
+  assert.equal(await app.key('Enter', { shiftKey: true }), false);
+  app.type('tiếng Việt\nDòng thứ hai');
+  assert.deepEqual(app.session().prompts, []);
+  await app.key('Enter');
+  assert.deepEqual(app.session().prompts, ['tiếng Việt\nDòng thứ hai']);
+  app.composer.dispose();
+});
+
+test('offline edits resume without duplicating input and switching sessions keeps drafts separate', async () => {
+  const app = fixture();
+  app.type('first');
+  app.update('one', false); app.type('first revised');
+  assert.deepEqual(app.session('one').packets, ['first']);
+  app.update('one', true);
+  assert.deepEqual(app.session('one').packets, ['first', ' revised']);
+  app.update('two'); app.type('second');
+  app.update('one'); assert.equal(app.input.value, 'first revised');
+  await app.key('Enter');
+  assert.deepEqual(app.session('one').prompts, ['first revised']);
+  assert.deepEqual(app.session('two').prompts, []);
+  app.update('two'); await app.key('Enter');
+  assert.deepEqual(app.session('two').prompts, ['second']);
+  app.composer.dispose();
+});
+
+test('multiline input on terminals without paste support stays unsent until Enter', async () => {
+  const app = fixture({ bracketed: false });
+  app.type('echo one'); app.type('echo one\necho two');
+  assert.deepEqual(app.session().packets, ['echo one']);
+  assert.deepEqual(app.session().prompts, []);
+  await app.key('Enter');
+  assert.deepEqual(app.session().prompts, ['echo one', 'echo two']);
+  app.composer.dispose();
+});
+
+test('cancelling a streamed draft starts the next prompt cleanly and composing disables direct typing', async () => {
+  const app = fixture();
+  app.direct.checked = true; app.type('cancel me');
+  assert.equal(app.direct.checked, false);
+  app.send('\x03'); assert.equal(app.input.value, '');
+  app.type('next'); await app.key('Enter');
+  assert.deepEqual(app.session().prompts, ['next']);
+  app.composer.dispose();
+});
+
+test('large edits stay inside the websocket packet limit and literal control codes never stream', async () => {
+  const app = fixture();
+  app.type('a'.repeat(32000)); app.type('b'.repeat(32000));
+  assert.ok(app.session().packets.every(packet => packet.length <= 32768));
+  await app.key('Enter'); assert.deepEqual(app.session().prompts, ['b'.repeat(32000)]);
+  app.type('中'.repeat(24000));
+  assert.ok(app.session().packets.every(packet => Buffer.byteLength(JSON.stringify({ type: 'input', data: packet })) < 65536));
+  app.composer.cancelDraft();
+  const count = app.session().packets.length;
+  app.type('bad\x1b[201~\rcommand');
+  assert.equal(app.session().packets.length, count);
+  app.composer.dispose();
+});
+
+test('terminal modifier keys encode arrow combinations, backtab and character shortcuts', () => {
+  assert.equal(terminalControlKey('ArrowUp', { ctrl: true }), '\x1b[1;5A');
+  assert.equal(terminalControlKey('ArrowLeft', { ctrl: true, shift: true }), '\x1b[1;6D');
+  assert.equal(terminalControlKey('Tab', { shift: true }), '\x1b[Z');
+  assert.equal(terminalControlKey('c', { ctrl: true }), '\x03');
+  assert.equal(terminalControlKey('d', { ctrl: true }), '\x04');
+  assert.equal(terminalControlKey('x', { shift: true, alt: true }), '\x1bX');
+  assert.equal(terminalControlKey('Enter', { alt: true }), '\x1b\r');
+  assert.equal(terminalControlKey('Control', { ctrl: true }), null);
+  assert.equal(terminalControlKey('ế', { ctrl: true }), null);
+});
+
+test('virtual modifiers apply to the next control or typed key and reset on session changes', async () => {
+  const app = fixture(), [ctrl, shift, alt] = app.modifiers;
+  ctrl.onclick(); assert.equal(ctrl['aria-pressed'], 'true');
+  app.controls[3].onclick(); assert.equal(app.session().packets.at(-1), '\x1b[1;5A');
+  assert.equal(ctrl['aria-pressed'], 'false');
+  shift.onclick(); app.controls[1].onclick(); assert.equal(app.session().packets.at(-1), '\x1b[Z');
+  ctrl.onclick(); assert.equal(await app.key('d'), true); assert.equal(app.session().packets.at(-1), '\x04');
+  assert.equal(ctrl['aria-pressed'], 'false'); assert.equal(app.input.value, '');
+  alt.onclick(); app.update('two'); assert.equal(alt['aria-pressed'], 'false');
+  ctrl.onclick(); app.update('two', false); assert.equal(ctrl['aria-pressed'], 'false');
+  assert.ok(app.modifiers.every(button => button.disabled));
+  app.composer.dispose();
+});
+
+test('tablet text input supports Ctrl shortcuts without a keydown and IME remains untouched', () => {
+  const app = fixture(), [ctrl] = app.modifiers;
+  app.type('cancel me'); ctrl.onclick();
+  const event = { inputType: 'insertText', data: 'c', preventDefault() { this.prevented = true; } };
+  app.input.onbeforeinput(event);
+  assert.equal(event.prevented, true); assert.equal(app.session().packets.at(-1), '\x03');
+  assert.equal(app.input.value, ''); assert.equal(ctrl['aria-pressed'], 'false');
+  ctrl.onclick(); app.input.oncompositionstart();
+  const composing = { inputType: 'insertText', data: 'a', isComposing: true, preventDefault() { this.prevented = true; } };
+  const before = app.session().packets.length; app.input.onbeforeinput(composing);
+  assert.equal(composing.prevented, undefined); assert.equal(app.session().packets.length, before);
+  app.composer.dispose();
+});
+
+test('virtual Shift+Enter inserts a newline without sending the prompt, while other controls preserve drafts', async () => {
+  const app = fixture(), [ctrl, shift] = app.modifiers;
+  app.type('first line'); shift.onclick(); app.controls[0].onclick();
+  assert.equal(app.input.value, 'first line\n'); assert.deepEqual(app.session().prompts, []);
+  assert.equal(shift['aria-pressed'], 'false');
+  ctrl.onclick(); const before = app.session().packets.length;
+  app.controls[6].onclick(); assert.equal(app.session().packets.length, before);
+  assert.equal(app.input.value, 'first line\n');
+  ctrl.onclick(); app.controls[0].onclick(); await app.key('Unidentified');
+  assert.deepEqual(app.session().prompts, ['first line\n']);
+  app.composer.dispose();
+});

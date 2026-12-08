@@ -1,10 +1,36 @@
 import { createImageInput } from './images.js';
+
+export function handleTerminalCopy(event, terminal, copy) {
+  const text = terminal.getSelection();
+  if (!text) return false;
+  if (event.type === 'copy' && event.clipboardData) {
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault(); event.stopImmediatePropagation();
+    return true;
+  }
+  if (!['keydown', 'keyup', 'keypress'].includes(event.type) || !(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || event.key?.toLowerCase() !== 'c') return false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (event.type === 'keydown' && !event.repeat) copy(text);
+  return true;
+}
+
 export function terminalPayload(text, bracketed = false) {
   const value = text.replace(/\r\n?/g, '\n');
   return (bracketed && value.includes('\n') ? `\x1b[200~${value}\x1b[201~` : value.replace(/\n/g, '\r')) + '\r';
 }
 
-export async function sendTerminalPrompt(text, { send, bracketed = false, codex = false, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+export function terminalDraftEdit(previous, next, bracketed) {
+  const before = [...previous.normalize('NFC')], after = [...next.replace(/\r\n?/g, '\n').normalize('NFC')];
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(after.join('')) || !bracketed && /[\n\t]/.test(after.join(''))) return null;
+  let prefix = 0;
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++;
+  const tail = after.slice(prefix).join('');
+  return { prefix: before.slice(0, prefix).join(''), erase: '\x7f'.repeat(before.length - prefix), append: /[\n\t]/.test(tail) ? '\x1b[200~' + tail + '\x1b[201~' : tail };
+}
+
+export async function sendTerminalPrompt(text, { send, bracketed = false, codex = false, streamed = false, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  if (streamed) { if (codex) await wait(150); return send('\r'); }
   if (!codex) return send(terminalPayload(text, bracketed));
   const pasted = '\x1b[200~' + text.replace(/\r\n?/g, '\n') + '\x1b[201~';
   if (!send(pasted)) return false;
@@ -13,55 +39,144 @@ export async function sendTerminalPrompt(text, { send, bracketed = false, codex 
   return send('\r');
 }
 
+export function terminalControlKey(key, { ctrl = false, shift = false, alt = false } = {}) {
+  const arrow = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D' }[key];
+  const modifier = 1 + Number(shift) + 2 * Number(alt) + 4 * Number(ctrl);
+  if (arrow) return '\x1b[' + (modifier > 1 ? '1;' + modifier : '') + arrow;
+  if (key === 'Tab') return shift ? '\x1b[Z' : '\t';
+  const special = { Enter: '\r', Escape: '\x1b', Backspace: ctrl ? '\b' : '\x7f' }[key];
+  if (special) return (alt ? '\x1b' : '') + special;
+  if (key.length !== 1) return null;
+  let value = shift ? key.toUpperCase() : key;
+  if (ctrl) {
+    const code = value.toUpperCase().charCodeAt(0);
+    if (code >= 65 && code <= 90) value = String.fromCharCode(code - 64);
+    else value = { ' ': '\0', '@': '\0', '[': '\x1b', '\\': '\x1c', ']': '\x1d', '^': '\x1e', '_': '\x1f', '?': '\x7f' }[value];
+    if (value === undefined) return null;
+  }
+  return (alt ? '\x1b' : '') + value;
+}
+
 export function createTerminalInput(root, { send, sendPrompt, bracketed, onDirect, api }) {
   const drafts = new Map();
-  let currentId = null, connected = false, sending = false, imagesAvailable = true;
-  root.innerHTML = `<form id="terminal-input-form" class="terminal-input-form"><label for="terminal-command">Nhập lệnh / prompt</label><div class="terminal-input-row"><textarea id="terminal-command" rows="1" maxlength="32000" placeholder="Nhập lệnh hoặc yêu cầu cho agent…" disabled></textarea><button type="submit" class="primary" disabled>Gửi <span aria-hidden="true">↵</span></button></div><section class="image-input"></section><div class="terminal-input-tools"><span>Enter để gửi · Shift + Enter xuống dòng</span><label><input type="checkbox" id="terminal-direct">Tương tác trực tiếp</label><details><summary>Phím điều khiển</summary><div>${['Enter', 'Tab', 'Esc', '↑', '↓', '←', '→', 'Ctrl + C'].map((label, index) => `<button type="button" data-terminal-key="${index}" class="secondary">${label}</button>`).join('')}</div></details></div><p id="terminal-input-status" role="status"></p></form>`;
+  const streamed = new Map();
+  const modifiers = { ctrl: false, shift: false, alt: false };
+  let currentId = null, connected = false, sending = false, composing = false, disposed = false, imagesAvailable = true;
+  root.innerHTML = `<form id="terminal-input-form" class="terminal-input-form"><label for="terminal-command">Nhắn tin cho agent</label><div class="terminal-composer-shell"><div class="terminal-input-row"><section class="image-input"></section><textarea id="terminal-command" rows="1" maxlength="32000" placeholder="Nhắn tin cho agent hoặc nhập lệnh…" disabled></textarea><button type="submit" class="primary" aria-label="Gửi" title="Gửi · Enter" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><div class="terminal-input-tools"><span>Enter để gửi · Shift + Enter xuống dòng</span><label><input type="checkbox" id="terminal-direct">Tương tác trực tiếp</label><details><summary>Phím điều khiển</summary><div>${['Ctrl', 'Shift', 'Alt'].map(label => `<button type="button" data-terminal-modifier="${label.toLowerCase()}" class="secondary" aria-pressed="false" title="Bật ${label} cho phím tiếp theo">${label}</button>`).join('')}${['Enter', 'Tab', 'Esc', '↑', '↓', '←', '→', 'Ctrl + C'].map((label, index) => `<button type="button" data-terminal-key="${index}" class="secondary">${label}</button>`).join('')}</div></details></div><p id="terminal-input-status" role="status"></p></form>`;
   const form = root.querySelector('form'), input = root.querySelector('textarea'), submit = root.querySelector('[type="submit"]'), status = root.querySelector('[role="status"]');
   const images = api ? createImageInput(api, () => imagesAvailable ? currentId : null) : null;
-  images?.bind(input, root.querySelector('.image-input'));
-  const keys = ['\r', '\t', '\x1b', '\x1b[A', '\x1b[B', '\x1b[D', '\x1b[C', '\x03'];
+  images?.bind(input, root.querySelector('.image-input'), { attachmentMenu: true });
+  const keys = ['Enter', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Ctrl+C'];
+  const modifierButtons = root.querySelectorAll('[data-terminal-modifier]');
+  function resetModifiers() {
+    for (const key of Object.keys(modifiers)) modifiers[key] = false;
+    modifierButtons.forEach(button => button.setAttribute('aria-pressed', 'false'));
+  }
+  modifierButtons.forEach(button => { button.onclick = () => {
+    const key = button.dataset.terminalModifier;
+    modifiers[key] = !modifiers[key]; button.setAttribute('aria-pressed', String(modifiers[key]));
+    input.focus();
+  }; });
+  function syncDraft(text) {
+    if (!currentId || !connected || composing) return false;
+    const edit = terminalDraftEdit(streamed.get(currentId) || '', text, bracketed());
+    if (!edit) return false;
+    if (edit.erase && !send(edit.erase)) return false;
+    streamed.set(currentId, edit.prefix);
+    // Keep UTF-8 packets below the websocket limit, including long Unicode pastes.
+    const characters = [...edit.append];
+    for (let offset = 0; offset < characters.length; offset += 8000) {
+      if (!send(characters.slice(offset, offset + 8000).join(''))) return false;
+    }
+    streamed.set(currentId, text.replace(/\r\n?/g, '\n').normalize('NFC'));
+    return true;
+  }
+  function eraseDraft() {
+    const text = streamed.get(currentId) || '';
+    if (text && !send('\x7f'.repeat([...text].length))) return false;
+    streamed.delete(currentId); return true;
+  }
   function resize() { input.style.height = 'auto'; input.style.height = `${Math.min(150, input.scrollHeight)}px`; }
-  input.oninput = () => { if (currentId) drafts.set(currentId, input.value); resize(); };
+  input.oninput = event => {
+    if (currentId) drafts.set(currentId, input.value);
+    resize();
+    const direct = root.querySelector('#terminal-direct');
+    if (direct.checked && input.value) { direct.checked = false; onDirect(false); }
+    if (!sending && !event?.isComposing && !composing && connected && !syncDraft(input.value)) status.textContent = 'Bản nháp được giữ trong ô nhập; Enter để gửi.';
+  };
+  input.oncompositionstart = () => { composing = true; };
+  input.oncompositionend = () => { composing = false; input.oninput(); };
+  function sendControl(key, pressed = modifiers) {
+    if (key === 'Enter' && pressed.shift && !pressed.ctrl && !pressed.alt) {
+      const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
+      input.value = input.value.slice(0, start) + '\n' + input.value.slice(end);
+      input.selectionStart = input.selectionEnd = start + 1;
+      input.oninput(); resetModifiers(); input.focus(); return;
+    }
+    const data = terminalControlKey(key, pressed);
+    if (data === null) return;
+    if (data === '\r' && input.value) { resetModifiers(); form.requestSubmit(); return; }
+    if (input.value && data !== '\x03') { status.textContent = 'Gửi hoặc xóa bản nháp trước khi dùng phím điều khiển.'; return; }
+    if (!connected || !send(data)) { status.textContent = 'Chưa kết nối terminal.'; return; }
+    resetModifiers(); input.focus();
+  }
+  input.onbeforeinput = event => {
+    if (!composing && !event.isComposing && event.inputType === 'insertText' && event.data?.length === 1 && Object.values(modifiers).some(Boolean) && terminalControlKey(event.data, modifiers) !== null) {
+      event.preventDefault(); sendControl(event.data);
+    }
+  };
   input.onkeydown = event => {
+    if (!composing && !event.isComposing && Object.values(modifiers).some(Boolean)) {
+      const pressed = { ctrl: modifiers.ctrl || event.ctrlKey, shift: modifiers.shift || event.shiftKey, alt: modifiers.alt || event.altKey };
+      if (terminalControlKey(event.key, pressed) !== null) { event.preventDefault(); sendControl(event.key, pressed); return; }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (sending || (!input.value.trim() && !images?.hasImages)) return;
-    if (images?.pending) { status.textContent = 'Đợi ảnh tải xong trước khi gửi.'; return; }
+    if (sending || composing || (!input.value.trim() && !images?.hasImages)) return;
+    if (images?.pending) { status.textContent = 'Đợi đính kèm xử lý xong trước khi gửi.'; return; }
     const id = currentId, text = input.value, attached = images?.snapshot() || [];
-    sending = true; submit.disabled = true;
+    sending = true; submit.disabled = true; input.readOnly = true;
     try {
       const prepared = images ? await images.prepare(id, attached) : [];
       const prompt = images ? images.prompt(text, prepared) : text;
-      if (prompt.length > 32000) throw new Error('Nội dung kèm ảnh vượt 32.000 ký tự.');
-      if (currentId !== id) return;
-      const sent = connected && await (sendPrompt ? sendPrompt(prompt) : send(terminalPayload(prompt, bracketed())));
-      if (sent) images?.clear(id, attached);
-      if (currentId !== id) return;
+      if (prompt.length > 32000) throw new Error('Nội dung kèm đính kèm vượt 32.000 ký tự.');
+      if (disposed || currentId !== id) return;
+      const live = syncDraft(prompt);
+      const sent = connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
+      if (sent) { streamed.delete(id); images?.clear(id, attached); }
+      if (disposed || currentId !== id) return;
       if (!sent) { status.textContent = 'Chưa kết nối terminal. Nội dung nhập được giữ lại.'; return; }
       if (input.value === text) { input.value = ''; drafts.delete(id); }
       status.textContent = 'Đã gửi vào terminal.'; resize(); input.focus();
     } catch {
       if (currentId === id) status.textContent = 'Chưa gửi được. Nội dung nhập được giữ lại.';
-    } finally { sending = false; submit.disabled = !connected; }
+    } finally { sending = false; input.readOnly = false; submit.disabled = !connected; }
   };
   root.querySelectorAll('[data-terminal-key]').forEach(button => { button.onclick = () => {
-    if (!connected || !send(keys[Number(button.dataset.terminalKey)])) status.textContent = 'Chưa kết nối terminal.';
+    const key = keys[Number(button.dataset.terminalKey)];
+    sendControl(key === 'Ctrl+C' ? 'c' : key, key === 'Ctrl+C' ? { ctrl: true } : modifiers);
   }; });
-  root.querySelector('#terminal-direct').onchange = event => onDirect(event.target.checked);
+  root.querySelector('#terminal-direct').onchange = event => {
+    if (input.value) { event.target.checked = !event.target.checked; status.textContent = 'Gửi hoặc xóa bản nháp trước khi tương tác trực tiếp.'; return; }
+    onDirect(event.target.checked);
+  };
   return {
-    dispose() { images?.dispose(); drafts.clear(); },
+    dispose() { disposed = true; images?.dispose(); drafts.clear(); streamed.clear(); },
+    cancelDraft() { streamed.delete(currentId); drafts.delete(currentId); input.value = ''; resize(); },
     pasteImages(event) { if (!images?.paste(event)) return false; input.focus(); return true; },
     get direct() { return root.querySelector('#terminal-direct').checked; },
     update(id, online, available, allowImages = true) {
       imagesAvailable = allowImages;
-      if (currentId !== id) { if (currentId) drafts.set(currentId, input.value); currentId = id; input.value = drafts.get(id) || ''; resize(); }
+      if (currentId !== id) { resetModifiers(); if (currentId) drafts.set(currentId, input.value); currentId = id; input.value = drafts.get(id) || ''; resize(); }
       images?.render();
       connected = online; input.disabled = !available; submit.disabled = !online || sending;
       root.querySelectorAll('[data-terminal-key]').forEach(button => { button.disabled = !online; });
+      modifierButtons.forEach(button => { button.disabled = !online; });
+      if (!online) resetModifiers();
       status.textContent = !id ? 'Chọn một terminal để nhập.' : !available ? 'Phiên đã dừng.' : !online ? 'Đang kết nối · bản nháp được giữ lại.' : '';
+      if (id && online && available && !sending && !composing) syncDraft(input.value);
     },
   };
 }

@@ -1,5 +1,5 @@
-const darkTerminal = { background: '#0b0f15', foreground: '#d4dbe5', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' };
-const lightTerminal = { background: '#ffffff', foreground: '#243247', cursor: '#087858', selectionBackground: '#cce8dd', black: '#243247', red: '#b42338', green: '#087858', yellow: '#896000', blue: '#2459ad', magenta: '#7843a6', cyan: '#086f80', white: '#64748b', brightBlack: '#64748b', brightRed: '#b42338', brightGreen: '#087858', brightYellow: '#896000', brightBlue: '#2459ad', brightMagenta: '#7843a6', brightCyan: '#086f80', brightWhite: '#243247' };
+const darkTerminal = { background: '#131b24', foreground: '#ececec', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' };
+const lightTerminal = { background: '#ffffff', foreground: '#243247', cursor: '#087858', selectionBackground: '#cce8dd', black: '#243247', red: '#991b1b', green: '#166534', yellow: '#854d0e', blue: '#1e40af', magenta: '#86198f', cyan: '#155e75', white: '#475569', brightBlack: '#475569', brightRed: '#991b1b', brightGreen: '#166534', brightYellow: '#854d0e', brightBlue: '#1e40af', brightMagenta: '#86198f', brightCyan: '#155e75', brightWhite: '#243247' };
 export function terminalTheme() {
   return document.documentElement.dataset.theme === 'light' ? lightTerminal : darkTerminal;
 }

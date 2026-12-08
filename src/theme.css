@@ -3,7 +3,7 @@
 .login-panel{position:relative}
 .login-panel>.theme-toggle{position:absolute;top:24px;right:24px}
 :root[data-theme="light"]{color-scheme:light;color:#243247;background:#f4f7fb;--bg:#f4f7fb;--panel:#fff;--line:#d5deea;--muted:#52647a;--mint:#087858;--mint-bg:#e1f3eb}
-:root[data-theme="light"] :is(.sidebar,.topbar,.team-sessions,.team-questions,.team-chat-bottom,.terminal-input-form,.host-mini){background:#eef3f8;border-color:var(--line)}
+:root[data-theme="light"] :is(.sidebar,.topbar,.team-sessions,.team-questions,.terminal-input-form,.host-mini){background:#eef3f8;border-color:var(--line)}
 :root[data-theme="light"] :is(.main,.page-content,.workspace){background:var(--bg)}
 :root[data-theme="light"] :is(.stat-card,.session-panel,.terminal-panel,.account-card,.usage-card,.host-card,.host-notes article,.team-chat-workspace,.team-chat-header,.team-conversation,.team-run-detail,.flow-node,.flow-inspector,.flow-exchange,.chat-agent-exchanges,.folder-picker,.server-profile-list article,dialog){background:#fff;border-color:var(--line);color:#243247}
 :root[data-theme="light"] :is(input,select,textarea,.terminal-input-row textarea){background-color:#fff;border-color:#bdcadb;color:#243247}
@@ -77,3 +77,5 @@ button.secondary.theme-toggle,.topbar-right button.secondary.theme-toggle{width:
 
 :root[data-theme] .agent-mark:is(.codex,.claude,.gemini){display:inline-grid;place-items:center;background:transparent;border:0;border-radius:0;padding:0;line-height:1}
 :root[data-theme] .agent-mark:is(.codex,.claude,.gemini)>svg,:root[data-theme] .agent-mark.gemini>img{margin:0;vertical-align:middle}
+
+:root[data-theme="light"] .server-profile-list article.is-selected{border-color:var(--mint)}
