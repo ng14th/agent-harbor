@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderTeamUsage } from '../src/team-usage.js';
+import { renderTeamUsage, teamUsageAccounts } from '../src/team-usage.js';
 
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const agent = { name: 'Agent của team', accountId: 'clone', accountName: 'Tài khoản clone', provider: 'codex' };
 
-test('team usage matches exact account IDs and excludes other teams and root account quota', () => {
+test('usage renderer matches the resolved account ID and excludes other accounts', () => {
   const html = renderTeamUsage([agent], [
     { accountId: 'root', windows: [{ label: 'Quota gốc', remainingPercent: 99 }] },
     { accountId: 'other-team', windows: [{ label: 'Quota team khác', remainingPercent: 88 }] },
@@ -42,4 +42,33 @@ test('team usage escapes account, agent, quota source and error text', () => {
   assert.doesNotMatch(html, /<script>|<img/);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /width:100%/);
+});
+
+test('team clones read root usage and errors, share one refresh target, and retain agent identity', () => {
+  const agents = [agent, { ...agent, accountId: 'nested-clone', name: 'Agent thứ hai' }];
+  const resolved = teamUsageAccounts(agents, [
+    { id: 'root', name: 'Tài khoản cha' },
+    { id: 'clone', sourceAccountId: 'root', rootAccountId: 'root' },
+    { id: 'nested-clone', sourceAccountId: 'clone', rootAccountId: 'root' },
+  ]);
+  assert.deepEqual([...new Set(resolved.map(row => row.accountId))], ['root']);
+  assert.equal(agents[0].accountId, 'clone');
+  const html = renderTeamUsage(resolved, [
+    { accountId: 'root', windows: [{ label: 'Quota cha', remainingPercent: 73 }] },
+    { accountId: 'clone', windows: [{ label: 'Quota clone', remainingPercent: 12 }] },
+  ], new Map([['root', 'Lỗi tài khoản cha']]), esc);
+  assert.equal((html.match(/<strong>73%<\/strong>/g) || []).length, 2);
+  assert.match(html, /Tài khoản cha/);
+  assert.match(html, /Agent thứ hai/);
+  assert.match(html, /Lỗi tài khoản cha/);
+  assert.doesNotMatch(html, /Quota clone|12%/);
+});
+
+test('original and unlinked agent accounts keep their own usage target', () => {
+  assert.deepEqual(teamUsageAccounts([agent], [{ id: 'clone', rootAccountId: 'clone', name: 'Tài khoản gốc' }])[0], { ...agent, accountName: 'Tài khoản gốc' });
+  assert.deepEqual(teamUsageAccounts([agent], []), [agent]);
+  const [missingParent] = teamUsageAccounts([agent], [{ id: 'clone', rootAccountId: 'missing-root' }]);
+  assert.equal(missingParent.accountId, 'missing-root');
+  const html = renderTeamUsage([missingParent], [{ accountId: 'clone', windows: [{ label: 'Quota clone', remainingPercent: 12 }] }], new Map(), esc);
+  assert.doesNotMatch(html, /Quota clone|12%/);
 });

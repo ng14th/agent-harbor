@@ -2,6 +2,16 @@ const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' };
 const number = value => Number.isFinite(value) ? value.toLocaleString('vi-VN') : '—';
 const date = value => value && Number.isFinite(new Date(value).getTime()) ? new Date(value).toLocaleString('vi-VN') : 'Chưa ghi nhận';
 
+export function teamUsageAccounts(agents, accounts) {
+  const byId = new Map(accounts.map(account => [account.id, account]));
+  return agents.map(agent => {
+    const account = byId.get(agent.accountId);
+    const accountId = account?.rootAccountId || account?.sourceAccountId || agent.accountId;
+    const parent = byId.get(accountId);
+    return { ...agent, accountId, accountName: parent?.name || (accountId === agent.accountId ? agent.accountName : '') };
+  });
+}
+
 export function renderTeamUsage(agents, usage, errors, esc, badge = () => '') {
   if (!agents.length) return '<p class="team-empty">Team chưa có agent để xem usage.</p>';
   const byAccount = new Map(usage.map(row => [row.accountId, row]));

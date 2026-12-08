@@ -180,6 +180,30 @@ dialog[open]:has(.folder-picker){animation:folder-dialog-enter 180ms ease-out}
 dialog:has(.folder-picker)::backdrop{backdrop-filter:none}
 @keyframes folder-dialog-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 
+.server-profile-list article{position:relative}
+.server-profile-list article.is-selected{border-color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint)}
+.server-profile-heading{padding-right:88px}
+.server-profile-list .server-profile-tools{position:absolute;top:12px;right:12px;display:flex;align-items:center;gap:4px}
+.server-select-icon,.server-profile-menu>summary{display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+.server-select-icon[aria-pressed="true"]{color:var(--mint);background:var(--mint-bg)}
+.server-select-icon:hover,.server-profile-menu>summary:hover{background:var(--mint-bg);color:var(--mint)}
+.server-profile-menu>summary{list-style:none;font-size:1.4rem;line-height:1}
+.server-profile-menu>summary::-webkit-details-marker{display:none}
+.server-profile-menu>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.server-profile-menu>div{position:absolute;top:40px;right:0;z-index:2;display:grid;min-width:160px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0002}
+.server-profile-menu>div>button{padding:10px;text-align:left;white-space:nowrap;border-radius:4px}
+.server-profile-menu>div>button:hover{background:var(--mint-bg)}
+.server-check-result{position:relative;display:grid;gap:4px;padding:14px 16px 14px 46px;margin:0 0 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:.8125rem;line-height:1.6;overflow-wrap:anywhere}
+.server-check-result[hidden]{display:none}
+.server-check-result::before{content:"…";position:absolute;left:15px;top:14px;display:grid;place-items:center;width:22px;height:22px;border:1px solid currentColor;border-radius:50%;color:var(--muted)}
+.server-check-result[data-state="success"]{border-color:var(--mint);background:var(--mint-bg)}
+.server-check-result[data-state="success"]::before{content:"✓";color:var(--mint)}
+.server-check-result strong{font-size:.875rem;color:var(--mint)}
+.server-check-result span{color:var(--muted)}
+.server-check-result[data-state="error"]{border-color:#d56767;color:#d56767}
+.server-check-result[data-state="error"]::before{content:"!";color:inherit}
+
+.server-proxy-settings{border:1px solid var(--line);border-radius:8px;padding:16px;margin:18px 0}.server-proxy-settings>label:first-child{margin-top:0}.server-proxy-settings .directory-help{margin-top:8px}
 .terminal-touch-hint{display:none}.terminal-footer,.terminal-footer>div{flex-wrap:wrap}#terminal .xterm{-webkit-touch-callout:none}#terminal-copy{min-height:32px;padding:4px 8px}.terminal-footer button:disabled:hover{color:inherit}
 @media(any-pointer:coarse){.terminal-touch-hint{display:inline}#terminal-copy-text{-webkit-user-select:text;user-select:text}}
 
@@ -265,3 +289,40 @@ dialog:has(.folder-picker)::backdrop{backdrop-filter:none}
 .account-clone{display:grid;grid-template-columns:minmax(140px,.7fr) minmax(0,2fr);gap:16px;align-items:start}.account-clone .clone-team,.account-clone>.directory-help{margin:0;font-size:.75rem;line-height:1.6;overflow-wrap:anywhere;min-width:0}@media(max-width:720px){.account-clone{grid-template-columns:minmax(0,1fr);gap:6px}}
 
 .account-filters{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px}.account-filters label{margin:0;gap:6px;min-width:180px}.account-filters select{min-height:38px;padding-block:8px}@media(max-width:720px){.account-filters label{flex:1;min-width:140px}#accounts-view .account-info{grid-row:auto}}
+
+#chat-session-toggle{display:none;padding:4px 0;background:transparent;color:#a6b5c8;font-size:.8125rem;font-weight:600;text-align:left}
+@media(max-width:760px){
+  .main[data-view="teams"] .page-content{padding:8px 10px 0}
+  #teams-view>.team-selector{margin-bottom:8px}
+  .team-layout{gap:8px}
+  .team-tab-sidebar{padding:4px}
+  .team-tabs-toggle{display:none!important}
+  .team-tab-sidebar .team-tabs{width:100%;gap:3px;overflow:visible}
+  .team-tabs [role="tab"],.tabs-collapsed .team-tabs [role="tab"]{flex:1;justify-content:center;min-width:0;min-height:44px;padding:8px 4px}
+  .team-tabs [role="tab"] span{display:none}
+  .team-panels .team-chat-workspace{height:calc(100dvh - 230px);min-height:360px;grid-template-rows:48px minmax(0,1fr)}
+  .team-panels .team-sessions{height:48px;max-height:none;min-height:0;border-right:0;border-bottom:1px solid var(--line)}
+  .team-panels .chat-sidebar-heading{min-height:48px;padding:4px 10px;border-bottom:0}
+  .team-panels .chat-sidebar-heading h2{display:none}
+  #chat-session-toggle{display:block;min-height:40px;flex:1}
+  .team-panels #team-run-list{display:none;position:absolute;top:48px;left:0;z-index:5;width:min(290px,85%);max-height:calc(100% - 48px);padding:8px;overflow:auto;background:#0e141c;border:1px solid var(--line);border-radius:0 0 10px 0;box-shadow:12px 14px 28px #0007}
+  .team-panels .sessions-open #team-run-list{display:block}
+  .team-chat-header{flex-direction:column;align-items:stretch;gap:5px;padding:8px 10px}
+  .team-chat-header>div:last-child{max-width:none;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;gap:12px}
+  .team-chat-header>div:last-child>*{flex-shrink:0}
+  .team-conversation{padding:16px 12px 20px}
+  .team-chat-bottom{padding:8px 10px max(8px,env(safe-area-inset-bottom))}
+}
+
+.team-source-filters{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+#dialog-form .team-source-filters .agent-account-search{flex:1;min-width:180px}
+.team-source-filters select{flex:1;min-width:150px}
+.team-source-filters+.team-source-accounts{margin-top:12px}
+
+.team-session-agents{margin:18px 0;padding:8px 12px;border:1px solid var(--line);border-radius:6px;max-height:260px;overflow:auto;min-width:0}
+.team-session-agents legend{padding:0 5px;font-size:.875rem;color:var(--muted)}
+.team-session-agents .agent-pick{margin:10px 0;padding:8px 0}
+.team-session-agents .agent-pick span{min-width:0;overflow-wrap:anywhere}
+.team-session-agents small{display:block;margin-top:5px}
+
+.team-error-detail{margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.7;color:inherit}

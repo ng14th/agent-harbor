@@ -1,7 +1,7 @@
 // Finder is only usable at the server; touch devices browse its folders over HTTP.
-export function bindFolderPicker({ api, input, button, picker, onSelect, allowCreate = false }) {
+export function bindFolderPicker({ api, input, button, picker, onSelect, allowCreate = false, endpoint = '/directories/select' }) {
   let choosing = false;
-  if (globalThis.navigator?.maxTouchPoints > 0) {
+  if (endpoint === '/directories/select' && globalThis.navigator?.maxTouchPoints > 0) {
     bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate });
     return;
   }
@@ -12,7 +12,7 @@ export function bindFolderPicker({ api, input, button, picker, onSelect, allowCr
     if (choosing) return;
     choosing = true; button.disabled = true; button.setAttribute('aria-busy', 'true'); picker.hidden = true;
     try {
-      const result = await api('/directories/select', { method: 'POST', body: JSON.stringify({ path: input.value || undefined }) });
+      const result = await api(endpoint, { method: 'POST', body: JSON.stringify({ path: input.value || undefined }) });
       if (!input.isConnected || result.cancelled) return;
       await onSelect?.(result.path);
       if (!input.isConnected) return;
