@@ -243,10 +243,9 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const active = new Set(terminals.list().filter(session => session.status === 'running').map(session => session.id));
     return records().some(record => record.accountIds.includes(accountId) && active.has(record.terminalId || record.sessionId) && (['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
   }
-  function start(input, accountLocks) {
+  function prepareRun(input, accountLocks, creating = false) {
     const name = text(input.name, 'Tên phiên', 80);
     const cwd = directory(input.cwd);
-    const prompt = text(input.prompt, 'Nhiệm vụ', 6000);
     const coordinationPrompt = text(input.coordinationPrompt, 'Prompt điều phối', 6000);
     if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 6 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 6 folder agent khác nhau.');
     const catalog = library(input.teamId);
@@ -261,11 +260,16 @@ export function createTeams(store, dataDir, accounts, terminals) {
     });
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
-    if (active.length >= 32 || members.some(member => accountLocks.has(member.accountId) || active.some(session => session.accountId === member.accountId && ['login', 'logout', 'check', 'install'].includes(session.kind)))) {
+    if ((creating && active.length >= 32) || members.some(member => accountLocks.has(member.accountId) || active.some(session => session.accountId === member.accountId && ['login', 'logout', 'check', 'install'].includes(session.kind)))) {
       const error = new Error('Tối đa 32 phiên; tài khoản thành viên cần hoàn tất đăng nhập/đăng xuất trước.');
       error.status = 409; throw error;
     }
     const command = members.find(member => member.id === input.leaderId).command;
+    return { name, cwd, coordinationPrompt, members, command, catalog };
+  }
+  function start(input, accountLocks) {
+    const prompt = text(input.prompt, 'Nhiệm vụ', 6000);
+    const { name, cwd, coordinationPrompt, members, command, catalog } = prepareRun(input, accountLocks, true);
     if (input.teamId && input.teamId !== 'legacy' && !folders.get(input.teamId).profileLibrary) {
       const manifestFile = join(folders.get(input.teamId).path, 'team.json');
       const original = readSmall(manifestFile);
@@ -296,12 +300,51 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (!record) { const error = new Error('Không tìm thấy phiên team.'); error.status = 404; throw error; }
     return record;
   }
+  function configuration(sessionId) {
+    const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
+    if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
+    const job = JSON.parse(readFileSync(path, 'utf8'));
+    return { name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
+  }
+  function updateConfiguration(sessionId, input, accountLocks) {
+    const record = findRun(sessionId), current = state(record, true);
+    if (['running', 'paused', 'pausing'].includes(current.status) || current.pending || current.pauseRequested) {
+      const error = new Error('Đợi phiên xử lý xong lượt hiện tại trước khi đổi cấu hình.'); error.status = 409; throw error;
+    }
+    const previous = configuration(sessionId);
+    if (input.revision !== previous.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình để tải bản mới.'); error.status = 409; throw error; }
+    const prepared = prepareRun({ ...input, teamId: record.teamId }, accountLocks);
+    for (const member of prepared.members) {
+      ensureMetadata(member);
+      const source = member[sharedProviderFields[member.provider]];
+      const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(accounts.get(member.accountId)));
+      if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
+      if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
+      member.sharedInstructions = shared.instructions;
+    }
+    const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
+    const { catalog, ...snapshot } = prepared;
+    const job = { ...JSON.parse(original), ...snapshot, leaderId: input.leaderId, configurationRevision: randomUUID() };
+    const updated = { ...record, name: job.name, cwd: job.cwd, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
+    if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
+    replaceFiles([{ file, original, content: JSON.stringify(job) }]);
+    store.db.exec('BEGIN');
+    try {
+      store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
+      const leader = job.members.find(member => member.id === job.leaderId);
+      store.db.prepare("UPDATE terminals SET name=?, cwd=?, provider=?, accountId=? WHERE id=? AND kind='team'").run(`Team · ${job.name}`.slice(0, 80), job.cwd, leader.provider, leader.accountId, record.terminalId || record.sessionId);
+      store.db.exec('COMMIT');
+    } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); throw error; }
+    return configuration(sessionId);
+  }
   function resume(sessionId, upgradeIdleRunner = false) {
     const record = findRun(sessionId), current = state(record, true);
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
+    if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    if (!upgradeIdleRunner && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) return { session: existing };
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && current.diagnosticsVersion !== 1;
+    if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) return { session: existing };
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     const job = JSON.parse(readFileSync(jobFile, 'utf8'));
@@ -340,15 +383,16 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (['running', 'paused', 'pausing'].includes(current.status)) { const error = new Error(['paused', 'pausing'].includes(current.status) ? 'Tiếp tục phiên team trước khi gửi yêu cầu mới.' : 'Team đang xử lý yêu cầu trước.'); error.status = 409; throw error; }
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
     const sessions = terminals.list();
-    if (record.accountIds.some(id => accounts.get(id)?.archivedAt)) { const error = new Error('Một hồ sơ đã gỡ. Khôi phục hồ sơ trong Tài khoản agents để gửi tiếp.'); error.status = 409; throw error; }
+    if (record.accountIds.some(id => !accounts.get(id) || accounts.get(id).archivedAt)) { const error = new Error('Một hồ sơ đã gỡ hoặc bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại trước khi gửi tiếp.'); error.status = 409; throw error; }
     if (record.accountIds.some(id => accountLocks.has(id) || sessions.some(session => session.accountId === id && ['login', 'logout', 'check', 'install'].includes(session.kind) && session.status === 'running'))) {
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
+    if (current.status === 'idle' && !current.pending && !current.pauseRequested && current.diagnosticsVersion !== 1) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     try { resume(sessionId); }
     catch (error) { rmSync(join(path, 'next-prompt.json'), { force: true }); throw error; }
     return { queued: true, sessionId };
   }
-  return { library, configure, setSkills, models, update, start, followup, resume, setPaused, busy, folders, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, setPaused, busy, folders, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

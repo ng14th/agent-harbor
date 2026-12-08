@@ -45,6 +45,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     const team = get(id);
     store.db.exec('BEGIN IMMEDIATE');
     try {
+      accounts.archiveTeamClones(id);
       store.set('teamFolders', records().filter(row => row.id !== id && row.path !== team.path));
       if (store.get('agentLibrary')?.path === team.path) store.set('agentLibrary', null);
       store.db.exec('COMMIT');
@@ -54,7 +55,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
   function copyMember(source, team, agentsPath, position, inherited, createdFolders) {
     const slug = source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
     let memberId = `${position}-${slug}`, folder = join(agentsPath, memberId);
-    while (existsSync(folder)) { memberId = `${++position}-${slug}`; folder = join(agentsPath, memberId); }
+    while (existsSync(folder) || (team.excludedMemberIds || []).includes(memberId)) { memberId = `${++position}-${slug}`; folder = join(agentsPath, memberId); }
     mkdirSync(folder, { mode: 0o700 });
     createdFolders?.push(folder);
     const account = accounts.copyProfile(source, `${team.name} · ${source.name}`.slice(0, 80), join(folder, 'auth'));
@@ -148,6 +149,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     const sources = input.accountIds.map(accountId => {
       const account = accounts.get(accountId);
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
+      if (accounts.snapshot(account).sourceAccountId) throw new Error('Chỉ chọn tài khoản gốc để thêm agent vào team.');
       return account;
     });
     if (team.profileLibrary || team.legacy) {
@@ -179,7 +181,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     store.db.exec('BEGIN IMMEDIATE');
     try {
       const inherited = legacyLibrary().agents;
-      const added = sources.map((source, index) => copyMember(source, team, agentsPath, team.members.length + index + 1, inherited, made));
+      const added = sources.map((source, index) => copyMember(source, { ...team, excludedMemberIds: saved.excludedMemberIds }, agentsPath, team.members.length + index + 1, inherited, made));
       const updated = { ...team, members: [...team.members, ...added] };
       writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
       renameSync(temp, manifest); replaced = true;
@@ -193,10 +195,25 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       throw error;
     } finally { rmSync(temp, { force: true }); }
   }
-  function removeMember(id, agentId) {
+  function removeMember(id, agentId, isBusy = () => false) {
     const team = get(id), catalog = legacyLibrary(team.id);
-    const agent = catalog.agents.find(agent => agent.id === agentId);
+    const excluded = (store.get('teamExcludedAgents:' + catalog.path) || []).find(row => row.path === join(team.agentsPath, agentId));
+    const excludedAccount = excluded && accounts.get(excluded.accountId);
+    const ownedExcluded = excludedAccount && accounts.snapshot(excludedAccount).cloneTeam?.id === team.id && accounts.snapshot(excludedAccount).sourceAccountId;
+    const agent = catalog.agents.find(agent => agent.id === agentId) || (ownedExcluded ? { id: agentId, path: excluded.path, accountId: excluded.accountId } : null);
     if (!agent) { const error = new Error('Agent không còn trong team này.'); error.status = 404; throw error; }
+    const account = accounts.get(agent.accountId), snapshot = account && accounts.snapshot(account);
+    const owned = Boolean(snapshot?.sourceAccountId && snapshot.cloneTeam?.id === team.id && !team.legacy && !team.profileLibrary);
+    let staged = null, folder = null;
+    if (owned) {
+      if (isBusy(account)) { const error = new Error('Kết thúc các phiên đang dùng agent clone trước khi gỡ và xóa folder.'); error.status = 409; throw error; }
+      folder = join(team.agentsPath, agent.id);
+      const agentsRoot = realpathSync(team.agentsPath), teamRoot = realpathSync(team.path);
+      const parent = accounts.get(snapshot.sourceAccountId);
+      if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== join(agentsRoot, agent.id) || !agentsRoot.startsWith(teamRoot + '/') || realpathSync(accounts.configPath(account)) !== join(realpathSync(folder), 'auth')) throw new Error('Folder clone không nằm đúng vị trí do team quản lý.');
+      if (parent && realpathSync(accounts.configPath(parent)).startsWith(realpathSync(folder) + '/')) throw new Error('Không được xóa folder chứa hồ sơ tài khoản gốc.');
+      if (list().some(other => other.id !== team.id && legacyLibrary(other.id).agents.some(member => member.accountId === account.id))) { const error = new Error('Clone còn được liên kết với team khác. Gỡ liên kết đó trước khi xóa.'); error.status = 409; throw error; }
+    }
     const manifest = !team.legacy && !team.profileLibrary ? join(team.path, 'team.json') : null;
     const original = manifest ? readFileSync(manifest, 'utf8') : null;
     const saved = manifest ? JSON.parse(original) : null;
@@ -208,6 +225,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     let replaced = false;
     store.db.exec('BEGIN IMMEDIATE');
     try {
+      if (owned) { staged = join(team.path, `.team-removed-${randomUUID()}`); renameSync(folder, staged); }
       if (manifest) {
         const excludedMemberIds = [...new Set([...(saved.excludedMemberIds || []), agent.id])];
         writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members, excludedMemberIds }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
@@ -219,13 +237,19 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       store.set(excludedKey, [...(store.get(excludedKey) || []), { path: agent.path, accountId: agent.accountId }]);
       const skillsKey = 'teamSkills:' + catalog.path;
       if (store.get(skillsKey) == null && catalog.skillsPaths.length) store.set(skillsKey, catalog.skillsPaths);
+      if (owned) {
+        store.db.prepare('DELETE FROM accounts WHERE id=?').run(account.id);
+        const connections = { ...(store.get('accountConnections') || {}) }; delete connections[account.id]; store.set('accountConnections', connections);
+      }
       store.db.exec('COMMIT');
-      return updated;
     } catch (error) {
       store.db.exec('ROLLBACK');
       if (replaced) writeFileSync(manifest, original);
+      if (staged) renameSync(staged, folder);
       throw error;
     } finally { if (temp) rmSync(temp, { force: true }); }
+    if (staged) rmSync(staged, { recursive: true, force: true });
+    return updated;
   }
   function detachAccounts(accountIds, commit) {
     const ids = new Set(accountIds), changes = [], staged = [], replaced = [];

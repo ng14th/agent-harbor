@@ -22,7 +22,7 @@ async function fixture() {
   return f;
 }
 
-test('removing saved team members preserves profiles, skills and run snapshots, survives restart, and permits adding again', async () => {
+test('removing owned members deletes clone accounts and folders, preserves originals and history, and permits new clones', async () => {
   const f = await fixture();
   try {
     const team = (await f.request('/teams', 'POST', { name: 'Fixture', path: join(f.root, 'Team'), accountIds: f.sources.slice(0, 2).map(source => source.id) })).body;
@@ -44,7 +44,9 @@ test('removing saved team members preserves profiles, skills and run snapshots, 
     assert.equal((await f.request(endpoint(catalog.agents[0]), 'DELETE')).status, 404);
     assert.equal((await f.request(`/agents?teamId=${team.id}`)).body.agents.length, 1);
     assert.equal((await f.request(`/agents/${catalog.agents[0].id}?teamId=${team.id}`, 'PUT', {})).status, 404);
-    assert.deepEqual((await f.request('/accounts')).body.map(account => account.id), accounts);
+    assert.deepEqual((await f.request('/accounts')).body.map(account => account.id), accounts.filter(id => id !== profiles[0].accountId));
+    assert.ok(!existsSync(profiles[0].path));
+    for (const source of f.sources) assert.ok(existsSync(f.monitor.accounts.configPath(source)));
     assert.deepEqual(readFileSync(jobPath), job);
     assert.equal((await f.request(`/team-runs/${run.session.id}`)).body.members.length, 2);
     await f.monitor.close(); await f.open();
@@ -54,7 +56,7 @@ test('removing saved team members preserves profiles, skills and run snapshots, 
     assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 200);
     const empty = (await f.request(`/agents?teamId=${team.id}`)).body;
     assert.deepEqual(empty.agents, []); assert.deepEqual(empty.skillsPaths, [f.skill]);
-    for (const profile of profiles) { assert.ok(existsSync(join(profile.path, 'auth'))); assert.deepEqual(readFileSync(join(profile.path, 'config.json')), profile.config); }
+    for (const profile of profiles) { assert.ok(!existsSync(profile.path)); assert.equal(f.monitor.accounts.get(profile.accountId), undefined); }
     assert.equal((await f.request(`/teams/${team.id}/members`, 'POST', { accountIds: [f.sources[0].id] })).status, 200);
     let added = (await f.request(`/agents?teamId=${team.id}`)).body.agents;
     assert.equal(added.length, 1); assert.ok(!profiles.some(profile => profile.path === added[0].path));
@@ -111,10 +113,48 @@ test('a failed or stale member removal leaves the saved manifest and membership 
     assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 400);
     f.monitor.store.set = set;
     assert.deepEqual(readFileSync(file), original);
+    assert.ok(existsSync(join(agent.path, 'auth'))); assert.ok(f.monitor.accounts.get(agent.accountId));
     assert.equal((await f.request(`/agents?teamId=${team.id}`)).body.agents.length, 2);
     assert.ok(!readdirSync(team.path).some(name => name.startsWith('.team-')));
     writeFileSync(file, JSON.stringify({ ...JSON.parse(original), members: [] }));
     assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 409);
     assert.equal((await f.request('/teams')).body.find(row => row.id === team.id).members.length, 2);
+  } finally { await f.close(); }
+});
+
+test('adding members rejects clone sources, and deleting an in-use clone leaves files and accounts intact', async () => {
+  const f = await fixture();
+  try {
+    const team = (await f.request('/teams', 'POST', { name: 'Busy', path: join(f.root, 'Busy'), accountIds: f.sources.slice(0, 2).map(source => source.id) })).body;
+    const other = (await f.request('/teams', 'POST', { name: 'Other', path: join(f.root, 'Other'), accountIds: f.sources.slice(1).map(source => source.id) })).body;
+    const agent = (await f.request(`/agents?teamId=${team.id}`)).body.agents[0];
+    assert.equal((await f.request(`/teams/${other.id}/members`, 'POST', { accountIds: [agent.accountId] })).status, 400);
+    const list = f.monitor.terminals.list;
+    f.monitor.terminals.list = () => [{ id: 'busy', accountId: agent.accountId, status: 'running' }];
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 409);
+    f.monitor.terminals.list = list;
+    assert.ok(existsSync(agent.path)); assert.ok(f.monitor.accounts.get(agent.accountId));
+    assert.equal((await f.request(`/agents?teamId=${team.id}`)).body.agents.length, 2);
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 200);
+    assert.ok(!existsSync(agent.path)); assert.equal(f.monitor.accounts.get(agent.accountId), undefined);
+    assert.ok(existsSync(f.monitor.accounts.configPath(f.sources[0])));
+  } finally { await f.close(); }
+});
+
+test('previously excluded team-owned clones can be permanently cleaned up without touching the source', async () => {
+  const f = await fixture();
+  try {
+    const team = (await f.request('/teams', 'POST', { name: 'Old removal', path: join(f.root, 'Old'), accountIds: f.sources.slice(0, 2).map(source => source.id) })).body;
+    const agent = (await f.request(`/agents?teamId=${team.id}`)).body.agents[0];
+    const updated = { ...team, members: team.members.filter(row => row.accountId !== agent.accountId) };
+    const manifest = join(team.path, 'team.json');
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), members: updated.members, excludedMemberIds: [agent.id] }));
+    f.monitor.store.set('teamFolders', [updated]);
+    f.monitor.store.set('teamExcludedAgents:' + team.agentsPath, [{ path: agent.path, accountId: agent.accountId }]);
+    assert.ok(existsSync(agent.path));
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 200);
+    assert.ok(!existsSync(agent.path)); assert.equal(f.monitor.accounts.get(agent.accountId), undefined);
+    assert.ok(existsSync(f.monitor.accounts.configPath(f.sources[0])));
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 404);
   } finally { await f.close(); }
 });

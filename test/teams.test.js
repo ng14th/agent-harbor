@@ -644,7 +644,7 @@ test('renaming a team validates names and persists across restart and folder reo
   assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.name, 'Renamed team');
 });
 
-test('deleting a team preserves original and copied accounts, files, history and running conversations', async () => {
+test('deleting a team archives its clones while preserving originals, files and history', async () => {
   await request('/agent-library', 'PUT', { path: library });
   const created = await request('/teams', 'POST', { name: 'Remove safely', path: join(directory, 'Remove safely'), accountIds: [leader.id, worker.id] });
   assert.equal(created.status, 201);
@@ -662,17 +662,30 @@ test('deleting a team preserves original and copied accounts, files, history and
   const foreign = await fetch(`${base}/api/teams/${team.id}`, { method: 'DELETE', headers: { Origin: 'https://foreign.test', Cookie: cookie } });
   assert.equal(foreign.status, 403);
   assert.equal((await request('/teams/unknown', 'DELETE')).status, 404);
+  assert.equal((await request(`/teams/${team.id}`, 'DELETE')).status, 409);
+  await until(async () => (await request(`/team-runs/${run.body.session.id}`)).body.status === 'idle');
+  await request(`/sessions/${run.body.session.id}`, 'DELETE');
   assert.equal((await request(`/teams/${team.id}`, 'DELETE')).status, 200);
   assert.ok(!(await request('/teams')).body.some(row => row.id === team.id));
   assert.equal((await request(`/agents?teamId=${team.id}`)).status, 404);
-  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all(), accountRows);
+  const active = (await request('/accounts')).body, archived = (await request('/accounts/archived')).body;
+  assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && archived.some(account => account.id === member.accountId)));
+  assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
+  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all().map(row => ({ ...row, archivedAt: null })), accountRows.map(row => ({ ...row })));
   for (const file of contents) assert.deepEqual(readFileSync(file.file), file.content);
-  await until(async () => (await request(`/team-runs/${run.body.session.id}`)).body.status === 'idle');
-  assert.equal((await request(`/team-runs/${run.body.session.id}`)).body.result, 'TEAM_FIXTURE_OK reviewed twice');
-  assert.equal((await request(`/team-runs/${run.body.session.id}/messages`, 'POST', { prompt: 'Continue after removing team' })).status, 202);
-  await until(async () => { const state = (await request(`/team-runs/${run.body.session.id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2; });
+  assert.ok((await request(`/team-runs/${run.body.session.id}`)).body.messages.length);
   assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.id, team.id);
-  await request(`/sessions/${run.body.session.id}`, 'DELETE');
+});
+
+test('startup archives clones left active by a previously deleted team', async () => {
+  const created = await request('/teams', 'POST', { name: 'Old deleted team', path: join(directory, 'Old deleted team'), accountIds: [leader.id, worker.id] });
+  assert.equal(created.status, 201);
+  const team = created.body;
+  monitor.store.set('teamFolders', monitor.store.get('teamFolders').filter(row => row.id !== team.id));
+  await monitor.close(); await start();
+  const active = (await request('/accounts')).body, archived = (await request('/accounts/archived')).body;
+  assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && archived.some(account => account.id === member.accountId)));
+  assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
 });
 
 test('deleting imported or legacy folder views removes aliases but preserves native account profiles across restart', async () => {
@@ -802,6 +815,7 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   const secondResult = await request('/teams', 'POST', { name: 'Nested clones', path: join(directory, 'Nested clones'), accountIds: [parentClone, worker.id] });
   assert.equal(secondResult.status, 201);
   const second = secondResult.body, nested = second.members.find(member => member.sourceAccountId === parentClone).accountId;
+  assert.equal(monitor.store.get('accountOrigins')[nested].teamId, second.id);
   let accounts = (await request('/accounts')).body;
   assert.equal(accounts.find(account => account.id === nested).sourceAccountId, parentClone);
   assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
@@ -820,12 +834,106 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   assert.equal((await request(`/accounts/${nested}/usage`)).status, 409);
   await request(`/sessions/${authenticating.body.session.id}`, 'DELETE');
   await request(`/teams/${first.id}`, 'DELETE');
+  assert.equal(monitor.accounts.get(nested).archivedAt, null);
   monitor.store.set('accountOrigins', null);
   await monitor.close(); await start();
   accounts = (await request('/accounts')).body;
-  assert.equal(accounts.find(account => account.id === parentClone).cloneTeam.removed, true);
+  assert.equal(monitor.store.get('accountOrigins')[nested]?.teamId, second.id);
+  assert.ok(!accounts.some(account => account.id === parentClone));
+  assert.equal((await request('/accounts/archived')).body.find(account => account.id === parentClone).cloneTeam.removed, true);
   assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
   assert.equal(accounts.find(account => account.id === nested).status, 'logged-in');
   assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);
   assert.equal(readFileSync(join(monitor.accounts.configPath(monitor.accounts.get(parentClone)), 'auth.json'), 'utf8'), '{"fixture":"LINEAGE_SECRET"}');
+});
+
+test('session configuration edits preserve history, validate changes and apply on the next turn', async () => {
+  folder('planner', leader.id); folder('builder', worker.id);
+  folder('alternate', worker.id);
+  writeFileSync(join(library, 'alternate', 'agent.md'), 'ROLE_builder');
+  writeFileSync(join(library, 'alternate', 'config.json'), JSON.stringify({ accountId: worker.id, model: 'fixture-builder', skillsPath: skills }));
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/team-runs', 'POST', payload());
+  assert.equal(created.status, 201);
+  const id = created.body.session.id, endpoint = `/team-runs/${id}/configuration`;
+  try {
+    assert.equal((await request('/team-runs/unknown/configuration')).status, 404);
+    assert.equal((await request(endpoint, 'GET', undefined, true)).status, 401);
+    const original = (await request(endpoint)).body;
+    assert.ok(!JSON.stringify(original).includes('scope'));
+    assert.equal((await request(endpoint, 'PUT', original)).status, 409);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const before = (await request(`/team-runs/${id}`)).body;
+    const project = join(directory, 'edited-project'); mkdirSync(project);
+    const input = { ...original, name: 'Edited session', cwd: project, coordinationPrompt: 'EDIT_CONFIG_PROMPT', agentIds: ['planner', 'alternate'], leaderId: 'planner' };
+    for (const invalid of [{ agentIds: ['planner'] }, { agentIds: ['planner', 'planner'] }, { leaderId: 'missing' }, { cwd: '/missing/project' }, { name: '' }, { coordinationPrompt: '' }]) {
+      assert.equal((await request(endpoint, 'PUT', { ...input, ...invalid })).status, 400);
+      assert.deepEqual((await request(endpoint)).body, original);
+    }
+    assert.equal((await request(endpoint, 'PUT', input, true)).status, 401);
+    const saved = await request(endpoint, 'PUT', input);
+    assert.equal(saved.status, 200); assert.notEqual(saved.body.revision, original.revision);
+    assert.equal((await request(endpoint, 'PUT', input)).status, 409);
+    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, before.messages);
+    assert.equal((await request(`/team-runs/${id}`)).body.name, input.name);
+    assert.equal(monitor.terminals.list().find(row => row.id === id).cwd, realpathSync(project));
+    assert.deepEqual((await request(endpoint)).body.agentIds, ['planner', 'alternate']);
+    // The running coordinator picks up the new snapshot without replaying the original task.
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'FOLLOWUP_CONFIG_EDIT' })).status, 202);
+    await until(async () => { const run = (await request(`/team-runs/${id}`)).body; return run.status === 'idle' && run.messages.filter(message => message.kind === 'task').length === 2; });
+    const after = (await request(`/team-runs/${id}`)).body;
+    assert.deepEqual(after.messages.slice(0, before.messages.length), before.messages);
+    assert.deepEqual(after.agentSessions.map(agent => agent.id), ['planner', 'alternate']);
+    assert.notEqual(after.agentSessions[0].sessionId, before.agentSessions[0].sessionId);
+    const calls = readFileSync(join(project, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(calls.some(call => call.prompt.includes('EDIT_CONFIG_PROMPT')));
+    assert.ok(calls.some(call => call.prompt.includes('FOLLOWUP_CONFIG_EDIT')));
+    await monitor.close(); await start();
+    assert.deepEqual((await request(endpoint)).body, saved.body);
+    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, after.messages);
+    // Leader selection is persisted and validated against the edited membership.
+    const leaderEdit = await request(endpoint, 'PUT', { ...saved.body, leaderId: 'alternate' });
+    assert.equal(leaderEdit.status, 200); assert.equal(leaderEdit.body.leaderId, 'alternate');
+    await request(`/sessions/${id}`, 'DELETE');
+    const stoppedEdit = await request(endpoint, 'PUT', { ...leaderEdit.body, leaderId: 'planner', name: 'Edited while stopped' });
+    assert.equal(stoppedEdit.status, 200);
+    assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).status, 200);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, after.messages);
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'FOLLOWUP_AFTER_STOPPED_EDIT' })).status, 202);
+    await until(async () => { const run = (await request(`/team-runs/${id}`)).body; return run.status === 'idle' && run.messages.filter(message => message.kind === 'task').length === 3; });
+    const resumed = (await request(`/team-runs/${id}`)).body;
+    assert.equal(resumed.error, null); assert.match(resumed.result, /TEAM_FIXTURE_OK/);
+    assert.equal(resumed.name, 'Edited while stopped');
+    await request(`/sessions/${resumed.terminalId}`, 'DELETE');
+  } finally { await request(`/sessions/${id}`, 'DELETE'); rmSync(join(library, 'alternate'), { recursive: true, force: true }); }
+});
+
+test('old idle runners upgrade before resume or follow-up without replaying or replacing native history', async () => {
+  folder('planner', leader.id); folder('builder', worker.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/team-runs', 'POST', payload());
+  assert.equal(created.status, 201);
+  const id = created.body.session.id;
+  try {
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const before = (await request(`/team-runs/${id}`)).body;
+    const file = join(directory, 'team-runs', before.id, 'state.json');
+    const markOld = () => { const state = JSON.parse(readFileSync(file, 'utf8')); delete state.diagnosticsVersion; writeFileSync(file, JSON.stringify(state)); };
+    markOld();
+    assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).status, 200);
+    await until(async () => { const run = (await request(`/team-runs/${id}`)).body; return run.diagnosticsVersion === 1 && run.status === 'idle'; });
+    const upgraded = (await request(`/team-runs/${id}`)).body;
+    assert.notEqual(upgraded.runnerPid, before.runnerPid);
+    assert.deepEqual(upgraded.messages, before.messages);
+    assert.deepEqual(upgraded.agentSessions.map(row => row.sessionId), before.agentSessions.map(row => row.sessionId));
+    markOld();
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'FOLLOWUP_AFTER_DIAGNOSTICS_UPGRADE' })).status, 202);
+    await until(async () => { const run = (await request(`/team-runs/${id}`)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 2; });
+    const after = (await request(`/team-runs/${id}`)).body;
+    assert.notEqual(after.runnerPid, upgraded.runnerPid);
+    assert.equal(after.diagnosticsVersion, 1); assert.equal(after.error, null);
+    assert.deepEqual(after.messages.slice(0, before.messages.length), before.messages);
+    assert.deepEqual(after.agentSessions.map(row => row.sessionId), before.agentSessions.map(row => row.sessionId));
+  } finally { await request(`/sessions/${id}`, 'DELETE'); }
 });

@@ -1,3 +1,4 @@
+import { cliError } from './cli-errors.js';
 import { promptImages, storeGeneratedImage } from './images.js';
 import { createApiConversation } from './api-agent.js';
 import { applyApiCredential } from './api-credentials.js';
@@ -18,16 +19,19 @@ class Connection {
     for (const key of member.scope.unset) delete env[key];
     Object.assign(env, member.scope.values);
     applyApiCredential(env);
+    this.secrets = Object.entries(env).filter(([key]) => /key|token|password|secret/i.test(key)).map(([, value]) => value);
+    this.stderr = '';
     this.provider = member.provider || 'codex'; this.pending = new Map(); this.nextId = 0;
     this.command = ({ codex: 'codex app-server --stdio', claude: 'claude --print --input-format stream-json --output-format stream-json', gemini: 'gemini --acp' })[this.provider];
     this.transport = this.provider === 'claude' ? 'stream-json stdio' : 'JSON-RPC stdio';
     this.child = spawn(member.command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.closed = false;
     let buffer = '';
-    const fail = () => this.close(new Error(`${this.provider}: kết nối CLI đã đóng. Gửi tiếp để khôi phục đúng phiên.`));
+    const fail = error => this.close(this.failure(`${this.provider}: kết nối CLI đã đóng.`, error));
     this.onExit = onExit;
-    this.child.stderr.on('data', () => {});
-    this.child.stdin.on('error', fail); this.child.once('error', fail); this.child.once('close', fail);
+    this.child.stderr.setEncoding('utf8');
+    this.child.stderr.on('data', chunk => { this.stderr = (this.stderr + chunk).slice(-4000); });
+    this.child.stdin.on('error', fail); this.child.once('error', fail); this.child.once('close', (code, signal) => fail({ message: `CLI thoát: mã ${code ?? 'không có'}${signal ? ` · signal ${signal}` : ''}` }));
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
       buffer += chunk;
@@ -40,12 +44,13 @@ class Connection {
         const request = this.pending.get(message.id);
         if (request && !message.method) {
           this.pending.delete(message.id); clearTimeout(request.timer);
-          if (message.error) request.reject(new Error(`${this.provider}: yêu cầu ${request.method} thất bại. Kiểm tra đăng nhập và cấu hình phiên.`));
+          if (message.error) request.reject(this.failure(`${this.provider}: yêu cầu ${request.method} thất bại.`, message.error));
           else request.resolve(message.result);
         } else Promise.resolve(this.onMessage?.(message)).catch(error => this.close(error));
       }
     });
   }
+  failure(summary, detail) { return cliError(summary, [detail, this.stderr.trim()], this.secrets); }
   send(message) {
     if (this.closed) throw new Error(`${this.provider}: CLI đã dừng.`);
     this.child.stdin.write(JSON.stringify(message) + '\n');
@@ -134,12 +139,15 @@ async function connect(member, record, job, structured, schema, changed, exited,
 async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null) {
   const provider = member.provider || 'codex';
   if (provider === 'codex') {
-    let answer = '', turnId; const generated = [];
+    let answer = '', turnId, turnError; const generated = [];
+    connection.stderr = '';
     return waitForTurn(connection, async () => {
       const result = await connection.request('turn/start', { threadId: record.sessionId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id;
     }, (message, finish) => {
       if (message.params?.threadId !== record.sessionId) return;
+      if (turnId && message.params.turnId && message.params.turnId !== turnId) return;
+      if (message.method === 'error') turnError = message.params.error;
       if (message.method === 'item/completed' && message.params.item?.type === 'agentMessage') {
         const item = message.params.item;
         if (item.phase === 'final_answer' || !item.phase) answer = item.text;
@@ -148,7 +156,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
         const image = saveImage(message.params.item); if (image) generated.push(image);
       }
       if (message.method === 'turn/completed' && (!turnId || message.params.turn?.id === turnId)) {
-        if (message.params.turn?.status !== 'completed') finish(new Error('Codex: lượt xử lý thất bại hoặc bị ngắt.'));
+        if (message.params.turn?.status !== 'completed') finish(connection.failure(`Codex: lượt xử lý ${message.params.turn?.status || 'thất bại'}${turnId ? ` · turn ${turnId}` : ''}.`, message.params.turn?.error || turnError));
         else finish(null, structured ? answer : [answer, ...generated].filter(Boolean).join('\n\n'));
       }
     });
@@ -161,7 +169,10 @@ async function turn(connection, member, record, prompt, structured, schema, imag
       if (message.type === 'result' || message.type === 'system' && message.subtype === 'init') connection.close(new Error('Claude không khôi phục đúng mã phiên đã lưu.'));
       return;
     }
-    if (message.type === 'result') finish(null, claudeAnswer(message, structured));
+    if (message.type === 'result') {
+      if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype || 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
+      else finish(null, claudeAnswer(message, structured));
+    }
   });
   let answer = '';
   connection.receiveTurn = message => {
@@ -173,23 +184,24 @@ async function turn(connection, member, record, prompt, structured, schema, imag
   };
   try {
     const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
-    if (result?.stopReason !== 'end_turn') throw new Error('Gemini: lượt xử lý chưa hoàn tất hoặc đã bị hủy.');
+    if (result?.stopReason !== 'end_turn') throw connection.failure(`Gemini: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
     return answer.trim();
   } finally { connection.receiveTurn = null; }
 }
 
-export function createAgentSessions(job, { apiFetch = fetch } = {}) {
+export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {}) {
   const file = join(job.path, 'agent-sessions.json'), live = new Map();
   let records = Object.create(null);
-  if (existsSync(file)) {
+  if (!reset && existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (!saved || Array.isArray(saved) || typeof saved !== 'object' || Object.values(saved).some(record => !record || !sessionId(record.sessionId) || !Number.isInteger(record.cursor) || record.cursor < 0)) throw new Error('Không đọc được mã phiên agent đã lưu. Giữ file hiện có để khôi phục.');
     records = Object.assign(records, saved);
   }
-  if (existsSync(join(job.path, 'state.json'))) {
+  if (!reset && existsSync(join(job.path, 'state.json'))) {
     const state = JSON.parse(readFileSync(join(job.path, 'state.json'), 'utf8'));
     if (Array.isArray(state.agentSessions) && state.agentSessions.some(agent => agent.sessionId && records[agent.id]?.sessionId !== agent.sessionId)) throw new Error('Thiếu mã phiên agent hoặc không khớp lịch sử. Khôi phục agent-sessions.json trước khi tiếp tục.');
   }
+  if (reset) writeFileSync(file, '{}', { mode: 0o600 });
   const runtime = {
     onChange: null, onApproval: null,
     snapshot: () => job.members.map(member => {

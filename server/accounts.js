@@ -69,6 +69,24 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     const ids = accountFamilyIds(profiles.map(profile => ({ id: profile.id, sourceAccountId: origins[profile.id]?.sourceAccountId })), account.id);
     return profiles.filter(profile => ids.has(profile.id));
   }
+  function teamClones(teamId) {
+    const origins = store.get('accountOrigins') || {};
+    return list(true).filter(account => origins[account.id]?.teamId === teamId);
+  }
+  function archiveTeamClones(teamId, isBusy = () => false) {
+    const completed = { ...(store.get('completedAccountRemovals') || {}) };
+    for (const account of teamClones(teamId)) {
+      if (account.archivedAt || isBusy(account)) continue;
+      const archived = archive(account);
+      completed[account.id] = archived.archivedAt;
+    }
+    store.set('completedAccountRemovals', completed);
+  }
+  function archiveRemovedTeamClones(isBusy = () => false) {
+    const activeTeams = new Set((store.get('teamFolders') || []).map(team => team.id));
+    const origins = store.get('accountOrigins') || {};
+    for (const teamId of new Set(Object.values(origins).map(origin => origin.teamId).filter(Boolean))) if (!activeTeams.has(teamId)) archiveTeamClones(teamId, isBusy);
+  }
   function archive(account) {
     if (account.system || account.archivedAt) return account;
     store.db.prepare('UPDATE accounts SET archivedAt=? WHERE id=?').run(new Date().toISOString(), account.id);
@@ -358,5 +376,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { list, get, family, archive, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, check, ensureStatus, snapshot, logout };
+  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, check, ensureStatus, snapshot, logout };
 }

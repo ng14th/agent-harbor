@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chooseNativeFolder } from '../server/native-folder.js';
+import { chooseNativeFile } from '../server/native-file.js';
 import { createMonitor } from '../server/index.js';
 
 test('native folder selection passes the starting path as data and handles cancel and unsupported servers', async () => {
@@ -22,22 +23,44 @@ test('native folder selection passes the starting path as data and handles cance
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
+test('native SSH key selection returns only a regular file path, supports cancellation and keeps paths out of AppleScript', async () => {
+  const directory = mkdtempSync('/tmp/tm-key-picker-'), key = join(directory, "key's file");
+  writeFileSync(key, 'PRIVATE_FIXTURE_ONLY', { mode: 0o600 });
+  try {
+    const result = await chooseNativeFile(key, { platform: 'darwin', run: async (binary, args) => {
+      assert.equal(binary, '/usr/bin/osascript'); assert.equal(args[2], directory);
+      assert.match(args[1], /set picked to choose file/); assert.ok(!args[1].includes(key));
+      return { stdout: key + '\n' };
+    } });
+    assert.deepEqual(result, { path: realpathSync(key) });
+    assert.deepEqual(await chooseNativeFile(key, { platform: 'darwin', run: async () => { throw { stderr: 'User canceled. (-128)' }; } }), { cancelled: true });
+    await assert.rejects(chooseNativeFile(key, { platform: 'linux' }), /macOS/);
+    await assert.rejects(chooseNativeFile(key, { platform: 'darwin', run: async () => ({ stdout: directory + '\n' }) }), /Không mở/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test('authenticated install runs in a managed terminal, scopes the folder and removes the temporary command file', async () => {
   const directory = mkdtempSync('/tmp/tm-install-api-');
   const profile = join(directory, 'profile'); mkdirSync(profile);
   const reserve = createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
   const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
-  let chooseCalls = 0;
-  const monitor = await createMonitor({ port, dataDir: join(directory, 'data'), usageHome: directory, noVite: true, chooseFolder: async () => { chooseCalls++; return { path: profile }; } });
+  let chooseCalls = 0, fileCalls = 0;
+  const monitor = await createMonitor({ port, dataDir: join(directory, 'data'), usageHome: directory, noVite: true, chooseFolder: async () => { chooseCalls++; return { path: profile }; }, chooseFile: async path => { fileCalls++; return { path }; } });
   await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + port, cookie = 'tm_session=' + monitor.store.login().token;
-  async function request(path, body, auth = true) {
-    const response = await fetch(origin + '/api' + path, { method: 'POST', headers: { Origin: origin, Cookie: auth ? cookie : '', 'Content-Type': 'application/json', Connection: 'close' }, body: JSON.stringify(body) });
+  async function request(path, body, auth = true, headers = {}) {
+    const response = await fetch(origin + '/api' + path, { method: 'POST', headers: { Origin: origin, Cookie: auth ? cookie : '', 'Content-Type': 'application/json', Connection: 'close', ...headers }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
   try {
     assert.equal((await request('/directories/select', {}, false)).status, 401); assert.equal(chooseCalls, 0);
     assert.equal((await request('/directories/select', {})).body.path, profile);
+    const pickerPath = '/servers/identity-file/select', keyPath = join(directory, 'id_ed25519');
+    assert.equal((await request(pickerPath, { path: keyPath }, false)).status, 401);
+    assert.equal((await request(pickerPath, { path: keyPath }, true, { Origin: 'https://untrusted.example' })).status, 403);
+    assert.equal(fileCalls, 0);
+    const picked = await request(pickerPath, { path: keyPath }, true, { 'X-Harbor-Server': 'remote-must-not-handle-key-picker' });
+    assert.equal(picked.status, 200); assert.deepEqual(picked.body, { path: keyPath }); assert.equal(fileCalls, 1);
     const created = await request('/accounts', { provider: 'claude', name: 'Installer fixture', path: profile }); assert.equal(created.status, 201);
     const url = '/accounts/' + created.body.id + '/install';
     const privateBin = join(profile, '.harbor-installer-home/.local/bin'); mkdirSync(privateBin, { recursive: true });

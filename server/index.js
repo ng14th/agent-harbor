@@ -17,6 +17,7 @@ import { createTeams } from './teams.js';
 import { createImageStore } from './images.js';
 import { codexImages } from './codex-images.js';
 import { chooseNativeFolder } from './native-folder.js';
+import { chooseNativeFile } from './native-file.js';
 import { startCliInstaller } from './cli-installer.js';
 import { createServers } from './servers.js';
 
@@ -36,6 +37,7 @@ export async function createMonitor(options = {}) {
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
   const teams = createTeams(store, dataDir, accounts, terminals);
+  accounts.archiveRemovedTeamClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
   const images = createImageStore(dataDir, id => {
     const run = teams.get(id);
     const session = run || terminals.list().find(row => row.id === id);
@@ -131,6 +133,10 @@ export async function createMonitor(options = {}) {
   });
   app.use('/api', requireLogin);
   app.get('/api/servers', (_req, res) => res.json(servers.list()));
+  app.post('/api/servers/identity-file/select', async (req, res) => {
+    try { res.json(await (options.chooseFile || chooseNativeFile)(req.body?.path)); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
   app.post('/api/servers', (req, res) => { try { res.status(201).json(servers.save(req.body || {})); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
   app.put('/api/servers/:id', (req, res) => { try { res.json(servers.save(req.body || {}, req.params.id)); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
   app.delete('/api/servers/:id', (req, res) => { if (!servers.remove(req.params.id)) return res.status(404).json({ error: 'Không gỡ được máy chủ này.' }); res.json({ ok: true }); });
@@ -367,7 +373,11 @@ export async function createMonitor(options = {}) {
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.delete('/api/teams/:id', (req, res) => {
-    try { res.json(teams.folders.remove(req.params.id)); }
+    try {
+      teams.folders.get(req.params.id);
+      if (accounts.teamClones(req.params.id).some(account => !account.archivedAt && (operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false))))) return res.status(409).json({ error: 'Dừng các phiên của team trước khi xóa để gỡ agent clone.' });
+      res.json(teams.folders.remove(req.params.id));
+    }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.post('/api/teams/:id/members', (req, res) => {
@@ -377,7 +387,7 @@ export async function createMonitor(options = {}) {
     } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.delete('/api/teams/:id/members/:agentId', (req, res) => {
-    try { res.json(teams.folders.removeMember(req.params.id, req.params.agentId)); }
+    try { res.json(teams.folders.removeMember(req.params.id, req.params.agentId, account => operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)))); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.get('/api/agents', (req, res) => {
@@ -405,6 +415,14 @@ export async function createMonitor(options = {}) {
     const run = teams.get(req.params.id);
     if (!run) return res.status(404).json({ error: 'Không tìm thấy phiên team.' });
     res.json(run);
+  });
+  app.get('/api/team-runs/:id/configuration', (req, res) => {
+    try { res.json(teams.configuration(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được cấu hình phiên.' : error.message }); }
+  });
+  app.put('/api/team-runs/:id/configuration', (req, res) => {
+    try { res.json(teams.updateConfiguration(req.params.id, req.body || {}, operationLocks())); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được cấu hình phiên.' : error.message }); }
   });
   app.post('/api/team-runs', (req, res) => {
     try { res.status(201).json(teams.start(req.body || {}, operationLocks())); }
