@@ -233,14 +233,38 @@ hợp lệ của CLI; dùng `default` để giữ model mặc định. Claude ch
 Gemini dùng thiết lập thinking của CLI. Thay đổi được lưu vào các file trong folder;
 phiên đang chạy giữ cấu hình đã chụp. Nếu file đã bị sửa ở nơi khác trong lúc
 bạn đang chỉnh, web yêu cầu mở lại để tránh ghi đè thay đổi đó.
+Trong thẻ **Folder agents**, bấm **Gỡ khỏi team** và xác nhận để bỏ một thành viên.
+Tài khoản, thư mục, xác thực, skills chung và lịch sử vẫn được giữ. Phiên đang chạy
+tiếp tục dùng danh sách thành viên đã chụp; thay đổi chỉ áp dụng khi tạo phiên mới.
+Có thể thêm lại qua **Thêm agents**. Team còn dưới hai thành viên cần bổ sung agent
+trước khi tạo phiên mới.
+
+Trong thẻ **Folder agents**, chọn **Quyền** để lưu chế độ thực thi cho từng agent:
+**Mặc định** giữ quyền hiện có; **Full access** bật toàn quyền công cụ CLI;
+**Ask leader** chuyển thao tác cần cấp quyền cho trưởng nhóm duyệt trước khi chạy.
+Trưởng nhóm tự quyết định các thao tác của mình. Quyết định cho phép/từ chối được
+lưu trong hội thoại và xem được trên sơ đồ luồng. Lỗi hoặc hết thời gian duyệt
+sẽ từ chối thao tác. Chế độ mới áp dụng từ phiên team mới; phiên đang có giữ
+cấu hình đã chụp. Agent API trực tiếp giữ bộ công cụ file hiện có, không thêm shell.
+
 `skillsPaths` là danh sách thư mục chứa skills; agent được hướng dẫn đọc các
 `SKILL.md` phù hợp khi cần. Config cũ có `skillsPath` vẫn đọc được.
 
 Mục **Nhiều thư mục skills** có nút **Thêm thư mục skills**, cho chọn nhiều lần
-và bỏ từng folder. Đường dẫn trùng nhau được gộp lại. Chọn thêm **Thư mục Codex
-dùng chung**, chẳng hạn `/Users/mac-dev05/.codex`, rồi bấm **Áp dụng cho tất cả
-agents** để lưu `skillsPaths` và `sharedCodexPath` vào cấu hình các agent đang
-hiển thị. Bỏ chọn nguồn hoặc bỏ hết skills rồi áp dụng để tắt cấu hình đó.
+và bỏ từng folder. Đường dẫn trùng nhau được gộp lại. Bấm **Áp dụng skills cho
+tất cả agents** để lưu `skillsPaths` cho team hiện tại. Danh sách này được giữ
+riêng theo team khi thêm agent; thành viên mới nhận skills chung bên cạnh skills
+riêng của hồ sơ. Thêm agent không xóa danh sách thư mục đang chọn nhưng chưa lưu.
+
+Mục **Loại agent dùng thư mục chung** cho chọn Codex, Claude hoặc Gemini.
+Chọn thư mục tương ứng (`.codex`, `.claude` hoặc `.gemini`), rồi bấm **Áp dụng
+cho agents Codex/Claude/Gemini**. Nút hiển thị số agent cùng loại và chỉ lưu
+nguồn dùng chung cho những agent đó trong team hiện tại; skills hiện có được giữ.
+Bấm **Bỏ chọn** rồi áp dụng để tắt nguồn của riêng loại đang chọn.
+Claude dùng chung skills, commands, agents, rules và hướng dẫn `CLAUDE.md` / `RTK.md`.
+Gemini dùng chung skills, commands và hướng dẫn `GEMINI.md` / `RTK.md`; tài nguyên
+được nối vào `.gemini` bên trong hồ sơ riêng của mỗi agent. Xác thực, settings và
+lịch sử của các hồ sơ được giữ riêng. Phiên mới dùng cấu hình vừa lưu.
 
 Nguồn Codex dùng chung chỉ áp dụng cho thành viên Codex.
 Khi mở phiên team mới, Codex dùng các thiết lập bật plugin/marketplace và tài
@@ -307,13 +331,26 @@ hoàn tất lượt; đây là các thông điệp được chia sẻ giữa age
 luồng suy nghĩ nội bộ. Phiên cũ chưa ghi nhận lệnh/PID sẽ hiện thiếu dữ liệu
 cho đến khi runner được mở lại; xem sơ đồ không khởi chạy lại agent.
 
-Terminal có ô **Nhập lệnh / prompt** riêng dưới vùng kết quả; Enter gửi vào
-terminal, Shift + Enter xuống dòng. Nội dung được giữ riêng khi đổi terminal
-hoặc mất kết nối. **Phím điều khiển** cung cấp Enter, Tab, Esc, mũi tên và
-Ctrl + C. Bật **Tương tác trực tiếp** khi cần thao tác trong màn hình CLI.
+Màn hình terminal có bố cục kiểu ChatGPT: danh sách phiên bên trái, nội dung
+ở giữa và ô nhập bo tròn phía dưới. Trên tablet, bấm **Phiên** để mở danh sách;
+ô nhập theo chiều cao màn hình khi bàn phím ảo mở.
+Chữ đang gõ được chuyển ngay vào terminal, kể cả khi sửa/xóa; **Enter** hoặc
+nút mũi tên chỉ xác nhận gửi, không gửi lặp nội dung. **Shift + Enter** xuống dòng.
+Nếu terminal không hỗ trợ dán nhiều dòng, bản nháp nhiều dòng được giữ trong
+ô nhập đến khi bấm Enter. Bộ gõ tiếng Việt hoàn tất ký tự trước khi đồng bộ.
+Nội dung được giữ riêng khi đổi terminal hoặc mất kết nối.
+**Phím điều khiển** cung cấp Enter, Tab, Esc, mũi tên và Ctrl + C; gửi hoặc xóa
+bản nháp trước khi dùng phím điều khiển khác. Bật **Tương tác trực tiếp** khi
+cần thao tác trong màn hình CLI và ô nhập đang trống.
 Chế độ nhập riêng vẫn cho phép terminal trả lời các truy vấn giao thức của CLI.
 Markdown được xử lý bằng Marked rồi lọc qua DOMPurify; HTML thực thi, ảnh và
 liên kết JavaScript không được đưa vào hội thoại.
+
+Trong đầu phiên, **Tạm dừng** chờ lượt agent hiện tại hoàn tất rồi giữ nguyên
+team trước lượt tiếp theo; **Tiếp tục** chạy tiếp từ vị trí đó, giữ lịch sử và
+phiên của từng agent. Khi đang tạm dừng, bạn vẫn có thể soạn bản nháp nhưng
+chưa gửi yêu cầu mới. Phiên cũ đang rảnh tự nâng cấp khi bấm Tạm dừng; nếu
+phiên cũ đang chạy, chờ lượt hiện tại hoàn tất để dùng nút này.
 
 Đóng trình duyệt hoặc restart web server không dừng team. Dừng terminal team
 sẽ dừng cả CLI thành viên đang thực hiện; hội thoại đã lưu vẫn còn. Mỗi lượt sử
@@ -350,19 +387,23 @@ Khi đã đăng nhập, nhóm điều khiển hiện **Kiểm tra** và **Đăng
 **Đăng nhập** cùng lệnh login. Khi tải danh sách, web tự đọc trạng thái cục bộ
 và dùng cache tối đa 60 giây; nút Kiểm tra luôn đọc lại trạng thái từ CLI.
 
-Hai tab **Tài khoản agents** và **Usage & giới hạn** chỉ có thẻ cấp ngoài cho
-agent gốc. Mở danh sách clone trong thẻ để xem số bản sao, tên team, kiểm tra
-hoặc xem usage riêng của từng hồ sơ. Clone của clone vẫn nằm dưới agent gốc ban
-đầu. Nếu team đã gỡ khỏi danh sách, nhãn team cũ vẫn được giữ. Agent gốc đã gỡ
-vẫn làm thẻ chứa nếu còn clone hoạt động. Usage/quota từng hồ sơ giữ nguồn và
+**Tài khoản agents** hiển thị agent gốc theo từng hàng, có tìm tên và lọc theo
+Codex/Claude/Gemini, Dùng chung/Folder riêng. Mở danh sách clone trong hàng để
+xem tên team và đường dẫn. Xem quota/token của thành viên tại tab **Usage**
+trong team. Clone của clone vẫn nằm dưới agent gốc ban
+đầu. Nếu team đã gỡ khỏi danh sách, nhãn team cũ vẫn được giữ. Hồ sơ đã gỡ chỉ
+hiển thị trong mục **Đã gỡ**. Usage/quota từng hồ sơ giữ nguồn và
 thời điểm riêng, không cộng dồn phần trăm quota giữa các clone.
 
-Hồ sơ riêng tự chuyển sang **Đã gỡ** sau khi đăng xuất thành công; folder, lịch
-sử và usage vẫn được giữ. Bấm **Khôi phục hồ sơ** rồi đăng nhập để dùng lại.
+Hồ sơ riêng và các clone của nó chuyển sang **Đã gỡ**, đồng thời được gỡ khỏi
+mọi team sau khi đăng xuất thành công; folder, lịch sử và usage vẫn được giữ.
+Chỉ hồ sơ được chọn thực hiện đăng xuất nhà cung cấp; file xác thực của clone
+được giữ trong mục Đã gỡ. Bấm **Khôi phục hồ sơ** rồi đăng nhập để dùng lại;
+thành viên team không tự thêm lại. Nút Đăng xuất chỉ bật khi hồ sơ và các clone
+không có phiên hoạt động, kể cả phiên team đang tạm dừng.
 Hồ sơ mới chưa đăng nhập không tự bị gỡ. Nếu CLI đăng xuất lỗi, hồ sơ vẫn nằm
 trong danh sách. Với Gemini, web hoàn tất gỡ sau khi `/auth logout` xong.
-Các mục **Mặc định trên Mac** luôn được giữ. Team đã sao chép xác thực riêng
-vẫn dùng hồ sơ của team khi hồ sơ gốc bị gỡ.
+Các mục **Mặc định trên Mac** luôn được giữ.
 
 Khi tạo terminal, chọn **Tài khoản** tương ứng. Các hồ sơ mới dùng folder bạn chọn (hồ sơ cũ giữ vị trí đang có) qua `CODEX_HOME`, `CLAUDE_CONFIG_DIR` và
 `GEMINI_CLI_HOME`. Claude dùng Keychain tương ứng thư mục cấu hình trên macOS;
@@ -387,7 +428,7 @@ và [Gemini user isolation](https://geminicli.com/docs/cli/enterprise/#user-isol
 
 | Dữ liệu | Cách lấy |
 | --- | --- |
-| Quota Codex | Nút Xem usage / Làm mới quota đọc `account/rateLimits/read` qua Codex App Server bằng đúng hồ sơ đã chọn; không cần log phiên. Log là nguồn dự phòng, luôn có thời điểm ghi nhận và reset |
+| Quota Codex | Thẻ Tài khoản agents tự cập nhật quota 5 giờ / 7 ngày và thời gian reset; Làm mới quota trong tab team đọc `account/rateLimits/read` qua Codex App Server bằng đúng hồ sơ đã chọn; không cần log phiên. Log là nguồn dự phòng, luôn có thời điểm ghi nhận và reset |
 | Tokens Codex | Nếu có, tổng token tài khoản từ `account/usage/read`; nếu không thì token phiên từ log, với nhãn phạm vi riêng |
 | Tokens Claude | `~/.claude/stats-cache.json`; hiển thị ngày cache, có thể rất cũ |
 | Quota Claude/Gemini | Xem `/usage` hoặc `/stats model` trong terminal; báo cáo thủ công vào UI |
@@ -428,7 +469,9 @@ hoặc socket trong khi còn phiên đang chạy.
 
 ### Chọn thư mục và cài CLI trực tiếp
 
-Nút Chọn folder mở hộp thoại thư mục gốc của macOS trên máy chủ đang chọn, hỗ trợ chọn hoặc tạo folder và hiển thị folder ẩn. Hộp thoại xuất hiện trên máy chủ, không phải thiết bị đang mở trình duyệt. Máy chủ cần có phiên đăng nhập đồ họa và quyền Automation cho Finder.
+Trên tablet hoặc thiết bị cảm ứng, nút Chọn folder mở bộ duyệt ngay trong web để chọn thư mục trên máy chủ đang chọn, kể cả folder ẩn; các form hỗ trợ tạo folder có thêm nút Tạo folder mới. Trên desktop, nút này mở hộp thoại thư mục gốc của macOS trên máy chủ; máy chủ cần có phiên đăng nhập đồ họa và quyền Automation cho Finder.
+
+Trong terminal, vuốt một ngón lên/xuống để cuộn nội dung, kể cả lịch sử tmux. Giữ ngón tay trên chữ khoảng nửa giây rồi kéo để bôi đen, thả tay và nhấn **Ctrl+C** (hoặc **Cmd+C**) hay bấm **Sao chép** bên dưới terminal. Kéo chọn bằng chuột/trackpad cũng tạo vùng chọn ngay trong trình duyệt, kể cả khi CLI đang bật chế độ chuột; thao tác này không chuyển xuống host. Chữ được chép vào clipboard của thiết bị đang mở web qua sự kiện Copy của trình duyệt hoặc Clipboard API; dùng **Ctrl+V** để dán trong ứng dụng khác trên tablet. Khi không chọn chữ, Ctrl+C giữ hành vi terminal theo chế độ tương tác hiện tại. Nếu trình duyệt không cho ghi clipboard, app mở chữ đã chọn trong ô văn bản để dùng menu sao chép của thiết bị. Chạm để tương tác và thao tác nhiều ngón vẫn được giữ riêng.
 
 Trong Thêm tài khoản agent, chọn **CLI · cài bằng lệnh**, dán lệnh nhà cung cấp và chọn folder hồ sơ riêng. Bấm **Cài CLI ngay** để chạy trong terminal quản lý của app, xem kết quả hoặc dừng tiến trình. Folder hiện có được dùng lại để cài đè; hồ sơ đã gỡ được khôi phục và chế độ API cũ chuyển sang CLI. Không cài đè khi hồ sơ đang có phiên chạy. Lệnh dùng thư mục làm việc và các biến CLAUDE_CONFIG_DIR / CODEX_HOME / GEMINI_CLI_HOME tương ứng; Tiến trình cài có thư mục home riêng và liên kết .claude/.codex/.gemini về đúng hồ sơ, nên script dùng đường dẫn mặc định theo home cũng ghi vào hồ sơ đã chọn. Thư mục home của dịch vụ và cấu hình mặc định trên máy chủ không bị thay đổi. Lệnh không được lưu vào metadata tài khoản; file chạy tạm mode 0600 tự xóa khi bắt đầu. Các tài khoản API cũ vẫn hoạt động; form tạo mới chỉ cung cấp các lựa chọn CLI.
 
