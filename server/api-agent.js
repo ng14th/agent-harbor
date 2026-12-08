@@ -39,7 +39,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false) {
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, fetcher = fetch, imageRoot, imageScope }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope }) {
   let history = [];
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -105,7 +105,13 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           history = messages; persist(); return answer.trim();
         }
         if (calls.length > 16) throw new Error('API yêu cầu quá nhiều công cụ trong một lượt.');
-        const results = calls.map(call => { let args; try { args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args; } catch {} return { ...call, output: workspaceTool(call.name, args, cwd, skills, readOnly) }; });
+        const results = [];
+        for (const call of calls) {
+          let args; try { args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args; } catch {}
+          const approved = call.name !== 'write_file' || !authorizeWrite || await authorizeWrite({ method: 'write_file', path: args?.path, content: args?.content });
+          if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
+          results.push({ ...call, output: approved ? workspaceTool(call.name, args, cwd, skills, readOnly) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.' });
+        }
         if (provider === 'codex') messages.push(...results.map(call => ({ role: 'tool', tool_call_id: call.id, content: call.output })));
         else if (provider === 'claude') messages.push({ role: 'user', content: results.map(call => ({ type: 'tool_result', tool_use_id: call.id, content: call.output })) });
         else messages.push({ role: 'user', parts: results.map(call => ({ functionResponse: { name: call.name, ...(call.id ? { id: call.id } : {}), response: { output: call.output } } })) });

@@ -12,6 +12,27 @@ function fixture() {
   const store = createImageStore(directory, id => ['one','two'].includes(id) ? { ...scope, key: id === 'one' ? 'scope' : 'other' } : null);
   return { directory, cwd, store };
 }
+test('file attachments keep their content, safe names, private permissions and session cleanup', () => {
+  const { directory, cwd, store } = fixture();
+  try {
+    const input = { scopeId: 'one', name: '../../notes.txt', dataUrl: 'data:text/plain;base64,' + Buffer.from('Tiếng Việt\n<script>fixture</script>').toString('base64') };
+    const file = store.uploadFile(input), other = store.uploadFile({ ...input, scopeId: 'two', name: 'other.txt' });
+    assert.equal(file.name, 'notes.txt');
+    assert.equal(readFileSync(file.path, 'utf8'), 'Tiếng Việt\n<script>fixture</script>');
+    assert.equal(statSync(file.path).mode & 0o777, 0o600);
+    assert.equal(statSync(join(file.path, '..')).mode & 0o777, 0o700);
+    assert.ok(!file.path.startsWith(cwd + '/'));
+    assert.deepEqual(store.list('one').images, []);
+    assert.throws(() => store.read('two', file.source));
+    assert.throws(() => store.uploadFile({ ...input, scopeId: 'missing' }), /Không tìm thấy/);
+    assert.throws(() => store.uploadFile({ ...input, dataUrl: 'data:text/plain;base64,invalid' }), /không hợp lệ/);
+    assert.throws(() => store.uploadFile({ ...input, dataUrl: 'data:application/octet-stream;base64,' + Buffer.alloc(1024 * 1024 + 1).toString('base64') }), /1 MB|không hợp lệ/);
+    const empty = store.uploadFile({ ...input, name: '..', dataUrl: 'data:;base64,' });
+    assert.equal(empty.name, 'attachment');
+    store.clear('scope'); assert.ok(!existsSync(file.path)); assert.ok(!existsSync(empty.path)); assert.ok(existsSync(other.path));
+    store.reap(new Set()); assert.ok(!existsSync(other.path));
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
 test('image storage validates bytes and scope, preserves private permissions and confines generated previews to the workspace', () => {
   const { directory, cwd, store } = fixture();
   try {

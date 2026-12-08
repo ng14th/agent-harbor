@@ -53,7 +53,8 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
   }
   function copyMember(source, team, agentsPath, position, inherited, createdFolders) {
     const slug = source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
-    const memberId = `${position}-${slug}`, folder = join(agentsPath, memberId);
+    let memberId = `${position}-${slug}`, folder = join(agentsPath, memberId);
+    while (existsSync(folder)) { memberId = `${++position}-${slug}`; folder = join(agentsPath, memberId); }
     mkdirSync(folder, { mode: 0o700 });
     createdFolders?.push(folder);
     const account = accounts.copyProfile(source, `${team.name} · ${source.name}`.slice(0, 80), join(folder, 'auth'));
@@ -66,7 +67,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       }
     }
     writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${source.name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: source.connectionMode === 'api' ? source.model : role?.model || (source.authMode === 'api-key' ? 'default' : source.provider === 'codex' ? 'gpt-6.1-sol' : 'default'), effort: role?.effort || null, skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: source.connectionMode === 'api' ? source.model : role?.model || (source.authMode === 'api-key' ? 'default' : source.provider === 'codex' ? 'gpt-6.1-sol' : 'default'), effort: role?.effort || null, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     return { id: memberId, name: source.name, accountId: account.id, sourceAccountId: source.id };
   }
   function create(input) {
@@ -122,7 +123,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     }
     if (!statSync(file).isFile() || statSync(file).size > 64 * 1024) throw new Error('team.json không hợp lệ.');
     const saved = JSON.parse(readFileSync(file, 'utf8'));
-    if (typeof saved.id !== 'string' || !/^team-[a-f0-9-]+$/.test(saved.id) || typeof saved.name !== 'string' || !Array.isArray(saved.members) || saved.members.length < 2 || saved.members.length > 6) throw new Error('Folder không chứa cấu hình team hợp lệ.');
+    if (typeof saved.id !== 'string' || !/^team-[a-f0-9-]+$/.test(saved.id) || typeof saved.name !== 'string' || !Array.isArray(saved.members) || saved.members.length > 6) throw new Error('Folder không chứa cấu hình team hợp lệ.');
     if (new Set(saved.members.map(member => member?.id)).size !== saved.members.length || new Set(saved.members.map(member => member?.accountId)).size !== saved.members.length) throw new Error('Thành viên trong team bị trùng.');
     const agentsPath = realpathSync(join(path, 'agents'));
     if (!agentsPath.startsWith(path + '/')) throw new Error('Folder agent phải nằm trong team.');
@@ -138,6 +139,11 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
   }
   function addMembers(id, input) {
     const team = get(id);
+    const catalog = legacyLibrary(team.id);
+    const rememberSkills = () => {
+      const key = 'teamSkills:' + catalog.path;
+      if (store.get(key) == null && catalog.agents.length && catalog.skillsPaths.length) store.set(key, catalog.skillsPaths);
+    };
     if (!Array.isArray(input.accountIds) || !input.accountIds.length || input.accountIds.length > 6 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 1 đến 6 tài khoản agent khác nhau.');
     const sources = input.accountIds.map(accountId => {
       const account = accounts.get(accountId);
@@ -147,10 +153,18 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     if (team.profileLibrary || team.legacy) {
       const existingIds = new Set([...(team.additionalAccountIds || []), ...legacyLibrary(team.id).agents.map(agent => agent.accountId)]);
       if (sources.some(source => existingIds.has(source.id))) { const error = new Error('Agent đã có trong folder này.'); error.status = 409; throw error; }
-      const updated = { ...team, additionalAccountIds: [...(team.additionalAccountIds || []), ...sources.map(source => source.id)] };
-      if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
-      else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
-      return updated;
+      const excludedKey = 'teamExcludedAgents:' + catalog.path, excluded = store.get(excludedKey) || [];
+      const inlinePaths = new Set(team.profileLibrary ? profileFolders(team.path, accounts).map(profile => profile.folder) : readdirSync(team.agentsPath).map(name => join(team.agentsPath, name)));
+      const restoredInline = new Set(excluded.filter(agent => inlinePaths.has(agent.path)).map(agent => agent.accountId));
+      const updated = { ...team, additionalAccountIds: [...(team.additionalAccountIds || []), ...sources.filter(source => !restoredInline.has(source.id)).map(source => source.id)] };
+      store.db.exec('BEGIN IMMEDIATE');
+      try {
+        if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
+        else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
+        store.set(excludedKey, excluded.filter(agent => !input.accountIds.includes(agent.accountId)));
+        rememberSkills(); store.db.exec('COMMIT');
+        return updated;
+      } catch (error) { store.db.exec('ROLLBACK'); throw error; }
     }
     if (team.members.length + sources.length > 6) throw new Error('Mỗi team tối đa 6 agent.');
     const existingIds = new Set(team.members.flatMap(member => [member.accountId, member.sourceAccountId]));
@@ -170,7 +184,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
       renameSync(temp, manifest); replaced = true;
       store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
-      store.db.exec('COMMIT');
+      rememberSkills(); store.db.exec('COMMIT');
       return updated;
     } catch (error) {
       store.db.exec('ROLLBACK');
@@ -179,5 +193,74 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       throw error;
     } finally { rmSync(temp, { force: true }); }
   }
-  return { list, get, create, open, remove, addMembers, rename };
+  function removeMember(id, agentId) {
+    const team = get(id), catalog = legacyLibrary(team.id);
+    const agent = catalog.agents.find(agent => agent.id === agentId);
+    if (!agent) { const error = new Error('Agent không còn trong team này.'); error.status = 404; throw error; }
+    const manifest = !team.legacy && !team.profileLibrary ? join(team.path, 'team.json') : null;
+    const original = manifest ? readFileSync(manifest, 'utf8') : null;
+    const saved = manifest ? JSON.parse(original) : null;
+    if (saved && (saved.id !== team.id || JSON.stringify(saved.members) !== JSON.stringify(team.members))) {
+      const error = new Error('Danh sách thành viên đã thay đổi. Tải lại team trước khi gỡ agent.'); error.status = 409; throw error;
+    }
+    const updated = { ...team, ...(team.members ? { members: team.members.filter(member => member.id !== agent.id) } : {}), additionalAccountIds: (team.additionalAccountIds || []).filter(accountId => accountId !== agent.accountId) };
+    const temp = manifest ? join(team.path, `.team-${randomUUID()}.tmp`) : null;
+    let replaced = false;
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (manifest) {
+        const excludedMemberIds = [...new Set([...(saved.excludedMemberIds || []), agent.id])];
+        writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members, excludedMemberIds }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
+        renameSync(temp, manifest); replaced = true;
+      }
+      if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
+      else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
+      const excludedKey = 'teamExcludedAgents:' + catalog.path;
+      store.set(excludedKey, [...(store.get(excludedKey) || []), { path: agent.path, accountId: agent.accountId }]);
+      const skillsKey = 'teamSkills:' + catalog.path;
+      if (store.get(skillsKey) == null && catalog.skillsPaths.length) store.set(skillsKey, catalog.skillsPaths);
+      store.db.exec('COMMIT');
+      return updated;
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      if (replaced) writeFileSync(manifest, original);
+      throw error;
+    } finally { if (temp) rmSync(temp, { force: true }); }
+  }
+  function detachAccounts(accountIds, commit) {
+    const ids = new Set(accountIds), changes = [], staged = [], replaced = [];
+    for (const team of list()) {
+      const catalog = legacyLibrary(team.id, true);
+      const matched = catalog.agents.filter(agent => ids.has(agent.accountId));
+      for (const member of team.members || []) if (ids.has(member.accountId) && !matched.some(agent => agent.id === member.id)) matched.push({ ...member, path: join(team.agentsPath, member.id) });
+      if (!matched.length && !(team.additionalAccountIds || []).some(id => ids.has(id))) continue;
+      const updated = { ...team, ...(team.members ? { members: team.members.filter(member => !ids.has(member.accountId)) } : {}), additionalAccountIds: (team.additionalAccountIds || []).filter(id => !ids.has(id)) };
+      const manifest = !team.legacy && !team.profileLibrary ? join(team.path, 'team.json') : null;
+      const original = manifest ? readFileSync(manifest, 'utf8') : null, saved = manifest ? JSON.parse(original) : null;
+      if (saved && (saved.id !== team.id || JSON.stringify(saved.members) !== JSON.stringify(team.members))) throw new Error('Danh sách thành viên đã thay đổi. Tải lại team trước khi gỡ hồ sơ.');
+      changes.push({ team, catalog, matched, updated });
+      if (manifest) staged.push({ file: manifest, original, temp: join(team.path, `.team-${randomUUID()}.tmp`), content: JSON.stringify({ ...saved, members: updated.members, excludedMemberIds: [...new Set([...(saved.excludedMemberIds || []), ...matched.map(agent => agent.id)])] }, null, 2) + '\n' });
+    }
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const update of staged) writeFileSync(update.temp, update.content, { mode: statSync(update.file).mode & 0o777, flag: 'wx' });
+      for (const { team, catalog, matched, updated } of changes) {
+        if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
+        else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
+        const key = 'teamExcludedAgents:' + catalog.path, previous = store.get(key) || [];
+        store.set(key, [...previous, ...matched.filter(agent => !previous.some(row => row.path === agent.path)).map(agent => ({ path: agent.path, accountId: agent.accountId }))]);
+        const skillsKey = 'teamSkills:' + catalog.path;
+        if (store.get(skillsKey) == null && catalog.skillsPaths.length) store.set(skillsKey, catalog.skillsPaths);
+      }
+      for (const update of staged) { renameSync(update.temp, update.file); replaced.push(update); }
+      const result = commit();
+      store.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      for (const update of replaced) writeFileSync(update.file, update.original);
+      throw error;
+    } finally { for (const update of staged) rmSync(update.temp, { force: true }); }
+  }
+  return { list, get, create, open, remove, addMembers, removeMember, detachAccounts, rename };
 }

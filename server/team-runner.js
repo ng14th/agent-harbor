@@ -5,13 +5,15 @@ import { createInterface } from 'node:readline';
 import { queueTeamPrompt } from './team-inbox.js';
 import { coordinatorDecision } from './provider-runs.js';
 import { createAgentSessions } from './agent-sessions.js';
+import { waitForTeamResume } from './team-pause.js';
+import { createLeaderApprover } from './team-approval.js';
 
 // Runs inside tmux, independently of the web service and browser connection.
 export async function runTeam(job, history = [], runtime, revision = 0) {
   const ownsRuntime = !runtime;
   runtime ||= createAgentSessions(job);
   process.umask(0o077);
-  const state = { revision, status: 'running', messages: [...history], result: null, error: null };
+  const state = { revision, status: 'running', pauseSupported: true, messages: [...history], result: null, error: null };
   let stopped = false;
   function save() {
     state.revision = (state.revision || 0) + 1;
@@ -25,17 +27,33 @@ export async function runTeam(job, history = [], runtime, revision = 0) {
     save(); console.log(`\n[${agentId} · ${kind}${target ? ` → ${target}` : ''}]\n${text}\n`);
   }
   runtime.onChange = save;
-  function stop() { stopped = true; runtime.close(); }
+  function stop() { stopped = true; approvals.close(); runtime.close(); }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
   const workers = job.members.filter(member => member.id !== job.leaderId);
   const leader = job.members.find(member => member.id === job.leaderId);
+  const approvals = createLeaderApprover(job, { context: () => state.messages.slice(-12), event: (kind, member, summary, decision) => {
+    if (kind === 'request') {
+      state.activity = { agentId: leader.id, phase: 'approving', startedAt: new Date().toISOString() };
+      message(member.id, 'approval_request', `Xin trưởng nhóm phê duyệt: ${summary}`, leader.id);
+    } else {
+      message(leader.id, 'approval_decision', `${decision.approved ? 'Cho phép' : 'Từ chối'}: ${summary}\n${decision.reason}`, member.id);
+      state.activity = { agentId: member.id, phase: 'working', startedAt: new Date().toISOString() }; save();
+    }
+  } });
+  runtime.onApproval = async (member, request) => {
+    const approved = await approvals.approve(member, request);
+    await waitForTeamResume(job.path, state, save, () => stopped);
+    return !stopped && approved;
+  };
   const schema = { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['delegate', 'finish'] }, memberId: { type: 'string' }, task: { type: 'string' }, result: { type: 'string' } }, required: ['action', 'memberId', 'task', 'result'] };
   async function call(member, assignment, structured = false) {
+    await waitForTeamResume(job.path, state, save, () => stopped);
     if (stopped) throw new Error('Phiên team đã bị dừng.');
     state.activity = { agentId: member.id, phase: structured ? 'coordinating' : 'working', startedAt: new Date().toISOString() };
     save();
     console.log(`Đang chạy ${member.name} · ${member.model}${member.effort ? ` · ${member.effort}` : ''} · cùng phiên agent…`);
-    try { return await runtime.request(member, record => [
+    let answer;
+    try { answer = await runtime.request(member, record => [
       ...(!record.seeded ? [
         `You are agent ${JSON.stringify(member.id)} in a managed team of CLI agents. Keep this native conversation for all subsequent assignments.`,
         `ROLE INSTRUCTIONS from ${member.path}/agent.md:\n${member.instructions}`,
@@ -49,6 +67,9 @@ export async function runTeam(job, history = [], runtime, revision = 0) {
       assignment,
     ].filter(Boolean).join('\n\n'), state.messages.length, structured, schema); }
     finally { state.activity = null; save(); }
+    await waitForTeamResume(job.path, state, save, () => stopped);
+    if (stopped) throw new Error('Phiên team đã bị dừng.');
+    return answer;
   }
   try {
     message('user', 'task', job.prompt);
@@ -70,6 +91,7 @@ export async function runTeam(job, history = [], runtime, revision = 0) {
     state.error = error.message;
     message('system', 'error', error.message);
   } finally {
+    approvals.close(); runtime.onApproval = null;
     if (ownsRuntime) runtime.close();
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(signal, stop);
   }
@@ -116,14 +138,17 @@ export async function runConversation(job) {
         if (state.status === 'stopped' || stopped) break;
       }
       state.lastStatus = state.status === 'idle' ? state.lastStatus : state.status;
-      state.status = 'idle'; save();
+      state.status = 'idle'; state.pauseSupported = true; save();
       console.log('\nTeam sẵn sàng. Nhập yêu cầu tiếp theo tại đây hoặc trong tab Agent Teams.\n');
       await new Promise(resolve => {
-        const check = () => { if (stopped || existsSync(inbox)) { clearInterval(timer); wake = null; resolve(); } };
+        const check = () => { if (stopped || existsSync(inbox) || existsSync(join(job.path, 'pause.json'))) { clearInterval(timer); wake = null; resolve(); } };
         const timer = setInterval(check, 400);
         wake = check; check();
       });
       if (stopped) break;
+      await waitForTeamResume(job.path, state, save, () => stopped);
+      if (stopped) break;
+      if (!existsSync(inbox)) continue;
       prompt = JSON.parse(readFileSync(inbox, 'utf8')).prompt;
       state.status = 'running'; save();
       rmSync(inbox);

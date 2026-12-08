@@ -48,11 +48,31 @@ export function createImageStore(dataDir, getScope) {
   };
   const metadata = () => readdirSync(root).filter(name => name.endsWith('.json') && uuid.test(name.slice(0, -5)));
   function removeImage(entry, meta) {
+    if (meta.ext === 'file') {
+      rmSync(join(root, entry.slice(0, -5)), { recursive: true, force: true });
+      rmSync(join(root, entry), { force: true });
+      return;
+    }
     if (!['png', 'jpeg', 'gif', 'webp'].includes(meta.ext)) return;
     rmSync(join(root, entry.slice(0, -5) + '.' + meta.ext), { force: true });
     rmSync(join(root, entry), { force: true });
   }
   return {
+    uploadFile(input) {
+      const scope = scopeFor(input.scopeId);
+      if (scope.active === false && !scope.canResume) { const error = new Error('Phiên đã kết thúc.'); error.status = 410; throw error; }
+      const match = typeof input.dataUrl === 'string' && input.dataUrl.match(/^data:[\w.+/-]*(?:;[\w=.+-]+)*;base64,([A-Za-z0-9+/]*={0,2})$/);
+      if (!match || match[1].length > Math.ceil(imageUploadLimit / 3) * 4) throw new Error('Tệp tải lên tối đa 1 MB.');
+      const data = Buffer.from(match[1], 'base64');
+      if (data.length > imageUploadLimit || data.toString('base64') !== match[1]) throw new Error('Dữ liệu tệp không hợp lệ.');
+      const id = randomUUID(), folder = join(root, id);
+      const name = (typeof input.name === 'string' ? basename(input.name).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 120) : '').replace(/^\.+$/, '') || 'attachment';
+      const path = join(folder, name);
+      mkdirSync(folder, { mode: 0o700 });
+      writeFileSync(path, data, { mode: 0o600, flag: 'wx' });
+      writeFileSync(join(root, id + '.json'), JSON.stringify({ scope: scope.key, ext: 'file', name, kind: 'file', createdAt: Date.now(), wasActive: scope.active === true }), { mode: 0o600, flag: 'wx' });
+      return { source: 'harbor-file:' + id, name, path };
+    },
     clear(scope) {
       for (const entry of metadata()) {
         const meta = JSON.parse(readFileSync(join(root, entry), 'utf8'));
@@ -113,7 +133,7 @@ export function createImageStore(dataDir, getScope) {
       for (const entry of readdirSync(root).filter(name => name.endsWith('.json')).slice(-2000)) {
         const meta = JSON.parse(readFileSync(join(root, entry), 'utf8'));
         if (meta.scope === scope.key && scope.active === false && meta.wasActive !== false) { removeImage(entry, meta); continue; }
-        if (meta.scope === scope.key) images.push({ source: 'harbor-image:' + entry.slice(0, -5), name: meta.name, kind: meta.kind || (meta.name === 'Ảnh AI tạo' ? 'generated' : 'input'), version: entry, createdAt: meta.createdAt || statSync(join(root, entry)).mtimeMs });
+        if (meta.scope === scope.key && meta.ext !== 'file') images.push({ source: 'harbor-image:' + entry.slice(0, -5), name: meta.name, kind: meta.kind || (meta.name === 'Ảnh AI tạo' ? 'generated' : 'input'), version: entry, createdAt: meta.createdAt || statSync(join(root, entry)).mtimeMs });
       }
       let visited = 0;
       const walk = (directory, depth) => {

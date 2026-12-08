@@ -67,7 +67,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
   let result='Fixture worker result';
   if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length;result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
-  setTimeout(()=>{send({method:'item/completed',params:{threadId:m.params.threadId,turnId,item:{type:'agentMessage',text:result,phase:'final_answer'}}});send({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:turnId,status:'completed'}}});},150);
+  setTimeout(()=>{send({method:'item/completed',params:{threadId:m.params.threadId,turnId,item:{type:'agentMessage',text:result,phase:'final_answer'}}});send({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:turnId,status:'completed'}}});},input.includes('PAUSE_FIXTURE')?400:150);
  }
  }
 });
@@ -186,6 +186,26 @@ test('shared skill save failure leaves every agent config unchanged and removes 
     assert.deepEqual(files.map(file => readFileSync(file, 'utf8')), before);
     for (const file of files) assert.ok(readdirSync(join(file, '..')).every(name => !/^\.(skills|agent)-/.test(name)));
   } finally { chmodSync(blocked, mode); }
+});
+
+test('agent execution access validates modes, persists across restart, and preserves default permissions for legacy updates', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  await request('/agent-library', 'PUT', { path: library });
+  let agent = (await request('/agents')).body.agents.find(row => row.id === 'builder');
+  assert.equal(agent.accessMode, 'default');
+  const fields = () => ({ revision: agent.revision, model: agent.model, effort: agent.effort, instructions: agent.instructions });
+  const saved = await request('/agents/builder', 'PUT', { ...fields(), accessMode: 'ask-leader' });
+  assert.equal(saved.status, 200); agent = saved.body; assert.equal(agent.accessMode, 'ask-leader');
+  for (const mode of ['invalid', null, '']) assert.equal((await request('/agents/builder', 'PUT', { ...fields(), accessMode: mode })).status, 400);
+  assert.equal((await request('/agents/builder', 'PUT', { ...fields(), accessMode: 'full-access' }, true)).status, 401);
+  await monitor.close(); await start();
+  agent = (await request('/agents')).body.agents.find(row => row.id === 'builder'); assert.equal(agent.accessMode, 'ask-leader');
+  let response = await request('/agents/builder', 'PUT', fields()); assert.equal(response.status, 200); agent = response.body; assert.equal(agent.accessMode, 'ask-leader');
+  response = await request('/agents/builder', 'PUT', { ...fields(), accessMode: 'full-access' }); assert.equal(response.status, 200); agent = response.body;
+  assert.equal(agent.accessMode, 'full-access');
+  assert.equal((await request('/agents/builder', 'PUT', { ...fields(), revision: 'stale', accessMode: 'default' })).status, 409);
+  // Reset the fixture so unrelated runner tests continue exercising legacy defaults.
+  assert.equal((await request('/agents/builder', 'PUT', { ...fields(), accessMode: 'default' })).status, 200);
 });
 
 test('model catalog uses the selected account and reports each model supported efforts', async () => {
@@ -347,6 +367,49 @@ test('real tmux team delegates, revises, scopes models/accounts and survives bac
   folder('planner', leader.id);
 });
 
+test('team pause holds the next turn, survives a service restart and continues the same native sessions', async () => {
+  assert.equal((await request('/team-runs/unknown/pause', 'POST', {})).status, 404);
+  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'PAUSE_FIXTURE' });
+  assert.equal(created.status, 201);
+  const id = created.body.session.id;
+  const calls = () => readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(row => row.prompt.includes('PAUSE_FIXTURE'));
+  try {
+    await until(() => calls().length > 0);
+    assert.equal((await request(`/team-runs/${id}/pause`, 'POST', {}, true)).status, 401);
+    assert.equal((await request(`/team-runs/${id}/pause`, 'POST', {})).status, 202);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'paused');
+    const paused = (await request(`/team-runs/${id}`)).body;
+    const count = calls().length;
+    await delay(250); assert.equal(calls().length, count);
+    assert.equal((await request('/team-runs')).body.find(run => run.sessionId === id).status, 'paused');
+    assert.equal((await request('/accounts')).body.find(account => account.id === leader.id).busy, true);
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'must wait' })).status, 409);
+    assert.equal((await request(`/team-runs/${id}/pause`, 'POST', {})).status, 202);
+    assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).body.session.id, id);
+    await monitor.close(); await start();
+    assert.equal((await request(`/team-runs/${id}`)).body.status, 'paused');
+    assert.equal((await request(`/team-runs/${id}/continue`, 'POST', {}, true)).status, 401);
+    assert.equal((await request(`/team-runs/${id}/continue`, 'POST', {})).status, 202);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const continued = (await request(`/team-runs/${id}`)).body;
+    assert.equal(continued.runnerPid, paused.runnerPid);
+    assert.equal(continued.agentSessions[0].sessionId, paused.agentSessions[0].sessionId);
+    assert.equal(continued.messages.filter(message => message.kind === 'task').length, 1);
+    assert.equal(continued.result, 'TEAM_FIXTURE_OK reviewed twice');
+    const legacy = { ...continued }; delete legacy.pauseSupported;
+    writeFileSync(join(directory, 'team-runs', created.body.run.id, 'state.json'), JSON.stringify(legacy));
+    assert.equal((await request(`/team-runs/${id}/pause`, 'POST', {})).status, 202);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'paused');
+    const upgraded = (await request(`/team-runs/${id}`)).body;
+    assert.equal(upgraded.pauseSupported, true);
+    assert.equal(upgraded.agentSessions[0].sessionId, continued.agentSessions[0].sessionId);
+    assert.equal(calls().length, 5);
+    await request(`/sessions/${id}`, 'DELETE');
+    assert.equal((await request(`/team-runs/${id}`)).body.status, 'stopped');
+    assert.equal((await request(`/team-runs/${id}/continue`, 'POST', {})).status, 409);
+  } finally { await request(`/sessions/${id}`, 'DELETE'); }
+});
+
 test('stopping a team kills its current Codex process and retains a stopped transcript', async () => {
   const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'HOLD_FIXTURE' });
   assert.equal(created.status, 201);
@@ -390,8 +453,8 @@ test('real team folders copy authentication into independent profiles and retain
   assert.equal((await request(`/team-runs/${run.body.session.id}`)).body.result, 'TEAM_FIXTURE_OK reviewed twice');
   const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.ok(calls.some(call => call.home === monitor.accounts.configPath(monitor.accounts.get(folderTeam.members[0].accountId))));
-  assert.equal((await request(`/accounts/${leader.id}/logout`, 'POST', { confirmed: true })).body.removed, true);
-  assert.ok(!(await request('/accounts')).body.some(account => account.id === leader.id));
+  assert.equal((await request(`/accounts/${leader.id}/logout`, 'POST', { confirmed: true })).status, 409);
+  assert.equal((await request('/accounts')).body.find(account => account.id === leader.id).busy, true);
   assert.ok(existsSync(join(path, 'agents', folderTeam.members[0].id, 'auth', 'auth.json')));
   assert.equal((await request(`/team-runs/${run.body.session.id}/messages`, 'POST', { prompt: 'Independent copied profile' })).status, 202);
   await until(async () => { const saved = (await request(`/team-runs/${run.body.session.id}`)).body; return saved.status === 'idle' && saved.messages.filter(message => message.kind === 'task').length === 2; });
@@ -693,6 +756,40 @@ test('multiple skills and shared Codex settings persist and reach real runner pr
   } finally {
     if (run?.session) await request(`/sessions/${run.session.id}`, 'DELETE');
     for (let i = 0; i < configFiles.length; i++) writeFileSync(configFiles[i], originals[i]);
+  }
+});
+
+test('shared source API applies each directory only to agents of its provider without changing skills', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  const claude = monitor.accounts.get('mac-claude'), gemini = monitor.accounts.get('mac-gemini');
+  folder('claude-shared', claude.id); folder('gemini-shared', gemini.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const paths = ['builder', 'planner', 'claude-shared', 'gemini-shared'].map(id => join(library, id, 'config.json'));
+  const source = join(directory, 'Provider shared source'); mkdirSync(source);
+  try {
+    for (const [provider, field] of Object.entries({ codex: 'sharedCodexPath', claude: 'sharedClaudePath', gemini: 'sharedGeminiPath' })) {
+      const before = paths.map(path => readFileSync(path, 'utf8'));
+      const response = await request('/agent-library/skills', 'PUT', { provider, [field]: source });
+      assert.equal(response.status, 200); assert.equal(response.body.updated, provider === 'codex' ? 2 : 1);
+      assert.equal(response.body[field], realpathSync(source));
+      for (const [i, path] of paths.entries()) {
+        const agent = response.body.agents.find(agent => realpathSync(join(agent.path, 'config.json')) === realpathSync(path));
+        if (agent.provider !== provider) assert.equal(readFileSync(path, 'utf8'), before[i]);
+        else assert.equal(JSON.parse(readFileSync(path, 'utf8'))[field], realpathSync(source));
+        assert.equal(JSON.parse(readFileSync(path, 'utf8')).skillsPath, skills);
+      }
+    }
+    assert.equal((await request('/agent-library/skills', 'PUT', { provider: 'claude', sharedCodexPath: source })).status, 400);
+    assert.equal((await request('/agent-library/skills', 'PUT', { provider: 'invalid', paths: [] })).status, 400);
+    assert.equal((await request('/agent-library/skills', 'PUT', { provider: 'gemini', sharedGeminiPath: source }, true)).status, 401);
+    await monitor.close(); await start();
+    const restored = (await request('/agents')).body;
+    assert.equal(restored.sharedClaudePath, realpathSync(source)); assert.equal(restored.sharedGeminiPath, realpathSync(source));
+    assert.equal((await request('/agent-library/skills', 'PUT', { provider: 'claude', sharedClaudePath: '' })).body.sharedClaudePath, '');
+    assert.equal((await request('/agents')).body.sharedGeminiPath, realpathSync(source));
+  } finally {
+    rmSync(join(library, 'claude-shared'), { recursive: true, force: true });
+    rmSync(join(library, 'gemini-shared'), { recursive: true, force: true });
   }
 });
 

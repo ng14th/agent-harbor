@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { apiKeyName, readApiCredential, applyApiCredential } from './api-credentials.js';
+import { accountFamilyIds } from '../shared/account-family.js';
 import { verifyApiKey } from './api-agent.js';
 import { executable, providers } from './terminals.js';
 
@@ -62,8 +63,14 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     ].map(account => ({ ...account, authMode: 'cli', connectionMode: 'cli', ...(connections[account.id] || {}) }));
   }
   function get(id) { return list(true).find(account => account.id === id); }
+  function family(account) {
+    const origins = store.get('accountOrigins') || {};
+    const profiles = list(true);
+    const ids = accountFamilyIds(profiles.map(profile => ({ id: profile.id, sourceAccountId: origins[profile.id]?.sourceAccountId })), account.id);
+    return profiles.filter(profile => ids.has(profile.id));
+  }
   function archive(account) {
-    if (account.system) return account;
+    if (account.system || account.archivedAt) return account;
     store.db.prepare('UPDATE accounts SET archivedAt=? WHERE id=?').run(new Date().toISOString(), account.id);
     return get(account.id);
   }
@@ -351,5 +358,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { list, get, archive, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, check, ensureStatus, snapshot, logout };
+  return { list, get, family, archive, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, check, ensureStatus, snapshot, logout };
 }

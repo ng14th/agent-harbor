@@ -1,0 +1,94 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { openStore } from '../server/store.js';
+import { createAccounts } from '../server/accounts.js';
+import { createTeams } from '../server/teams.js';
+
+function fixture() {
+  const root = realpathSync(mkdtempSync('/tmp/tm-team-skills-')), library = join(root, 'agents'); mkdirSync(library);
+  const skills = ['shared-one', 'shared-two', 'personal'].map(name => { const path = join(root, name); mkdirSync(path); return path; });
+  const f = { root, library, skills };
+  f.open = () => {
+    f.store = openStore(root); f.accounts = createAccounts(f.store, root, root);
+    f.teams = createTeams(f.store, root, f.accounts, { list: () => [] });
+  };
+  f.open();
+  f.sources = [0, 1, 2, 3].map(i => f.accounts.create({ name: 'Agent ' + i, provider: 'codex' }));
+  for (const [i, source] of f.sources.slice(0, 2).entries()) {
+    const path = join(library, 'agent-' + i); mkdirSync(path);
+    writeFileSync(join(path, 'agent.md'), 'Original role');
+    writeFileSync(join(path, 'config.json'), JSON.stringify({ accountId: source.id, model: 'default', skillsPaths: [skills[0]], accessMode: 'ask-leader', custom: 'KEEP' }));
+  }
+  f.teams.configure({ path: library });
+  f.close = () => { f.store.db.close(); rmSync(root, { recursive: true, force: true }); };
+  return f;
+}
+
+test('adding agents preserves pre-existing common skills and effective skills after restart and reopening', () => {
+  const f = fixture();
+  try {
+    const team = f.teams.folders.create({ name: 'Growing', path: join(f.root, 'Growing'), accountIds: f.sources.slice(0, 2).map(source => source.id) });
+    const before = f.teams.library(team.id);
+    const files = before.agents.map(agent => join(agent.path, 'config.json')), originals = files.map(file => readFileSync(file));
+    const key = 'teamSkills:' + before.path;
+    assert.equal(f.store.get(key), null);
+    f.teams.folders.addMembers(team.id, { accountIds: [f.sources[2].id] });
+    let catalog = f.teams.library(team.id);
+    assert.deepEqual(catalog.skillsPaths, [f.skills[0]]);
+    assert.ok(catalog.agents.every(agent => agent.skillsPaths.includes(f.skills[0])));
+    files.forEach((file, index) => assert.deepEqual(readFileSync(file), originals[index]));
+    f.store.db.close(); f.open();
+    assert.equal(f.teams.folders.open(team.path).id, team.id);
+    catalog = f.teams.library(team.id);
+    assert.equal(catalog.agents.length, 3); assert.deepEqual(catalog.skillsPaths, [f.skills[0]]);
+    f.teams.setSkills({ paths: f.skills.slice(0, 2) }, team.id);
+    const own = f.accounts.configPath(f.sources[3]);
+    writeFileSync(join(own, 'agent.md'), 'Private role');
+    const original = JSON.stringify({ accountId: f.sources[3].id, model: 'default', skillsPaths: [f.skills[2]], custom: 'PRIVATE' });
+    writeFileSync(join(own, 'config.json'), original);
+    f.teams.folders.addMembers(team.id, { accountIds: [f.sources[3].id] });
+    catalog = f.teams.library(team.id);
+    assert.deepEqual(catalog.skillsPaths, f.skills.slice(0, 2));
+    const added = catalog.agents.find(agent => agent.accountName.endsWith('Agent 3'));
+    assert.deepEqual(new Set(added.skillsPaths), new Set(f.skills));
+    assert.equal(readFileSync(join(own, 'config.json'), 'utf8'), original);
+    f.teams.setSkills({ paths: [] }, team.id);
+    assert.deepEqual(f.teams.library(team.id).skillsPaths, []);
+  } finally { f.close(); }
+});
+
+test('linked members inherit team skills without rewriting their original profile, and team selections remain isolated', () => {
+  const f = fixture();
+  try {
+    const first = f.teams.folders.open(f.accounts.configPath(f.sources[0]));
+    f.teams.setSkills({ paths: [f.skills[0]] }, first.id);
+    const second = f.teams.folders.open(f.accounts.configPath(f.sources[1]));
+    f.teams.setSkills({ paths: [f.skills[1]] }, second.id);
+    const source = f.accounts.configPath(f.sources[2]), files = readdirSync(source);
+    const snapshots = files.map(file => readFileSync(join(source, file)));
+    f.teams.folders.addMembers(first.id, { accountIds: [f.sources[2].id] });
+    assert.deepEqual(readdirSync(source), files);
+    files.forEach((file, index) => assert.deepEqual(readFileSync(join(source, file)), snapshots[index]));
+    assert.deepEqual(f.teams.library(first.id).skillsPaths, [f.skills[0]]);
+    assert.ok(f.teams.library(first.id).agents.every(agent => agent.skillsPaths.includes(f.skills[0])));
+    assert.deepEqual(f.teams.library(second.id).skillsPaths, [f.skills[1]]);
+    f.store.db.close(); f.open();
+    assert.deepEqual(f.teams.library(first.id).skillsPaths, [f.skills[0]]);
+    assert.deepEqual(f.teams.library(second.id).skillsPaths, [f.skills[1]]);
+  } finally { f.close(); }
+});
+
+test('a failed shared-skills metadata write restores agent files and the previous team selection', () => {
+  const f = fixture();
+  try {
+    f.teams.setSkills({ paths: [f.skills[0]] });
+    const catalog = f.teams.library(), files = catalog.agents.map(agent => join(agent.path, 'config.json'));
+    const snapshots = files.map(file => readFileSync(file)), set = f.store.set;
+    f.store.set = (key, value) => { if (key.startsWith('teamSkills:')) throw new Error('Metadata save failed'); return set(key, value); };
+    assert.throws(() => f.teams.setSkills({ paths: [f.skills[1]] }), /Metadata save failed/);
+    files.forEach((file, index) => assert.deepEqual(readFileSync(file), snapshots[index]));
+    assert.deepEqual(f.teams.library().skillsPaths, [f.skills[0]]);
+  } finally { f.close(); }
+});

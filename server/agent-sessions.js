@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync, statSync } from 'n
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { claudeAnswer } from './provider-runs.js';
+import { executionAccess, authorizeAccess, permissionReply } from './team-access.js';
 
 const turnTimeout = 30 * 60_000;
 const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
@@ -41,7 +42,7 @@ class Connection {
           this.pending.delete(message.id); clearTimeout(request.timer);
           if (message.error) request.reject(new Error(`${this.provider}: yêu cầu ${request.method} thất bại. Kiểm tra đăng nhập và cấu hình phiên.`));
           else request.resolve(message.result);
-        } else this.onMessage?.(message);
+        } else Promise.resolve(this.onMessage?.(message)).catch(error => this.close(error));
       }
     });
   }
@@ -84,36 +85,32 @@ function waitForTurn(connection, send, receive) {
   });
 }
 
-async function connect(member, record, job, structured, schema, changed, exited) {
+async function connect(member, record, job, structured, schema, changed, exited, approve) {
   const provider = member.provider || 'codex';
+  const access = executionAccess(member, job, structured);
+  const restricted = structured && access !== 'full-access';
   const model = member.model && member.model !== 'default' ? ['--model', member.model] : [];
   let args;
   if (provider === 'codex') args = [...member.args, 'app-server', '--stdio'];
-  else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none', '--permission-mode', structured ? 'plan' : 'acceptEdits', ...(structured ? ['--tools', 'Read,Glob,Grep', '--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
-  else if (provider === 'gemini') args = ['--acp', '--approval-mode', structured ? 'plan' : 'auto_edit', ...model];
+  else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(access === 'ask-leader' ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  else if (provider === 'gemini') args = ['--acp', '--approval-mode', access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit', ...model];
   else throw new Error('Loại agent không được hỗ trợ.');
   const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
-  connection.onMessage = message => {
-    if (provider === 'claude') {
-      if (message.type === 'control_request') connection.send({ type: 'control_response', response: { request_id: message.request_id, ...(message.request?.subtype === 'can_use_tool' ? { subtype: 'success', response: { behavior: 'deny', message: 'Phiên team tự động không cấp thêm quyền.' } } : { subtype: 'error', error: 'Tương tác này không được hỗ trợ trong phiên team tự động.' }) } });
-    } else if (message.method && message.id !== undefined) {
-      let result;
-      if (provider === 'gemini' && message.method === 'session/request_permission') result = { outcome: { outcome: 'cancelled' } };
-      if (provider === 'codex') {
-        if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(message.method)) result = { decision: 'decline' };
-        if (message.method === 'item/permissions/requestApproval') result = { permissions: {}, scope: 'turn' };
-        if (message.method === 'item/tool/requestUserInput') result = { answers: {} };
-        if (message.method === 'mcpServer/elicitation/request') result = { action: 'decline' };
-      }
-      connection.send({ ...(provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id: message.id, ...(result ? { result } : { error: { code: -32601, message: 'Tương tác này không được hỗ trợ trong phiên team tự động.' } }) });
-    }
+  connection.onMessage = async message => {
+    const reply = await permissionReply(provider, message, async request => {
+      const suppliedSession = request.threadId || request.sessionId || message.session_id;
+      if (!connection.busy || suppliedSession && suppliedSession !== record.sessionId) return false;
+      const approved = await authorizeAccess(access, request => approve(member, request), request);
+      return !connection.closed && connection.busy && approved;
+    });
+    if (reply) { if (!connection.closed) connection.send(reply); return; }
     connection.receiveTurn?.(message);
   };
   try {
     if (provider === 'codex') {
       await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
       connection.send({ method: 'initialized' });
-      const settings = { cwd: job.cwd, approvalPolicy: 'never', sandbox: structured ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
+      const settings = { cwd: job.cwd, approvalPolicy: access === 'ask-leader' ? 'untrusted' : 'never', ...(access === 'ask-leader' ? { approvalsReviewer: 'user' } : {}), sandbox: access === 'full-access' ? 'danger-full-access' : access === 'ask-leader' || restricted ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
       const result = await connection.request(record.sessionId ? 'thread/resume' : 'thread/start', { ...settings, ...(record.sessionId ? { threadId: record.sessionId, excludeTurns: true } : { ephemeral: false }) });
       if (!sessionId(result?.thread?.id) || record.sessionId && result.thread.id !== record.sessionId) throw new Error('Codex không khôi phục đúng thread đã lưu.');
       record.sessionId = result.thread.id;
@@ -126,7 +123,7 @@ async function connect(member, record, job, structured, schema, changed, exited)
         if (!sessionId(result?.sessionId)) throw new Error('Gemini không trả mã phiên hợp lệ.');
         record.sessionId = result.sessionId;
       }
-      const modeId = structured ? 'plan' : 'auto_edit';
+      const modeId = access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit';
       if (result.modes?.currentModeId !== modeId) await connection.request('session/set_mode', { sessionId: record.sessionId, modeId });
     }
     changed();
@@ -194,7 +191,7 @@ export function createAgentSessions(job, { apiFetch = fetch } = {}) {
     if (Array.isArray(state.agentSessions) && state.agentSessions.some(agent => agent.sessionId && records[agent.id]?.sessionId !== agent.sessionId)) throw new Error('Thiếu mã phiên agent hoặc không khớp lịch sử. Khôi phục agent-sessions.json trước khi tiếp tục.');
   }
   const runtime = {
-    onChange: null,
+    onChange: null, onApproval: null,
     snapshot: () => job.members.map(member => {
       const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
       return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child?.pid || null : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
@@ -211,9 +208,9 @@ export function createAgentSessions(job, { apiFetch = fetch } = {}) {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured, fetcher: apiFetch, imageRoot: join(dirname(dirname(job.path)), 'images'), imageScope: job.id });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot: join(dirname(dirname(job.path)), 'images'), imageScope: job.id });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
-        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.());
+        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request));
         live.set(member.id, connection); runtime.onChange?.();
       }
       const prompt = buildPrompt(record);
