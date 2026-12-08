@@ -467,6 +467,25 @@ xóa setting `admin` và toàn bộ bảng `logins`, rồi khởi động lại 
 localhost. Việc này không dừng các agent trong tmux. Không xóa thư mục dữ liệu
 hoặc socket trong khi còn phiên đang chạy.
 
+### Sudo không mật khẩu cho tài khoản quản trị
+
+Agent Harbor hiện chỉ có tài khoản quản trị web. Các terminal và agent local chạy
+bằng tài khoản macOS của dịch vụ. Để cấp sudo không mật khẩu cho tài khoản đó,
+chạy một lần trong Terminal của Mac bằng đúng tài khoản quản trị chạy dịch vụ:
+
+```sh
+cd /Users/mac-dev05/project/terminal-monitor
+sudo /bin/bash scripts/enable-admin-sudo.sh
+```
+
+macOS yêu cầu mật khẩu ở bước cài rule này. Script chỉ chấp nhận tài khoản gọi
+sudo thuộc nhóm admin và tạo rule riêng cho tài khoản đó, không cấp cho cả nhóm.
+Quyền áp dụng cho mọi tiến trình cùng tài khoản macOS, không giới hạn theo
+đăng nhập web. Không cần khởi động lại terminal; kiểm tra bằng
+`sudo -n /usr/bin/id -u`, kết quả phải là `0`. Script in lệnh thu hồi sau khi cài.
+Sandbox và quyền công cụ của từng CLI vẫn có thể chặn agent chạy sudo;
+cấu hình này chỉ thay đổi việc macOS yêu cầu mật khẩu.
+
 ### Chọn thư mục và cài CLI trực tiếp
 
 Trên tablet hoặc thiết bị cảm ứng, nút Chọn folder mở bộ duyệt ngay trong web để chọn thư mục trên máy chủ đang chọn, kể cả folder ẩn; các form hỗ trợ tạo folder có thêm nút Tạo folder mới. Trên desktop, nút này mở hộp thoại thư mục gốc của macOS trên máy chủ; máy chủ cần có phiên đăng nhập đồ họa và quyền Automation cho Finder.
