@@ -12,6 +12,7 @@ export function coordinatorDecision(answer) {
   const value = answer.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1');
   let result;
   try { result = JSON.parse(value); } catch { throw new Error('Trưởng nhóm không trả JSON điều phối hợp lệ.'); }
-  if (!result || !['delegate', 'finish'].includes(result.action) || typeof result.result !== 'string' || (result.action === 'delegate' && (typeof result.memberId !== 'string' || typeof result.task !== 'string'))) throw new Error('Phản hồi điều phối của trưởng nhóm không hợp lệ.');
+  const assignments = result?.assignments ?? [{ memberId: result?.memberId, task: result?.task }];
+  if (!result || !['delegate', 'finish'].includes(result.action) || typeof result.result !== 'string' || (result.action === 'delegate' && (!Array.isArray(assignments) || !assignments.length || assignments.some(item => !item || typeof item.memberId !== 'string' || !item.memberId.trim() || typeof item.task !== 'string' || !item.task.trim())))) throw new Error('Phản hồi điều phối của trưởng nhóm không hợp lệ.');
   return result;
 }

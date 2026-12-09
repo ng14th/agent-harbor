@@ -278,10 +278,11 @@ và có thể yêu cầu kết nối/xác thực riêng; tính năng chỉ có t
 trở thành công cụ của CLI. Mở phiên mới sau khi lưu cấu hình.
 
 Chọn **2–6 thành viên**, bấm **Tạo phiên team**, chọn trưởng nhóm, thư mục làm việc,
-prompt điều phối chung và nhiệm vụ. Trưởng nhóm phân công lần lượt cho thành
-viên, nhận kết quả, có thể yêu cầu sửa hoặc chuyển phát hiện cho thành viên khác,
+prompt điều phối chung và nhiệm vụ. Trưởng nhóm dựa vào tên và vai trò để phân công
+cho một hoặc nhiều thành viên chạy song song. Sau khi nhận đủ kết quả trong vòng,
+trưởng nhóm có thể yêu cầu sửa hoặc chuyển phát hiện cho thành viên khác,
 rồi tổng hợp trả lời. Hội thoại và kết quả được lưu trong tab; **Mở terminal
-team** xem tiến trình trực tiếp. Mỗi yêu cầu có tối đa 12 lượt phân công và một lượt
+team** xem tiến trình trực tiếp. Mỗi yêu cầu có tối đa 12 vòng phân công và một lượt
 tổng hợp cuối; mỗi lượt xử lý tối đa 30 phút. Mỗi agent giữ một tiến trình CLI
 và một phiên hội thoại riêng xuyên suốt phiên team, kể cả lúc đang chờ. Codex
 dùng App Server thread, Claude dùng stream JSON hai chiều, Gemini dùng ACP.

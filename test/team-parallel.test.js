@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runTeam } from '../server/team-runner.js';
+
+const assignments = [{ memberId: 'frontend', task: 'Build UI' }, { memberId: 'backend', task: 'Build storage' }];
+const delegate = (items = assignments) => JSON.stringify({ action: 'delegate', assignments: items, result: '' });
+const finish = JSON.stringify({ action: 'finish', assignments: [], result: 'Done' });
+function fixture() {
+  const path = mkdtempSync('/tmp/team-parallel-');
+  const members = [{ id: 'leader', name: 'Lead', instructions: 'Coordinate' }, { id: 'frontend', name: 'UI expert', instructions: 'Frontend specialist' }, { id: 'backend', name: 'Storage expert', instructions: 'Database specialist' }];
+  return { path, prompt: 'Build app', coordinationPrompt: 'Use specialists', leaderId: 'leader', members };
+}
+
+test('leader sees specialties and starts both workers before either finishes, then receives both replies', { timeout: 5000 }, async () => {
+  const job = fixture(), started = new Map(), both = Promise.withResolvers();
+  let leaderCalls = 0;
+  const runtime = { snapshot: () => [], async request(member, build, cursor, structured, schema) {
+    const prompt = build({ seeded: false, cursor: 0 });
+    if (member.id === 'leader') {
+      assert.deepEqual(JSON.parse(prompt.match(/TEAM: ([^\n]+)/)[1]).map(({ id, name, instructions }) => ({ id, name, instructions })), job.members);
+      assert.ok(schema.properties.assignments);
+      if (++leaderCalls === 1) return delegate();
+      assert.match(prompt, /frontend done/); assert.match(prompt, /backend done/);
+      assert.equal(started.size, 2);
+      return finish;
+    }
+    const gate = Promise.withResolvers(); started.set(member.id, gate);
+    if (started.size === 2) both.resolve();
+    await gate.promise;
+    // Simulate a provider building its prompt only after its connection is ready.
+    assert.equal(JSON.parse(build({ seeded: true, cursor: 0 }).match(/SHARED CONVERSATION[^\n]*\n([^\n]+)/)[1]).length, cursor);
+    return member.id + ' done';
+  } };
+  const running = runTeam(job, [], runtime);
+  try {
+    await both.promise;
+    assert.equal(leaderCalls, 1);
+    started.get('frontend').resolve();
+    await delay(0);
+    assert.equal(leaderCalls, 1);
+    assert.equal(JSON.parse(readFileSync(join(job.path, 'state.json'))).activity.agentId, 'backend');
+    started.get('backend').resolve();
+    const state = await running;
+    assert.equal(state.status, 'completed'); assert.equal(state.result, 'Done');
+    assert.equal(state.messages.filter(item => item.kind === 'reply').length, 2);
+  } finally { for (const gate of started.values()) gate.resolve(); await running; rmSync(job.path, { recursive: true, force: true }); }
+});
+
+test('invalid batches never start any worker', async () => {
+  for (const items of [[], [...assignments, assignments[0]], [...assignments, { memberId: 'unknown', task: 'Bad' }], [{ memberId: 'leader', task: 'Bad' }], [{ memberId: 'frontend', task: ' ' }]]) {
+    const job = fixture(); let workerCalls = 0;
+    const runtime = { snapshot: () => [], async request(member) { if (member.id !== 'leader') workerCalls++; return delegate(items); } };
+    try {
+      const state = await runTeam(job, [], runtime);
+      assert.equal(state.status, 'failed'); assert.equal(workerCalls, 0);
+      assert.equal(state.messages.filter(item => item.kind === 'assignment').length, 0);
+    } finally { rmSync(job.path, { recursive: true, force: true }); }
+  }
+});
+
+test('a worker failure drains the other worker before returning the failed round', { timeout: 5000 }, async () => {
+  const job = fixture(), other = Promise.withResolvers(), failed = Promise.withResolvers();
+  let settled = false;
+  const runtime = { snapshot: () => [], async request(member) {
+    if (member.id === 'leader') return delegate();
+    if (member.id === 'frontend') { failed.resolve(); throw new Error('Worker failed'); }
+    await other.promise; return 'Backend completed';
+  } };
+  const running = runTeam(job, [], runtime).then(state => { settled = true; return state; });
+  try {
+    await failed.promise; await delay(0); assert.equal(settled, false);
+    other.resolve(); const state = await running;
+    assert.equal(state.status, 'failed'); assert.match(state.error, /Worker failed/);
+    assert.ok(state.messages.some(item => item.kind === 'reply' && item.agentId === 'backend'));
+  } finally { other.resolve(); await running; rmSync(job.path, { recursive: true, force: true }); }
+});
+
+test('parallel workers share a pause barrier and resume without replaying their work', { timeout: 5000 }, async () => {
+  const job = fixture(), workers = Promise.withResolvers(); let count = 0, leaderCalls = 0;
+  const runtime = { snapshot: () => [], async request(member) {
+    if (member.id === 'leader') return ++leaderCalls === 1 ? delegate() : finish;
+    if (++count === 2) { writeFileSync(join(job.path, 'pause.json'), '{}'); workers.resolve(); }
+    await workers.promise; return member.id + ' done';
+  } };
+  const running = runTeam(job, [], runtime);
+  try {
+    await workers.promise;
+    for (let i = 0; i < 100; i++) {
+      if (JSON.parse(readFileSync(join(job.path, 'state.json'))).status === 'paused') break;
+      await delay(10);
+    }
+    assert.equal(JSON.parse(readFileSync(join(job.path, 'state.json'))).status, 'paused');
+    assert.equal(leaderCalls, 1);
+    rmSync(join(job.path, 'pause.json'));
+    assert.equal((await running).status, 'completed'); assert.equal(count, 2); assert.equal(leaderCalls, 2);
+  } finally { rmSync(join(job.path, 'pause.json'), { force: true }); await running; rmSync(job.path, { recursive: true, force: true }); }
+});
+
+test('parallel delegation is limited to twelve rounds', async () => {
+  const job = fixture(); let leaderCalls = 0, workerCalls = 0;
+  const runtime = { snapshot: () => [], async request(member) {
+    if (member.id === 'leader') { leaderCalls++; return delegate(); }
+    workerCalls++; return 'Done';
+  } };
+  try {
+    const state = await runTeam(job, [], runtime);
+    assert.equal(state.status, 'failed'); assert.match(state.error, /12/);
+    assert.equal(leaderCalls, 13); assert.equal(workerCalls, 24);
+  } finally { rmSync(job.path, { recursive: true, force: true }); }
+});
