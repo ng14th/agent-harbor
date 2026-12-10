@@ -67,7 +67,7 @@ test('proxy profiles validate routes, isolate passwords, retain unchanged secret
     assert.equal(JSON.parse(readFileSync(secretFile)).proxyPassword, input.proxyPassword);
     assert.ok(!sshArguments(profile, secretFile).join(' ').includes(input.proxyPassword));
     assert.equal(servers.save({ name: 'Renamed' }, profile.id).proxyPasswordConfigured, true);
-    servers.close(); servers = createServers(store, directory); assert.equal(servers.list()[1].proxyPasswordConfigured, true);
+    servers.close(); servers = createServers(store, directory); assert.equal(servers.list().find(row => row.id === profile.id).proxyPasswordConfigured, true);
     assert.throws(() => servers.save({ proxy: { ...profile.proxy, host: 'different.example' } }, profile.id), /mật khẩu proxy/);
     for (const proxy of [{ type: 'command' }, { type: 'http', host: 'host;evil', port: 80 }, { type: 'socks5', host: 'proxy', port: 0 }, { type: 'jump', host: '-oBad' }]) assert.throws(() => servers.save({ ...input, proxy }));
     const direct = servers.save({ proxy: { type: 'none' } }, profile.id);

@@ -85,7 +85,10 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
   const connections = new Map(), errors = new Map();
   const secrets = join(directory, 'ssh-secrets'); mkdirSync(secrets, { recursive: true, mode: 0o700 }); chmodSync(secrets, 0o700);
   const saved = () => store.get('servers') || [];
-  const get = id => id === 'local' ? { id: 'local', name: 'Máy hiện tại', type: 'local', hostname: hostname(), platform: platform() } : saved().find(row => row.id === id);
+  // Existing installations keep their local workspace; new installations opt in.
+  if (store.get('localServerEnabled') === null) store.set('localServerEnabled', Boolean(store.get('admin') || store.db.prepare('SELECT id FROM terminals LIMIT 1').get() || store.db.prepare('SELECT id FROM accounts LIMIT 1').get()));
+  const local = () => ({ id: 'local', name: 'Máy hiện tại', type: 'local', hostname: hostname(), platform: platform() });
+  const get = id => id === 'local' ? (store.get('localServerEnabled') ? local() : undefined) : saved().find(row => row.id === id);
   const secretFile = id => join(secrets, id + '.json');
   const readSecret = id => { try { return JSON.parse(readFileSync(secretFile(id), 'utf8')); } catch { return {}; } };
   function snapshot(profile) {
@@ -139,11 +142,12 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
     catch (error) { errors.set(id, error.message); throw error; }
   }
   return {
-    get, save, list: () => [get('local'), ...saved()].map(snapshot),
+    get, save, list: () => [get('local'), ...saved()].filter(Boolean).map(snapshot),
+    addLocal() { store.set('localServerEnabled', true); return snapshot(local()); },
     async check(id) { const profile = get(id); if (!profile) throw Object.assign(new Error('Không tìm thấy máy chủ.'), { status: 404 }); if (id !== 'local') await connection(id); return snapshot(profile); },
     async request(id, fields) { return (await connection(id)).request('request', fields); },
     async socket(id, path, handlers) { return (await connection(id)).socket(path, handlers); },
-    remove(id) { if (!get(id) || id === 'local') return false; connections.get(id)?.close(); connections.delete(id); errors.delete(id); store.set('servers', saved().filter(row => row.id !== id)); rmSync(secretFile(id), { force: true }); return true; },
+    remove(id) { if (!get(id)) return false; if (id === 'local') { store.set('localServerEnabled', false); return true; } connections.get(id)?.close(); connections.delete(id); errors.delete(id); store.set('servers', saved().filter(row => row.id !== id)); rmSync(secretFile(id), { force: true }); return true; },
     close() { for (const current of connections.values()) current.close(); connections.clear(); },
   };
 }

@@ -1,22 +1,42 @@
 import { bindFolderPicker } from './folders.js';
 
+function tmuxHelp() {
+  return `<section class="server-install-help" aria-label="Chuẩn bị tmux"><p><strong>Lưu ý:</strong> Máy chạy terminal cần cài tmux trước khi sử dụng. Hãy tự chạy lệnh trên máy muốn thêm; Agent Harbor không tự cài phần mềm.</p><label for="tmux-platform">Hệ điều hành của máy muốn thêm<select id="tmux-platform"><option value="mac">macOS</option><option value="win">Windows (WSL / Ubuntu)</option><option value="linux">Linux</option></select></label><div data-tmux-platform="mac"><p>Chạy trong Terminal trên Mac (cần có Homebrew):</p><pre>brew install tmux</pre><p>Chưa có Homebrew? Xem <a href="https://brew.sh/" target="_blank" rel="noopener noreferrer">hướng dẫn cài Homebrew</a>.</p></div><div data-tmux-platform="win" hidden><p>Windows cần dùng WSL. Mở PowerShell với quyền Administrator:</p><pre>wsl --install -d Ubuntu</pre><p>Khởi động lại máy nếu được yêu cầu, mở Ubuntu và hoàn tất tạo tài khoản Linux. Sau đó chạy trong Ubuntu:</p><pre>sudo apt update
+sudo apt install -y tmux</pre><p>Chạy Node.js, npm và Agent Harbor bên trong WSL. Nếu dùng SSH, kết nối vào môi trường Linux/WSL, không dùng shell Windows. <a href="https://learn.microsoft.com/windows/wsl/install" target="_blank" rel="noopener noreferrer">Hướng dẫn WSL</a>.</p></div><div data-tmux-platform="linux" hidden><p>Ubuntu / Debian:</p><pre>sudo apt update
+sudo apt install -y tmux</pre><p>Fedora:</p><pre>sudo dnf install tmux</pre></div><p>Kiểm tra sau khi cài trên máy muốn thêm:</p><pre>tmux -V</pre><p><a href="https://github.com/tmux/tmux/wiki/Installing" target="_blank" rel="noopener noreferrer">Hướng dẫn cài tmux</a></p></section>`;
+}
+
+function bindTmuxHelp() {
+  const select = document.querySelector('#tmux-platform');
+  select.onchange = () => document.querySelectorAll('[data-tmux-platform]').forEach(panel => { panel.hidden = panel.dataset.tmuxPlatform !== select.value; });
+}
+
 export function createServerControls({ api, esc, openDialog, selected, onSelect, onError }) {
   const host = document.createElement('div'); host.className = 'server-controls';
-  host.innerHTML = '<select aria-label="Máy chủ đang kết nối" id="active-server"><option value="local">Máy hiện tại</option></select><button type="button" class="secondary" id="manage-servers">Máy chủ</button>';
+  host.innerHTML = '<select aria-label="Máy chủ đang kết nối" id="active-server"><option value="">Chưa chọn máy chủ</option></select><button type="button" class="secondary" id="manage-servers">Máy chủ</button>';
   document.querySelector('.topbar-right').prepend(host);
   let profiles = [];
   async function refresh() {
     profiles = await api('/servers');
-    host.querySelector('select').innerHTML = profiles.map(profile => `<option value="${esc(profile.id)}" ${profile.id === selected ? 'selected' : ''}>${esc(profile.name)}${profile.type === 'ssh' ? ' · SSH' : ''}</option>`).join('');
-    if (!profiles.some(profile => profile.id === selected)) host.querySelector('select').insertAdjacentHTML('beforeend', `<option value="${esc(selected)}" selected>Máy chủ không còn trong danh sách</option>`);
+    host.querySelector('select').innerHTML = '<option value=""' + (!selected ? ' selected' : '') + '>Chọn máy chủ…</option>' + profiles.map(profile => `<option value="${esc(profile.id)}" ${profile.id === selected ? 'selected' : ''}>${esc(profile.name)}${profile.type === 'ssh' ? ' · SSH' : ''}</option>`).join('');
+    if (selected && !profiles.some(profile => profile.id === selected)) host.querySelector('select').insertAdjacentHTML('beforeend', `<option value="${esc(selected)}" selected>Máy chủ không còn trong danh sách</option>`);
+    return profiles;
   }
   host.querySelector('select').onchange = event => onSelect(event.target.value);
   host.querySelector('button').onclick = () => manage().catch(error => onError(error.message));
   async function manage() {
     await refresh();
     if (!host.isConnected) return;
-    openDialog('Máy chủ kết nối', `<p class="dialog-description">Chọn máy hiện tại hoặc kết nối SSH từ máy đang chạy Agent Harbor. Mỗi máy giữ tài khoản, team và terminal riêng; đổi máy không dừng phiên.</p><div class="server-profile-list">${profiles.map(profile => `<article class="${profile.id === selected ? 'is-selected' : ''}"><div class="server-profile-heading"><strong>${esc(profile.name)}</strong><p>${esc(profile.type === 'local' ? profile.hostname : `${profile.username ? profile.username + '@' : ''}${profile.host}${profile.port ? ':' + profile.port : ''}`)}</p><small>${profile.id === selected ? 'Đang chọn' : profile.type === 'local' ? 'Máy hiện tại' : profile.status === 'connected' ? 'SSH đã kết nối' : 'Chưa kết nối'}${profile.authMethod === 'password' ? ' · Mật khẩu' : profile.type === 'ssh' ? ' · SSH key / agent' : ''}</small></div><div class="server-profile-tools">${profile.type === 'ssh' ? `<details class="server-profile-menu"><summary aria-label="Tùy chọn máy ${esc(profile.name)}" title="Tùy chọn máy">⋯</summary><div><button type="button" class="text-button" data-edit-server="${esc(profile.id)}">Sửa cấu hình</button><button type="button" class="danger-text" data-remove-server="${esc(profile.id)}">Gỡ máy</button></div></details>` : ''}<button type="button" class="server-select-icon" data-select-server="${esc(profile.id)}" aria-label="Chọn máy ${esc(profile.name)}" aria-pressed="${profile.id === selected}" title="${profile.id === selected ? 'Máy đang chọn' : 'Chọn máy'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/>${profile.id === selected ? '<path d="m8 12 3 3 5-6"/>' : ''}</svg></button></div><div class="server-profile-actions"><button type="button" class="secondary" data-check-server="${esc(profile.id)}">Kiểm tra</button></div></article>`).join('')}</div><div id="server-check-result" class="server-check-result" role="status" aria-live="polite" hidden></div><button type="button" id="add-ssh-server" class="secondary">Thêm máy chủ SSH</button>`, 'Đóng', async () => {});
+    openDialog('Máy chủ kết nối', `<p class="dialog-description">Chọn máy hiện tại hoặc kết nối SSH từ máy đang chạy Agent Harbor. Mỗi máy giữ tài khoản, team và terminal riêng; đổi máy không dừng phiên.</p><div class="server-profile-list">${profiles.map(profile => `<article class="${profile.id === selected ? 'is-selected' : ''}"><div class="server-profile-heading"><strong>${esc(profile.name)}</strong><p>${esc(profile.type === 'local' ? profile.hostname : `${profile.username ? profile.username + '@' : ''}${profile.host}${profile.port ? ':' + profile.port : ''}`)}</p><small>${profile.id === selected ? 'Đang chọn' : profile.type === 'local' ? 'Máy hiện tại' : profile.status === 'connected' ? 'SSH đã kết nối' : 'Chưa kết nối'}${profile.authMethod === 'password' ? ' · Mật khẩu' : profile.type === 'ssh' ? ' · SSH key / agent' : ''}</small></div><div class="server-profile-tools">${profile.type === 'ssh' ? `<details class="server-profile-menu"><summary aria-label="Tùy chọn máy ${esc(profile.name)}" title="Tùy chọn máy">⋯</summary><div><button type="button" class="text-button" data-edit-server="${esc(profile.id)}">Sửa cấu hình</button></div></details>` : ''}<button type="button" class="server-select-icon" data-select-server="${esc(profile.id)}" aria-label="Chọn máy ${esc(profile.name)}" aria-pressed="${profile.id === selected}" title="${profile.id === selected ? 'Máy đang chọn' : 'Chọn máy'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/>${profile.id === selected ? '<path d="m8 12 3 3 5-6"/>' : ''}</svg></button></div><div class="server-profile-actions"><button type="button" class="secondary" data-check-server="${esc(profile.id)}">Kiểm tra</button><button type="button" class="secondary danger-text" data-remove-server="${esc(profile.id)}">Gỡ máy</button></div></article>`).join('')}${profiles.length ? '' : '<p class="dialog-description">Chưa có máy chủ. Thêm máy hiện tại hoặc máy chủ SSH để bắt đầu.</p>'}</div><div id="server-check-result" class="server-check-result" role="status" aria-live="polite" hidden></div>${!profiles.some(profile => profile.id === 'local') ? '<button type="button" id="add-local-server" class="secondary">Thêm máy hiện tại</button> ' : ''}<button type="button" id="add-ssh-server" class="secondary">Thêm máy chủ SSH</button>`, 'Đóng', async () => {});
     document.querySelector('#add-ssh-server').onclick = () => edit();
+    const addLocal = document.querySelector('#add-local-server');
+    if (addLocal) addLocal.onclick = () => {
+      openDialog('Thêm máy hiện tại', `<p class="dialog-description">Thêm máy đang chạy Agent Harbor vào danh sách quản lý. Cài tmux trên máy này trước khi tạo phiên terminal.</p>${tmuxHelp()}`, 'Thêm máy hiện tại', async () => {
+        await api('/servers/local', { method: 'POST' });
+        return () => onSelect('local');
+      });
+      bindTmuxHelp();
+    };
     document.querySelectorAll('[data-select-server]').forEach(button => { button.onclick = () => { document.querySelector('#modal').close(); onSelect(button.dataset.selectServer); }; });
     document.querySelectorAll('[data-edit-server]').forEach(button => { button.onclick = () => edit(profiles.find(row => row.id === button.dataset.editServer)); });
     let checkVersion = 0;
@@ -33,9 +53,9 @@ export function createServerControls({ api, esc, openDialog, selected, onSelect,
     }; });
     document.querySelectorAll('[data-remove-server]').forEach(button => { button.onclick = () => {
       const id = button.dataset.removeServer;
-      openDialog('Gỡ cấu hình máy chủ?', '<p class="dialog-description">Gỡ kết nối đã lưu và mật khẩu SSH của cấu hình này. File, tài khoản và terminal trên máy đích được giữ nguyên.</p>', 'Gỡ cấu hình', async () => {
+      openDialog('Gỡ cấu hình máy chủ?', `<p class="dialog-description">${id === 'local' ? 'Bỏ máy hiện tại khỏi danh sách quản lý. Có thể thêm lại bằng nút Thêm máy hiện tại.' : 'Gỡ kết nối đã lưu và mật khẩu SSH của cấu hình này.'} File, tài khoản, team và terminal trên máy được giữ nguyên.</p>`, 'Gỡ cấu hình', async () => {
         await api(`/servers/${id}`, { method: 'DELETE' }); await refresh();
-        return () => id === selected ? onSelect('local') : manage();
+        return () => id === selected ? onSelect('') : manage();
       });
     }; });
   }
@@ -51,6 +71,8 @@ npm ci</pre><p>Nếu đã cài, cập nhật bản mới bằng git pull và npm
       await refresh(); return () => manage();
     });
     const form = document.querySelector('#dialog-form');
+    form.querySelector('.dialog-description').insertAdjacentHTML('afterend', tmuxHelp());
+    bindTmuxHelp();
     bindFolderPicker({ api, input: form.elements.identityFile, button: form.querySelector('#browse-ssh-key'), picker: form.querySelector('#ssh-key-picker'), endpoint: '/servers/identity-file/select' });
     bindFolderPicker({ api, input: form.elements.proxyIdentityFile, button: form.querySelector('#browse-jump-key'), picker: form.querySelector('#ssh-jump-key-picker'), endpoint: '/servers/identity-file/select' });
     form.elements.proxyType.value = profile.proxy?.type || 'none';
@@ -77,5 +99,5 @@ npm ci</pre><p>Nếu đã cài, cập nhật bản mới bằng git pull và npm
     }
     form.elements.authMethod.onchange = update; update();
   }
-  return { refresh };
+  return { refresh, manage };
 }

@@ -50,7 +50,7 @@ const expandedAccountGroups = new Set();
 const accountQuotaChecked = new Map();
 let accountQuotaRefresh = null;
 let auth;
-let selectedServer = localStorage.getItem('selected-server') || 'local', serverEpoch = 0, switchingServer = false, serverControls;
+let selectedServer = localStorage.getItem('selected-server') || '', serverEpoch = 0, switchingServer = false, serverControls;
 const terminalStorageKey = () => selectedServer === 'local' ? 'selected-terminal' : 'selected-terminal:' + selectedServer;
 let selected = localStorage.getItem(terminalStorageKey());
 let view = 'terminals';
@@ -243,6 +243,7 @@ function renderMobileNavigation() {
   }; });
 }
 function changeView(next) {
+  if (!selectedServer) return;
   view = next;
   document.querySelector('.workspace').classList.toggle('terminal-workspace', view === 'terminals');
   const copy = { terminals: ['Terminals', 'Terminal agents', 'Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.'], teams: ['Agent Teams', 'Agent Teams', 'Chọn folder agent, giao nhiệm vụ và theo dõi trưởng nhóm điều phối.'], accounts: ['Tài khoản agents', 'Tài khoản agents', 'Thêm tài khoản, quản lý đăng nhập và chọn tài khoản cho từng terminal.'], usage: ['Usage & giới hạn', 'Usage & giới hạn', 'Quota tài khoản và chi phí API, với nguồn dữ liệu rõ ràng.'], host: ['Máy chủ', 'Mac workspace', 'Kết nối, tiến trình và cách truy cập workspace của bạn.'] }[view];
@@ -755,6 +756,7 @@ async function usageDialog(accountId) {
   });
 }
 async function refresh() {
+  if (!selectedServer) return;
   // A mutation must fetch fresh state after any poll already in progress.
   while (refreshing) await refreshing;
   refreshing = (async () => {
@@ -784,12 +786,32 @@ async function switchServer(id) {
   finally { switchingServer = false; document.querySelectorAll('.server-controls select,.server-controls button').forEach(button => { button.disabled = false; }); }
 }
 async function start() {
+  clearInterval(poll);
   renderShell();
   document.querySelector('.page-content').inert = true;
   document.querySelector('.topbar').insertAdjacentHTML('afterend', '<p class="server-loading" role="status">Đang kết nối máy chủ đã chọn…</p>');
   document.querySelectorAll('.server-controls select,.server-controls button').forEach(button => { button.disabled = true; });
   try {
-    await serverControls.refresh(); await refresh();
+    const profiles = await serverControls.refresh();
+    if (!profiles.some(profile => profile.id === selectedServer)) {
+      selectedServer = ''; localStorage.removeItem('selected-server'); selected = null;
+      overview = null; usage = []; agentAccounts = []; archivedAccounts = [];
+      teamsView?.dispose(); disposeTerminal();
+      document.querySelector('.workspace').classList.remove('terminal-workspace');
+      document.querySelector('.page-content').inert = false;
+      document.querySelector('.page-content').innerHTML = '<div class="server-connection-error"><h2>Thêm máy chủ để bắt đầu</h2><p>Chọn máy đang chạy Agent Harbor hoặc thêm một máy khác qua SSH.</p><button type="button" class="primary" id="setup-servers">Thêm máy chủ</button></div>';
+      document.querySelector('#setup-servers').onclick = () => serverControls.manage().catch(error => toast(error.message));
+      document.querySelectorAll('[data-view],[data-filter],#mobile-menu-toggle').forEach(button => { button.disabled = true; });
+      document.querySelector('#host-name').textContent = 'Chưa chọn máy chủ';
+      document.querySelector('#host-status').textContent = 'Chưa kết nối';
+      document.querySelector('.connection-tag').textContent = 'Chưa chọn máy chủ';
+      document.querySelector('.domain').textContent = location.host;
+      document.querySelector('.server-controls').remove();
+      serverControls = createServerControls({ api, esc, openDialog, selected: '', onSelect: switchServer, onError: toast });
+      await serverControls.refresh();
+      return;
+    }
+    await refresh();
     document.querySelector('.page-content').inert = false;
     if (selected && overview.sessions.some(s => s.id === selected)) selectSession(selected);
     clearInterval(poll);

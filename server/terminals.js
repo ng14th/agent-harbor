@@ -10,7 +10,7 @@ export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
   claude: { name: 'Claude', command: 'claude', usageCommand: '/usage' },
   gemini: { name: 'Gemini', command: 'gemini', usageCommand: '/stats model' },
-  shell: { name: 'Shell', command: process.env.SHELL || '/bin/zsh', usageCommand: null },
+  shell: { name: 'Shell', command: process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'), usageCommand: null },
 };
 
 export function executable(command) {
@@ -21,13 +21,14 @@ export function executable(command) {
 }
 
 export function createTerminals(store, directory, accounts) {
-  const tmux = executable('tmux');
-  if (!tmux) throw new Error('Missing tmux. Run: brew install tmux');
   const socket = join(directory, 'tmux.sock');
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
   const imageNames = new Map();
-  function run(args) { return execFileSync(tmux, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+  function run(args) {
+    const command = executable('tmux');
+    if (!command) throw new Error('Máy này chưa có tmux. Cài bằng brew install tmux (macOS) hoặc sudo apt install tmux (Ubuntu/Debian).');
+    return execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
   let discoveryHealthy = true;
   function live() {
     try {
@@ -130,5 +131,5 @@ export function createTerminals(store, directory, accounts) {
     } catch {}
     return [...names].join('\n');
   }
-  return { tmux, baseArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

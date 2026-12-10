@@ -35,7 +35,7 @@ async function call(path, method = 'GET', body, serverId, authenticated = true) 
 }
 test('server profiles require login, validate SSH inputs and never expose a saved password', async () => {
   assert.equal((await call('/servers', 'GET', undefined, undefined, false)).status, 401);
-  const local = await call('/servers'); assert.equal(local.body[0].id, 'local');
+  const local = await call('/servers'); assert.deepEqual(local.body, []);
   assert.equal((await call('/servers/local', 'DELETE')).status, 404);
   for (const input of [{ host: '-oProxyCommand=bad' }, { username: 'user;bad' }, { port: 70000 }, { appPath: 'relative' }, { authMethod: 'password', password: '' }]) {
     assert.equal((await call('/servers', 'POST', { name: 'Invalid', host: 'fixture', appPath: resolve('.'), ...input })).status, 400);

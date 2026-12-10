@@ -26,7 +26,7 @@ export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
   const localPort = options.localPort ?? (process.env.LOCAL_PORT ? Number(process.env.LOCAL_PORT) : null);
   const dataDir = resolve(options.dataDir || process.env.DATA_DIR || join(homedir(), '.local/share/terminal-monitor'));
-  const origin = options.origin || process.env.PUBLIC_ORIGIN || 'https://terminal.lab14.io.vn';
+  const origin = options.origin || process.env.PUBLIC_ORIGIN || `http://localhost:${port}`;
   const allowedOrigins = new Set([origin, `http://localhost:${port}`, `http://127.0.0.1:${port}`]);
   if (localPort) { allowedOrigins.add(`http://localhost:${localPort}`); allowedOrigins.add(`http://127.0.0.1:${localPort}`); }
   const allowedHosts = new Set([...allowedOrigins].map(value => new URL(value).host));
@@ -144,6 +144,7 @@ export async function createMonitor(options = {}) {
     try { res.json(await (options.chooseFile || chooseNativeFile)(req.body?.path)); }
     catch (error) { res.status(400).json({ error: error.message }); }
   });
+  app.post('/api/servers/local', (_req, res) => res.status(201).json(servers.addLocal()));
   app.post('/api/servers', (req, res) => { try { res.status(201).json(servers.save(req.body || {})); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
   app.put('/api/servers/:id', (req, res) => { try { res.json(servers.save(req.body || {}, req.params.id)); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
   app.delete('/api/servers/:id', (req, res) => { if (!servers.remove(req.params.id)) return res.status(404).json({ error: 'Không gỡ được máy chủ này.' }); res.json({ ok: true }); });
