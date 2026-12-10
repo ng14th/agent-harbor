@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canReadAccountQuota, renderAccountQuota } from '../src/account-quota.js';
+import { setLanguage } from '../src/i18n.js';
+
+setLanguage('vi');
 
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const date = () => '13:44 08/12';

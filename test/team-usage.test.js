@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderTeamUsage, teamUsageAccounts } from '../src/team-usage.js';
+import { setLanguage } from '../src/i18n.js';
+
+setLanguage('vi');
 
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const agent = { name: 'Agent của team', accountId: 'clone', accountName: 'Tài khoản clone', provider: 'codex' };

@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 export function canReadAccountQuota(account, sessions, processing = new Set()) {
   return account.provider === 'codex' && !account.archivedAt && account.installed
     && account.authMode !== 'api-key' && account.connectionMode !== 'api' && account.status !== 'logged-out'
@@ -11,6 +12,6 @@ export function renderAccountQuota(data, provider, esc, date) {
   return windows.map(({ label, data: window }) => {
     const percent = Number.isFinite(window?.remainingPercent) ? Math.max(0, Math.min(100, window.remainingPercent)) : null;
     const reset = window?.resetAt && Number.isFinite(Date.parse(window.resetAt)) ? window.resetAt : null;
-    return `<section class="account-quota-window${window?.expired ? ' is-stale' : ''}"><div class="account-quota-line"><span>${label}</span><strong>${percent == null ? '—' : `${percent}%`} <small>còn lại</small></strong></div><div class="account-quota-progress"><span style="width:${percent ?? 0}%"></span></div><p class="account-quota-reset">Reset ${reset ? `<time datetime="${esc(reset)}">${esc(date(reset))}</time>` : '—'}</p></section>`;
+    return ui`<section class="account-quota-window${window?.expired ? ' is-stale' : ''}"><div class="account-quota-line"><span>${ui(label)}</span><strong>${percent == null ? '—' : `${percent}%`} <small>còn lại</small></strong></div><div class="account-quota-progress"><span style="width:${percent ?? 0}%"></span></div><p class="account-quota-reset">Reset ${reset ? `<time datetime="${esc(reset)}">${esc(date(reset))}</time>` : '—'}</p></section>`;
   }).join('');
 }

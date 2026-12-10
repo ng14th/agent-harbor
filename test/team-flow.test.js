@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { flowState, renderTeamFlow } from '../src/team-flow.js';
 import { watchTeamRun } from '../src/team-live.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { setLanguage } from '../src/i18n.js';
+
+setLanguage('vi');
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const run = {

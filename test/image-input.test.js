@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as nextTick } from 'node:timers/promises';
 import { createImageInput, clearImageScope, openSessionImage, resetImageCaches } from '../src/images.js';
+import { setLanguage } from '../src/i18n.js';
+
+setLanguage('vi');
 
 test('clipboard images stay in memory until send and upload only to their original session', async () => {
   const previous = globalThis.FileReader;
@@ -28,6 +31,41 @@ test('ordinary text paste and image paste without a selected session are left un
   assert.equal(input.paste({}), false);
   const selected = createImageInput(async () => { throw new Error('must not upload'); }, () => 'scope');
   assert.equal(selected.paste({ clipboardData: { items: [{ kind: 'string', type: 'text/plain' }] } }), false);
+});
+
+test('language UI rebuild preserves image drafts in memory without uploading them twice', async () => {
+  const previous = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  let original, restored, calls = 0;
+  try {
+    const api = async (_path, options) => {
+      calls++;
+      const body = JSON.parse(options.body);
+      assert.equal(body.scopeId, 'draft-session');
+      assert.equal(body.dataUrl, 'data:image/png;base64,fixture');
+      return { source: 'harbor-image:restored', path: '/private/fixture.png', name: 'Đang chạy.png' };
+    };
+    original = createImageInput(api, () => 'draft-session');
+    original.paste({ preventDefault() {}, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'Đang chạy.png' }) }] } });
+    await nextTick();
+    const state = original.captureState();
+    original.dispose();
+    restored = createImageInput(api, () => 'draft-session');
+    restored.restoreState(state);
+    assert.equal(calls, 0);
+    assert.equal(restored.hasImages, true);
+    assert.equal(restored.snapshot()[0].name, 'Đang chạy.png');
+    assert.equal(restored.snapshot()[0].dataUrl, 'data:image/png;base64,fixture');
+    const images = restored.snapshot();
+    const prepared = await restored.prepare('draft-session', images);
+    assert.equal(prepared[0].source, 'harbor-image:restored');
+    assert.equal(calls, 1);
+    restored.clear('draft-session', images);
+    assert.equal(restored.hasImages, false);
+  } finally {
+    original?.dispose(); restored?.dispose();
+    if (previous) globalThis.FileReader = previous; else delete globalThis.FileReader;
+  }
 });
 
 test('pending image viewers cannot reopen after session cleanup, logout or server switching', async () => {

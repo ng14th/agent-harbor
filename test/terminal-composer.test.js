@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../src/terminal-input.js';
 import { createPromptDecoder } from '../server/prompt-decoder.js';
+import { setLanguage } from '../src/i18n.js';
 
-function fixture({ bracketed = true, codex = false } = {}) {
+function fixture({ bracketed = true, codex = false, initialState, sessions = new Map() } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus() {} };
   const form = {}, submit = {}, status = {}, direct = { checked: false };
   const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
@@ -11,7 +12,6 @@ function fixture({ bracketed = true, codex = false } = {}) {
   const elements = { form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-direct': direct };
   const root = { querySelector: selector => elements[selector], querySelectorAll: selector => selector === '[data-terminal-modifier]' ? modifiers : controls };
   let id = 'one', online = true, submitting, composer;
-  const sessions = new Map();
   function session(key = id) {
     if (!sessions.has(key)) {
       const state = { prompts: [], packets: [] };
@@ -26,12 +26,12 @@ function fixture({ bracketed = true, codex = false } = {}) {
     if (data === '\x03') composer.cancelDraft();
     return true;
   }
-  composer = createTerminalInput(root, { send, bracketed: () => bracketed, onDirect() {}, sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  composer = createTerminalInput(root, { initialState, send, bracketed: () => bracketed, onDirect() {}, sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
   return {
-    composer, input, controls, modifiers, direct, session, update, send,
+    composer, input, controls, modifiers, direct, session, sessions, update, send,
     type(text, event = {}) { input.value = text; input.oninput(event); },
     async key(key, extra = {}) {
       let prevented = false;
@@ -95,6 +95,41 @@ test('offline edits resume without duplicating input and switching sessions keep
   app.update('two'); await app.key('Enter');
   assert.deepEqual(app.session('two').prompts, ['second']);
   app.composer.dispose();
+});
+
+test('language rebuild keeps per-session drafts and streamed state without replaying terminal input', async () => {
+  const app = fixture();
+  const first = 'Tài khoản agents: Đang chạy', second = 'Hủy <script>kept as text</script>';
+  app.type(first); app.update('two'); app.type(second); app.update('one');
+  const snapshot = app.composer.captureState();
+  const packetCounts = [app.session('one').packets.length, app.session('two').packets.length];
+  app.composer.dispose();
+  setLanguage('vi');
+  const restored = fixture({ initialState: snapshot, sessions: app.sessions });
+  try {
+    assert.equal(restored.input.value, first);
+    assert.equal(restored.session('one').packets.length, packetCounts[0]);
+    restored.update('two'); assert.equal(restored.input.value, second);
+    assert.equal(restored.session('two').packets.length, packetCounts[1]);
+    await restored.key('Enter');
+    assert.deepEqual(restored.session('two').prompts, [second]);
+    restored.update('one'); await restored.key('Enter');
+    assert.deepEqual(restored.session('one').prompts, [first]);
+  } finally { restored.composer.dispose(); setLanguage('en'); }
+});
+
+test('an offline draft flushes only its unsent edit after rebuilding the language UI', async () => {
+  const app = fixture();
+  app.type('echo first'); app.update('one', false); app.type('echo first revised');
+  const snapshot = app.composer.captureState(), sent = app.session().packets.length;
+  app.composer.dispose();
+  const restored = fixture({ initialState: snapshot, sessions: app.sessions });
+  try {
+    assert.equal(restored.input.value, 'echo first revised');
+    assert.deepEqual(restored.session().packets.slice(sent), [' revised']);
+    await restored.key('Enter');
+    assert.deepEqual(restored.session().prompts, ['echo first revised']);
+  } finally { restored.composer.dispose(); }
 });
 
 test('multiline input on terminals without paste support stays unsent until Enter', async () => {

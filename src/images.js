@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 const previews = new Map();
 const scopeGenerations = new Map();
 let previewGeneration = 0;
@@ -5,33 +6,33 @@ let viewer;
 function showImage(dataUrl, name, scope) {
   if (!viewer) {
     viewer = document.createElement('dialog'); viewer.className = 'image-viewer';
-    const close = document.createElement('button'); close.type = 'button'; close.className = 'secondary'; close.textContent = 'Đóng'; close.onclick = () => viewer.close();
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'secondary'; close.textContent = ui('Đóng'); close.onclick = () => viewer.close();
     const image = document.createElement('img'); viewer.append(close, image); document.body.append(viewer);
     viewer.onclick = event => { if (event.target === viewer) viewer.close(); };
   }
   viewer.dataset.imageScope = scope || '';
-  const image = viewer.querySelector('img'); image.src = dataUrl; image.alt = name || 'Ảnh trong phiên';
+  const image = viewer.querySelector('img'); image.src = dataUrl; image.alt = name || ui('Ảnh trong phiên');
   if (!viewer.open) viewer.showModal();
 }
 function thumbnail(dataUrl, name, scope, label) {
-  const button = document.createElement('button'); button.type = 'button'; button.className = 'image-thumbnail'; button.title = name || 'Xem ảnh';
-  const image = document.createElement('img'); image.src = dataUrl; image.alt = name || 'Ảnh'; button.append(image); button.dataset.imageScope = scope || ''; button.onclick = () => showImage(dataUrl, name, scope);
-  if (label) { const caption = document.createElement('span'); caption.className = 'image-caption'; caption.textContent = label; button.append(caption); button.setAttribute('aria-label', label + ': ' + (name || 'Ảnh')); }
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'image-thumbnail'; button.title = name || ui('Xem ảnh');
+  const image = document.createElement('img'); image.src = dataUrl; image.alt = name || ui('Ảnh'); button.append(image); button.dataset.imageScope = scope || ''; button.onclick = () => showImage(dataUrl, name, scope);
+  if (label) { const caption = document.createElement('span'); caption.className = 'image-caption'; caption.textContent = label; button.append(caption); button.setAttribute('aria-label', label + ': ' + (name || ui('Ảnh'))); }
   return button;
 }
 async function imageData(file) {
-  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || file.size > 12 * 1024 * 1024) throw new Error('Chọn ảnh PNG, JPEG, WebP hoặc GIF tối đa 12 MB.');
-  const raw = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Không đọc được ảnh.')); reader.readAsDataURL(file); });
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || file.size > 12 * 1024 * 1024) throw new Error(ui('Chọn ảnh PNG, JPEG, WebP hoặc GIF tối đa 12 MB.'));
+  const raw = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error(ui('Không đọc được ảnh.'))); reader.readAsDataURL(file); });
   if (file.size <= 1024 * 1024) return raw;
-  const image = new Image(); await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error('Ảnh không hợp lệ.')); image.src = raw; });
-  if (image.width * image.height > 40000000) throw new Error('Ảnh quá lớn, hãy giảm kích thước trước khi gửi.');
+  const image = new Image(); await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error(ui('Ảnh không hợp lệ.'))); image.src = raw; });
+  if (image.width * image.height > 40000000) throw new Error(ui('Ảnh quá lớn, hãy giảm kích thước trước khi gửi.'));
   const canvas = document.createElement('canvas'); let size = 1600;
   while (size >= 400) {
     const scale = Math.min(1, size / Math.max(image.width, image.height)); canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
     const context = canvas.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height); context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const value = canvas.toDataURL('image/jpeg', .88); if (value.length < 1398000) return value; size *= .8;
   }
-  throw new Error('Không tối ưu được ảnh xuống 1 MB.');
+  throw new Error(ui('Không tối ưu được ảnh xuống 1 MB.'));
 }
 export function createImageInput(api, getScope) {
   const drafts = new Map(), uploading = new Set(), versions = new Map(), transfers = new Map(); let mounted, disposed = false, unbindMenu;
@@ -45,12 +46,12 @@ export function createImageInput(api, getScope) {
     add.disabled = !scope || uploading.has(scope);
     if (fileButton) fileButton.disabled = add.disabled;
     if (menu && !scope) menu.open = false;
-    status.textContent = uploading.has(scope) ? 'Đang xử lý đính kèm…' : menu ? '' : 'Dán ảnh bằng Ctrl+V / Cmd+V · tối đa 4 ảnh'; list.replaceChildren();
+    status.textContent = uploading.has(scope) ? ui('Đang xử lý đính kèm…') : menu ? '' : ui('Dán ảnh bằng Ctrl+V / Cmd+V · tối đa 4 ảnh'); list.replaceChildren();
     for (const item of items()) {
       const card = document.createElement('span'); card.className = 'image-draft';
       if (item.file) { const label = document.createElement('span'); label.className = 'attachment-file'; label.textContent = item.name; card.append(label); }
-      else card.append(thumbnail(item.dataUrl, item.name, scope, 'Ảnh bạn chọn · Chưa gửi'));
-      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'image-remove'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Bỏ đính kèm ' + item.name);
+      else card.append(thumbnail(item.dataUrl, item.name, scope, ui('Ảnh bạn chọn · Chưa gửi')));
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'image-remove'; remove.textContent = ui('×'); remove.setAttribute('aria-label', ui('Bỏ đính kèm ') + item.name);
       remove.onclick = () => { drafts.set(scope, items().filter(image => image.source !== item.source)); render(); }; card.append(remove); list.append(card);
     }
     root.hidden = !scope;
@@ -61,12 +62,12 @@ export function createImageInput(api, getScope) {
     uploading.add(scope); render();
     try {
       for (const file of files) {
-        if ((drafts.get(scope) || []).length >= 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
+        if ((drafts.get(scope) || []).length >= 4) throw new Error(ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'));
         const attachment = asFiles;
-        if (attachment && file.size > 1024 * 1024) throw new Error('Tệp tải lên tối đa 1 MB.');
-        const dataUrl = attachment ? await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Không đọc được tệp.')); reader.readAsDataURL(file); }) : await imageData(file);
+        if (attachment && file.size > 1024 * 1024) throw new Error(ui('Tệp tải lên tối đa 1 MB.'));
+        const dataUrl = attachment ? await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error(ui('Không đọc được tệp.'))); reader.readAsDataURL(file); }) : await imageData(file);
         if (disposed || generation !== version(scope)) return;
-        drafts.set(scope, [...(drafts.get(scope) || []), { source: 'draft:' + crypto.randomUUID(), name: file.name || 'Đính kèm', dataUrl, ...(attachment ? { file: true } : {}) }]);
+        drafts.set(scope, [...(drafts.get(scope) || []), { source: 'draft:' + crypto.randomUUID(), name: file.name || ui('Đính kèm'), dataUrl, ...(attachment ? { file: true } : {}) }]);
       }
     } catch (error) { if (scope === getScope() && mounted) mounted.error = error.message; }
     finally { uploading.delete(scope); render(); if (mounted?.error) { mounted.status.textContent = mounted.error; mounted.error = ''; } }
@@ -78,28 +79,31 @@ export function createImageInput(api, getScope) {
     event.preventDefault(); upload(files); return true;
   }
   return {
+    captureState() { return [...drafts]; },
+    restoreState(state) { for (const [scope, values] of state || []) drafts.set(scope, values); render(); },
     paste,
     dispose() { disposed = true; unbindMenu?.(); for (const transfer of transfers.values()) transfer.abort(); transfers.clear(); drafts.clear(); uploading.clear(); versions.clear(); mounted = null; globalThis.removeEventListener?.('harbor-image-scope-ended', ended); },
     async prepare(scope, images) {
       const generation = version(scope), prepared = [], controller = new AbortController();
       transfers.set(scope, controller);
       try { for (const image of images) {
-        if (disposed || generation !== version(scope)) throw new Error('Phiên đã kết thúc.');
+        if (disposed || generation !== version(scope)) throw new Error(ui('Phiên đã kết thúc.'));
         image.uploaded ||= await api(image.file ? '/files' : '/images', { method: 'POST', signal: controller.signal, body: JSON.stringify({ scopeId: scope, dataUrl: image.dataUrl, name: image.name }) });
-        if (disposed || generation !== version(scope)) throw new Error('Phiên đã kết thúc.');
+        if (disposed || generation !== version(scope)) throw new Error(ui('Phiên đã kết thúc.'));
         prepared.push(image.uploaded);
       }
       return prepared;
       } finally { if (transfers.get(scope) === controller) transfers.delete(scope); }
     },
     get hasImages() { return items().length > 0; },
+    get busy() { return uploading.size > 0 || transfers.size > 0; },
     get pending() { return uploading.has(getScope()); },
     snapshot() { return [...items()]; },
     prompt(text, images = items()) {
-      const fallback = images.some(image => image.source.startsWith('harbor-file:')) ? 'Hãy xem và phân tích tệp đính kèm.' : 'Hãy xem và phân tích ảnh đính kèm.';
+      const fallback = images.some(image => image.source.startsWith('harbor-file:')) ? ui('Hãy xem và phân tích tệp đính kèm.') : ui('Hãy xem và phân tích ảnh đính kèm.');
       return (text.trim() ? text : fallback) + (images.length ? '\n\n' + images.map(image => {
-        if (image.source.startsWith('harbor-file:')) return 'Tệp đính kèm: ' + JSON.stringify(image.name) + '\nHãy mở tệp tại đường dẫn: ' + JSON.stringify(image.path);
-        return '![Ảnh đính kèm](' + image.source + ')\nHãy mở ảnh tại đường dẫn: ' + JSON.stringify(image.path);
+        if (image.source.startsWith('harbor-file:')) return ui('Tệp đính kèm: ') + JSON.stringify(image.name) + ui('\nHãy mở tệp tại đường dẫn: ') + JSON.stringify(image.path);
+        return ui('![Ảnh đính kèm](') + image.source + ui(')\nHãy mở ảnh tại đường dẫn: ') + JSON.stringify(image.path);
       }).join('\n') : '');
     },
     clear(scope, sent) { drafts.set(scope, (drafts.get(scope) || []).filter(image => !sent.some(item => item.source === image.source))); render(); },
@@ -108,17 +112,17 @@ export function createImageInput(api, getScope) {
       unbindMenu?.();
       root.replaceChildren();
       const toolbar = document.createElement('div'); toolbar.className = 'image-toolbar';
-      const add = document.createElement('button'); add.type = 'button'; add.className = 'secondary'; add.textContent = '＋ Ảnh';
+      const add = document.createElement('button'); add.type = 'button'; add.className = 'secondary'; add.textContent = ui('＋ Ảnh');
       const choose = document.createElement('input'); choose.type = 'file'; choose.accept = 'image/png,image/jpeg,image/webp,image/gif'; choose.multiple = true; choose.hidden = true;
       const status = document.createElement('span'), list = document.createElement('div'); list.className = 'image-drafts';
       let menu, fileButton;
       if (attachmentMenu) {
         menu = document.createElement('details'); menu.className = 'attachment-menu';
-        const toggle = document.createElement('summary'); toggle.setAttribute('aria-label', 'Thêm ảnh hoặc tệp'); toggle.title = 'Thêm ảnh hoặc tệp';
+        const toggle = document.createElement('summary'); toggle.setAttribute('aria-label', ui('Thêm ảnh hoặc tệp')); toggle.title = ui('Thêm ảnh hoặc tệp');
         toggle.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
         const options = document.createElement('div'); options.className = 'attachment-menu-items';
-        add.className = ''; add.textContent = '▧  Thêm ảnh';
-        fileButton = document.createElement('button'); fileButton.type = 'button'; fileButton.textContent = '⊕  Thêm tệp';
+        add.className = ''; add.textContent = ui('▧  Thêm ảnh');
+        fileButton = document.createElement('button'); fileButton.type = 'button'; fileButton.textContent = ui('⊕  Thêm tệp');
         const file = document.createElement('input'); file.type = 'file'; file.multiple = true; file.hidden = true;
         fileButton.onclick = () => { menu.open = false; file.click(); };
         file.onchange = () => { upload([...file.files], true); file.value = ''; };
@@ -138,7 +142,7 @@ export function createImageInput(api, getScope) {
   };
 }
 async function readPreview(api, scope, source, version = '') {
-  if (/^https:\/\//i.test(source)) return { dataUrl: source, name: 'Ảnh kết quả' };
+  if (/^https:\/\//i.test(source)) return { dataUrl: source, name: ui('Ảnh kết quả') };
   const key = scope + ':' + source + ':' + version;
   if (!previews.has(key)) {
     if (previews.size > 24) previews.delete(previews.keys().next().value);
@@ -148,11 +152,11 @@ async function readPreview(api, scope, source, version = '') {
 }
 export function hydrateImages(root, api, scope, available = true) {
   root.querySelectorAll('img[data-image-source]').forEach(image => {
-    if (!available) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = 'Ảnh đã được dọn khi kết thúc phiên'; image.replaceWith(note); return; }
+    if (!available) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Ảnh đã được dọn khi kết thúc phiên'); image.replaceWith(note); return; }
     if (image.dataset.loading) return; image.dataset.loading = 'true';
     image.dataset.imageScope = scope;
     const source = image.dataset.imageSource; image.referrerPolicy = 'no-referrer';
-    readPreview(api, scope, source).then(result => { if (image.isConnected && image.dataset.imageScope === scope) { image.src = result.dataUrl; image.className = 'response-image'; image.onclick = () => showImage(result.dataUrl, image.alt, scope); } }).catch(() => { if (image.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = 'Không xem được ảnh: ' + (image.alt || source); image.replaceWith(note); } });
+    readPreview(api, scope, source).then(result => { if (image.isConnected && image.dataset.imageScope === scope) { image.src = result.dataUrl; image.className = 'response-image'; image.onclick = () => showImage(result.dataUrl, image.alt, scope); } }).catch(() => { if (image.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Không xem được ảnh: ') + (image.alt || source); image.replaceWith(note); } });
   });
 }
 export async function openSessionImage(api, scope, source) {
@@ -169,7 +173,7 @@ export function clearImageScope(scope) {
     for (const element of document.querySelectorAll('[data-image-scope]')) {
       if (element.dataset.imageScope !== scope) continue;
       if (element === viewer) { viewer.close(); viewer.remove(); viewer = undefined; }
-      else if (element.tagName === 'IMG') { element.removeAttribute('src'); element.onclick = null; delete element.dataset.imageScope; element.alt = 'Ảnh đã được dọn khi kết thúc phiên'; }
+      else if (element.tagName === 'IMG') { element.removeAttribute('src'); element.onclick = null; delete element.dataset.imageScope; element.alt = ui('Ảnh đã được dọn khi kết thúc phiên'); }
       else if (element.tagName === 'DETAILS') { element.replaceChildren(); element.hidden = true; galleries.delete(element); }
       else if (element.classList.contains('image-thumbnail')) element.remove();
     }
@@ -190,9 +194,9 @@ export async function refreshImageGallery(root, api, scope) {
     const previous = state.sources || new Set();
     if (images.some(image => !previous.has(image.source))) root.open = true;
     state.sources = new Set(images.map(image => image.source));
-    const summary = document.createElement('summary'); summary.textContent = 'Ảnh trong phiên (' + images.length + ')';
-    if (root.id === 'terminal-image-gallery') { summary.title = 'Mở hoặc thu gọn ảnh trong phiên'; summary.setAttribute('aria-label', summary.textContent + ' · Mở hoặc thu gọn'); }
+    const summary = document.createElement('summary'); summary.textContent = ui('Ảnh trong phiên (') + images.length + ')';
+    if (root.id === 'terminal-image-gallery') { summary.title = ui('Mở hoặc thu gọn ảnh trong phiên'); summary.setAttribute('aria-label', summary.textContent + ui(' · Mở hoặc thu gọn')); }
     const list = document.createElement('div'); list.className = 'image-gallery-list'; root.replaceChildren(summary, list); root.hidden = !images.length;
-    for (const image of images) readPreview(api, scope, image.source, image.version).then(result => { if (list.isConnected) list.append(thumbnail(result.dataUrl, image.name, scope, ({ input: 'Ảnh bạn gửi', generated: 'Ảnh AI tạo' })[image.kind] || 'Ảnh trong thư mục')); }).catch(() => { if (list.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = 'Không tải được ảnh: ' + image.name; list.append(note); } });
+    for (const image of images) readPreview(api, scope, image.source, image.version).then(result => { if (list.isConnected) list.append(thumbnail(result.dataUrl, image.name, scope, ({ input: ui('Ảnh bạn gửi'), generated: ui('Ảnh AI tạo') })[image.kind] || ui('Ảnh trong thư mục'))); }).catch(() => { if (list.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Không tải được ảnh: ') + image.name; list.append(note); } });
   } catch {} finally { state.busy = false; }
 }

@@ -1,3 +1,4 @@
+import { ui } from './i18n.js';
 // Finder is only usable at the server; touch devices browse its folders over HTTP.
 export function bindFolderPicker({ api, input, button, picker, onSelect, allowCreate = false, endpoint = '/directories/select' }) {
   let choosing = false;
@@ -51,7 +52,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
     loading = true; picker.setAttribute('aria-busy', 'true');
     if (!current) {
       const toolbar = element('div', 'folder-toolbar', '');
-      toolbar.append(action('Thư mục chính', () => browse()), action('Đóng', close));
+      toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Đóng'), close));
       picker.replaceChildren(toolbar);
     }
     try {
@@ -59,13 +60,13 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
       if (!picker.isConnected) return;
       current = result.path;
       const toolbar = element('div', 'folder-toolbar', '');
-      toolbar.append(action('Thư mục chính', () => browse()), action('Thư mục cha', () => browse(result.parent)));
+      toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Thư mục cha'), () => browse(result.parent)));
       toolbar.lastChild.disabled = !result.parent;
       const list = element('div', 'folder-list', '');
       for (const directory of result.directories) list.append(action(directory.name, () => browse(directory.path), 'folder-entry'));
-      if (!result.directories.length) list.append(element('p', 'folder-message', 'Không có thư mục con.'));
+      if (!result.directories.length) list.append(element('p', 'folder-message', ui('Không có thư mục con.')));
       const actions = element('div', 'folder-actions', '');
-      actions.append(action('Đóng', close), action('Chọn thư mục này', async () => {
+      actions.append(action(ui('Đóng'), close), action(ui('Chọn thư mục này'), async () => {
         if (loading) return;
         loading = true;
         try {
@@ -78,8 +79,8 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
       picker.replaceChildren(toolbar, element('div', 'folder-current', current), list, actions);
       if (allowCreate) {
         const form = element('div', 'folder-create', '');
-        const name = document.createElement('input'); name.placeholder = 'Tên folder mới'; name.maxLength = 100; name.setAttribute('aria-label', 'Tên folder mới');
-        form.append(name, action('Tạo folder mới', async () => {
+        const name = document.createElement('input'); name.placeholder = ui('Tên folder mới'); name.maxLength = 100; name.setAttribute('aria-label', ui('Tên folder mới'));
+        form.append(name, action(ui('Tạo folder mới'), async () => {
           if (loading) return;
           loading = true;
           try {
