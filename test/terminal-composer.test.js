@@ -5,7 +5,7 @@ import { createPromptDecoder } from '../server/prompt-decoder.js';
 import { setLanguage } from '../src/i18n.js';
 
 function fixture({ bracketed = true, codex = false, initialState, sessions = new Map() } = {}) {
-  const input = { value: '', style: {}, scrollHeight: 44, focus() {} };
+  const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
   const form = {}, submit = {}, status = {}, direct = { checked: false };
   const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
   const modifiers = ['ctrl', 'shift', 'alt'].map(key => ({ dataset: { terminalModifier: key }, setAttribute(name, value) { this[name] = value; } }));
@@ -26,12 +26,13 @@ function fixture({ bracketed = true, codex = false, initialState, sessions = new
     if (data === '\x03') composer.cancelDraft();
     return true;
   }
-  composer = createTerminalInput(root, { initialState, send, bracketed: () => bracketed, onDirect() {}, sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  const directChanges = [];
+  composer = createTerminalInput(root, { initialState, send, bracketed: () => bracketed, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
   return {
-    composer, input, controls, modifiers, direct, session, sessions, update, send,
+    composer, input, controls, modifiers, direct, directChanges, session, sessions, update, send,
     type(text, event = {}) { input.value = text; input.oninput(event); },
     async key(key, extra = {}) {
       let prevented = false;
@@ -142,14 +143,59 @@ test('multiline input on terminals without paste support stays unsent until Ente
   app.composer.dispose();
 });
 
-test('cancelling a streamed draft starts the next prompt cleanly and composing disables direct typing', async () => {
+test('direct interaction stays checked while a draft temporarily owns terminal input', async () => {
   const app = fixture();
-  app.direct.checked = true; app.type('cancel me');
-  assert.equal(app.direct.checked, false);
+  app.direct.checked = true; app.direct.onchange({ target: app.direct });
+  assert.equal(app.composer.direct, true);
+  assert.deepEqual(app.directChanges.at(-1), { enabled: true, focus: true });
+  app.type('cancel me');
+  assert.equal(app.direct.checked, true);
+  assert.equal(app.composer.captureState().direct, true);
+  assert.equal(app.composer.direct, false);
+  assert.deepEqual(app.directChanges.at(-1), { enabled: false, focus: false });
   app.send('\x03'); assert.equal(app.input.value, '');
+  assert.equal(app.composer.direct, true);
+  assert.deepEqual(app.directChanges.at(-1), { enabled: true, focus: false });
   app.type('next'); await app.key('Enter');
   assert.deepEqual(app.session().prompts, ['next']);
+  assert.equal(app.composer.direct, true);
+  assert.deepEqual(app.directChanges.at(-1), { enabled: true, focus: false });
+  assert.deepEqual(app.input.focusOptions, { preventScroll: true });
   app.composer.dispose();
+});
+
+test('direct preference survives switching drafts and can be toggled while composing', () => {
+  const app = fixture();
+  app.type('first draft');
+  app.direct.checked = true; app.direct.onchange({ target: app.direct });
+  assert.equal(app.direct.checked, true);
+  assert.equal(app.composer.direct, false);
+  app.update('two'); assert.equal(app.composer.direct, true);
+  app.update('one'); assert.equal(app.input.value, 'first draft');
+  assert.equal(app.composer.direct, false);
+  assert.equal(app.directChanges.at(-1).enabled, false);
+  app.type(''); assert.equal(app.composer.direct, true);
+  app.direct.checked = false; app.direct.onchange({ target: app.direct });
+  app.type('another draft'); app.type('');
+  assert.equal(app.composer.direct, false);
+  assert.equal(app.directChanges.at(-1).enabled, false);
+  app.composer.dispose();
+});
+
+test('rebuilding the composer preserves a checked direct preference without exposing its draft', () => {
+  const app = fixture();
+  app.direct.checked = true; app.type('preserved draft');
+  const snapshot = app.composer.captureState();
+  app.composer.dispose();
+  const restored = fixture({ initialState: snapshot, sessions: app.sessions });
+  assert.equal(restored.direct.checked, true);
+  assert.equal(restored.input.value, 'preserved draft');
+  assert.equal(restored.composer.direct, false);
+  assert.equal(restored.directChanges.at(-1).enabled, false);
+  restored.type('');
+  assert.equal(restored.composer.direct, true);
+  assert.equal(restored.directChanges.at(-1).enabled, true);
+  restored.composer.dispose();
 });
 
 test('large edits stay inside the websocket packet limit and literal control codes never stream', async () => {

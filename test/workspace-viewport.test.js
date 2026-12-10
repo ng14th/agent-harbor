@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { trackWorkspaceViewport } from '../src/workspace-viewport.js';
+
+function fixture(viewport = { height: 844, offsetTop: 0, scale: 1 }) {
+  const styles = new Map(), listeners = new Map(), viewportListeners = new Map();
+  const window = {
+    innerHeight: 844,
+    document: { documentElement: { style: { setProperty: (key, value) => styles.set(key, value) } } },
+    addEventListener: (type, callback) => listeners.set(type, callback),
+    visualViewport: viewport && { ...viewport, addEventListener: (type, callback) => viewportListeners.set(type, callback) },
+  };
+  trackWorkspaceViewport(window);
+  return { window, styles, listeners, viewportListeners };
+}
+
+test('workspace follows keyboard resize and Safari viewport panning, then restores on close', () => {
+  const { window, styles, viewportListeners } = fixture();
+  assert.equal(styles.get('--workspace-height'), '844px');
+  assert.equal(styles.get('--workspace-top'), '0px');
+  window.visualViewport.height = 390;
+  viewportListeners.get('resize')();
+  assert.equal(styles.get('--workspace-height'), '390px');
+  window.visualViewport.offsetTop = 120;
+  viewportListeners.get('scroll')();
+  assert.equal(styles.get('--workspace-top'), '120px');
+  window.visualViewport.height = 844; window.visualViewport.offsetTop = 0;
+  viewportListeners.get('resize')();
+  assert.equal(styles.get('--workspace-height'), '844px');
+  assert.equal(styles.get('--workspace-top'), '0px');
+});
+
+test('pinch zoom keeps the existing layout so users can magnify the workspace', () => {
+  const { window, styles, viewportListeners } = fixture();
+  Object.assign(window.visualViewport, { height: 422, offsetTop: 100, scale: 2 });
+  viewportListeners.get('resize')(); viewportListeners.get('scroll')();
+  assert.equal(styles.get('--workspace-height'), '844px');
+  assert.equal(styles.get('--workspace-top'), '0px');
+});
+
+test('window resizing still works without VisualViewport support', () => {
+  const { window, styles, listeners } = fixture(null);
+  window.innerHeight = 390; listeners.get('resize')();
+  assert.equal(styles.get('--workspace-height'), '390px');
+  assert.equal(styles.get('--workspace-top'), '0px');
+});

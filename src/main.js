@@ -23,14 +23,10 @@ import { bindTerminalTouch } from './terminal-touch.js';
 import { bindTerminalClipboard } from './terminal-clipboard.js';
 import { createTerminalOutput } from './terminal-output.js';
 import { createServerControls } from './servers.js';
+import { trackWorkspaceViewport } from './workspace-viewport.js';
 
 const root = document.querySelector('#app');
-function updateWorkspaceHeight() {
-  document.documentElement.style.setProperty('--workspace-height', `${window.visualViewport?.height || window.innerHeight}px`);
-}
-window.visualViewport?.addEventListener('resize', updateWorkspaceHeight);
-window.addEventListener('resize', updateWorkspaceHeight);
-updateWorkspaceHeight();
+trackWorkspaceViewport(window);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const names = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini', shell: 'Shell' };
 const marks = {
@@ -180,7 +176,7 @@ function renderShell(preserveUI = false) {
       });
     },
     bracketed: () => { const session = overview?.sessions.find(row => row.id === selected); return terminal?.modes.bracketedPasteMode || session?.kind === 'agent' && agentAccounts.find(account => account.id === session.accountId)?.connectionMode === 'api'; },
-    onDirect: enabled => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled) terminal.focus(); } },
+    onDirect: (enabled, focus) => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled && focus) terminal.focus(); } },
   });
   document.querySelector('#terminal').addEventListener('paste', event => { if (terminalInput.pasteImages(event)) { event.stopImmediatePropagation(); return; } if (!terminalInput.direct) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
   document.querySelectorAll('[data-view]').forEach(button => {
