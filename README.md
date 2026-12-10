@@ -226,8 +226,8 @@ kê bên dưới mẫu cấu hình trong Agent Teams. Dùng ID hồ sơ riêng n
 agent dùng tài khoản khác nhau. File config chỉ tham chiếu tài khoản đã đăng
 nhập; không chứa mật khẩu hay API key. Model cần khả dụng với tài khoản đó.
 `effort` có thể để `null` hoặc bỏ qua để dùng mặc định của CLI.
-Trên mỗi thẻ agent, bấm **Chỉnh sửa agent** để chọn model, effort và sửa trực
-tiếp `agent.md`, rồi bấm **Lưu agent**. Menu lấy model và effort được hỗ trợ từ
+Trên mỗi thẻ agent, bấm **Chỉnh sửa agent** để đổi tên hiển thị, chọn model, effort
+và sửa trực tiếp `agent.md`, rồi bấm **Lưu agent**. Menu lấy model và effort được hỗ trợ từ
 Codex theo tài khoản của agent. Với Claude/Gemini, nhập tên model hoặc alias
 hợp lệ của CLI; dùng `default` để giữ model mặc định. Claude cho chọn effort;
 Gemini dùng thiết lập thinking của CLI. Thay đổi được lưu vào các file trong folder;
@@ -286,6 +286,10 @@ team** xem tiến trình trực tiếp. Mỗi yêu cầu có tối đa 12 vòng 
 tổng hợp cuối; mỗi lượt xử lý tối đa 30 phút. Mỗi agent giữ một tiến trình CLI
 và một phiên hội thoại riêng xuyên suốt phiên team, kể cả lúc đang chờ. Codex
 dùng App Server thread, Claude dùng stream JSON hai chiều, Gemini dùng ACP.
+Codex CLI ưu tiên `model` và `model_reasoning_effort` trong `config.toml` của hồ sơ riêng;
+app không gán model mặc định. Danh sách model lấy theo `model_catalog_json` trong
+cấu hình đó; khi clone hồ sơ, catalog được sao chép vào folder clone. Sửa model/effort
+trên web cũng cập nhật `config.toml`.
 Vai trò và cấu hình được nạp ở lượt đầu; các lượt sau chỉ nhận yêu cầu cùng
 những thông điệp chung mới. Ngữ cảnh và kết quả công cụ được CLI giữ trong
 chính phiên của agent.
@@ -399,7 +403,8 @@ thời điểm riêng, không cộng dồn phần trăm quota giữa các clone.
 Hồ sơ riêng và các clone của nó chuyển sang **Đã gỡ**, đồng thời được gỡ khỏi
 mọi team sau khi đăng xuất thành công; folder, lịch sử và usage vẫn được giữ.
 Chỉ hồ sơ được chọn thực hiện đăng xuất nhà cung cấp; file xác thực của clone
-được giữ trong mục Đã gỡ. Bấm **Khôi phục hồ sơ** rồi đăng nhập để dùng lại;
+được giữ trong mục Đã gỡ. Khi gỡ, đường dẫn riêng trong database được xóa để có thể tạo hồ sơ mới tại đó.
+Bấm **Khôi phục hồ sơ** để dùng folder quản lý theo ID rồi đăng nhập lại;
 thành viên team không tự thêm lại. Nút Đăng xuất chỉ bật khi hồ sơ và các clone
 không có phiên hoạt động, kể cả phiên team đang tạm dừng.
 Hồ sơ mới chưa đăng nhập không tự bị gỡ. Nếu CLI đăng xuất lỗi, hồ sơ vẫn nằm
@@ -468,6 +473,32 @@ xóa setting `admin` và toàn bộ bảng `logins`, rồi khởi động lại 
 localhost. Việc này không dừng các agent trong tmux. Không xóa thư mục dữ liệu
 hoặc socket trong khi còn phiên đang chạy.
 
+Terminal riêng và tiến trình agent trong team độc lập: cùng tài khoản có thể mở
+terminal và tham gia team đồng thời, với PID và hội thoại riêng. Dừng một bên
+không dừng bên còn lại. Chỉ khóa thêm/chạy agent khi hồ sơ đang đăng nhập, đăng
+xuất, kiểm tra xác thực, cài CLI hoặc gỡ hồ sơ; phiên chat thường không khóa chọn.
+
+### Full access và sudo cho từng phiên team
+
+Khi tạo phiên team, tick **Leader chạy thao tác cần full access + sudo trên máy chủ**, nhập
+mật khẩu của tài khoản chạy agent trên máy chủ đang chọn rồi bấm **Bắt đầu team**.
+Nếu chọn máy chủ SSH, xác thực được thực hiện trên máy chủ SSH đó. macOS dùng
+Directory Services; Linux dùng Linux-PAM `unix_chkpwd` (mật khẩu tài khoản local).
+Máy chủ kiểm tra quyền sudo trước khi khởi chạy; tài khoản root đã có quyền quản trị.
+Chỉ hỗ trợ các thành viên CLI. Trong **Cấu hình phiên**, cũng có thể bật quyền và
+nhập mật khẩu khi phiên đang chờ hoặc đã dừng; để trống giữ quyền còn hiệu lực,
+bỏ tick để thu hồi. Quyền mới áp dụng từ yêu cầu tiếp theo.
+
+Quyền full access và sudo chỉ được chuyển cho leader; worker sửa file và chạy
+lệnh thường trong workspace. Khi cần quyền cao, worker gửi `privileged_request`
+gồm command, cwd và lý do; leader kiểm tra, thực thi rồi phân công tiếp kèm kết quả.
+Quyền đã lưu của các agent được giữ nguyên. Leader dùng sudo wrapper của phiên để cài
+thư viện, build hoặc deploy khi công việc cần quyền quản trị. Mật khẩu giữ trong
+bộ nhớ; file job chỉ giữ thông tin kết nối tới dịch vụ askpass tạm thời. Không
+thêm rule sudoers. Kết thúc phiên hoặc restart web server sẽ thu hồi thông tin
+xác thực sudo; mở **Cấu hình phiên** để nhập lại mật khẩu và cấp lại quyền. Những thay đổi đã deploy không
+bị hoàn tác. Full access và sudo vẫn chịu các giới hạn SIP/quyền riêng tư macOS.
+
 ### Sudo không mật khẩu cho tài khoản quản trị
 
 Agent Harbor hiện chỉ có tài khoản quản trị web. Các terminal và agent local chạy
@@ -493,7 +524,7 @@ Trên tablet hoặc thiết bị cảm ứng, nút Chọn folder mở bộ duy�
 
 Trong terminal, vuốt một ngón lên/xuống để cuộn nội dung, kể cả lịch sử tmux. Giữ ngón tay trên chữ khoảng nửa giây rồi kéo để bôi đen, thả tay và nhấn **Ctrl+C** (hoặc **Cmd+C**) hay bấm **Sao chép** bên dưới terminal. Kéo chọn bằng chuột/trackpad cũng tạo vùng chọn ngay trong trình duyệt, kể cả khi CLI đang bật chế độ chuột; thao tác này không chuyển xuống host. Chữ được chép vào clipboard của thiết bị đang mở web qua sự kiện Copy của trình duyệt hoặc Clipboard API; dùng **Ctrl+V** để dán trong ứng dụng khác trên tablet. Khi không chọn chữ, Ctrl+C giữ hành vi terminal theo chế độ tương tác hiện tại. Nếu trình duyệt không cho ghi clipboard, app mở chữ đã chọn trong ô văn bản để dùng menu sao chép của thiết bị. Chạm để tương tác và thao tác nhiều ngón vẫn được giữ riêng.
 
-Trong Thêm tài khoản agent, chọn **CLI · cài bằng lệnh**, dán lệnh nhà cung cấp và chọn folder hồ sơ riêng. Bấm **Cài CLI ngay** để chạy trong terminal quản lý của app, xem kết quả hoặc dừng tiến trình. Folder hiện có được dùng lại để cài đè; hồ sơ đã gỡ được khôi phục và chế độ API cũ chuyển sang CLI. Không cài đè khi hồ sơ đang có phiên chạy. Lệnh dùng thư mục làm việc và các biến CLAUDE_CONFIG_DIR / CODEX_HOME / GEMINI_CLI_HOME tương ứng; Tiến trình cài có thư mục home riêng và liên kết .claude/.codex/.gemini về đúng hồ sơ, nên script dùng đường dẫn mặc định theo home cũng ghi vào hồ sơ đã chọn. Thư mục home của dịch vụ và cấu hình mặc định trên máy chủ không bị thay đổi. Lệnh không được lưu vào metadata tài khoản; file chạy tạm mode 0600 tự xóa khi bắt đầu. Các tài khoản API cũ vẫn hoạt động; form tạo mới chỉ cung cấp các lựa chọn CLI.
+Trong Thêm tài khoản agent, chọn **CLI · cài bằng lệnh**, dán lệnh nhà cung cấp và chọn folder hồ sơ riêng. Bấm **Cài CLI ngay** để chạy trong terminal quản lý của app, xem kết quả hoặc dừng tiến trình. Folder hiện có được dùng lại để cài đè; folder của hồ sơ đã gỡ được đăng ký thành hồ sơ mới và chế độ API cũ chuyển sang CLI. Không cài đè khi hồ sơ đang có phiên chạy. Lệnh dùng thư mục làm việc và các biến CLAUDE_CONFIG_DIR / CODEX_HOME / GEMINI_CLI_HOME tương ứng; Tiến trình cài có thư mục home riêng và liên kết .claude/.codex/.gemini về đúng hồ sơ, nên script dùng đường dẫn mặc định theo home cũng ghi vào hồ sơ đã chọn. Thư mục home của dịch vụ và cấu hình mặc định trên máy chủ không bị thay đổi. Lệnh không được lưu vào metadata tài khoản; file chạy tạm mode 0600 tự xóa khi bắt đầu. Các tài khoản API cũ vẫn hoạt động; form tạo mới chỉ cung cấp các lựa chọn CLI.
 
 ### Ảnh trong terminal và phiên team
 
@@ -502,3 +533,8 @@ Dán ảnh bằng Cmd+V / Ctrl+V vào ô nhập, hoặc dùng nút **Ảnh**. M�
 Mục **Ảnh trong phiên** ghi nhãn **Ảnh bạn gửi**, **Ảnh AI tạo** và **Ảnh trong thư mục** theo nguồn. Ảnh đang chọn nhưng chưa gửi có nhãn riêng. Thư viện tự mở khi có ảnh mới; link ảnh trong terminal mở bằng trình xem của app. Với Codex CLI, app nhận diện file exec-UUID được nhắc trong output của chính terminal, chỉ đọc ảnh mới hơn thời điểm bắt đầu phiên trong generated_images của đúng hồ sơ Codex. Thư viện hiển thị ảnh đã tải lên, ảnh mới tạo trong workspace (quét tối đa 4 cấp, bỏ folder ẩn và node_modules) và kết quả ảnh từ giao thức Codex/Gemini được lưu riêng. Markdown ảnh trong phản hồi cũng được hiển thị; bấm thumbnail để phóng to. Ảnh trên máy chủ chỉ đọc trong workspace hoặc vùng ảnh riêng của phiên, hỗ trợ ảnh kết quả tối đa 8 MB. Link ảnh HTTPS do AI trả về tải trực tiếp từ máy chủ ảnh qua trình duyệt; không chuyển tiếp cookie ứng dụng. Không có quyền đọc ảnh từ phiên khác qua API.
 
 Ảnh đính kèm và bản sao ảnh AI do app quản lý được xóa khi kết thúc/xóa phiên; phiên dừng tự nhiên được dọn nền mỗi 5 giây. Team đang idle vẫn là phiên tiếp tục làm việc nên giữ ảnh đến khi kết thúc. Upload dang dở chưa gắn với phiên chạy sẽ hết hạn sau 5 phút. Cache/thumbnail và bản nháp ảnh được giải phóng khi phiên kết thúc; lịch sử sau đó hiển thị ảnh đã được dọn. File ảnh sản phẩm trong workspace không bị xóa. Restart web server không xóa ảnh của các tiến trình vẫn đang chạy; kết nối tmux chưa xác định được trạng thái không được coi là kết thúc phiên.
+
+Trong **CLI · nhập file cấu hình** hoặc **Nhập cấu hình** của Codex, ô
+**Đường dẫn codex-models.json** nhận đường dẫn file trên máy chủ (tối đa 2 MiB).
+App sao chép file vào hồ sơ riêng và cập nhật `model_catalog_json`; chỉ nhập
+đường dẫn cũng được, model/effort và token hiện có được giữ nguyên.

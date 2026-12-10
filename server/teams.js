@@ -10,7 +10,9 @@ import { profileFolders } from './profile-folders.js';
 import { sharedProviderFields, inspectSharedProvider, prepareSharedProvider } from './shared-provider.js';
 import { homedir } from 'node:os';
 import { providerEfforts } from './provider-runs.js';
-import { accessMode } from './team-access.js';
+import { accessMode, teamAccessVersion } from './team-access.js';
+import { codexProfile, codexSelection } from './codex-profile.js';
+import { stringify as stringifyToml } from 'smol-toml';
 
 const defaultPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 function text(value, label, max) {
@@ -45,10 +47,10 @@ function replaceFiles(updates) {
       const temp = join(dirname(update.file), `.agent-${randomUUID()}.tmp`);
       staged.push({ ...update, temp });
       writeFileSync(temp, update.content, { mode: 0o600, flag: 'wx' });
-      chmodSync(temp, statSync(update.file).mode & 0o777);
+      chmodSync(temp, (statSync(update.file, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o777);
     }
     for (const update of updates) {
-      if (readSmall(update.file) !== update.original) {
+      if ((existsSync(update.file) ? readSmall(update.file) : null) !== update.original) {
         const error = new Error('Agent đã thay đổi. Đóng và mở lại phần chỉnh sửa để tải cấu hình mới.');
         error.status = 409; throw error;
       }
@@ -57,7 +59,7 @@ function replaceFiles(updates) {
   } catch (error) {
     let restored = true;
     for (const update of committed) {
-      try { writeFileSync(update.file, update.original); } catch { restored = false; }
+      try { if (update.original === null) rmSync(update.file, { force: true }); else writeFileSync(update.file, update.original); } catch { restored = false; }
     }
     if (restored && error.status === 409) throw error;
     throw new Error(restored ? 'Không lưu được file agent. Cấu hình được giữ nguyên; kiểm tra quyền ghi rồi thử lại.' : 'Lưu file chưa hoàn tất. Kiểm tra config.json và agent.md trước khi thử lại.');
@@ -105,7 +107,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
         }));
         if (entry.profile && !nativeAccount) throw new Error('Hồ sơ mới được thêm trên Mac. Mở lại folder để đăng ký tài khoản này.');
         if (nativeAccount?.archivedAt && !includeArchived) continue;
-        const defaults = nativeAccount && { provider: nativeAccount.provider, accountId: nativeAccount.id, model: nativeAccount.connectionMode === 'api' ? nativeAccount.model : nativeAccount.authMode === 'api-key' ? 'default' : nativeAccount.provider === 'codex' ? 'gpt-6.1-sol' : 'default', effort: null, skillsPath: '' };
+        const defaults = nativeAccount && { provider: nativeAccount.provider, accountId: nativeAccount.id, model: nativeAccount.connectionMode === 'api' ? nativeAccount.model : 'default', effort: null, skillsPath: '' };
         const instructions = missing.includes('agent.md') ? `# ${nativeAccount.name}\n\nThực hiện nhiệm vụ theo prompt điều phối của team.\n` : readSmall(join(path, 'agent.md'));
         text(instructions, 'agent.md', 64 * 1024);
         const configText = missing.includes('config.json') ? JSON.stringify(defaults, null, 2) + '\n' : readSmall(join(path, 'config.json'));
@@ -115,15 +117,17 @@ export function createTeams(store, dataDir, accounts, terminals) {
         if (!account || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('accountId phải trỏ tới tài khoản agent đã thêm trên web.');
         if (account.archivedAt && !includeArchived) continue;
         if (config.provider !== undefined && config.provider !== account.provider) throw new Error('provider phải khớp loại tài khoản của agent.');
-        const model = text(config.model, 'Model', 100);
+        const profile = account.provider === 'codex' && account.connectionMode !== 'api' ? codexProfile(accounts.configPath(account)) : null;
+        const selection = profile ? codexSelection(profile, config) : config;
+        const model = text(selection.model, 'Model', 100);
         if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
         const skillsPaths = [...new Set([...skillDirectories(config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : [])), ...skillDirectories(sharedSkills || [])])];
         const skillsPath = skillsPaths[0] || '';
         const sharedField = sharedProviderFields[account.provider];
         const sharedSource = { [sharedField]: config[sharedField] ? directory(config[sharedField]) : '' };
-        const effort = parseEffort(config.effort);
+        const effort = parseEffort(selection.effort);
         if (account.provider !== 'codex' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
-        result.agents.push({ id: entry.name, name: entry.name, path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), skillsPath, skillsPaths, ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText, instructions) });
+        result.agents.push({ id: entry.name, name: config.name === undefined ? entry.name : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), skillsPath, skillsPaths, ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || ''), instructions) });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
       }
@@ -203,6 +207,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (input.revision !== agent.revision) {
       const error = new Error('Agent đã thay đổi. Đóng và mở lại phần chỉnh sửa để tải cấu hình mới.'); error.status = 409; throw error;
     }
+    const name = input.name === undefined ? agent.name : text(input.name, 'Tên agent', 80);
     const model = text(input.model, 'Model', 100);
     if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
     const effort = parseEffort(input.effort);
@@ -223,8 +228,15 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const configFile = realpathSync(join(agent.path, 'config.json'));
     const roleFile = realpathSync(join(agent.path, 'agent.md'));
     const configText = readSmall(configFile), instructions = readSmall(roleFile);
-    const config = { ...JSON.parse(configText), model, effort, accessMode: mode };
-    replaceFiles([{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: instructions, content: input.instructions }]);
+    const config = { ...JSON.parse(configText), name, model, effort, accessMode: mode };
+    const updates = [{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: instructions, content: input.instructions }];
+    if (agent.provider === 'codex' && agent.connectionMode !== 'api') {
+      const profile = codexProfile(accounts.configPath(accounts.get(agent.accountId)));
+      if (model === 'default') delete profile.config.model; else profile.config.model = model;
+      if (effort === null) delete profile.config.model_reasoning_effort; else profile.config.model_reasoning_effort = effort;
+      updates.push({ file: existsSync(profile.file) ? realpathSync(profile.file) : profile.file, original: existsSync(profile.file) ? profile.content : null, content: stringifyToml(profile.config) });
+    }
+    replaceFiles(updates);
     return getAgent(id, teamId);
   }
   const records = () => store.get('teamRuns') || [];
@@ -264,10 +276,12 @@ export function createTeams(store, dataDir, accounts, terminals) {
       const error = new Error('Tối đa 32 phiên; tài khoản thành viên cần hoàn tất đăng nhập/đăng xuất trước.');
       error.status = 409; throw error;
     }
+    if (input.fullServerAccess && members.some(member => member.connectionMode === 'api')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
     const command = members.find(member => member.id === input.leaderId).command;
     return { name, cwd, coordinationPrompt, members, command, catalog };
   }
-  function start(input, accountLocks) {
+  function start(input, accountLocks, sudoEnvironment = null) {
+    if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     const prompt = text(input.prompt, 'Nhiệm vụ', 6000);
     const { name, cwd, coordinationPrompt, members, command, catalog } = prepareRun(input, accountLocks, true);
     if (input.teamId && input.teamId !== 'legacy' && !folders.get(input.teamId).profileLibrary) {
@@ -286,11 +300,11 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     mkdirSync(path, { recursive: true, mode: 0o700 });
-    const job = { id, name, cwd, prompt, coordinationPrompt, leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+    const job = { id, name, cwd, prompt, coordinationPrompt, fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
     writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
     const leader = members.find(member => member.id === input.leaderId);
     const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-    const run = { id, sessionId: session.id, name, cwd, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
+    const run = { id, sessionId: session.id, name, cwd, fullServerAccess: job.fullServerAccess, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
     store.set('teamRuns', [run, ...records()]);
     if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
     return { session, run: { ...run, status: 'running' } };
@@ -304,16 +318,19 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
-    return { name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
+    return { name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
   }
-  function updateConfiguration(sessionId, input, accountLocks) {
+  function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);
     if (['running', 'paused', 'pausing'].includes(current.status) || current.pending || current.pauseRequested) {
       const error = new Error('Đợi phiên xử lý xong lượt hiện tại trước khi đổi cấu hình.'); error.status = 409; throw error;
     }
     const previous = configuration(sessionId);
     if (input.revision !== previous.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình để tải bản mới.'); error.status = 409; throw error; }
-    const prepared = prepareRun({ ...input, teamId: record.teamId }, accountLocks);
+    const fullServerAccess = input.fullServerAccess ?? previous.fullServerAccess;
+    if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+    if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
+    const prepared = prepareRun({ ...input, fullServerAccess, teamId: record.teamId }, accountLocks);
     for (const member of prepared.members) {
       ensureMetadata(member);
       const source = member[sharedProviderFields[member.provider]];
@@ -324,8 +341,8 @@ export function createTeams(store, dataDir, accounts, terminals) {
     }
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
-    const job = { ...JSON.parse(original), ...snapshot, leaderId: input.leaderId, configurationRevision: randomUUID() };
-    const updated = { ...record, name: job.name, cwd: job.cwd, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
+    const job = { ...JSON.parse(original), ...snapshot, fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
+    const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
     if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
     replaceFiles([{ file, original, content: JSON.stringify(job) }]);
     store.db.exec('BEGIN');
@@ -343,7 +360,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && current.diagnosticsVersion !== 1;
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) return { session: existing };
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -388,7 +405,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    if (current.status === 'idle' && !current.pending && !current.pauseRequested && current.diagnosticsVersion !== 1) resume(sessionId, true);
+    if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     try { resume(sessionId); }
     catch (error) { rmSync(join(path, 'next-prompt.json'), { force: true }); throw error; }

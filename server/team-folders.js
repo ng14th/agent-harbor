@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync, lstatSync, readdirSync, readFileSyn
 import { join, dirname, basename, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { profileFolders } from './profile-folders.js';
+import { codexProfile, codexSelection } from './codex-profile.js';
 
 export function createTeamFolders(store, accounts, legacyLibrary) {
   const records = () => store.get('teamFolders') || [];
@@ -67,8 +68,9 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
         if (config.accountId === source.id) role = { ...config, instructions: readFileSync(join(sourceFolder, 'agent.md'), 'utf8') };
       }
     }
+    const selection = source.provider === 'codex' && source.connectionMode !== 'api' ? codexSelection(codexProfile(accounts.configPath(account)), role) : { model: source.connectionMode === 'api' ? source.model : role?.model || 'default', effort: role?.effort || null };
     writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${source.name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: source.connectionMode === 'api' ? source.model : role?.model || (source.authMode === 'api-key' ? 'default' : source.provider === 'codex' ? 'gpt-6.1-sol' : 'default'), effort: role?.effort || null, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     return { id: memberId, name: source.name, accountId: account.id, sourceAccountId: source.id };
   }
   function create(input) {

@@ -1,13 +1,13 @@
 const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' };
 const statuses = { running: 'Đang làm việc', ready: 'Đang chờ · giữ kết nối', saved: 'Đã lưu phiên', stopped: 'Đã ngắt kết nối', 'not-started': 'Chưa nhận nhiệm vụ' };
-const kinds = { task: 'Yêu cầu', assignment: 'Giao việc', reply: 'Phản hồi', result: 'Tổng hợp', error: 'Lỗi', approval_request: 'Xin phê duyệt', approval_decision: 'Quyết định phê duyệt' };
+const kinds = { task: 'Yêu cầu', assignment: 'Giao việc', reply: 'Phản hồi', result: 'Tổng hợp', error: 'Lỗi', privileged_request: 'Nhờ trưởng nhóm thực thi', approval_request: 'Xin phê duyệt', approval_decision: 'Quyết định phê duyệt' };
 export function flowState(run) {
   const members = run.members || [], sessions = new Map((run.agentSessions || []).map(session => [session.id, session]));
   const activeId = run.status === 'running' ? run.activity?.agentId || members.find(member => sessions.get(member.id)?.status === 'running')?.id : null;
   const messages = run.messages || [];
   const currentTask = messages.findLastIndex(message => message.kind === 'task');
   const recent = messages.slice(Math.max(0, currentTask));
-  const last = activeId === run.leaderId ? recent.findLast(message => message.kind === 'reply' && message.target === activeId) || recent.findLast(message => message.kind === 'task') : recent.findLast(message => message.kind === 'assignment' && message.target === activeId);
+  const last = activeId === run.leaderId ? recent.findLast(message => ['reply', 'privileged_request'].includes(message.kind) && message.target === activeId) || recent.findLast(message => message.kind === 'task') : recent.findLast(message => message.kind === 'assignment' && message.target === activeId);
   return { members, sessions, activeId, traffic: activeId && last ? { from: last.agentId, to: last.target || run.leaderId, kind: last.kind } : null };
 }
 
@@ -18,7 +18,7 @@ export function renderTeamFlow(run, runs, selection, esc) {
   const workers = members.filter(member => member.id !== run.leaderId);
   const selectedMember = members.find(member => `agent:${member.id}` === selection.node);
   const messages = run.messages || [];
-  const selectedMessage = Number.isInteger(selection.message) ? messages[selection.message] : selectedMember ? messages.findLast(message => message.agentId === selectedMember.id || message.target === selectedMember.id) : messages.findLast(message => ['assignment', 'reply'].includes(message.kind)) || messages.at(-1);
+  const selectedMessage = Number.isInteger(selection.message) ? messages[selection.message] : selectedMember ? messages.findLast(message => message.agentId === selectedMember.id || message.target === selectedMember.id) : messages.findLast(message => ['assignment', 'reply', 'privileged_request'].includes(message.kind)) || messages.at(-1);
   const session = selectedMember && sessions.get(selectedMember.id);
   const selectedPid = selectedMember ? session?.pid : run.runnerPid;
   const apiSession = session?.transport === 'HTTPS JSON';

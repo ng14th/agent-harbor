@@ -19,6 +19,7 @@ import { codexImages } from './codex-images.js';
 import { chooseNativeFolder } from './native-folder.js';
 import { chooseNativeFile } from './native-file.js';
 import { startCliInstaller } from './cli-installer.js';
+import { createSudoSession } from './team-sudo.js';
 import { createServers } from './servers.js';
 
 export async function createMonitor(options = {}) {
@@ -37,6 +38,11 @@ export async function createMonitor(options = {}) {
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
   const teams = createTeams(store, dataDir, accounts, terminals);
+  const sudoSessions = new Map();
+  function requireSessionSudo(id) {
+    const run = teams.get(id);
+    if (run?.fullServerAccess && !sudoSessions.has(run.terminalId || run.sessionId)) { const error = new Error('Quyền sudo của phiên đã hết hiệu lực. Mở Cấu hình phiên và nhập lại mật khẩu.'); error.status = 409; throw error; }
+  }
   accounts.archiveRemovedTeamClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
   const images = createImageStore(dataDir, id => {
     const run = teams.get(id);
@@ -48,6 +54,7 @@ export async function createMonitor(options = {}) {
     const active = new Set(terminals.list().filter(session => session.status === 'running' || session.statusKnown === false).map(session => session.id));
     for (const run of store.get('teamRuns') || []) if (active.has(run.terminalId || run.sessionId)) active.add(run.id);
     images.reap(active);
+    for (const [id, grant] of sudoSessions) if (!active.has(id)) { grant.close(); sudoSessions.delete(id); }
   }
   const imageCleanup = setInterval(() => { try { reapImages(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
   imageCleanup.unref();
@@ -192,10 +199,11 @@ export async function createMonitor(options = {}) {
       try { await accounts.ensureStatus(account); }
       finally { accountLocks.delete(account.id); }
     }));
-    const busy = operationLocks(), sessions = terminals.list();
+    const busy = operationLocks(), authenticationBusy = operationLocks(), sessions = terminals.list();
+    for (const session of sessions) if (session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)) authenticationBusy.add(session.accountId);
     for (const session of sessions) if (session.kind !== 'team' && (session.status === 'running' || session.statusKnown === false)) busy.add(session.accountId);
     for (const run of teams.list()) if (['running', 'idle', 'paused', 'pausing'].includes(run.status) || run.pending || sessions.some(session => session.id === run.terminalId && session.statusKnown === false)) for (const id of run.accountIds) busy.add(id);
-    res.json(accounts.list().map(account => ({ ...accounts.snapshot(account), busy: accounts.family(account).some(profile => busy.has(profile.id)) })));
+    res.json(accounts.list().map(account => ({ ...accounts.snapshot(account), authenticationBusy: authenticationBusy.has(account.id), busy: accounts.family(account).some(profile => busy.has(profile.id)) })));
   });
   app.get('/api/accounts/archived', async (req, res) => { await finishPendingRemovals(); res.json(accounts.list(true).filter(account => account.archivedAt).map(accounts.snapshot)); });
   app.get('/api/accounts/:id/usage', async (req, res) => {
@@ -311,6 +319,10 @@ export async function createMonitor(options = {}) {
     try { res.json(images.read(req.query.scopeId, req.query.source)); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không tìm thấy ảnh trong phiên.' : error.message }); }
   });
+  app.post('/api/accounts/model-catalog/select', async (req, res) => {
+    try { res.json(await (options.chooseFile || chooseNativeFile)(req.body?.path || homedir(), { prompt: 'Chọn codex-models.json cho Agent Harbor' })); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
   app.post('/api/directories/select', async (req, res) => {
     try { res.json(await (options.chooseFolder || chooseNativeFolder)(req.body?.path)); }
     catch (error) { res.status(400).json({ error: error.message }); }
@@ -355,12 +367,13 @@ export async function createMonitor(options = {}) {
   app.delete('/api/sessions/:id', (req, res) => {
     const run = teams.get(req.params.id);
     if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    sudoSessions.get(req.params.id)?.close(); sudoSessions.delete(req.params.id);
     images.clear(run?.id || req.params.id);
     res.json({ ok: true, imageScopeIds: [...new Set([req.params.id, run?.sessionId, run?.terminalId].filter(Boolean))] });
   });
   app.get('/api/teams', (req, res) => res.json(teams.folders.list()));
   app.post('/api/teams', (req, res) => {
-    if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id))) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tạo team.' });
+    if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tạo team.' });
     try { res.status(201).json(teams.folders.create(req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
@@ -417,23 +430,59 @@ export async function createMonitor(options = {}) {
     res.json(run);
   });
   app.get('/api/team-runs/:id/configuration', (req, res) => {
-    try { res.json(teams.configuration(req.params.id)); }
+    try { const run = teams.get(req.params.id); res.json({ ...teams.configuration(req.params.id), sudoAuthorized: sudoSessions.has(run?.terminalId || run?.sessionId) && terminals.list().some(session => session.id === (run?.terminalId || run?.sessionId) && session.status === 'running') }); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được cấu hình phiên.' : error.message }); }
   });
-  app.put('/api/team-runs/:id/configuration', (req, res) => {
-    try { res.json(teams.updateConfiguration(req.params.id, req.body || {}, operationLocks())); }
-    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được cấu hình phiên.' : error.message }); }
+  app.put('/api/team-runs/:id/configuration', async (req, res) => {
+    const { sudoPassword, ...input } = req.body || {};
+    if (req.body) delete req.body.sudoPassword;
+    let grant, saved = false, key, previousGrant;
+    try {
+      const run = teams.get(req.params.id), configuration = teams.configuration(req.params.id);
+      key = run.terminalId || run.sessionId;
+      if (['running', 'paused', 'pausing'].includes(run.status) || run.pending || run.pauseRequested) { const error = new Error('Đợi phiên xử lý xong trước khi đổi cấu hình.'); error.status = 409; throw error; }
+      if (input.revision !== configuration.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
+      const fullAccess = input.fullServerAccess ?? configuration.fullServerAccess;
+      if (typeof fullAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+      previousGrant = sudoSessions.get(key);
+      const running = terminals.list().some(session => session.id === key && session.status === 'running');
+      let boundSession = key;
+      if (fullAccess && (sudoPassword || !previousGrant || !running)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
+      const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null));
+      saved = true;
+      // Reopen stopped teams idle without replaying their previous user request.
+      if (fullAccess && !terminals.list().some(session => session.id === key && session.status === 'running')) boundSession = teams.resume(req.params.id).session.id;
+      if (grant || !fullAccess) { previousGrant?.close(); sudoSessions.delete(key); }
+      if (grant) sudoSessions.set(boundSession, grant);
+      res.json({ ...result, sudoAuthorized: fullAccess && sudoSessions.has(boundSession) });
+    } catch (error) {
+      grant?.close();
+      if (saved) { previousGrant?.close(); sudoSessions.delete(key); }
+      res.status(error.status || 400).json({ error: error.code === 'SUDO_SETUP_REQUIRED' ? error.message : sudoPassword && !error.status ? 'Không lưu được cấu hình phiên. Kiểm tra mật khẩu máy chủ, quyền sudo và cấu hình team.' : error.code ? 'Không lưu được cấu hình phiên.' : error.message });
+    }
   });
-  app.post('/api/team-runs', (req, res) => {
-    try { res.status(201).json(teams.start(req.body || {}, operationLocks())); }
-    catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được phiên team.' : error.message }); }
+  app.post('/api/team-runs', async (req, res) => {
+    const { sudoPassword, ...input } = req.body || {};
+    if (req.body) delete req.body.sudoPassword;
+    let grant, sessionId;
+    try {
+      if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+      if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running') });
+      const result = teams.start(input, operationLocks(), grant?.environment);
+      sessionId = result.session.id;
+      if (grant) sudoSessions.set(sessionId, grant);
+      res.status(201).json(result);
+    } catch (error) {
+      grant?.close();
+      res.status(error.status || 400).json({ error: input.fullServerAccess ? error.code === 'SUDO_SETUP_REQUIRED' ? error.message : 'Không tạo được phiên toàn quyền. Kiểm tra mật khẩu của tài khoản trên máy chủ đang thực thi, quyền sudo và cấu hình team.' : error.message.startsWith('Command failed') ? 'Không khởi tạo được phiên team.' : error.message });
+    }
   });
   app.post('/api/team-runs/:id/messages', (req, res) => {
-    try { res.status(202).json(teams.followup(req.params.id, req.body || {}, operationLocks())); }
+    try { requireSessionSudo(req.params.id); res.status(202).json(teams.followup(req.params.id, req.body || {}, operationLocks())); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.post('/api/team-runs/:id/resume', (req, res) => {
-    try { res.json(teams.resume(req.params.id)); }
+    try { requireSessionSudo(req.params.id); res.json(teams.resume(req.params.id)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   for (const action of ['pause', 'continue']) app.post(`/api/team-runs/:id/${action}`, (req, res) => {
@@ -566,6 +615,8 @@ export async function createMonitor(options = {}) {
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();
+    for (const grant of sudoSessions.values()) grant.close();
+    sudoSessions.clear();
     for (const ws of wss.clients) ws.terminate();
     await new Promise(resolve => server.close(resolve));
     if (localServer) await new Promise(resolve => localServer.close(resolve));

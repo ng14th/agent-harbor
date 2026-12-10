@@ -185,6 +185,18 @@ test('HTTP API key configuration enforces login and active-session locks, and pe
     assert.equal(readFileSync(tomlFile, 'utf8'), gatewayToml);
     assert.equal((await request(codexUrl, 'PUT', { configToml: gatewayToml })).status, 200);
     assert.deepEqual(JSON.parse(readFileSync(join(importedCodex.body.path, 'auth.json'), 'utf8')), codexJson);
+    const catalogPath = join(directory, 'selected-model-catalog.json');
+    writeFileSync(catalogPath, JSON.stringify({ models: [{ slug: 'private-fixture-model' }] }));
+    const catalogAccount = await request('/accounts', 'POST', { name: 'Catalog Codex', provider: 'codex', configToml: gatewayToml, modelCatalogPath: catalogPath });
+    assert.equal(catalogAccount.status, 201);
+    const catalogUrl = `/accounts/${catalogAccount.body.id}/profile-json`;
+    assert.equal(JSON.parse(readFileSync(join(catalogAccount.body.path, 'codex-models.json'), 'utf8')).models[0].slug, 'private-fixture-model');
+    assert.equal((await request(catalogUrl, 'PUT', { modelCatalogPath: catalogPath }, false)).status, 401);
+    assert.equal((await request(catalogUrl, 'PUT', { modelCatalogPath: catalogPath })).status, 200);
+    const savedCatalogConfig = readFileSync(join(catalogAccount.body.path, 'config.toml'), 'utf8');
+    assert.match(savedCatalogConfig, /model_catalog_json = "codex-models.json"/);
+    assert.equal((await request(catalogUrl, 'PUT', { modelCatalogPath: join(directory, 'missing-catalog.json') })).status, 400);
+    assert.equal(readFileSync(join(catalogAccount.body.path, 'config.toml'), 'utf8'), savedCatalogConfig);
     const tokenOnly = await request('/accounts', 'POST', { name: 'TOML Codex', provider: 'codex', configToml: gatewayToml });
     assert.equal(tokenOnly.status, 201);
     assert.equal(readFileSync(join(tokenOnly.body.path, 'config.toml'), 'utf8'), gatewayToml);

@@ -94,6 +94,7 @@ test('previously archived originals are reconciled once and a failed cascade rol
   const f = await fixture();
   try {
     const file = join(f.first.path, 'team.json'), original = readFileSync(file), set = f.monitor.store.set;
+    const clonePath = f.monitor.accounts.configPath(f.monitor.accounts.get(f.clone.accountId));
     f.monitor.store.set = (key, value) => { if (key === 'completedAccountRemovals') throw new Error('Fixture save failure'); return set(key, value); };
     assert.equal((await f.request(`/accounts/${f.sources[0].id}/logout`, 'POST', { confirmed: true })).status, 400);
     f.monitor.store.set = set;
@@ -105,7 +106,8 @@ test('previously archived originals are reconciled once and a failed cascade rol
     assert.ok(!(await f.request('/accounts')).body.some(profile => profile.id === f.clone.accountId));
     assert.equal(f.monitor.accounts.get(f.sources[0].id).archivedAt, archivedAt);
     assert.equal((await f.request(`/agents?teamId=${f.first.id}`)).body.agents.length, 1);
-    assert.ok(existsSync(join(f.monitor.accounts.configPath(f.monitor.accounts.get(f.clone.accountId)), apiKeyName)));
+    assert.ok(existsSync(join(clonePath, apiKeyName)));
+    assert.equal(f.monitor.accounts.get(f.clone.accountId).profilePath, null);
   } finally { await f.close(); }
 });
 

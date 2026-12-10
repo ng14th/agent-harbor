@@ -75,3 +75,9 @@ test('live watcher reports stale data on failure and resumes with a new connecti
     assert.ok(received.length); assert.equal(states.at(-1), 'live');
   } finally { stop?.(); globalThis.WebSocket = savedSocket; if (savedLocation === undefined) delete globalThis.location; else globalThis.location = savedLocation; }
 });
+
+test('worker privileged requests route back to the leader and have a visible label', () => {
+  const data = { ...run, activity: { agentId: 'leader' }, messages: [...run.messages, { kind: 'privileged_request', agentId: 'worker', target: 'leader', text: 'Run privileged prerequisite' }] };
+  assert.deepEqual(flowState(data).traffic, { from: 'worker', to: 'leader', kind: 'privileged_request' });
+  assert.ok(renderTeamFlow(data, [data], { node: 'agent:leader', message: 2 }, esc).includes('Nhờ trưởng nhóm thực thi'));
+});

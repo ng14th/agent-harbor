@@ -8,6 +8,7 @@ import { apiKeyName, readApiCredential, applyApiCredential } from './api-credent
 import { accountFamilyIds } from '../shared/account-family.js';
 import { verifyApiKey } from './api-agent.js';
 import { executable, providers } from './terminals.js';
+import { localizeCodexCatalog } from './codex-profile.js';
 
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { parseProfileImport, saveProfileFiles, saveProfileJson } from './profile-json.js';
@@ -89,12 +90,16 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   }
   function archive(account) {
     if (account.system || account.archivedAt) return account;
-    store.db.prepare('UPDATE accounts SET archivedAt=? WHERE id=?').run(new Date().toISOString(), account.id);
+    store.db.prepare('UPDATE accounts SET archivedAt=?, profilePath=NULL WHERE id=?').run(new Date().toISOString(), account.id);
     return get(account.id);
   }
   function restore(account) {
     if (account.system) throw new Error('Hồ sơ mặc định luôn có trong danh sách.');
     if (account.archivedAt && list().filter(row => !row.system).length >= 32) { const error = new Error('Tối đa 32 hồ sơ riêng đang hoạt động.'); error.status = 409; throw error; }
+    const path = configPath(account);
+    const resolved = existsSync(path) ? realpathSync(path) : path;
+    if (account.archivedAt && list().some(row => row.id !== account.id && (existsSync(configPath(row)) ? realpathSync(configPath(row)) : configPath(row)) === resolved)) throw new Error('Folder hồ sơ đang được tài khoản khác sử dụng.');
+    mkdirSync(path, { recursive: true, mode: 0o700 });
     store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(account.id);
     return get(account.id);
   }
@@ -103,9 +108,9 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (!account.system) return account.profilePath || join(directory, 'accounts', account.id.slice(-16), account.provider);
     return ({ codex: process.env.CODEX_HOME || join(home, '.codex'), claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), gemini: process.env.GEMINI_CLI_HOME || home })[account.provider];
   }
-  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, installProfile = false }, isBusy = () => false) {
-    if (installProfile && (authMode !== 'cli' || connectionMode !== 'cli' || profileJson !== undefined || configToml !== undefined)) throw new Error('Cài bằng lệnh chỉ dùng cho hồ sơ CLI.');
-    const imported = profileJson === undefined && configToml === undefined ? null : parseProfileImport(provider, { profileJson, configToml });
+  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, modelCatalogPath, installProfile = false }, isBusy = () => false) {
+    if (installProfile && (authMode !== 'cli' || connectionMode !== 'cli' || profileJson !== undefined || configToml !== undefined || modelCatalogPath !== undefined)) throw new Error('Cài bằng lệnh chỉ dùng cho hồ sơ CLI.');
+    const imported = profileJson === undefined && configToml === undefined && modelCatalogPath === undefined ? null : parseProfileImport(provider, { profileJson, configToml, modelCatalogPath });
     if (imported && (authMode !== 'cli' || connectionMode !== 'cli')) throw new Error('Nhập JSON chỉ dùng cho hồ sơ CLI riêng.');
     validateConnection({ authMode, connectionMode, apiKey, model }, true);
     if (!supported.includes(provider)) throw new Error('Chỉ hỗ trợ tài khoản Codex, Claude và Gemini.');
@@ -117,19 +122,17 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       const path = join(parent, basename(chosenPath));
       if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || !installProfile && readdirSync(path).some(entry => entry !== '.DS_Store'))) throw new Error('Folder hồ sơ phải trống và không phải symlink.');
       if (installProfile) {
-        const existing = list(true).find(row => {
+        const existing = list().find(row => {
           const root = configPath(row);
           return (existsSync(root) ? realpathSync(root) : root) === path;
         });
         if (existing) {
           if (existing.system) throw new Error('Chọn folder hồ sơ riêng, không dùng folder mặc định trên máy chủ.');
           if (existing.provider !== provider) throw new Error('Folder này thuộc ' + providers[existing.provider].name + '. Chọn đúng loại agent hoặc folder khác.');
-          if (existing.archivedAt || existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
+          if (existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
             if (isBusy(existing)) { const error = new Error('Dừng phiên đang dùng hồ sơ trước khi chuyển sang CLI cài bằng lệnh.'); error.status = 409; throw error; }
-            if (existing.archivedAt && list().filter(row => !row.system).length >= 32) throw new Error('Tối đa 32 hồ sơ riêng đang hoạt động.');
             store.db.exec('BEGIN IMMEDIATE');
             try {
-              store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(existing.id);
               store.set('accountConnections', { ...(store.get('accountConnections') || {}), [existing.id]: { authMode: 'cli', connectionMode: 'cli', model: '' } });
               store.db.exec('COMMIT');
             } catch (error) { store.db.exec('ROLLBACK'); throw error; }
@@ -138,7 +141,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
           return get(existing.id);
         }
       }
-      const protectedPaths = [join(home, '.codex'), join(home, '.claude'), join(home, '.gemini'), ...list(true).filter(row => row.provider !== 'gemini' || !row.system).map(configPath)].map(path => existsSync(path) ? realpathSync(path) : path);
+      const protectedPaths = [join(home, '.codex'), join(home, '.claude'), join(home, '.gemini'), ...list().filter(row => row.provider !== 'gemini' || !row.system).map(configPath)].map(path => existsSync(path) ? realpathSync(path) : path);
       if (path === realpathSync(home) || protectedPaths.some(root => path === root || path.startsWith(root + '/'))) throw new Error('Chọn folder riêng bên ngoài hồ sơ mặc định và các tài khoản đã có.');
       account.profilePath = path;
     }
@@ -187,7 +190,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (!supported.includes(provider)) throw new Error('Loại agent không hợp lệ.');
     path = realpathSync(path);
     if (!statSync(path).isDirectory()) throw new Error('Chọn folder hồ sơ trên Mac.');
-    const existing = list(true).find(account => {
+    const existing = list().find(account => {
       if (account.provider !== provider) return false;
       try { return realpathSync(configPath(account)) === path; } catch { return false; }
     });
@@ -222,6 +225,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
       copyFileSync(from, to); chmodSync(to, 0o600);
     }
+    if (source.provider === 'codex') localizeCodexCatalog(configPath(account), configPath(source));
     if (source.authMode === 'api-key') {
       copyFileSync(join(configPath(source), apiKeyName), join(configPath(account), apiKeyName)); chmodSync(join(configPath(account), apiKeyName), 0o600);
       store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode: source.authMode, connectionMode: source.connectionMode, model: source.model || '' } });
@@ -264,7 +268,8 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   }
   function configureProfileJson(account, input) {
     if (account.system || account.archivedAt || account.authMode !== 'cli' || account.connectionMode !== 'cli') throw new Error('Chỉ nhập JSON vào hồ sơ CLI riêng đang hoạt động.');
-    const files = parseProfileImport(account.provider, input);
+    const toml = join(configPath(account), 'config.toml');
+    const files = parseProfileImport(account.provider, input, account.provider === 'codex' && existsSync(toml) ? readFileSync(toml, 'utf8') : '');
     saveProfileFiles(configPath(account), files);
     statusCache.delete(account.id);
     return get(account.id);
@@ -273,6 +278,12 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (account.system || account.authMode !== 'api-key') throw new Error('Chỉ cập nhật key của hồ sơ API riêng. Thêm hồ sơ mới để đổi chế độ kết nối.');
     const value = { authMode: account.authMode, connectionMode: account.connectionMode, model: input.model ?? account.model, apiKey: input.apiKey };
     validateConnection(value);
+    if (input.modelCatalogPath) {
+      if (account.provider !== 'codex' || account.connectionMode !== 'cli') throw new Error('Danh sách model chỉ hỗ trợ Codex CLI.');
+      const toml = join(configPath(account), 'config.toml');
+      const files = parseProfileImport('codex', { modelCatalogPath: input.modelCatalogPath }, existsSync(toml) ? readFileSync(toml, 'utf8') : '');
+      saveProfileFiles(configPath(account), files);
+    }
     if (input.apiKey !== undefined) saveKey(account, input.apiKey);
     store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode: value.authMode, connectionMode: value.connectionMode, model: value.model } });
     statusCache.delete(account.id); return get(account.id);

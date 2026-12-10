@@ -1,6 +1,7 @@
-import { parse as parseToml } from 'smol-toml';
-import { writeFileSync, renameSync, rmSync, existsSync, lstatSync, readFileSync, chmodSync } from 'node:fs';
-import { join } from 'node:path';
+import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
+import { writeFileSync, renameSync, rmSync, existsSync, lstatSync, readFileSync, chmodSync, statSync } from 'node:fs';
+import { join, isAbsolute, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 
 export function parseProfileJson(provider, input) {
@@ -21,7 +22,7 @@ export function parseProfileJson(provider, input) {
   } else if (!credential(value.OPENAI_API_KEY) && !['access_token', 'refresh_token', 'id_token'].every(key => credential(value.tokens?.[key]))) throw new Error('Codex auth.json cần OPENAI_API_KEY hoặc bộ tokens đăng nhập đầy đủ.');
   return value;
 }
-export function parseProfileImport(provider, input) {
+export function parseProfileImport(provider, input, existingToml = '') {
   const files = [];
   if (input.profileJson !== undefined && input.profileJson !== '') {
     const value = parseProfileJson(provider, input.profileJson);
@@ -35,7 +36,29 @@ export function parseProfileImport(provider, input) {
     if (!Object.keys(config).length) throw new Error('config.toml không được trống.');
     files.push({ name: 'config.toml', content: input.configToml });
   }
-  if (!files.length) throw new Error(provider === 'codex' ? 'Nhập config.toml hoặc auth.json (có thể nhập cả hai).' : 'Nhập nội dung settings.json.');
+  if (input.modelCatalogPath !== undefined && input.modelCatalogPath !== '') {
+    if (provider !== 'codex') throw new Error('Danh sách model chỉ hỗ trợ Codex CLI.');
+    const value = input.modelCatalogPath;
+    if (typeof value !== 'string' || value.length > 4096 || value.includes('\0') || !value.trim() || (!isAbsolute(value.trim()) && !value.trim().startsWith('~/'))) throw new Error('Nhập đường dẫn tuyệt đối đến codex-models.json trên máy chủ.');
+    const path = value.trim().startsWith('~/') ? resolve(homedir(), value.trim().slice(2)) : value.trim();
+    let content;
+    try {
+      const stat = statSync(path);
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw new Error();
+      content = readFileSync(path);
+    } catch { throw new Error('Không đọc được file danh sách model hoặc file lớn hơn 2 MiB.'); }
+    let catalog;
+    try { catalog = JSON.parse(content.toString('utf8')); } catch { throw new Error('Danh sách model không phải JSON hợp lệ.'); }
+    if (!catalog || typeof catalog !== 'object' || !Array.isArray(catalog.models)) throw new Error('Danh sách model cần JSON object có mảng models.');
+    const supplied = files.find(file => file.name === 'config.toml');
+    let config;
+    try { config = parseToml(supplied?.content ?? existingToml); } catch { throw new Error('config.toml hiện có không hợp lệ. Nhập lại cấu hình TOML.'); }
+    config.model_catalog_json = 'codex-models.json';
+    if (supplied) supplied.content = stringifyToml(config);
+    else files.push({ name: 'config.toml', content: stringifyToml(config) });
+    files.push({ name: 'codex-models.json', content });
+  }
+  if (!files.length) throw new Error(provider === 'codex' ? 'Nhập config.toml, auth.json hoặc đường dẫn codex-models.json.' : 'Nhập nội dung settings.json.');
   return files;
 }
 export function saveProfileFiles(path, files) {

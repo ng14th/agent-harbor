@@ -2,14 +2,19 @@ import { applyApiCredential } from './api-credentials.js';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { executable } from './terminals.js';
+import { codexProfile } from './codex-profile.js';
+import { statSync } from 'node:fs';
 
 export const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 export function createModelCatalog(accounts) {
   const cache = new Map();
   return async account => {
+    const profile = codexProfile(accounts.configPath(account));
+    const catalogStat = profile.catalog ? statSync(profile.catalog) : null;
+    const revision = profile.content + ':' + (catalogStat ? [catalogStat.mtimeMs, catalogStat.ctimeMs, catalogStat.size].join(':') : '');
     const saved = cache.get(account.id);
-    if (saved?.expires > Date.now()) return saved.models;
+    if (saved?.revision === revision && saved.expires > Date.now()) return saved.models;
     const command = executable('codex');
     if (!command) throw new Error('Codex chưa được cài trên Mac.');
     const scope = accounts.environment(account);
@@ -18,7 +23,7 @@ export function createModelCatalog(accounts) {
     Object.assign(env, scope.values);
     applyApiCredential(env);
     const models = await new Promise((resolve, reject) => {
-      const child = spawn(command, [...accounts.args(account), 'app-server', '--stdio'], { cwd: homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(command, [...accounts.args(account), ...(profile.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'], { cwd: homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
       let pending = '', finished = false;
       const rows = [];
       const timer = setTimeout(() => finish(new Error('Không lấy được danh sách model từ Codex. Kiểm tra tài khoản và thử lại.')), 15_000);
@@ -59,7 +64,7 @@ export function createModelCatalog(accounts) {
       });
       send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'agent-harbor', version: '0.1.0' }, capabilities: { experimentalApi: true } } });
     });
-    cache.set(account.id, { models, expires: Date.now() + 5 * 60_000 });
+    cache.set(account.id, { models, revision, expires: Date.now() + 5 * 60_000 });
     return models;
   };
 }

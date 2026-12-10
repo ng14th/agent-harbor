@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { setTimeout as delay } from 'node:timers/promises';
+import { parse as parseToml } from 'smol-toml';
 import { createMonitor } from '../server/index.js';
 
 const directory = mkdtempSync('/tmp/tm-teams-');
@@ -13,13 +14,13 @@ const library = join(directory, 'agents');
 const skills = join(directory, 'shared skills');
 const bin = join(directory, 'bin');
 const savedPath = process.env.PATH;
-let monitor, base, port, cookie, leader, worker, session, folderTeam, secondFolderTeam;
+let monitor, base, port, cookie, leader, worker, session, folderTeam, secondFolderTeam, sudoFactory;
 async function request(path, method = 'GET', body, anonymous = false) {
   const response = await fetch(`${base}/api${path}`, { method, headers: { Origin: base, Cookie: anonymous ? '' : cookie || '', 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, body: await response.json() };
 }
 async function start() {
-  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory });
+  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory, createSudoSession: sudoFactory });
   await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
 }
 async function until(predicate) {
@@ -41,6 +42,12 @@ const args=process.argv.slice(2);
 const credential=path.join(process.env.CODEX_HOME||'', 'auth.json');
 if(args.includes('status')){const active=fs.existsSync(credential);console.log(active?'Logged in using ChatGPT':'Not logged in');process.exit(active?0:1);}
 if(args.includes('logout')){fs.rmSync(credential,{force:true});process.exit(0);}
+if(!args.includes('app-server')){
+ const interactiveId=require('node:crypto').randomUUID();
+ console.log('INTERACTIVE_READY '+process.pid+' '+interactiveId);
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{if(line==='PING_INDEPENDENT')console.log('INTERACTIVE_PONG '+interactiveId);});
+ return;
+}
 const sessionsFile=path.join(process.env.CODEX_HOME||path.dirname(process.argv[1]),'fixture-native-sessions.json');
 let sessions={};try{sessions=JSON.parse(fs.readFileSync(sessionsFile,'utf8'));}catch{}
 const save=()=>fs.writeFileSync(sessionsFile,JSON.stringify(sessions));
@@ -59,14 +66,27 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method==='turn/start'){
   const thread=sessions[m.params.threadId],prompt=m.params.input[0].text,leader=!!m.params.outputSchema;
   thread.history+=prompt+'\\n';save();const input=thread.history;
-  if(!input.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write'].includes(thread.settings.sandbox))process.exit(7);
+  if(!input.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
   if(thread.settings.model!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
-  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('RTK_SHARED_FIXTURE'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
+  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('RTK_SHARED_FIXTURE'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
   let result='Fixture worker result';
-  if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length;result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
+  if(input.includes('PRIVILEGED_FLOW_FIXTURE')){
+   const marker=path.join(process.cwd(),'leader-privileged-result');
+   if(leader){
+    if(!process.env.HARBOR_SUDO_TOKEN||thread.settings.sandbox!=='danger-full-access'||m.params.sandboxPolicy?.type!=='dangerFullAccess')process.exit(20);
+    const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]),workerId=roster.find(member=>member.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;
+    if(input.includes('Worker resumed after leader execution'))result=JSON.stringify({action:'finish',assignments:[],result:'LEADER_PRIVILEGED_FLOW_OK'});
+    else if(input.includes('"kind":"privileged_request"')){fs.writeFileSync(marker,'LEADER_EXECUTED');result=JSON.stringify({action:'delegate',assignments:[{memberId:workerId,task:'PRIVILEGE_COMPLETED: command output LEADER_EXECUTED. Continue normal work.'}],result:''});}
+    else result=JSON.stringify({action:'delegate',assignments:[{memberId:workerId,task:'Perform fixture work and ask the leader for the privileged prerequisite'}],result:''});
+   }else{
+    if(process.env.HARBOR_SUDO_TOKEN||process.env.SUDO_ASKPASS||thread.settings.sandbox!=='workspace-write'||m.params.sandboxPolicy?.type!=='workspaceWrite')process.exit(21);
+    if(input.includes('PRIVILEGE_COMPLETED')){if(fs.readFileSync(marker,'utf8')!=='LEADER_EXECUTED')process.exit(22);result='Worker resumed after leader execution';}
+    else{if(fs.existsSync(marker))process.exit(23);result=JSON.stringify({action:'request_privileged',command:'fixture privileged prerequisite',cwd:process.cwd(),reason:'Requires administrator access'});}
+   }
+  }else if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length;result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
   setTimeout(()=>{send({method:'item/completed',params:{threadId:m.params.threadId,turnId,item:{type:'agentMessage',text:result,phase:'final_answer'}}});send({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:turnId,status:'completed'}}});},input.includes('PAUSE_FIXTURE')?400:150);
  }
  }
@@ -224,7 +244,7 @@ test('model catalog uses the selected account and reports each model supported e
 
 test('agent editor persists exact role text, model and effort while preserving other fields and permissions', async () => {
   const configFile = join(library, 'planner', 'config.json'), roleFile = join(library, 'planner', 'agent.md');
-  const originals = [configFile, roleFile].map(file => ({ file, text: readFileSync(file, 'utf8'), mode: statSync(file).mode & 0o777 }));
+  const originals = [configFile, roleFile, join(monitor.accounts.configPath(monitor.accounts.get(leader.id)), 'config.toml')].map(file => ({ file, text: readFileSync(file, 'utf8'), mode: statSync(file).mode & 0o777 }));
   try {
     const config = JSON.parse(originals[0].text); config.extra = { retain: true };
     writeFileSync(configFile, JSON.stringify(config)); chmodSync(configFile, 0o660); chmodSync(roleFile, 0o640);
@@ -237,6 +257,8 @@ test('agent editor persists exact role text, model and effort while preserving o
     assert.equal(readFileSync(roleFile, 'utf8'), instructions);
     const saved = JSON.parse(readFileSync(configFile, 'utf8'));
     assert.equal(saved.model, 'fixture-alt'); assert.equal(saved.effort, 'high');
+    const cli = parseToml(readFileSync(join(monitor.accounts.configPath(monitor.accounts.get(leader.id)), 'config.toml'), 'utf8'));
+    assert.equal(cli.model, 'fixture-alt'); assert.equal(cli.model_reasoning_effort, 'high');
     assert.equal(saved.accountId, leader.id); assert.equal(saved.skillsPath, skills);
     assert.deepEqual(saved.extra, { retain: true });
     assert.equal(statSync(configFile).mode & 0o777, 0o660); assert.equal(statSync(roleFile).mode & 0o777, 0o640);
@@ -244,6 +266,31 @@ test('agent editor persists exact role text, model and effort while preserving o
     const reloaded = (await request('/agents')).body.agents.find(row => row.id === 'planner');
     assert.equal(reloaded.model, 'fixture-alt'); assert.equal(reloaded.effort, 'high'); assert.equal(reloaded.instructions, instructions);
   } finally { for (const row of originals) { writeFileSync(row.file, row.text); chmodSync(row.file, row.mode); } }
+});
+
+test('agent display names persist without changing identity, folders or account names', async () => {
+  const configFile = join(library, 'planner', 'config.json');
+  const original = readFileSync(configFile, 'utf8');
+  const agent = (await request('/agents')).body.agents.find(row => row.id === 'planner');
+  const body = { revision: agent.revision, model: agent.model, effort: agent.effort, instructions: agent.instructions };
+  try {
+    for (const name of ['', '  ', 'x'.repeat(81), 123, null]) {
+      assert.equal((await request('/agents/planner', 'PUT', { ...body, name })).status, 400);
+      assert.equal(readFileSync(configFile, 'utf8'), original);
+    }
+    const result = await request('/agents/planner', 'PUT', { ...body, name: '  Trưởng nhóm UI <test>  ' });
+    assert.equal(result.status, 200); assert.equal(result.body.name, 'Trưởng nhóm UI <test>');
+    assert.equal(result.body.id, agent.id); assert.equal(result.body.path, agent.path);
+    assert.equal(result.body.accountName, agent.accountName);
+    assert.notEqual(result.body.revision, agent.revision);
+    assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).name, 'Trưởng nhóm UI <test>');
+    assert.equal((await request('/agents/planner', 'PUT', { ...body, name: 'Stale name' })).status, 409);
+    await monitor.close(); await start();
+    const reloaded = (await request('/agents')).body.agents.find(row => row.id === agent.id);
+    assert.equal(reloaded.name, result.body.name);
+    const preserved = await request('/agents/planner', 'PUT', { ...body, revision: reloaded.revision });
+    assert.equal(preserved.status, 200); assert.equal(preserved.body.name, reloaded.name);
+  } finally { writeFileSync(configFile, original); }
 });
 
 test('agent editor rejects unauthorized, invalid and stale writes without losing existing files', async () => {
@@ -301,7 +348,9 @@ test('agent editor stages both files before saving and preserves symlinks when r
 test('real tmux team delegates, revises, scopes models/accounts and survives backend restart', async () => {
   for (const [id, effort] of [['planner', 'high'], ['builder', 'low']]) {
     const file = join(library, id, 'config.json');
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), effort }));
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...config, effort }));
+    writeFileSync(join(monitor.accounts.configPath(monitor.accounts.get(config.accountId)), 'config.toml'), `model = \"${config.model}\"\nmodel_reasoning_effort = \"${effort}\"\n`);
   }
   const created = await request('/team-runs', 'POST', payload());
   assert.equal(created.status, 201); session = created.body.session;
@@ -671,10 +720,10 @@ test('deleting a team archives its clones while preserving originals, files and 
   const active = (await request('/accounts')).body, archived = (await request('/accounts/archived')).body;
   assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && archived.some(account => account.id === member.accountId)));
   assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
-  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all().map(row => ({ ...row, archivedAt: null })), accountRows.map(row => ({ ...row })));
+  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all().map(row => ({ ...row, archivedAt: null })), accountRows.map(row => ({ ...row, profilePath: team.members.some(member => member.accountId === row.id) ? null : row.profilePath })));
   for (const file of contents) assert.deepEqual(readFileSync(file.file), file.content);
   assert.ok((await request(`/team-runs/${run.body.session.id}`)).body.messages.length);
-  assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.id, team.id);
+  assert.equal((await request('/teams/import', 'POST', { path: team.path })).status, 400);
 });
 
 test('startup archives clones left active by a previously deleted team', async () => {
@@ -811,7 +860,8 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   await request('/agent-library', 'PUT', { path: library });
   const first = folderTeam || (await request('/teams', 'POST', { name: 'Origin team', path: join(directory, 'Origin team'), accountIds: [leader.id, worker.id] })).body;
   const parentClone = first.members.find(member => member.sourceAccountId === leader.id).accountId;
-  writeFileSync(join(monitor.accounts.configPath(monitor.accounts.get(parentClone)), 'auth.json'), '{"fixture":"LINEAGE_SECRET"}');
+  const parentClonePath = monitor.accounts.configPath(monitor.accounts.get(parentClone));
+  writeFileSync(join(parentClonePath, 'auth.json'), '{"fixture":"LINEAGE_SECRET"}');
   const secondResult = await request('/teams', 'POST', { name: 'Nested clones', path: join(directory, 'Nested clones'), accountIds: [parentClone, worker.id] });
   assert.equal(secondResult.status, 201);
   const second = secondResult.body, nested = second.members.find(member => member.sourceAccountId === parentClone).accountId;
@@ -835,7 +885,9 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   await request(`/sessions/${authenticating.body.session.id}`, 'DELETE');
   await request(`/teams/${first.id}`, 'DELETE');
   assert.equal(monitor.accounts.get(nested).archivedAt, null);
-  monitor.store.set('accountOrigins', null);
+  // Released archived paths cannot be used for disk-based lineage recovery.
+  const origins = { ...monitor.store.get('accountOrigins') }; delete origins[nested];
+  monitor.store.set('accountOrigins', origins);
   await monitor.close(); await start();
   accounts = (await request('/accounts')).body;
   assert.equal(monitor.store.get('accountOrigins')[nested]?.teamId, second.id);
@@ -844,7 +896,7 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
   assert.equal(accounts.find(account => account.id === nested).status, 'logged-in');
   assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);
-  assert.equal(readFileSync(join(monitor.accounts.configPath(monitor.accounts.get(parentClone)), 'auth.json'), 'utf8'), '{"fixture":"LINEAGE_SECRET"}');
+  assert.equal(readFileSync(join(parentClonePath, 'auth.json'), 'utf8'), '{"fixture":"LINEAGE_SECRET"}');
 });
 
 test('session configuration edits preserve history, validate changes and apply on the next turn', async () => {
@@ -936,4 +988,182 @@ test('old idle runners upgrade before resume or follow-up without replaying or r
     assert.deepEqual(after.messages.slice(0, before.messages.length), before.messages);
     assert.deepEqual(after.agentSessions.map(row => row.sessionId), before.agentSessions.map(row => row.sessionId));
   } finally { await request(`/sessions/${id}`, 'DELETE'); }
+});
+
+test('full-access team sessions verify passwords, keep them out of saved state, and revoke sudo on stop or restart', async () => {
+  let closed = 0, checked = 0, active;
+  sudoFactory = async (password, options) => {
+    checked++; if (password !== 'fixture-password') throw new Error('Rejected fixture-password');
+    active = options.isActive;
+    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() { closed++; } };
+  };
+  let id;
+  try {
+    await monitor.close(); await start();
+    folder('builder', worker.id); folder('planner', leader.id);
+    await request('/agent-library', 'PUT', { path: library });
+    assert.equal((await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'bad-password' })).status, 400);
+    const created = await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'fixture-password' });
+    assert.equal(created.status, 201); id = created.body.session.id;
+    assert.equal(created.body.run.fullServerAccess, true); assert.ok(!JSON.stringify(created.body).includes('fixture-password'));
+    const job = readFileSync(join(directory, 'team-runs', created.body.run.id, 'job.json'), 'utf8');
+    assert.ok(!job.includes('fixture-password')); assert.equal(active(), true);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const state = (await request(`/team-runs/${id}`)).body;
+    assert.equal(state.result, 'TEAM_FIXTURE_OK reviewed twice');
+    assert.ok(!JSON.stringify(state).includes('fixture-password')); assert.ok(!JSON.stringify(state).includes('fixture-token'));
+    const fullCalls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(call => call.sandbox === 'danger-full-access');
+    assert.ok(fullCalls.length);
+    assert.ok(fullCalls.every(call => call.turnSandbox === 'dangerFullAccess' && call.turnApproval === 'never'));
+    const stateFile = join(directory, 'team-runs', created.body.run.id, 'state.json');
+    const oldState = JSON.parse(readFileSync(stateFile, 'utf8')); delete oldState.accessPolicyVersion; writeFileSync(stateFile, JSON.stringify(oldState));
+    const pid = state.runnerPid;
+    assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).status, 200);
+    await until(async () => { const updated = (await request(`/team-runs/${id}`)).body; return updated.status === 'idle' && updated.accessPolicyVersion === 2; });
+    const upgraded = (await request(`/team-runs/${id}`)).body;
+    assert.notEqual(upgraded.runnerPid, pid); assert.deepEqual(upgraded.messages, state.messages);
+    const before = closed;
+    await request(`/sessions/${id}`, 'DELETE'); assert.equal(closed, before + 1); assert.equal(active(), false); id = null;
+    const next = await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'fixture-password' });
+    assert.equal(next.status, 201); id = next.body.session.id;
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    await monitor.close(); await start();
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue' })).status, 409);
+    assert.ok(checked >= 3);
+  } finally { if (id) await request(`/sessions/${id}`, 'DELETE'); sudoFactory = undefined; }
+});
+
+test('session configuration grants, renews and revokes sudo without replaying history or storing passwords', async () => {
+  let checks = 0, closed = 0, active;
+  sudoFactory = async (password, options) => {
+    checks++; if (password !== 'fixture-password') throw new Error('Invalid fixture-password');
+    active = options.isActive;
+    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token-' + checks }, close() { closed++; } };
+  };
+  let id;
+  try {
+    await monitor.close(); await start();
+    folder('builder', worker.id); folder('planner', leader.id);
+    await request('/agent-library', 'PUT', { path: library });
+    const created = await request('/team-runs', 'POST', payload());
+    assert.equal(created.status, 201); id = created.body.session.id;
+    const endpoint = `/team-runs/${id}/configuration`;
+    let configuration = (await request(endpoint)).body;
+    assert.equal((await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'fixture-password' })).status, 409);
+    assert.equal(checks, 0);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const history = (await request(`/team-runs/${id}`)).body.messages;
+    const jobFile = join(directory, 'team-runs', created.body.run.id, 'job.json');
+    const original = readFileSync(jobFile, 'utf8');
+    assert.equal((await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'wrong-password' })).status, 400);
+    assert.equal(readFileSync(jobFile, 'utf8'), original);
+    const enabled = await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'fixture-password' });
+    assert.equal(enabled.status, 200); assert.equal(enabled.body.fullServerAccess, true); assert.equal(enabled.body.sudoAuthorized, true); assert.equal(active(), true);
+    assert.ok(!JSON.stringify(enabled.body).includes('fixture-password'));
+    assert.ok(!readFileSync(jobFile, 'utf8').includes('fixture-password'));
+    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, history);
+    const count = checks;
+    const kept = await request(endpoint, 'PUT', { ...enabled.body, name: 'Keep sudo' });
+    assert.equal(kept.status, 200); assert.equal(checks, count); assert.equal(kept.body.sudoAuthorized, true);
+    await monitor.close(); await start();
+    configuration = (await request(endpoint)).body;
+    assert.equal(configuration.fullServerAccess, true); assert.equal(configuration.sudoAuthorized, false);
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Not yet authorized' })).status, 409);
+    const renewed = await request(endpoint, 'PUT', { ...configuration, sudoPassword: 'fixture-password' });
+    assert.equal(renewed.status, 200); assert.equal(renewed.body.sudoAuthorized, true);
+    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, history);
+    const before = closed;
+    const disabled = await request(endpoint, 'PUT', { ...renewed.body, fullServerAccess: false });
+    assert.equal(disabled.status, 200); assert.equal(disabled.body.fullServerAccess, false); assert.equal(disabled.body.sudoAuthorized, false); assert.equal(closed, before + 1);
+    assert.equal(JSON.parse(readFileSync(jobFile, 'utf8')).sudoEnvironment, undefined);
+    assert.equal((await request(`/team-runs/${id}`)).body.fullServerAccess, false);
+    const state = (await request(`/team-runs/${id}`)).body;
+    await request(`/sessions/${state.terminalId || id}`, 'DELETE');
+    configuration = (await request(endpoint)).body;
+    const stopped = await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'fixture-password' });
+    assert.equal(stopped.status, 200); assert.equal(stopped.body.sudoAuthorized, true);
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    assert.equal(active(), true); assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, history);
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue after reauthorization' })).status, 202);
+    await until(async () => { const run = (await request(`/team-runs/${id}`)).body; return run.status === 'idle' && run.messages.filter(message => message.kind === 'task').length === 2; });
+  } finally {
+    if (id) { const run = (await request(`/team-runs/${id}`)).body; await request(`/sessions/${run.terminalId || id}`, 'DELETE'); }
+    sudoFactory = undefined;
+  }
+});
+
+test('workers send privileged work to the leader and resume with results without receiving sudo credentials', async () => {
+  sudoFactory = async () => ({ environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() {} });
+  let id;
+  try {
+    await monitor.close(); await start();
+    folder('builder', worker.id); folder('planner', leader.id);
+    await request('/agent-library', 'PUT', { path: library });
+    const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'PRIVILEGED_FLOW_FIXTURE', fullServerAccess: true, sudoPassword: 'fixture-password' });
+    assert.equal(created.status, 201); id = created.body.session.id;
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const run = (await request(`/team-runs/${id}`)).body;
+    assert.equal(run.result, 'LEADER_PRIVILEGED_FLOW_OK');
+    assert.equal(run.messages.filter(message => message.kind === 'privileged_request').length, 1);
+    const privilegedRequest = run.messages.find(message => message.kind === 'privileged_request');
+    assert.equal(privilegedRequest.agentId, 'builder'); assert.equal(privilegedRequest.target, 'planner');
+    assert.ok(run.messages.some(message => message.kind === 'assignment' && message.target === 'builder' && message.text.includes('LEADER_EXECUTED')));
+    assert.equal(readFileSync(join(directory, 'leader-privileged-result'), 'utf8'), 'LEADER_EXECUTED');
+    const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(call => call.prompt.includes('PRIVILEGED_FLOW_FIXTURE'));
+    assert.ok(calls.some(call => call.leader && call.sudoConfigured && call.turnSandbox === 'dangerFullAccess'));
+    assert.ok(calls.some(call => !call.leader && !call.sudoConfigured && call.turnSandbox === 'workspaceWrite'));
+  } finally { if (id) await request(`/sessions/${id}`, 'DELETE'); sudoFactory = undefined; }
+});
+
+test('one account runs independent interactive and team processes while still being selectable for a team', async () => {
+  let interactive, teamRun, source;
+  const send = id => {
+    execFileSync(monitor.terminals.tmux, [...monitor.terminals.baseArgs, 'send-keys', '-t', id, '-l', 'PING_INDEPENDENT']);
+    execFileSync(monitor.terminals.tmux, [...monitor.terminals.baseArgs, 'send-keys', '-t', id, 'Enter']);
+  };
+  const output = id => execFileSync(monitor.terminals.tmux, [...monitor.terminals.baseArgs, 'capture-pane', '-p', '-t', id], { encoding: 'utf8' });
+  try {
+    folder('builder', worker.id); folder('planner', leader.id);
+    await request('/agent-library', 'PUT', { path: library });
+    const created = await request('/accounts', 'POST', { name: 'Concurrent account', provider: 'codex' });
+    assert.equal(created.status, 201); source = created.body;
+    writeFileSync(join(source.path, 'auth.json'), '{"fixture":"CONCURRENT_AUTH"}');
+    writeFileSync(join(source.path, 'config.toml'), 'model="fixture-builder"\n');
+    writeFileSync(join(source.path, 'agent.md'), 'ROLE_builder');
+    writeFileSync(join(source.path, 'config.json'), JSON.stringify({ accountId: source.id, model: 'fixture-builder', skillsPath: skills }));
+    const auth = readFileSync(join(source.path, 'auth.json'), 'utf8');
+    interactive = (await request('/sessions', 'POST', { name: 'Independent terminal', provider: 'codex', accountId: source.id, cwd: directory })).body;
+    assert.ok(interactive.id);
+    await until(() => output(interactive.id).includes('INTERACTIVE_READY'));
+    const interactiveId = output(interactive.id).match(/INTERACTIVE_READY \d+ ([a-f0-9-]+)/)[1];
+    const account = (await request('/accounts')).body.find(row => row.id === source.id);
+    assert.equal(account.busy, true); assert.equal(account.authenticationBusy, false);
+    assert.equal((await request('/teams/legacy/members', 'POST', { accountIds: [source.id] })).status, 200);
+    const member = (await request('/agents')).body.agents.find(agent => agent.accountId === source.id);
+    assert.ok(member);
+    const started = await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', member.id] });
+    assert.equal(started.status, 201); teamRun = started.body;
+    await until(async () => (await request(`/team-runs/${teamRun.session.id}`)).body.status === 'idle');
+    const run = (await request(`/team-runs/${teamRun.session.id}`)).body;
+    assert.equal(run.result, 'TEAM_FIXTURE_OK reviewed twice');
+    const native = run.agentSessions.find(agent => agent.id === member.id);
+    const terminal = monitor.terminals.list().find(session => session.id === interactive.id);
+    assert.notEqual(native.pid, terminal.pid); assert.notEqual(native.sessionId, interactiveId);
+    send(interactive.id); await until(() => output(interactive.id).includes('INTERACTIVE_PONG ' + interactiveId));
+    assert.ok(run.messages.every(message => !message.text.includes('INTERACTIVE_PONG')));
+    await request(`/sessions/${interactive.id}`, 'DELETE'); interactive = null;
+    assert.equal((await request(`/team-runs/${teamRun.session.id}/messages`, 'POST', { prompt: 'Team continues after standalone terminal closes' })).status, 202);
+    await until(async () => { const state = (await request(`/team-runs/${teamRun.session.id}`)).body; return state.status === 'idle' && state.messages.filter(message => message.kind === 'task').length === 2; });
+    const continued = (await request(`/team-runs/${teamRun.session.id}`)).body;
+    assert.equal(continued.agentSessions.find(agent => agent.id === member.id).sessionId, native.sessionId);
+    interactive = (await request('/sessions', 'POST', { name: 'Terminal alongside team', provider: 'codex', accountId: source.id, cwd: directory })).body;
+    await until(() => output(interactive.id).includes('INTERACTIVE_READY'));
+    await request(`/sessions/${teamRun.session.id}`, 'DELETE'); teamRun = null;
+    send(interactive.id); await until(() => output(interactive.id).includes('INTERACTIVE_PONG'));
+    assert.equal(monitor.terminals.list().find(session => session.id === interactive.id).status, 'running');
+    assert.equal(readFileSync(join(source.path, 'auth.json'), 'utf8'), auth);
+  } finally {
+    if (interactive?.id) await request(`/sessions/${interactive.id}`, 'DELETE');
+    if (teamRun?.session) await request(`/sessions/${teamRun.session.id}`, 'DELETE');
+  }
 });

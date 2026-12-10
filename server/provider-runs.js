@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+
 export const providerEfforts = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], gemini: [] };
 
 export function claudeAnswer(result, structured) {
@@ -15,4 +17,11 @@ export function coordinatorDecision(answer) {
   const assignments = result?.assignments ?? [{ memberId: result?.memberId, task: result?.task }];
   if (!result || !['delegate', 'finish'].includes(result.action) || typeof result.result !== 'string' || (result.action === 'delegate' && (!Array.isArray(assignments) || !assignments.length || assignments.some(item => !item || typeof item.memberId !== 'string' || !item.memberId.trim() || typeof item.task !== 'string' || !item.task.trim())))) throw new Error('Phản hồi điều phối của trưởng nhóm không hợp lệ.');
   return result;
+}
+
+export function workerPrivilegeRequest(answer) {
+  let request;
+  try { request = JSON.parse(answer.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')); } catch { return null; }
+  if (!request || request.action !== 'request_privileged' || typeof request.command !== 'string' || !request.command.trim() || typeof request.cwd !== 'string' || !isAbsolute(request.cwd) || typeof request.reason !== 'string' || !request.reason.trim()) return null;
+  return { action: 'request_privileged', command: request.command, cwd: request.cwd, reason: request.reason };
 }

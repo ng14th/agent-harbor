@@ -51,7 +51,9 @@ test('installer profiles accept existing files and reuse a registered account wi
     accounts.archive(created);
     assert.ok(accounts.get(created.id).archivedAt);
     const restored = accounts.create({ ...input, installProfile: true });
-    assert.equal(restored.id, created.id); assert.equal(restored.archivedAt, null);
+    assert.notEqual(restored.id, created.id); assert.ok(!restored.archivedAt);
+    assert.equal(accounts.get(created.id).profilePath, null);
+    assert.equal(readFileSync(join(profile, 'config.toml'), 'utf8'), 'new-config');
     const apiProfile = accounts.create({ name: 'Old Claude API', provider: 'claude', authMode: 'api-key', connectionMode: 'api', apiKey: 'fixture-only', model: 'fixture-model' });
     const convert = { name: 'Claude CLI', provider: 'claude', path: accounts.configPath(apiProfile), installProfile: true };
     assert.throws(() => accounts.create(convert, () => true), /Dừng phiên/);

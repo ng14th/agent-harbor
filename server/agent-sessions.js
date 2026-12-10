@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { claudeAnswer } from './provider-runs.js';
 import { executionAccess, authorizeAccess, permissionReply } from './team-access.js';
+import { codexProfile, codexSelection, localizeCodexCatalog } from './codex-profile.js';
 
 const turnTimeout = 30 * 60_000;
 const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
@@ -96,15 +97,31 @@ async function connect(member, record, job, structured, schema, changed, exited,
   const restricted = structured && access !== 'full-access';
   const model = member.model && member.model !== 'default' ? ['--model', member.model] : [];
   let args;
-  if (provider === 'codex') args = [...member.args, 'app-server', '--stdio'];
-  else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(access === 'ask-leader' ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  if (provider === 'codex') {
+    const profile = member.scope?.values?.CODEX_HOME ? codexProfile(member.scope.values.CODEX_HOME) : null;
+    args = [...member.args, ...(profile?.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'];
+  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(access === 'ask-leader' ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
   else if (provider === 'gemini') args = ['--acp', '--approval-mode', access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit', ...model];
   else throw new Error('Loại agent không được hỗ trợ.');
   const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
+  connection.fullAccess = access === 'full-access';
+  connection.turnPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : job.fullServerAccess ? restricted ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd], networkAccess: true } : null;
+  const fileChanges = new Map();
+  const patchKey = params => JSON.stringify([params.threadId, params.turnId, params.itemId || params.item?.id]);
   connection.onMessage = async message => {
+    const params = message.params;
+    if (provider === 'codex' && params?.threadId === record.sessionId) {
+      if (message.method === 'item/started' && params.item?.type === 'fileChange') fileChanges.set(patchKey(params), params.item.changes);
+      if (message.method === 'item/fileChange/patchUpdated') fileChanges.set(patchKey(params), params.changes);
+      if (message.method === 'turn/completed') fileChanges.clear();
+    }
     const reply = await permissionReply(provider, message, async request => {
       const suppliedSession = request.threadId || request.sessionId || message.session_id;
       if (!connection.busy || suppliedSession && suppliedSession !== record.sessionId) return false;
+      if (provider === 'codex' && request.method === 'item/fileChange/requestApproval') {
+        const changes = fileChanges.get(patchKey(request));
+        if (changes) request = { ...request, changes };
+      }
       const approved = await authorizeAccess(access, request => approve(member, request), request);
       return !connection.closed && connection.busy && approved;
     });
@@ -142,7 +159,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     let answer = '', turnId, turnError; const generated = [];
     connection.stderr = '';
     return waitForTurn(connection, async () => {
-      const result = await connection.request('turn/start', { threadId: record.sessionId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
+      const result = await connection.request('turn/start', { threadId: record.sessionId, ...(connection.turnPolicy ? { approvalPolicy: 'never', sandboxPolicy: connection.turnPolicy } : {}), input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id;
     }, (message, finish) => {
       if (message.params?.threadId !== record.sessionId) return;
@@ -210,6 +227,8 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
     }),
     async request(member, buildPrompt, cursor, structured, schema) {
       const provider = member.provider || 'codex';
+      if (job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment) member = { ...member, scope: { ...member.scope, values: { ...member.scope.values, ...job.sudoEnvironment, PATH: dirname(job.sudoEnvironment.HARBOR_SUDO_WRAPPER) + ':' + (member.scope.values.PATH || process.env.PATH || '') } } };
+      if (provider === 'codex' && member.connectionMode !== 'api' && member.scope?.values?.CODEX_HOME) member = { ...member, ...codexSelection(localizeCodexCatalog(member.scope.values.CODEX_HOME), member) };
       const record = records[member.id] ||= { provider, connectionMode: member.connectionMode || 'cli', sessionId: null, cursor: 0, seeded: false };
       if ((record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) throw new Error('Chế độ kết nối không khớp phiên đã lưu.');
       if (record.provider !== provider) throw new Error('Loại agent không khớp với phiên đã lưu.');

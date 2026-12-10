@@ -29,10 +29,16 @@ test('native SSH key selection returns only a regular file path, supports cancel
   try {
     const result = await chooseNativeFile(key, { platform: 'darwin', run: async (binary, args) => {
       assert.equal(binary, '/usr/bin/osascript'); assert.equal(args[2], directory);
+      assert.equal(args[3], 'Chọn private key SSH cho Agent Harbor');
       assert.match(args[1], /set picked to choose file/); assert.ok(!args[1].includes(key));
       return { stdout: key + '\n' };
     } });
     assert.deepEqual(result, { path: realpathSync(key) });
+    assert.deepEqual(await chooseNativeFile(key, { platform: 'darwin', prompt: 'Chọn codex-models.json cho Agent Harbor', run: async (_, args) => {
+      assert.equal(args[3], 'Chọn codex-models.json cho Agent Harbor');
+      assert.match(args[1], /prompt \(item 2 of argv\)/);
+      return { stdout: key + '\n' };
+    } }), result);
     assert.deepEqual(await chooseNativeFile(key, { platform: 'darwin', run: async () => { throw { stderr: 'User canceled. (-128)' }; } }), { cancelled: true });
     await assert.rejects(chooseNativeFile(key, { platform: 'linux' }), /macOS/);
     await assert.rejects(chooseNativeFile(key, { platform: 'darwin', run: async () => ({ stdout: directory + '\n' }) }), /Không mở/);
@@ -61,6 +67,12 @@ test('authenticated install runs in a managed terminal, scopes the folder and re
     assert.equal(fileCalls, 0);
     const picked = await request(pickerPath, { path: keyPath }, true, { 'X-Harbor-Server': 'remote-must-not-handle-key-picker' });
     assert.equal(picked.status, 200); assert.deepEqual(picked.body, { path: keyPath }); assert.equal(fileCalls, 1);
+    const catalogPicker = '/accounts/model-catalog/select', catalogPath = join(directory, 'codex-models.json');
+    assert.equal((await request(catalogPicker, { path: catalogPath }, false)).status, 401);
+    assert.equal((await request(catalogPicker, { path: catalogPath }, true, { Origin: 'https://untrusted.example' })).status, 403);
+    assert.equal(fileCalls, 1);
+    const catalog = await request(catalogPicker, { path: catalogPath });
+    assert.equal(catalog.status, 200); assert.deepEqual(catalog.body, { path: catalogPath }); assert.equal(fileCalls, 2);
     const created = await request('/accounts', { provider: 'claude', name: 'Installer fixture', path: profile }); assert.equal(created.status, 201);
     const url = '/accounts/' + created.body.id + '/install';
     const privateBin = join(profile, '.harbor-installer-home/.local/bin'); mkdirSync(privateBin, { recursive: true });

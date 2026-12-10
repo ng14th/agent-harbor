@@ -573,7 +573,7 @@ function logoutAccountDialog(id) {
   const account = agentAccounts.find(row => row.id === id);
   if (!account) return;
   if (accountFamilyBusy(account, [...agentAccounts, ...archivedAccounts], overview.sessions, accountBusy)) { toast('Dừng các phiên của agent và clone trước khi đăng xuất.'); return; }
-  openDialog(`Đăng xuất · ${esc(account.name)}`, `<p class="dialog-description">${account.system ? 'Thao tác này thay đổi đăng nhập mặc định của CLI trên máy chủ; mục mặc định vẫn được giữ trong danh sách. ' : 'Đăng xuất thành công sẽ gỡ hồ sơ và các bản clone khỏi danh sách đang quản lý và mọi team. Folder và lịch sử được giữ; có thể khôi phục ở mục Đã gỡ. '}${account.authMode === 'api-key' ? 'API Key của hồ sơ này sẽ được xóa; file của các bản clone được giữ trong mục Đã gỡ.' : account.provider === 'gemini' ? 'Terminal Gemini sẽ mở để bạn gõ /auth logout.' : 'CLI sẽ xóa thông tin đăng nhập đã lưu của hồ sơ này.'}</p>`, account.system ? 'Đăng xuất' : 'Đăng xuất & gỡ hồ sơ', () => openAccountSession(id, 'logout'));
+  openDialog(`Đăng xuất · ${esc(account.name)}`, `<p class="dialog-description">${account.system ? 'Thao tác này thay đổi đăng nhập mặc định của CLI trên máy chủ; mục mặc định vẫn được giữ trong danh sách. ' : 'Đăng xuất thành công sẽ gỡ hồ sơ và các bản clone khỏi danh sách đang quản lý và mọi team. File và lịch sử được giữ; đường dẫn hồ sơ được giải phóng. Khôi phục ở mục Đã gỡ sẽ dùng folder quản lý riêng. '}${account.authMode === 'api-key' ? 'API Key của hồ sơ này sẽ được xóa; file của các bản clone được giữ trong mục Đã gỡ.' : account.provider === 'gemini' ? 'Terminal Gemini sẽ mở để bạn gõ /auth logout.' : 'CLI sẽ xóa thông tin đăng nhập đã lưu của hồ sơ này.'}</p>`, account.system ? 'Đăng xuất' : 'Đăng xuất & gỡ hồ sơ', () => openAccountSession(id, 'logout'));
 }
 function addAccountDialog(existing = null) {
   if (!existing?.id) existing = null;
@@ -587,9 +587,9 @@ function addAccountDialog(existing = null) {
       return;
     }
     if (!fields.path) throw new Error('Chọn hoặc tạo folder cho hồ sơ cá nhân.');
-    if (fields.connectionChoice === 'json' && !fields.profileJson && !fields.configToml) throw new Error('Nhập nội dung file cấu hình.');
+    if (fields.connectionChoice === 'json' && !fields.profileJson && !fields.configToml && !fields.modelCatalogPath) throw new Error('Nhập nội dung file cấu hình.');
     if (fields.connectionChoice === 'install') installerCommand(fields.provider, fields.path, fields.installCommand);
-    const account = await api('/accounts', { method: 'POST', body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path, connectionMode: 'cli', authMode: 'cli', ...(fields.connectionChoice === 'install' ? { installProfile: true } : {}), ...(fields.connectionChoice === 'json' ? { ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}) } : {}) }) });
+    const account = await api('/accounts', { method: 'POST', body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path, connectionMode: 'cli', authMode: 'cli', ...(fields.connectionChoice === 'install' ? { installProfile: true } : {}), ...(fields.connectionChoice === 'json' ? { ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}), ...(fields.modelCatalogPath ? { modelCatalogPath: fields.modelCatalogPath } : {}) } : {}) }) });
     const installation = fields.connectionChoice === 'install' ? await api(`/accounts/${encodeURIComponent(account.id)}/install`, { method: 'POST', body: JSON.stringify({ command: fields.installCommand }) }) : null;
     showArchivedAccounts = false;
     await refresh(); changeView('accounts');
@@ -600,7 +600,8 @@ function addAccountDialog(existing = null) {
   const form = document.querySelector('#dialog-form');
   const mode = document.createElement('div'); mode.className = 'agent-connection-fields';
   mode.innerHTML = '<label>Cách kết nối<select name="connectionChoice"><option value="cli">CLI · đăng nhập tài khoản</option><option value="json">CLI · nhập file cấu hình</option><option value="install">CLI · cài bằng lệnh</option></select></label><div id="cli-install-fields" hidden><label>Lệnh cài CLI<textarea name="installCommand" rows="7" maxlength="32000" spellcheck="false" autocomplete="off" placeholder="Dán lệnh curl ... | ... bash vào đây"></textarea></label><p class="directory-help">Chạy lệnh trực tiếp trong folder hồ sơ trên máy chủ. Kết quả hiển thị trong terminal cài đặt.</p></div>';
-  mode.insertAdjacentHTML('beforeend', '<div id="profile-json-fields" hidden><label id="profile-toml-label" hidden>Nội dung .codex/config.toml<textarea name="configToml" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán cấu hình TOML, model_provider và model_providers vào đây"></textarea></label><label id="profile-json-label">JSON cấu hình<textarea name="profileJson" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán nội dung JSON vào đây"></textarea></label><p class="directory-help">Cấu hình chỉ lưu trong hồ sơ riêng, không gửi lại token về trình duyệt. Codex: nhập ít nhất một file; để trống file nào sẽ giữ nguyên file đó.</p></div>');
+  mode.insertAdjacentHTML('beforeend', '<div id="profile-json-fields" hidden><label id="profile-toml-label" hidden>Nội dung .codex/config.toml<textarea name="configToml" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán cấu hình TOML, model_provider và model_providers vào đây"></textarea></label><label id="profile-json-label">JSON cấu hình<textarea name="profileJson" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán nội dung JSON vào đây"></textarea></label><p class="directory-help">Cấu hình chỉ lưu trong hồ sơ riêng, không gửi lại token về trình duyệt. Codex: nhập nội dung cấu hình hoặc đường dẫn codex-models.json; để trống để giữ nguyên.</p></div>');
+  mode.querySelector('#profile-toml-label').insertAdjacentHTML('afterend', '<div id="profile-catalog-field">' + modelCatalogField + '</div>');
   form.elements.provider.closest('label').after(mode);
   const updateScope = () => {
     const jsonOption = form.elements.connectionChoice.querySelector('[value="json"]');
@@ -614,6 +615,8 @@ function addAccountDialog(existing = null) {
     const codexMode = jsonMode && form.elements.provider.value === 'codex';
     document.querySelector('#profile-toml-label').hidden = !codexMode;
     form.elements.configToml.disabled = !codexMode;
+    document.querySelector('#profile-catalog-field').hidden = !codexMode;
+    form.elements.modelCatalogPath.disabled = !codexMode;
     document.querySelector('#profile-json-label').firstChild.textContent = form.elements.provider.value === 'claude' ? 'Nội dung .claude/settings.json' : 'Nội dung .codex/auth.json';
     if (installMode || jsonMode) form.elements.scope.value = 'personal';
     form.elements.scope.disabled = installMode || jsonMode;
@@ -635,24 +638,32 @@ function addAccountDialog(existing = null) {
   form.elements.scope.onchange = updateScope;
   form.elements.provider.onchange = updateScope;
   updateScope();
+  bindModelCatalogPicker();
   bindFolderPicker({ api, esc, icon, input: document.querySelector('#account-path'), button: document.querySelector('#browse-account-path'), picker: document.querySelector('#account-path-picker'), allowCreate: true });
+}
+const modelCatalogField = `<label for="model-catalog-path">Đường dẫn codex-models.json</label><div class="directory-input"><input id="model-catalog-path" name="modelCatalogPath" maxlength="4096" spellcheck="false" placeholder="/Users/.../codex-models.json"><button type="button" class="secondary" id="browse-model-catalog">${icon('folder', 16)}Chọn file</button></div><section id="model-catalog-picker" class="folder-picker" hidden></section><p class="directory-help">File trên máy chủ, tối đa 2 MiB. App sao chép vào folder hồ sơ riêng và cập nhật config.toml; để trống để giữ nguyên.</p>`;
+function bindModelCatalogPicker() {
+  const input = document.querySelector('#model-catalog-path');
+  if (input) bindFolderPicker({ api, input, button: document.querySelector('#browse-model-catalog'), picker: document.querySelector('#model-catalog-picker'), endpoint: '/accounts/model-catalog/select' });
 }
 function importAccountJson(id) {
   const account = agentAccounts.find(row => row.id === id); if (!account) return;
   const codex = account.provider === 'codex';
   const files = codex ? 'config.toml / auth.json' : 'settings.json';
-  openDialog('Nhập cấu hình · ' + esc(account.name), `<p class="dialog-description">Lưu vào ${esc(account.path)}. Để trống file nào sẽ giữ nguyên file đó. Token hiện có không được gửi lại trình duyệt.</p>${codex ? '<label>Nội dung config.toml<textarea name="configToml" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán TOML vào đây"></textarea></label>' : ''}<label>Nội dung ${codex ? 'auth.json' : 'settings.json'}<textarea name="profileJson" rows="10" maxlength="49152" ${codex ? '' : 'required'} spellcheck="false" autocomplete="off" placeholder="Dán JSON vào đây"></textarea></label>`, 'Lưu cấu hình', async fields => {
-    if (!fields.profileJson && !fields.configToml) throw new Error('Nhập ít nhất một file cấu hình.');
-    await api(`/accounts/${encodeURIComponent(id)}/profile-json`, { method: 'PUT', body: JSON.stringify({ ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}) }) });
+  openDialog('Nhập cấu hình · ' + esc(account.name), `<p class="dialog-description">Lưu vào ${esc(account.path)}. Để trống file nào sẽ giữ nguyên file đó. Token hiện có không được gửi lại trình duyệt.</p>${codex ? modelCatalogField + '<label>Nội dung config.toml<textarea name="configToml" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán TOML vào đây"></textarea></label>' : ''}<label>Nội dung ${codex ? 'auth.json' : 'settings.json'}<textarea name="profileJson" rows="10" maxlength="49152" ${codex ? '' : 'required'} spellcheck="false" autocomplete="off" placeholder="Dán JSON vào đây"></textarea></label>`, 'Lưu cấu hình', async fields => {
+    if (!fields.profileJson && !fields.configToml && !fields.modelCatalogPath) throw new Error('Nhập nội dung cấu hình hoặc đường dẫn danh sách model.');
+    await api(`/accounts/${encodeURIComponent(id)}/profile-json`, { method: 'PUT', body: JSON.stringify({ ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}), ...(fields.modelCatalogPath ? { modelCatalogPath: fields.modelCatalogPath } : {}) }) });
     await refresh(); toast('Đã lưu ' + files + ' vào hồ sơ riêng.');
   });
+  bindModelCatalogPicker();
 }
 function editAccountConnection(id) {
   const account = agentAccounts.find(row => row.id === id) || archivedAccounts.find(row => row.id === id); if (!account) return;
-  openDialog(`Kết nối · ${esc(account.name)}`, `<p class="dialog-description">${account.connectionMode === 'api' ? 'API trực tiếp' : 'CLI dùng API Key'} · ${esc(names[account.provider])}. Key cũ không được gửi về trình duyệt. Các bản clone có key riêng; cập nhật hồ sơ này không đổi key của clone.</p><label>API Key mới<input type="password" name="apiKey" autocomplete="off" maxlength="8192" placeholder="Để trống để giữ key hiện tại"></label>${account.connectionMode === 'api' ? `<label>Model API<input name="model" value="${esc(account.model)}" maxlength="100" required></label>` : ''}`, 'Lưu kết nối', async fields => {
+  openDialog(`Kết nối · ${esc(account.name)}`, `<p class="dialog-description">${account.connectionMode === 'api' ? 'API trực tiếp' : 'CLI dùng API Key'} · ${esc(names[account.provider])}. Key cũ không được gửi về trình duyệt. Các bản clone có key riêng; cập nhật hồ sơ này không đổi key của clone.</p><label>API Key mới<input type="password" name="apiKey" autocomplete="off" maxlength="8192" placeholder="Để trống để giữ key hiện tại"></label>${account.provider === 'codex' && account.connectionMode === 'cli' ? modelCatalogField : ''}${account.connectionMode === 'api' ? `<label>Model API<input name="model" value="${esc(account.model)}" maxlength="100" required></label>` : ''}`, 'Lưu kết nối', async fields => {
     if (!fields.apiKey) delete fields.apiKey;
     await api(`/accounts/${id}/connection`, { method: 'PUT', body: JSON.stringify(fields) }); await refresh();
   });
+  bindModelCatalogPicker();
 }
 async function showLoginCommand(id) {
   const result = await api(`/accounts/${encodeURIComponent(id)}/login-command`);

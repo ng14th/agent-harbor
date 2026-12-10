@@ -156,3 +156,42 @@ process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{buffer+=chunk;
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+for (const event of ['item/started', 'item/fileChange/patchUpdated']) test(`Codex patch approvals include exact paths and diffs from ${event}`, async () => {
+  const root = mkdtempSync('/tmp/tm-patch-approval-');
+  const changes = [{ path: join(root, 'result.txt'), kind: { type: 'add' }, diff: '+approved content' }];
+  const script = join(root, 'fixture.cjs');
+  writeFileSync(script, `
+    const send = m => console.log(JSON.stringify(m));
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const m = JSON.parse(line);
+      if (m.method === 'initialize') send({ id: m.id, result: {} });
+      if (m.method === 'thread/start') send({ id: m.id, result: { thread: { id: 'patch-thread' } } });
+      if (m.method === 'turn/start') {
+        send({ id: m.id, result: { turn: { id: 'patch-turn' } } });
+        send({ method: 'item/started', params: { threadId: 'patch-thread', turnId: 'patch-turn', item: { type: 'fileChange', id: 'patch-item', changes: ${event === 'item/started' ? JSON.stringify(changes) : '[]'}, status: 'inProgress' } } });
+        ${event === 'item/fileChange/patchUpdated' ? `send({ method: 'item/fileChange/patchUpdated', params: { threadId: 'patch-thread', turnId: 'patch-turn', itemId: 'patch-item', changes: ${JSON.stringify(changes)} } });` : ''}
+        send({ method: 'item/started', params: { threadId: 'other-thread', turnId: 'patch-turn', item: { type: 'fileChange', id: 'patch-item', changes: [{ path: '/unrelated', diff: 'wrong' }] } } });
+        send({ id: 900, method: 'item/fileChange/requestApproval', params: { threadId: 'patch-thread', turnId: 'patch-turn', itemId: 'patch-item', reason: null, grantRoot: null } });
+      }
+      if (m.id === 900 && !m.method) {
+        if (m.result.decision === 'accept') require('node:fs').writeFileSync(${JSON.stringify(join(root, 'result.txt'))}, 'approved content');
+        send({ method: 'item/completed', params: { threadId: 'patch-thread', turnId: 'patch-turn', item: { type: 'agentMessage', text: m.result.decision } } });
+        send({ method: 'turn/completed', params: { threadId: 'patch-thread', turn: { id: 'patch-turn', status: 'completed' } } });
+      }
+    });
+  `);
+  const member = { id: 'worker', provider: 'codex', name: 'Worker', accessMode: 'ask-leader', command: process.execPath, args: [script], scope: { unset: [], values: {} } };
+  const runtime = createAgentSessions({ path: root, cwd: root, leaderId: 'leader', members: [member] });
+  let requested = 0;
+  runtime.onApproval = async (_, request) => {
+    requested++;
+    assert.deepEqual(request.changes, changes);
+    assert.equal(existsSync(join(root, 'result.txt')), false);
+    return true;
+  };
+  try {
+    assert.equal(await runtime.request(member, () => 'Write authorized file', 0, false, {}), 'accept');
+    assert.equal(requested, 1); assert.equal(readFileSync(join(root, 'result.txt'), 'utf8'), 'approved content');
+  } finally { runtime.close(); rmSync(root, { recursive: true, force: true }); }
+});

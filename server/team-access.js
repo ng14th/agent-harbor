@@ -1,9 +1,11 @@
+export const teamAccessVersion = 2;
 export const accessModes = ['default', 'full-access', 'ask-leader'];
 export function accessMode(value = 'default') {
   if (!accessModes.includes(value)) throw new Error('Quyền agent không hợp lệ.');
   return value;
 }
 export function executionAccess(member, job, structured) {
+  if (job.fullServerAccess === true) return member.id === job.leaderId ? 'full-access' : 'default';
   const mode = accessMode(member.accessMode);
   if (mode === 'full-access' || mode === 'ask-leader' && member.id === job.leaderId) return 'full-access';
   return structured ? 'default' : mode;

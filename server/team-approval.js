@@ -9,7 +9,7 @@ export function approvalDecision(answer) {
   return value;
 }
 export function approvalSummary(request) {
-  return String(request.command || request.tool_name || request.toolCall?.title || request.path || request.reason || request.method).slice(0, 1000);
+  return String(request.command || request.tool_name || request.toolCall?.title || (request.changes?.length ? request.changes.map(change => change.path).join(', ') : '') || request.path || request.reason || request.method).slice(0, 1000);
 }
 
 export function createLeaderApprover(job, { context, event, runtimeFactory = createAgentSessions, timeoutMs = 120_000 } = {}) {

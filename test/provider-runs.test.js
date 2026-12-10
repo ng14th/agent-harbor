@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeAnswer, coordinatorDecision } from '../server/provider-runs.js';
+import { claudeAnswer, coordinatorDecision, workerPrivilegeRequest } from '../server/provider-runs.js';
 
 test('native result envelopes and Gemini JSON fences normalize to coordinator decisions', () => {
   const decision = { action: 'finish', memberId: '', task: '', result: 'Done' };
@@ -16,4 +16,11 @@ test('CLI errors, malformed results and invalid coordinator JSON fail without ex
   assert.throws(() => claudeAnswer({ result: null }, false), /không có phản hồi/);
   assert.throws(() => coordinatorDecision('not json'), /JSON/);
   assert.throws(() => coordinatorDecision('{"action":"unknown"}'), /không hợp lệ/);
+});
+
+test('worker privileged requests require an exact command, absolute cwd and reason', () => {
+  const request = { action: 'request_privileged', command: 'npm run deploy', cwd: '/workspace', reason: 'Needs system service access' };
+  assert.deepEqual(workerPrivilegeRequest(JSON.stringify(request)), request);
+  assert.deepEqual(workerPrivilegeRequest('```json\n' + JSON.stringify(request) + '\n```'), request);
+  for (const value of ['normal reply', '{}', JSON.stringify({ ...request, command: '' }), JSON.stringify({ ...request, cwd: 'relative' }), JSON.stringify({ ...request, reason: '' })]) assert.equal(workerPrivilegeRequest(value), null);
 });
