@@ -695,15 +695,29 @@ function editAccountConnection(id) {
 }
 async function showLoginCommand(id) {
   const result = await api(`/accounts/${encodeURIComponent(id)}/login-command`);
-  openDialog(ui('Đăng nhập trong terminal'), ui`<p class="dialog-description">Dán đoạn lệnh này vào terminal trên máy chủ và hoàn tất đăng nhập ${esc(names[result.provider])}. Lệnh dùng hồ sơ riêng tại ${esc(result.path)}.</p><textarea id="account-login-command" aria-label="Lệnh đăng nhập" rows="8" readonly spellcheck="false"></textarea><button type="button" id="copy-login-command" class="secondary">Sao chép lệnh</button><p class="directory-help">Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.</p>`, ui('Kiểm tra đăng nhập'), async () => {
+  let command = result.command;
+  openDialog(ui('Đăng nhập trong terminal'), ui`<p class="dialog-description">Dán đoạn lệnh này vào terminal trên máy chủ và hoàn tất đăng nhập ${esc(names[result.provider])}. Lệnh dùng hồ sơ riêng tại ${esc(result.path)}.</p><label>Hệ điều hành<select id="account-login-platform"><option value="macos">macOS</option><option value="linux">Linux</option><option value="windows">Windows (PowerShell)</option></select></label><textarea id="account-login-command" aria-label="Lệnh đăng nhập" rows="8" readonly spellcheck="false"></textarea><button type="button" id="copy-login-command" class="secondary">Sao chép lệnh</button><p class="directory-help">Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.</p>`, ui('Kiểm tra đăng nhập'), async () => {
     const checked = await api(`/accounts/${encodeURIComponent(id)}/check`, { method: 'POST' });
     await refresh();
     if (checked.status !== 'logged-in') throw new Error(ui('CLI chưa xác nhận đăng nhập. Hoàn tất lệnh trong terminal rồi kiểm tra lại.'));
     toast(ui('Đã xác nhận đăng nhập hồ sơ riêng.'));
   });
-  document.querySelector('#account-login-command').value = result.command;
+  const platform = document.querySelector('#account-login-platform');
+  const output = document.querySelector('#account-login-command');
+  const copy = document.querySelector('#copy-login-command');
+  platform.value = result.platform;
+  output.value = command;
+  platform.onchange = async () => {
+    const selected = platform.value;
+    command = ''; output.value = ''; copy.disabled = true;
+    try {
+      const updated = await api(`/accounts/${encodeURIComponent(id)}/login-command?platform=${selected}`);
+      if (platform.value !== selected) return;
+      command = updated.command; output.value = command; copy.disabled = false;
+    } catch (error) { if (platform.value === selected) toast(error.message); }
+  };
   document.querySelector('#copy-login-command').onclick = async () => {
-    try { await navigator.clipboard.writeText(result.command); toast(ui('Đã sao chép lệnh đăng nhập.')); }
+    try { await navigator.clipboard.writeText(command); toast(ui('Đã sao chép lệnh đăng nhập.')); }
     catch { document.querySelector('#account-login-command').select(); toast(ui('Đã chọn đoạn lệnh để bạn sao chép.')); }
   };
 }

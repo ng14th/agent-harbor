@@ -245,7 +245,7 @@ export async function createMonitor(options = {}) {
     const account = accounts.get(req.params.id);
     if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     if (account.archivedAt) return res.status(409).json({ error: 'Khôi phục hồ sơ trong mục Đã gỡ trước khi đăng nhập.' });
-    try { res.json({ command: accounts.loginCommand(account), path: accounts.configPath(account), provider: account.provider }); }
+    try { res.json({ command: accounts.loginCommand(account, req.query.platform), path: accounts.configPath(account), provider: account.provider, platform: req.query.platform || (process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux') }); }
     catch (error) { res.status(400).json({ error: error.message }); }
   });
   app.post('/api/accounts/:id/check', async (req, res) => {

@@ -252,7 +252,25 @@ test('generated login commands work for each provider in quoted paths without ch
       assert.equal(created.status, 201);
       const result = await request(`/accounts/${created.body.id}/login-command`);
       assert.equal(result.status, 200); assert.equal(result.body.command.includes('FIXTURE_ONLY_SECRET'), false);
-      execFileSync('/bin/sh', ['-c', result.body.command], { env: process.env, timeout: 8000, stdio: 'pipe' });
+      for (const platform of ['macos', 'linux']) {
+        if (provider === 'gemini') rmSync(join(path, '.gemini', 'oauth_creds.json'), { force: true });
+        const generated = await request(`/accounts/${created.body.id}/login-command?platform=${platform}`);
+        assert.equal(generated.status, 200);
+        assert.equal(generated.body.platform, platform);
+        execFileSync('/bin/sh', ['-c', generated.body.command], { env: process.env, timeout: 8000, stdio: 'pipe' });
+      }
+      const windows = await request(`/accounts/${created.body.id}/login-command?platform=windows`);
+      assert.equal(windows.status, 200);
+      assert.equal(windows.body.platform, 'windows');
+      assert.ok(windows.body.command.includes(path.replace(/'/g, "''")));
+      assert.ok(windows.body.command.includes('try {'));
+      assert.ok(windows.body.command.includes('finally {'));
+      assert.ok(windows.body.command.includes('[Environment]::SetEnvironmentVariable($key, $saved[$key]'));
+      assert.ok(!windows.body.command.includes('/usr/bin/env'));
+      assert.ok(!windows.body.command.includes('umask'));
+      assert.ok(windows.body.command.includes(`& '${provider}'`));
+      assert.equal((await request(`/accounts/${created.body.id}/login-command?platform=invalid`)).status, 400);
+
       assert.equal((await request(`/accounts/${created.body.id}/check`, 'POST')).body.status, 'logged-in');
       assert.equal(readFileSync(join(defaults, 'auth.json'), 'utf8'), 'DEFAULT_UNCHANGED');
     }

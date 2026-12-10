@@ -207,11 +207,21 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (account.provider === 'claude') return ['auth', ...(action === 'login' ? ['login', '--claudeai'] : action === 'check' ? ['status', '--json'] : ['logout'])];
     return [];
   }
-  function loginCommand(account) {
+  function loginCommand(account, platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux') {
+    if (!['macos', 'linux', 'windows'].includes(platform)) throw new Error('Hệ điều hành không hợp lệ.');
     if (account.system) throw new Error('Tạo hồ sơ riêng để lấy lệnh đăng nhập độc lập.');
     if (account.authMode === 'api-key') throw new Error('Hồ sơ dùng API Key; cập nhật key trong cấu hình kết nối.');
     const quote = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
     const scope = environment(account);
+    if (platform === 'windows') {
+      const psQuote = value => "'" + String(value).replace(/'/g, "''") + "'";
+      const keys = [...new Set([...scope.unset, ...Object.keys(scope.values)])];
+      const save = keys.map(key => `  $saved[${psQuote(key)}] = [Environment]::GetEnvironmentVariable(${psQuote(key)}, 'Process')`);
+      const clear = scope.unset.map(key => `    [Environment]::SetEnvironmentVariable(${psQuote(key)}, $null, 'Process')`);
+      const set = Object.entries(scope.values).map(([key, value]) => `    [Environment]::SetEnvironmentVariable(${psQuote(key)}, ${psQuote(value)}, 'Process')`);
+      const command = [providers[account.provider].command, ...args(account, 'login')].map(psQuote).join(' ');
+      return ['& {', '  $saved = @{}', ...save, '  try {', `    New-Item -ItemType Directory -Force -Path ${psQuote(configPath(account))} -ErrorAction Stop | Out-Null`, ...clear, ...set, `    & ${command}`, '  } finally {', "    foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key], 'Process') }", '  }', '}'].join('\n');
+    }
     const command = ['/usr/bin/env', ...scope.unset.flatMap(key => ['-u', key]), ...Object.entries(scope.values).map(([key, value]) => `${key}=${value}`), providers[account.provider].command, ...args(account, 'login')].map(quote).join(' ');
     return `(\n  umask 077\n  mkdir -p -- ${quote(configPath(account))}\n  ${command}\n)`;
   }

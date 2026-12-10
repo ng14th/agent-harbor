@@ -667,6 +667,7 @@ export const english = {
   "Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.": "Closing the tab, disconnecting SSH, or restarting the web server does not stop agents running in tmux.",
   "Đóng web, phiên vẫn tiếp tục.": "Close the browser; sessions keep running.",
   "Đăng nhập": "Sign in",
+  "Hệ điều hành không hợp lệ.": "Invalid operating system.",
   "Đăng nhập trong terminal": "Sign in in a terminal",
   "Đăng nhập web": "Web sign-in",
   "Đăng nhập workspace": "Sign in to workspace",
