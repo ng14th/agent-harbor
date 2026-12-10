@@ -6,9 +6,10 @@
 
 ![Agent Harbor — demo team conversation](docs/screenshots/en/18-team-conversation.jpg)
 
-> **About the screenshots:** All screenshots were captured from this application using isolated demo data. Agent replies, account status, models, and quota values are simulated for documentation; no external AI provider was called. Screenshots in this English guide show the English interface and English demo content. Screenshots use temporary example paths/ports. The application now supports both English and Vietnamese, with English as the default. Your normal startup address is **http://localhost:4310**.
+> **About the screenshots:** All screenshots were captured from this application using isolated demo data. Agent replies, account status, models, and quota values are simulated for documentation; no external AI provider was called. Screenshots in this English guide show the English interface and English demo content. Screenshots use temporary example paths/ports. The application now supports both English and Vietnamese, with English as the default. Your normal startup address is **<http://localhost:4310>**.
 
 <a id="en"></a>
+
 ## User guide
 
 - [Requirements](#en-requirements)
@@ -38,6 +39,7 @@ Agent Harbor provides a browser interface for terminals and coding-agent teams r
 | Usage | Inspect available account quota/token data with its source and timestamp | [Usage](docs/screenshots/en/20-team-usage.jpg) |
 
 <a id="en-requirements"></a>
+
 ### 1. Dependencies and environment
 
 Install **Git**, **Node.js ≥22.13**, **npm**, and **tmux** on the machine that will run agents. On macOS, the installer creates a user LaunchAgent; on Linux, it creates a user systemd service. Check:
@@ -131,6 +133,7 @@ You can also use **Agent accounts → Add account → CLI · install with a comm
 Consult the official [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup), and [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/installation.mdx) instructions. Installing a CLI does not sign it in: authenticate the profile you will use before assigning work. Additional tmux instructions: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
 
 <a id="en-start"></a>
+
 ### 2. Clone and install the service at localhost:4310
 
 ```sh
@@ -144,13 +147,9 @@ agent-harbor status
 
 `install` builds the UI, creates a user service, and starts it at **127.0.0.1:4310**. `npm link` makes the `agent-harbor` command available from your checkout; if your npm global bin directory is not on `PATH`, run `node bin/agent-harbor.js install` instead.
 
-Open **http://localhost:4310** in your browser. On first launch, create an administrator account: username length 3–64 characters, password length 12–256 characters.
+Open **<http://localhost:4310>** in your browser. On first launch, create an administrator account: username length 3–64 characters, password length 12–256 characters.
 
 ![First-run administrator setup](docs/screenshots/en/01-first-run.jpg)
-
-To change the interface language, choose **English** or **Tiếng Việt** in the language selector on the sign-in page or top bar. English is the default when no preference is saved; the preference belongs to this browser. Names you enter, prompts, conversation content, and terminal output remain in their original language.
-
-![English interface and language selector](docs/screenshots/en/26-language-english.jpg)
 
 A new installation starts with no registered machines. After signing in, click **Add server**, or **Servers** in the top bar.
 
@@ -180,6 +179,7 @@ For a one-off production-style run, use `npm run build` followed by `npm start`.
 </details>
 
 <a id="en-servers"></a>
+
 ### 3. Add this machine or a remote SSH server
 
 ![Local and SSH server choices](docs/screenshots/en/03-server-menu.jpg)
@@ -234,6 +234,7 @@ Save with **Save configuration**, use **Check**, and select the machine. A compa
 Accounts, teams, files, and terminals belong to each machine. Switching machines does not synchronize their data. **Remove machine** unregisters it and removes stored SSH connection secrets; it does not erase the workspace or stop its terminals. Re-registering this host reveals its existing workspace again.
 
 <a id="en-agents"></a>
+
 ### 4. Add an agent account
 
 Select a machine, then open **Agent accounts**. The automatically listed **Default on Mac/server** entries refer to the existing operating-system CLI profiles. Their presence does not mean Agent Harbor installed the provider or created a subscription.
@@ -259,6 +260,7 @@ Select a machine, then open **Agent accounts**. The automatically listed **Defau
 Use **Check** to refresh account status. Web authentication and CLI authentication are separate. Create multiple personal profiles for separate AI accounts. Avoid changing credentials while the profile or its clones are in use. The backend also supports direct API modes, but the current Add account form exposes the CLI workflows above rather than a dedicated direct-API creation option.
 
 <a id="en-sessions"></a>
+
 ### 5. Open an agent or shell session
 
 #### Agent session
@@ -285,6 +287,7 @@ In the same creation dialog, select **Shell**, name it, and choose a project. It
 Closing the browser or switching machines detaches the viewer; tmux sessions continue. **Stop session** stops a process; **Delete session** removes a stopped terminal record. Rebooting/shutting down the host or terminating processes at the OS level does not preserve live processes. External processes are informational: Agent Harbor cannot attach the PTY of an arbitrary existing desktop/SSH terminal.
 
 <a id="en-teams"></a>
+
 ### 6. Create a team and configure its agents
 
 First create and authenticate at least **two agent profiles**. Teams can use multiple accounts from one provider or combine Codex, Claude, and Gemini.
@@ -334,6 +337,7 @@ Choose models supported by the account. Codex reads its profile's model catalog;
 Read removal confirmations carefully: **Remove from team** currently permanently deletes the profile directory of a team-owned clone, while preserving the source account and history. An externally linked source profile is unlinked instead. **Delete team** unregisters a team and archives its clones while keeping files/history; stop related sessions first. The controls are shown in [team settings](docs/screenshots/en/15-team-settings.jpg).
 
 <a id="en-team-work"></a>
+
 ### 7. Assign work and continue a team conversation
 
 1. Select a team, open **Working sessions**, and click **Create session / +**.
@@ -365,6 +369,7 @@ Only enable leader **full access + sudo** when administrator actions are require
 ![Leader, Team Runner, and workers in the coordination graph](docs/screenshots/en/19-team-flow.jpg)
 
 <a id="en-usage"></a>
+
 ### 8. Usage, quota, and cost
 
 Open **Agent Teams → Usage** and click **Refresh usage**. Measurements belong to source accounts and may include activity outside the team. Clones can share an account's quota: **do not add their quota percentages together**. Unavailable data is displayed as unknown, not zero.
@@ -374,6 +379,7 @@ Open **Agent Teams → Usage** and click **Refresh usage**. Measurements belong 
 Use account **Check** actions to refresh authentication status; supported Codex sources can update quota information. Manually entered API costs/budgets are user reports, not automatic provider billing. Root profiles and their clones are shown in [agent accounts](docs/screenshots/en/08-agent-accounts.jpg).
 
 <a id="en-operations"></a>
+
 ### 9. Operations, data, and troubleshooting
 
 **Manage the native service:**

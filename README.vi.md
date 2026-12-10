@@ -6,9 +6,10 @@
 
 ![Agent Harbor — hội thoại team minh họa](docs/screenshots/vi/18-team-conversation.jpg)
 
-> **Về ảnh minh họa:** Ảnh được chụp từ ứng dụng với dữ liệu demo riêng. Phản hồi agent, trạng thái tài khoản, model và quota là dữ liệu mô phỏng để minh họa; không gọi dịch vụ AI thật. Ảnh trong hướng dẫn này dùng giao diện và nội dung demo tiếng Việt. Đường dẫn và cổng trong ảnh thuộc môi trường demo. Ứng dụng hiện hỗ trợ cả tiếng Anh và tiếng Việt, mặc định là tiếng Anh. Địa chỉ khởi động thông thường là **http://localhost:4310**.
+> **Về ảnh minh họa:** Ảnh được chụp từ ứng dụng với dữ liệu demo riêng. Phản hồi agent, trạng thái tài khoản, model và quota là dữ liệu mô phỏng để minh họa; không gọi dịch vụ AI thật. Ảnh trong hướng dẫn này dùng giao diện và nội dung demo tiếng Việt. Đường dẫn và cổng trong ảnh thuộc môi trường demo. Ứng dụng hiện hỗ trợ cả tiếng Anh và tiếng Việt, mặc định là tiếng Anh. Địa chỉ khởi động thông thường là **<http://localhost:4310>**.
 
 <a id="vi"></a>
+
 ## Hướng dẫn sử dụng
 
 - [Yêu cầu môi trường](#vi-requirements)
@@ -36,6 +37,7 @@
 | Usage | Xem quota/token theo tài khoản nguồn; hiển thị nguồn và thời điểm đo | [Usage](docs/screenshots/vi/20-team-usage.jpg) |
 
 <a id="vi-requirements"></a>
+
 ### 1. Thư viện và môi trường cần cài
 
 Cài **Git**, **Node.js ≥22.13**, **npm** và **tmux** trên máy sẽ chạy agent. Trên macOS, bộ cài tạo LaunchAgent của người dùng; trên Linux, bộ cài tạo dịch vụ systemd của người dùng. Kiểm tra:
@@ -129,6 +131,7 @@ Bạn cũng có thể dùng **Tài khoản agents → Thêm tài khoản → CLI
 Đối chiếu tài liệu của [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup) và [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/installation.mdx). Cài CLI không đồng nghĩa đã đăng nhập. Hoàn tất xác thực cho hồ sơ sẽ sử dụng trước khi giao việc. Hướng dẫn cài tmux đầy đủ: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
 
 <a id="vi-start"></a>
+
 ### 2. Clone repo và cài dịch vụ tại localhost:4310
 
 ```sh
@@ -142,13 +145,9 @@ agent-harbor status
 
 Lệnh `install` build giao diện, tạo dịch vụ người dùng và chạy tại **127.0.0.1:4310**. `npm link` đưa lệnh `agent-harbor` từ checkout vào PATH; nếu thư mục bin npm chưa nằm trong PATH, dùng `node bin/agent-harbor.js install`.
 
-Mở **http://localhost:4310** trên máy chạy ứng dụng. Lần đầu, tạo tài khoản quản trị với username 3–64 ký tự và mật khẩu 12–256 ký tự.
+Mở **<http://localhost:4310>** trên máy chạy ứng dụng. Lần đầu, tạo tài khoản quản trị với username 3–64 ký tự và mật khẩu 12–256 ký tự.
 
 ![Tạo tài khoản quản trị lần đầu](docs/screenshots/vi/01-first-run.jpg)
-
-Ứng dụng hỗ trợ **English** và **Tiếng Việt**, mặc định là tiếng Anh. Dùng bộ chọn ngôn ngữ ở trang đăng nhập hoặc thanh trên cùng của workspace; lựa chọn được lưu riêng trên trình duyệt này. Tên bạn đặt, prompt, nội dung hội thoại và đầu ra terminal được giữ nguyên ngôn ngữ gốc.
-
-![Giao diện tiếng Việt và bộ chọn ngôn ngữ](docs/screenshots/vi/27-language-vietnamese.jpg)
 
 Bản cài mới bắt đầu với danh sách máy trống. Sau khi đăng nhập, bấm **Thêm máy chủ** hoặc nút **Máy chủ** trên thanh trên cùng.
 
@@ -178,6 +177,7 @@ npm run dev
 </details>
 
 <a id="vi-servers"></a>
+
 ### 3. Thêm máy hiện tại hoặc máy mới qua SSH
 
 ![Hai lựa chọn thêm máy](docs/screenshots/vi/03-server-menu.jpg)
@@ -232,6 +232,7 @@ Bấm **Lưu cấu hình**, sau đó **Kiểm tra** và chọn máy. Ứng dụn
 Mỗi máy giữ riêng tài khoản, team, file và terminal. Chuyển máy không sao chép dữ liệu giữa các máy. **Gỡ máy** bỏ đăng ký và thông tin SSH đã lưu; không xóa workspace hay dừng terminal. Thêm lại máy hiện tại sẽ thấy lại dữ liệu của máy đó.
 
 <a id="vi-agents"></a>
+
 ### 4. Thêm tài khoản agent
 
 Sau khi chọn máy, mở **Tài khoản agents**. Các mục **Mặc định trên Mac/máy chủ** đại diện cho hồ sơ CLI có sẵn của hệ điều hành. Chúng được liệt kê tự động; không có nghĩa ứng dụng đã cài agent hoặc đăng ký thuê bao giúp bạn.
@@ -257,6 +258,7 @@ Sau khi chọn máy, mở **Tài khoản agents**. Các mục **Mặc định tr
 Dùng **Kiểm tra** để cập nhật trạng thái. Đăng nhập của web và đăng nhập CLI là hai thứ riêng biệt. Nếu dùng nhiều tài khoản AI, tạo các hồ sơ cá nhân khác nhau. Tránh sửa/xóa cấu hình khi hồ sơ hoặc clone của nó đang được một phiên sử dụng. Backend còn có các chế độ API trực tiếp; form thêm tài khoản hiện tại tập trung vào ba luồng CLI ở trên, không có mục tạo API trực tiếp riêng trong UI.
 
 <a id="vi-sessions"></a>
+
 ### 5. Mở phiên làm việc với agent hoặc shell
 
 #### Phiên agent
@@ -283,6 +285,7 @@ Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn projec
 Đóng tab hoặc đổi máy chỉ ngắt phần xem; phiên tmux tiếp tục chạy. **Dừng phiên** kết thúc tiến trình; **Xóa phiên** xóa bản ghi terminal đã dừng. Restart/tắt máy hoặc hệ điều hành đóng các tiến trình sẽ không giữ được tiến trình sống. Danh sách tiến trình ngoài workspace chỉ để xem; không thể gắn lại PTY của một terminal desktop/SSH bất kỳ.
 
 <a id="vi-teams"></a>
+
 ### 6. Tạo team và cấu hình agent
 
 Trước tiên, tạo và đăng nhập ít nhất **hai hồ sơ agent**. Team có thể dùng các tài khoản cùng provider hoặc phối hợp Codex, Claude và Gemini.
@@ -332,6 +335,7 @@ Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Cl
 **Gỡ khỏi team** cần đọc kỹ hộp xác nhận: với clone do team tạo, thao tác hiện tại xóa vĩnh viễn folder clone; tài khoản nguồn và lịch sử được giữ. Với hồ sơ nguồn chỉ được liên kết, thao tác gỡ liên kết. **Xóa team** bỏ team khỏi danh sách và lưu trữ các clone, giữ folder/lịch sử; dừng các phiên liên quan trước khi xóa. Ảnh [cấu hình team](docs/screenshots/vi/15-team-settings.jpg) cho thấy vị trí các thao tác này.
 
 <a id="vi-team-work"></a>
+
 ### 7. Giao việc và làm việc tiếp với team
 
 1. Chọn team, mở tab **Phiên làm việc** và bấm **Tạo phiên / +**.
@@ -363,6 +367,7 @@ Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần 
 ![Sơ đồ trưởng nhóm, Team Runner và các thành viên](docs/screenshots/vi/19-team-flow.jpg)
 
 <a id="vi-usage"></a>
+
 ### 8. Usage, quota và chi phí
 
 Trong **Agent Teams → Usage**, bấm **Làm mới usage**. Dữ liệu được gắn với tài khoản nguồn của agent và có thể bao gồm hoạt động ngoài team. Các clone dùng chung tài khoản có thể dùng chung quota; **không cộng các phần trăm quota** để suy ra quota team. Không có số liệu sẽ hiển thị chưa có dữ liệu, không coi là 0.
@@ -372,6 +377,7 @@ Trong **Agent Teams → Usage**, bấm **Làm mới usage**. Dữ liệu đượ
 Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; quota Codex có thể được cập nhật qua nguồn hỗ trợ. Chi phí API/ngân sách nhập tay là số liệu do người dùng cung cấp, không phải hóa đơn tự động của nhà cung cấp. Nhóm tài khoản gốc và clone được minh họa ở [màn hình tài khoản](docs/screenshots/vi/08-agent-accounts.jpg).
 
 <a id="vi-operations"></a>
+
 ### 9. Vận hành, dữ liệu và khắc phục lỗi
 
 **Quản lý dịch vụ native:**
