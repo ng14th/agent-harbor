@@ -1,10 +1,27 @@
 # Terminal Monitor API
 
+## Local Docker bootstrap
+
+The Compose service publishes `127.0.0.1:4310` only. It sets
+`DOCKER_LOCAL_SETUP=1` because Docker forwards host-loopback requests from a
+bridge address. This opt-in permits initial `/api/setup` from the exact
+`PUBLIC_ORIGIN` host only when that origin names `localhost` or `127.0.0.1`.
+Host/Origin checks, rejection of forwarded client headers, and `allowSetup:false`
+still apply. Native launches retain loopback-only bootstrap without this flag.
+Do not enable this flag with a publicly published container port.
+
+Desktop folder selection falls back to the authenticated `/api/directories`
+browser when the native chooser is unavailable, including Linux containers.
+Paths are paths inside the selected execution host; host files need an explicit
+mount or an SSH connection to that host.
+
 ## Server selection
 
 Server management always belongs to the local administration service and requires
-its normal login, Host/Origin and VPN checks. `GET /api/servers` returns the
-non-removable `local` server plus saved SSH profiles. `POST /api/servers` creates
+its normal login, Host/Origin and configured client checks. `GET /api/servers` returns
+registered machines; fresh installations start empty. `POST /api/servers/local`
+registers the local host (201, idempotent), and `DELETE /api/servers/local` removes
+its registration without deleting workspace data. `POST /api/servers` creates
 `{name, host, username?, port?, authMethod: "key"|"password", identityFile?, password?, appPath, proxy?, proxyPassword?}` (201);
 `PUT /api/servers/:id` updates the same fields and `DELETE` removes a profile,
 without deleting files or stopping native jobs on that machine. Credentials and
