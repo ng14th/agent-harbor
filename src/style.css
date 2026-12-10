@@ -327,4 +327,4 @@ dialog:has(.folder-picker)::backdrop{backdrop-filter:none}
 
 .team-error-detail{margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.7;color:inherit}
 
-.language-select{width:auto;min-width:90px;min-height:36px;padding:6px 25px 6px 9px;font-size:.75rem}.login-preferences{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-bottom:24px}.login-preferences .theme-toggle{position:static}.topbar-right .language-select{flex-shrink:0}
+.language-select{width:auto;min-width:90px;min-height:36px;padding:6px 25px 6px 9px;font-size:.75rem}.login-panel{flex-direction:column}.login-preferences{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:24px}.login-preferences .theme-toggle{position:static}.topbar-right .language-select{flex-shrink:0}
