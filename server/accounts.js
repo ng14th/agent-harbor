@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync, realpathSync, readdirSync, lstatSync, copyFileSync, statSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync, realpathSync, lstatSync, copyFileSync, statSync, renameSync, rmSync } from 'node:fs';
 import { join, isAbsolute, dirname, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -120,8 +120,8 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       if (typeof chosenPath !== 'string' || !isAbsolute(chosenPath) || chosenPath.includes('\0')) throw new Error('Chọn đường dẫn tuyệt đối cho hồ sơ riêng.');
       const parent = realpathSync(dirname(chosenPath));
       const path = join(parent, basename(chosenPath));
-      if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || !installProfile && readdirSync(path).some(entry => entry !== '.DS_Store'))) throw new Error('Folder hồ sơ phải trống và không phải symlink.');
-      if (installProfile) {
+      if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory())) throw new Error('Folder hồ sơ phải là thư mục thật, không phải symlink.');
+      if (installProfile || (!imported && authMode === 'cli' && connectionMode === 'cli')) {
         const existing = list().find(row => {
           const root = configPath(row);
           return (existsSync(root) ? realpathSync(root) : root) === path;
@@ -130,7 +130,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
           if (existing.system) throw new Error('Chọn folder hồ sơ riêng, không dùng folder mặc định trên máy chủ.');
           if (existing.provider !== provider) throw new Error('Folder này thuộc ' + providers[existing.provider].name + '. Chọn đúng loại agent hoặc folder khác.');
           if (existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
-            if (isBusy(existing)) { const error = new Error('Dừng phiên đang dùng hồ sơ trước khi chuyển sang CLI cài bằng lệnh.'); error.status = 409; throw error; }
+            if (isBusy(existing)) { const error = new Error('Dừng phiên đang dùng hồ sơ trước khi chuyển sang CLI.'); error.status = 409; throw error; }
             store.db.exec('BEGIN IMMEDIATE');
             try {
               store.set('accountConnections', { ...(store.get('accountConnections') || {}), [existing.id]: { authMode: 'cli', connectionMode: 'cli', model: '' } });
@@ -138,6 +138,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
             } catch (error) { store.db.exec('ROLLBACK'); throw error; }
             statusCache.delete(existing.id);
           }
+          if (existing.name !== account.name) store.db.prepare('UPDATE accounts SET name=? WHERE id=?').run(account.name, existing.id);
           return get(existing.id);
         }
       }

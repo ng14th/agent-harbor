@@ -47,6 +47,7 @@ let showArchivedAccounts = false;
 let accountQuery = '';
 let accountProvider = 'all', accountFolderType = 'all';
 const accountBusy = new Set();
+const checkedLoginSessions = new Set();
 const expandedAccountGroups = new Set();
 const accountQuotaChecked = new Map();
 let accountQuotaRefresh = null;
@@ -605,7 +606,7 @@ function logoutAccountDialog(id) {
 }
 function addAccountDialog(existing = null) {
   if (!existing?.id) existing = null;
-  openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><label>Agent<select name="provider">${['codex', 'claude', 'gemini'].map(provider => `<option value="${provider}">${names[provider]}</option>`).join('')}</select></label><label>Loại hồ sơ<select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label>Tên tài khoản<input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label><label for="account-path">Folder hồ sơ cá nhân</label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder trống"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder trống hoặc bấm Tạo folder mới trong bộ duyệt. Sau khi tạo hồ sơ, sao chép lệnh login vào terminal để đăng nhập.</p></fieldset><div id="shared-account-fields" hidden><label>Folder gốc trên máy chủ<input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div>`, ui('Tạo hồ sơ & lấy lệnh login'), async fields => {
+  openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><label>Agent<select name="provider">${['codex', 'claude', 'gemini'].map(provider => `<option value="${provider}">${names[provider]}</option>`).join('')}</select></label><label>Loại hồ sơ<select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label>Tên tài khoản<input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label><label for="account-path">Folder hồ sơ cá nhân</label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder hồ sơ"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.</p></fieldset><div id="shared-account-fields" hidden><label>Folder gốc trên máy chủ<input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div>`, ui('Tạo hồ sơ & lấy lệnh login'), async fields => {
     if (fields.scope === 'shared') {
       const checked = await api(`/accounts/mac-${fields.provider}/check`, { method: 'POST' });
       showArchivedAccounts = false;
@@ -649,7 +650,7 @@ function addAccountDialog(existing = null) {
     if (installMode || jsonMode) form.elements.scope.value = 'personal';
     form.elements.scope.disabled = installMode || jsonMode;
     const shared = form.elements.scope.value === 'shared';
-    document.querySelector('#personal-account-fields .directory-help').textContent = jsonMode ? ui('Chọn folder hồ sơ riêng (ví dụ .claude hoặc .codex riêng). Claude lưu settings.json; Codex lưu config.toml và/hoặc auth.json trực tiếp trong folder này.') : installMode ? ui('Chọn folder mới hoặc hồ sơ đã có. App chạy lệnh cài tại folder này và mở terminal theo dõi kết quả.') : ui('Chọn folder trống hoặc tạo folder mới; sau đó lấy lệnh đăng nhập CLI cho hồ sơ này.');
+    document.querySelector('#personal-account-fields .directory-help').textContent = jsonMode ? ui('Chọn folder hồ sơ riêng (ví dụ .claude hoặc .codex riêng). Claude lưu settings.json; Codex lưu config.toml và/hoặc auth.json trực tiếp trong folder này.') : installMode ? ui('Chọn folder mới hoặc hồ sơ đã có. App chạy lệnh cài tại folder này và mở terminal theo dõi kết quả.') : ui('Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.');
     const personalFields = document.querySelector('#personal-account-fields');
     personalFields.hidden = shared;
     personalFields.disabled = shared;
@@ -696,7 +697,7 @@ function editAccountConnection(id) {
 async function showLoginCommand(id) {
   const result = await api(`/accounts/${encodeURIComponent(id)}/login-command`);
   let command = result.command;
-  openDialog(ui('Đăng nhập trong terminal'), ui`<p class="dialog-description">Dán đoạn lệnh này vào terminal trên máy chủ và hoàn tất đăng nhập ${esc(names[result.provider])}. Lệnh dùng hồ sơ riêng tại ${esc(result.path)}.</p><label>Hệ điều hành<select id="account-login-platform"><option value="macos">macOS</option><option value="linux">Linux</option><option value="windows">Windows (PowerShell)</option></select></label><textarea id="account-login-command" aria-label="Lệnh đăng nhập" rows="8" readonly spellcheck="false"></textarea><button type="button" id="copy-login-command" class="secondary">Sao chép lệnh</button><p class="directory-help">Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.</p>`, ui('Kiểm tra đăng nhập'), async () => {
+  openDialog(ui('Đăng nhập trong terminal'), ui`<p class="dialog-description">Sao chép lệnh hoặc mở terminal của Agent Harbor để hoàn tất đăng nhập ${esc(names[result.provider])}. Lệnh dùng hồ sơ riêng tại ${esc(result.path)}.</p><label>Hệ điều hành<select id="account-login-platform"><option value="macos">macOS</option><option value="linux">Linux</option><option value="windows">Windows (PowerShell)</option></select></label><textarea id="account-login-command" aria-label="Lệnh đăng nhập" rows="8" readonly spellcheck="false"></textarea><div class="account-login-actions"><button type="button" id="copy-login-command" class="secondary">Sao chép lệnh</button><button type="button" id="run-login-command" class="secondary">Mở terminal & đăng nhập</button></div><p class="directory-help">Nút mở terminal chạy trên máy chủ; hệ điều hành ở trên chỉ áp dụng cho lệnh sao chép. Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.</p>`, ui('Kiểm tra đăng nhập'), async () => {
     const checked = await api(`/accounts/${encodeURIComponent(id)}/check`, { method: 'POST' });
     await refresh();
     if (checked.status !== 'logged-in') throw new Error(ui('CLI chưa xác nhận đăng nhập. Hoàn tất lệnh trong terminal rồi kiểm tra lại.'));
@@ -719,6 +720,13 @@ async function showLoginCommand(id) {
   document.querySelector('#copy-login-command').onclick = async () => {
     try { await navigator.clipboard.writeText(command); toast(ui('Đã sao chép lệnh đăng nhập.')); }
     catch { document.querySelector('#account-login-command').select(); toast(ui('Đã chọn đoạn lệnh để bạn sao chép.')); }
+  };
+  const run = document.querySelector('#run-login-command');
+  run.onclick = async () => {
+    run.disabled = true;
+    try { await openAccountSession(id, 'login'); document.querySelector('#modal').close(); }
+    catch (error) { document.querySelector('#dialog-error').textContent = localizeError(error.message); }
+    finally { run.disabled = false; }
   };
 }
 function openDialog(title, body, submitText, submit) {
@@ -811,6 +819,17 @@ async function refresh() {
     renderMobileNavigation();
     document.querySelector('#host-status').textContent = ui('Đã kết nối');
     document.querySelector('.connection-tag').innerHTML = '<span class="online-dot"></span>' + esc(overview.hostname);
+    const login = view === 'terminals' && overview.sessions.find(session => session.id === selected && session.kind === 'login' && session.status === 'stopped' && session.statusKnown !== false);
+    if (login?.accountId && !checkedLoginSessions.has(login.id)) {
+      checkedLoginSessions.add(login.id);
+      try {
+        const checked = await api(`/accounts/${encodeURIComponent(login.accountId)}/check`, { method: 'POST' });
+        if (checked.status === 'logged-in' && view === 'terminals' && selected === login.id) {
+          agentAccounts = agentAccounts.map(account => account.id === checked.id ? checked : account);
+          renderAccounts(); changeView('accounts'); toast(ui('CLI đã lưu đăng nhập cho tài khoản này.'));
+        }
+      } catch { checkedLoginSessions.delete(login.id); }
+    }
   })();
   try { await refreshing; }
   finally { refreshing = null; }

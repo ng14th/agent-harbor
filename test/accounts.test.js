@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, symlinkSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -218,7 +218,7 @@ test('profiles, credentials and session account assignments persist through serv
   assert.equal(JSON.stringify(accounts).includes('FIXTURE_ONLY_SECRET'), false);
 });
 
-test('folder creation and custom profile placement reject traversal, occupied folders and default profiles', async () => {
+test('folder creation and custom profile placement reuse populated folders but reject occupied and default profiles', async () => {
   assert.equal((await request('/directories', 'POST', { parent: directory, name: 'unsafe' }, true)).status, 401);
   for (const name of ['..', ' .. ', 'a/b', 'a\\b', '']) assert.equal((await request('/directories', 'POST', { parent: directory, name })).status, 400);
   const made = await request('/directories', 'POST', { parent: directory, name: 'Hồ sơ & "riêng"' });
@@ -226,7 +226,19 @@ test('folder creation and custom profile placement reject traversal, occupied fo
   assert.equal((await request('/directories', 'POST', { parent: directory, name: 'Hồ sơ & "riêng"' })).status, 409);
   const custom = await request('/accounts', 'POST', { name: 'Chosen folder', provider: 'codex', path: made.body.path });
   assert.equal(custom.status, 201); assert.equal(custom.body.path, made.body.path);
-  assert.equal((await request('/accounts', 'POST', { name: 'Occupied', provider: 'codex', path: made.body.path })).status, 400);
+  const populated = join(directory, 'existing-profile'); mkdirSync(populated);
+  writeFileSync(join(populated, 'notes.txt'), 'keep this file');
+  writeFileSync(join(populated, 'config.toml'), 'model = "old"\n');
+  const reused = await request('/accounts', 'POST', { name: 'Reuse folder', provider: 'codex', path: populated });
+  assert.equal(reused.status, 201); assert.equal(reused.body.path, realpathSync(populated));
+  assert.equal(readFileSync(join(populated, 'notes.txt'), 'utf8'), 'keep this file');
+  assert.match(readFileSync(join(populated, 'config.toml'), 'utf8'), /cli_auth_credentials_store = "file"/);
+  const reusedAccount = await request('/accounts', 'POST', { name: 'Renamed folder', provider: 'codex', path: made.body.path });
+  assert.equal(reusedAccount.status, 201);
+  assert.equal(reusedAccount.body.id, custom.body.id);
+  assert.equal(reusedAccount.body.name, 'Renamed folder');
+  assert.equal((await request('/accounts')).body.filter(row => row.path === made.body.path).length, 1);
+  assert.equal((await request('/accounts', 'POST', { name: 'Wrong provider', provider: 'claude', path: made.body.path })).status, 400);
   assert.equal((await request('/accounts', 'POST', { name: 'Relative', provider: 'codex', path: 'relative' })).status, 400);
   const empty = join(directory, 'empty-profile'); mkdirSync(empty);
   const link = join(directory, 'profile-link'); symlinkSync(empty, link);
