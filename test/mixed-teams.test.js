@@ -67,7 +67,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   if(!sessions[claudeId]){if(args.includes('--resume')){send({type:'result',session_id:claudeId,is_error:true,result:'PRIVATE_SECRET'});continue;}sessions[claudeId]={history:''};save();}
   send({type:'system',subtype:'init',session_id:claudeId});
   if(Array.isArray(m.message.content))fs.appendFileSync(path.join(process.cwd(),'image-inputs.jsonl'),JSON.stringify({provider,blocks:m.message.content})+'\\n');
-  const leader=args.includes('--json-schema');respond(claudeId,typeof m.message.content==='string'?m.message.content:m.message.content.filter(b=>b.type==='text').map(b=>b.text).join(' '),leader,(result,error)=>send({type:'result',session_id:claudeId,is_error:error,...(error?{result:'PRIVATE_SECRET'}:leader?{structured_output:result}:{result})}));continue;
+  const leader=args.includes('--json-schema');respond(claudeId,typeof m.message.content==='string'?m.message.content:m.message.content.filter(b=>b.type==='text').map(b=>b.text).join(' '),leader,(result,error)=>send({type:'result',session_id:claudeId,is_error:error,...(error?{result:'refresh_token=PRIVATE_SECRET'}:leader?{structured_output:result}:{result})}));continue;
  }
  if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1,agentCapabilities:{loadSession:true}}:{}});
  if(m.method?.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Fixture unsupported'}});
@@ -300,7 +300,8 @@ test('a crashed native process reconnects to the same session ID for each provid
 test('native CLI failures keep a safe transcript and allow retry in the same conversation', async () => {
   const id = await launch('gemini', 'FAIL_CLAUDE');
   const failed = await idle(id);
-  assert.equal(failed.lastStatus, 'failed'); assert.match(failed.error, /claude: CLI báo lỗi/);
+  assert.equal(failed.lastStatus, 'failed'); assert.match(failed.error, /Claude: lượt xử lý thất bại\./);
+  assert.match(failed.error, /refresh_token=\[REDACTED\]/);
   assert.ok(!JSON.stringify(failed).includes('PRIVATE_SECRET'));
   assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Retry with corrected settings' })).status, 202);
   await until(async () => { const state = (await request(`/team-runs/${id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2; });
