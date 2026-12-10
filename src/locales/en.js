@@ -328,6 +328,7 @@ export const english = {
   "Máy chủ kết nối": "Server connections",
   "Máy chủ đang kết nối": "Connected server",
   "Máy hiện tại": "This machine",
+  " - gốc": " - host",
   "Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.": "Sleep pauses access and tasks. Shutting down or restarting the host ends running processes.",
   "Máy đang chọn": "Selected machine",
   "Mô tả kết quả bạn muốn nhận…": "Describe the result you want…",

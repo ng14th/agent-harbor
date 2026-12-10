@@ -59,6 +59,6 @@ export function localizeMetadata(value) {
   if (Array.isArray(value)) return value.map(localizeMetadata);
   if (!value || typeof value !== 'object') return value;
   if (value.system && /^mac-(codex|claude|gemini)$/.test(value.id)) value.name = ui(value.name === 'Mặc định trên Mac' ? 'Mặc định trên Mac' : 'Mặc định trên máy chủ');
-  if (value.id === 'local' && value.type === 'local') value.name = ui('Máy hiện tại');
+  if (value.id === 'local' && value.type === 'local') value.name = value.name.replace(/ - gốc$/, ui(' - gốc'));
   return value;
 }

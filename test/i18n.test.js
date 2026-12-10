@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ui, getLanguage, setLanguage, locale } from '../src/i18n.js';
+import { ui, getLanguage, setLanguage, locale, localizeMetadata } from '../src/i18n.js';
 import { renderTeamUsage } from '../src/team-usage.js';
 import { renderTeamFlow } from '../src/team-flow.js';
 
@@ -15,6 +15,15 @@ test('English is the default and the explicit Vietnamese choice restores source 
   assert.equal(getLanguage(), 'vi');
   assert.equal(locale(), 'vi-VN');
   assert.equal(ui('Hủy'), 'Hủy');
+});
+
+test('local host name follows the selected language without renaming SSH profiles', () => {
+  const local = { id: 'local', type: 'local', name: 'macOS - gốc', platform: 'darwin' };
+  const ssh = { id: 'server-1', type: 'ssh', name: 'Linux - gốc' };
+  assert.equal(localizeMetadata(local).name, 'macOS - host');
+  assert.equal(localizeMetadata(ssh).name, 'Linux - gốc');
+  setLanguage('vi');
+  assert.equal(localizeMetadata({ ...local, name: 'macOS - gốc' }).name, 'macOS - gốc');
 });
 
 test('source HTML is translated while interpolated names, prompts, code and paths stay literal', () => {

@@ -87,7 +87,10 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
   const saved = () => store.get('servers') || [];
   // Existing installations keep their local workspace; new installations opt in.
   if (store.get('localServerEnabled') === null) store.set('localServerEnabled', Boolean(store.get('admin') || store.db.prepare('SELECT id FROM terminals LIMIT 1').get() || store.db.prepare('SELECT id FROM accounts LIMIT 1').get()));
-  const local = () => ({ id: 'local', name: 'Máy hiện tại', type: 'local', hostname: hostname(), platform: platform() });
+  const local = () => {
+    const os = platform(), name = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[os] || os;
+    return { id: 'local', name: `${name} - gốc`, type: 'local', hostname: hostname(), platform: os };
+  };
   const get = id => id === 'local' ? (store.get('localServerEnabled') ? local() : undefined) : saved().find(row => row.id === id);
   const secretFile = id => join(secrets, id + '.json');
   const readSecret = id => { try { return JSON.parse(readFileSync(secretFile(id), 'utf8')); } catch { return {}; } };

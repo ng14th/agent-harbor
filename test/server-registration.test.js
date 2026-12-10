@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { platform } from 'node:os';
 import { createServer } from 'node:net';
 import { openStore } from '../server/store.js';
 import { createServers } from '../server/servers.js';
@@ -24,7 +25,9 @@ for (const existing of [false, true]) test(`local registration persists across r
     assert.deepEqual(servers.list(), []);
     assert.equal(existsSync(marker), true);
     assert.deepEqual(store.get('teamFolders'), [{ id: 'keep-team' }]);
-    assert.equal(servers.addLocal().id, 'local');
+    const local = servers.addLocal();
+    assert.equal(local.id, 'local');
+    assert.equal(local.name, `${{ darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[platform()] || platform()} - gốc`);
     assert.deepEqual(servers.list().map(row => row.id), ['local']);
   } finally { servers.close(); store.db.close(); rmSync(directory, { recursive: true, force: true }); }
 });
