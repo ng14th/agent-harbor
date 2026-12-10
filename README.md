@@ -276,6 +276,8 @@ Example request: “Read README and app.js, explain the structure, and propose o
 
 ![Agent terminal with a simulated documentation response](docs/screenshots/en/13-agent-session.jpg)
 
+New Codex, Claude, and Gemini CLI terminals start with **Full access** by default. Existing sessions keep their original permissions.
+
 The composer synchronizes with the terminal: **Enter** submits, **Shift + Enter** inserts a newline. **Control keys** supplies Esc, Tab, arrow keys, and Ctrl+C. Enable **Direct interaction** to operate an interactive CLI when the composer is empty. Supported agent sessions expose image/file attachment controls; inspect outputs and images within their session.
 
 #### Shell session

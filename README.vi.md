@@ -274,6 +274,8 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 ![Làm việc trong một phiên agent — phản hồi demo](docs/screenshots/vi/13-agent-session.jpg)
 
+Terminal CLI mới của Codex, Claude và Gemini mặc định chạy với **Full access**. Các phiên đang chạy giữ quyền đã khởi tạo.
+
 Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
 
 #### Phiên shell

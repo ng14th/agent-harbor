@@ -52,7 +52,7 @@ if(args.includes('login') || (provider==='gemini'&&!fs.existsSync(file))) {
   const idToken='header.'+Buffer.from(JSON.stringify({email:'fixture@example.test'})).toString('base64url')+'.signature';
   fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(file,JSON.stringify({refresh_token:'FIXTURE_ONLY_SECRET',tokens:{id_token:idToken}}),{mode:0o600}); console.log('Fixture login complete'); process.exit(0);
 }
-fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(path.join(dir,'agent-start.json'),JSON.stringify({cwd:process.cwd(),dir,apiKeyInherited:!!process.env.OPENAI_API_KEY}));
+fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(path.join(dir,'agent-start.json'),JSON.stringify({cwd:process.cwd(),dir,args:process.argv.slice(2),apiKeyInherited:!!process.env.OPENAI_API_KEY}));
 process.stdin.setEncoding('utf8');process.stdin.on('data',text=>{if(text.includes('/auth logout')){fs.rmSync(file,{force:true});console.log('Fixture Gemini signed out');process.exit(0);}});
 setInterval(()=>{},1000);
 `;
@@ -300,4 +300,23 @@ test('a failed CLI logout keeps the named profile active and preserves its crede
   assert.ok((await request('/accounts')).body.some(row => row.id === account.id));
   assert.ok(!(await request('/accounts/archived')).body.some(row => row.id === account.id));
   assert.equal(readFileSync(join(path, 'auth.json'), 'utf8'), original);
+});
+
+test('new agent terminals default to full access for Codex, Claude and Gemini', async () => {
+  const flags = { codex: ['--dangerously-bypass-approvals-and-sandbox'], claude: ['--dangerously-skip-permissions'], gemini: ['--approval-mode', 'yolo'] };
+  for (const [provider, expected] of Object.entries(flags)) {
+    const account = (await request('/accounts', 'POST', { name: `${provider} full access`, provider })).body;
+    await login(account);
+    const result = await request('/sessions', 'POST', { name: `${provider} full access`, provider, accountId: account.id, cwd: directory });
+    assert.equal(result.status, 201);
+    try {
+      const profile = monitor.accounts.configPath(account);
+      const marker = join(profile, ...(provider === 'gemini' ? ['.gemini'] : []), 'agent-start.json');
+      await until(() => existsSync(marker));
+      const started = JSON.parse(readFileSync(marker, 'utf8'));
+      assert.deepEqual(started.args, [...monitor.accounts.args(account), ...expected]);
+      // Login, model discovery and team transports keep their own permission settings.
+      for (const action of ['agent', 'login', 'check', 'logout']) assert.ok(!monitor.accounts.args(account, action).some(arg => expected.includes(arg)));
+    } finally { await request(`/sessions/${result.body.id}`, 'DELETE'); monitor.accounts.archive(account); }
+  }
 });

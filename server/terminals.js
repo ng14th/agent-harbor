@@ -57,6 +57,13 @@ export function createTerminals(store, directory, accounts) {
     const id = `tm-${randomUUID()}`;
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
+    if (!launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api') {
+      args = [...args, ...{
+        codex: ['--dangerously-bypass-approvals-and-sandbox'],
+        claude: ['--dangerously-skip-permissions'],
+        gemini: ['--approval-mode', 'yolo'],
+      }[provider]];
+    }
     if (!launch && account?.connectionMode === 'api') args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
     else if (!launch && account?.authMode === 'api-key') { args = [fileURLToPath(new URL('./credential-launcher.js', import.meta.url)), command, ...args]; command = process.execPath; }
     // Set remain-on-exit before starting quick commands such as login status.
