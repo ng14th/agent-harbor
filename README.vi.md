@@ -38,27 +38,27 @@
 <a id="vi-requirements"></a>
 ### 1. Thư viện và môi trường cần cài
 
-Cách chạy khuyến nghị là Docker Compose. Trên máy của bạn, cài **Git**, **Docker Desktop** (macOS/Windows) hoặc **Docker Engine** (Linux), cùng **plugin Docker Compose**. Mở Docker trước khi chạy ứng dụng. Kiểm tra:
+Cài **Git**, **Node.js ≥22.13**, **npm** và **tmux** trên máy sẽ chạy agent. Trên macOS, bộ cài tạo LaunchAgent của người dùng; trên Linux, bộ cài tạo dịch vụ systemd của người dùng. Kiểm tra:
 
 ```sh
 git --version
-docker version
-docker compose version
+node --version
+npm --version
+tmux -V
 ```
 
-Xem [cài Docker Desktop](https://docs.docker.com/desktop/) hoặc [cài Docker Engine](https://docs.docker.com/engine/install/). [Dockerfile](Dockerfile) đóng gói giao diện và dependency; [compose.yaml](compose.yaml) chạy ứng dụng.
+Cài tmux theo lệnh bên dưới. Trên Linux cần dùng được `systemctl --user` trong phiên đăng nhập. Nếu muốn dịch vụ tiếp tục chạy sau khi đăng xuất, quản trị viên có thể bật linger bằng `sudo loginctl enable-linger "$USER"` ([tài liệu systemd](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)).
 
-| Thành phần | Khi chạy bằng Docker | Trên máy SSH thực thi |
+| Thành phần | Dịch vụ trên máy gốc | Máy SSH thực thi |
 | --- | --- | --- |
-| Node.js / npm | Đã có trong image; không cần cài Node trên máy chủ Docker | Cần Node.js ≥22.13 và npm trên máy đích |
-| tmux | Đã có trong image | Cài trên từng máy SSH chạy terminal/team |
-| Git, SSH client, Bash, curl, công cụ xem tiến trình | Đã có trong image | Cài công cụ cần dùng; máy SSH cần SSH server hoạt động |
-| CLI Codex / Claude / Gemini | Cài loại cần dùng trong container; image chưa cài sẵn CLI AI | Cài và đăng nhập provider trên máy SSH |
-| Công cụ biên dịch native | Dùng khi build image; máy chủ Docker không cần cài riêng | Chỉ cần nếu dependency native phải build khi cài repo trên máy SSH |
+| Node.js / npm | Bắt buộc trên máy này | Bắt buộc trên máy đích |
+| tmux | Cần để chạy terminal/agent | Cần trên từng máy đích |
+| CLI Codex / Claude / Gemini | Cài và đăng nhập trên máy này | Cài và đăng nhập trên máy đích |
+| Công cụ biên dịch native | Có thể cần cho `node-pty` khi chạy `npm ci` | Tương tự trên máy đích |
 
-**Máy chạy giao diện** là container đang hoạt động. **Máy thực thi** có thể là container Linux đó hoặc máy được kết nối qua SSH. Docker không tự chia sẻ thư mục máy chủ, đăng nhập macOS Keychain, hồ sơ CLI của máy chủ hay Docker socket cho ứng dụng.
+Dịch vụ, terminal cục bộ, hồ sơ agent, skills và project đều dùng chính máy này và home directory của người dùng đang cài. Docker là cách triển khai riêng tùy chọn; nó không tự dùng hồ sơ CLI hay project của máy gốc.
 
-Các lệnh cài tmux bên dưới dành cho **máy SSH bên ngoài hoặc cách cài native tùy chọn**. Không cần chạy chúng trên máy của bạn chỉ để khởi động Compose.
+Cài tmux trên máy hiện tại và mọi máy SSH sẽ chạy agent.
 
 **macOS — cài tmux bằng Homebrew:**
 
@@ -109,38 +109,40 @@ Xem [hướng dẫn WSL của Microsoft](https://learn.microsoft.com/windows/wsl
 
 ![Hướng dẫn Windows qua WSL](docs/screenshots/vi/05-windows-wsl.jpg)
 
-**Chọn thư mục:** Docker/Linux dùng bộ duyệt thư mục trên web; bản cài native trên macOS có thể dùng Finder. Hộp chọn file native vẫn cần máy chủ macOS, nên nhập đường dẫn file trong container/máy SSH vào ô đường dẫn khi cần. Đường dẫn luôn thuộc máy thực thi đang chọn. LaunchAgent `service:install` chỉ dành cho macOS và không được dùng khi chạy Compose.
+**Chọn thư mục:** macOS có thể dùng Finder; Linux dùng bộ duyệt thư mục trên web. Đường dẫn thuộc máy thực thi đang chọn.
 
-**Cài CLI AI bạn cần bên trong container đang chạy.** Thư mục npm có quyền ghi và các CLI được lưu trong volume bền vững tại `/home/node`:
+**Cài CLI AI cần dùng trên máy gốc.** Agent Harbor thấy các bản cài và hồ sơ CLI hiện có của tài khoản này:
 
 ```sh
 # Codex
-docker compose exec app npm install -g @openai/codex
+npm install -g @openai/codex
 
 # Gemini
-docker compose exec app npm install -g @google/gemini-cli
+npm install -g @google/gemini-cli
 
 # Bộ cài native Claude Code
-docker compose exec app bash -lc 'curl -fsSL https://claude.ai/install.sh | bash'
+curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-Bạn cũng có thể dùng **Tài khoản agents → Thêm tài khoản → CLI · cài bằng lệnh** để cài vào hồ sơ riêng. Với máy SSH, chạy lệnh cài của provider trên chính máy đó, không dùng tiền tố `docker compose exec app`.
+Bạn cũng có thể dùng **Tài khoản agents → Thêm tài khoản → CLI · cài bằng lệnh** cho hồ sơ riêng. Với máy SSH, cài CLI trên chính máy đó.
 
 Đối chiếu tài liệu của [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup) và [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/installation.mdx). Cài CLI không đồng nghĩa đã đăng nhập. Hoàn tất xác thực cho hồ sơ sẽ sử dụng trước khi giao việc. Hướng dẫn cài tmux đầy đủ: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
 
 <a id="vi-start"></a>
-### 2. Clone repo và chạy bằng Docker tại localhost:4310
+### 2. Clone repo và cài dịch vụ tại localhost:4310
 
 ```sh
 git clone https://github.com/ng14th/agent-harbor.git
 cd agent-harbor
-docker compose up -d --build
-docker compose ps
+npm ci
+npm link
+agent-harbor install
+agent-harbor status
 ```
 
-Docker build giao diện, cài dependency và chạy ứng dụng nền. Cổng web được công bố trên **127.0.0.1:4310** của máy bạn.
+Lệnh `install` build giao diện, tạo dịch vụ người dùng và chạy tại **127.0.0.1:4310**. `npm link` đưa lệnh `agent-harbor` từ checkout vào PATH; nếu thư mục bin npm chưa nằm trong PATH, dùng `node bin/agent-harbor.js install`.
 
-Mở **http://localhost:4310** trên máy chạy ứng dụng. Lần đầu, tạo tài khoản quản trị với username 3–64 ký tự và mật khẩu 12–256 ký tự. Compose bật chế độ thiết lập cục bộ cho Docker với cổng chỉ công bố qua loopback; kiểm tra Host/Origin và đăng nhập vẫn được giữ. Giữ cấu hình cổng Compose tại `127.0.0.1` khi sử dụng chế độ này.
+Mở **http://localhost:4310** trên máy chạy ứng dụng. Lần đầu, tạo tài khoản quản trị với username 3–64 ký tự và mật khẩu 12–256 ký tự.
 
 ![Tạo tài khoản quản trị lần đầu](docs/screenshots/vi/01-first-run.jpg)
 
@@ -152,27 +154,26 @@ Bản cài mới bắt đầu với danh sách máy trống. Sau khi đăng nh�
 
 ![Workspace trước khi thêm máy](docs/screenshots/vi/02-empty-workspace.jpg)
 
-Theo dõi log hoặc build lại sau khi cập nhật repo:
+Sau khi cập nhật repo:
 
 ```sh
-docker compose logs -f app
 git pull
-docker compose up -d --build
+agent-harbor install
 ```
 
-Nếu tiến trình `npm start` hoặc LaunchAgent macOS cũ đang dùng cổng 4310, dừng nó trước khi chạy Compose. Với LaunchAgent đã cài, chạy `npm run service:uninstall` trong bản checkout native cũ; lệnh này gỡ dịch vụ web nhưng không xóa dữ liệu. Compose không tự nhập dữ liệu native hoặc các tiến trình tmux đang chạy.
+Lệnh cũ `npm run service:install` vẫn là alias. Gỡ dịch vụ không xóa dữ liệu hoặc phiên tmux. Nếu Docker đang chiếm cổng 4310, chạy `docker compose stop` trước khi cài dịch vụ native; volume Docker được giữ.
 
 <details>
-<summary>Tùy chọn: phát triển trực tiếp bằng Node, không dùng Docker</summary>
+<summary>Tùy chọn: phát triển không cài dịch vụ</summary>
 
-Cài Node.js ≥22.13, npm, tmux và công cụ build dependency native nếu cần, rồi chạy:
+Chạy:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Để chạy bản native đã build, dùng `npm run build` rồi `npm start`. Nếu đã có `dist`, ứng dụng ưu tiên bản build đó thay vì giao diện phát triển của Vite.
+Để chạy một lần từ bản đã build, dùng `npm run build` rồi `npm start`.
 
 </details>
 
@@ -185,10 +186,10 @@ npm run dev
 
 1. Mở **Máy chủ → Thêm máy hiện tại**.
 2. Chọn macOS, Windows/WSL hoặc Linux để xem hướng dẫn tmux.
-3. Container đã có tmux; kiểm tra bằng `docker compose exec app tmux -V`. Chỉ cần tự cài tmux trên máy thực thi bên ngoài.
+3. Kiểm tra tmux trên máy này bằng `tmux -V`.
 4. Bấm **Thêm máy hiện tại** trong hộp thoại để đăng ký và chọn máy.
 
-Khi chạy Compose, “Máy hiện tại” là **container Linux**, không phải máy Mac/Windows hoặc thiết bị mở trình duyệt. Image đã cài Node/npm và tmux; bạn cần cài CLI AI và xác thực provider riêng. Dùng `/home/node/workspaces` để lưu project bền vững, hoặc chủ động mount những thư mục project trên máy chủ muốn chia sẻ. Container hiện tại không cần thông tin SSH. Bước đăng ký máy không tự clone project hay tạo tài khoản AI.
+“Máy hiện tại” là máy macOS hoặc Linux đang chạy dịch vụ. Project và hồ sơ CLI có sẵn trong home của tài khoản này được giữ nguyên. Bước đăng ký không tự clone project hay tạo tài khoản AI.
 
 ![Lưu ý trước khi thêm máy hiện tại](docs/screenshots/vi/04-local-macos.jpg)
 
@@ -202,10 +203,10 @@ cd ~/agent-harbor
 npm ci
 ```
 
-Từ **container**, kết nối thử và kiểm tra fingerprint với quản trị viên máy đích trước khi chấp nhận vào `known_hosts`. SSH config, key và `known_hosts` nằm trong `/home/node/.ssh` của container, không phải tài khoản trên máy chủ Docker:
+Từ **máy chủ gốc**, kết nối thử và xác minh fingerprint máy đích trước khi chấp nhận vào `~/.ssh/known_hosts`:
 
 ```sh
-docker compose exec app ssh developer@server.example.com
+ssh developer@server.example.com
 ```
 
 Trong **Máy chủ → Thêm máy chủ SSH**, nhập:
@@ -216,7 +217,7 @@ Trong **Máy chủ → Thêm máy chủ SSH**, nhập:
 | Host / SSH alias | IP, hostname hoặc alias trong `~/.ssh/config` |
 | Username / Port | User SSH và port; để trống để dùng SSH config khi phù hợp |
 | Xác thực | SSH key/ssh-agent hoặc mật khẩu |
-| File private key | Đường dẫn **trong container**, ví dụ `/home/node/.ssh/id_ed25519`, không phải đường dẫn trên máy Mac/Windows |
+| File private key | Đường dẫn tuyệt đối **trên máy chạy Agent Harbor**, ví dụ file trong `~/.ssh` |
 | Proxy | Theo SSH config, SOCKS5, HTTP CONNECT hoặc SSH Jump Host |
 | Folder Agent Harbor | Ví dụ `~/agent-harbor`, đúng repo trên máy đích |
 
@@ -224,7 +225,7 @@ Trong **Máy chủ → Thêm máy chủ SSH**, nhập:
 
 ![Các trường xác thực, proxy và đường dẫn repo của máy SSH](docs/screenshots/vi/07-ssh-configuration.jpg)
 
-Để quản lý máy Mac từ Docker Desktop, có thể dùng `host.docker.internal` làm host SSH sau khi bạn cấu hình Remote Login và xác thực SSH trên Mac. Agent Harbor không tự bật Remote Login.
+Kết nối SSH bắt đầu từ máy đang chạy Agent Harbor. Key và `known_hosts` cần đọc được bởi tài khoản cài dịch vụ.
 
 Bấm **Lưu cấu hình**, sau đó **Kiểm tra** và chọn máy. Ứng dụng chạy worker bằng SSH stdio; không cần `npm start`, mở cổng web public hay cài dịch vụ web riêng trên máy đích. Tự động cài Node/tmux/clone repo qua SSH hiện chưa được triển khai. Với Windows, SSH phải vào môi trường Linux/WSL.
 
@@ -373,53 +374,42 @@ Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; 
 <a id="vi-operations"></a>
 ### 9. Vận hành, dữ liệu và khắc phục lỗi
 
-**Quản lý ứng dụng Docker:**
+**Quản lý dịch vụ native:**
 
 ```sh
-# Trạng thái và log
-docker compose ps
-docker compose logs -f app
-
-# Mở shell bên trong container ứng dụng
-docker compose exec app bash
-
-# Dừng rồi chạy lại, không xóa container hoặc volume
-docker compose stop
-docker compose start
-
-# Build lại và tạo lại container sau khi thay đổi mã nguồn
-docker compose up -d --build
-
-# Xóa container/network, giữ dữ liệu bền vững
-docker compose down
+agent-harbor status
+agent-harbor stop
+agent-harbor start
+agent-harbor restart
+agent-harbor uninstall
 ```
 
-Named volume `harbor_home` được mount tại `/home/node`, giữ tài khoản, hồ sơ agent, SSH config, workspace và dữ liệu ứng dụng khi thay container. Theo tên project Compose, volume thực tế có tên `agent-harbor_harbor_home`. **Dừng, restart hoặc tạo lại container sẽ dừng các tiến trình tmux/agent bên trong**; file và lịch sử đã lưu vẫn còn, nhưng tiến trình đang sống không được giữ. Đóng trình duyệt hoặc ngắt viewer không dừng container. Khi Docker Desktop hoặc máy chủ tắt, ứng dụng ngừng truy cập cho đến khi Docker chạy lại.
+Trên macOS, log ở `~/.local/share/terminal-monitor/service.log` và `service-error.log`; trên Linux dùng `journalctl --user -u agent-harbor -f`. Dịch vụ thuộc tài khoản người dùng hiện tại. Đóng trình duyệt hoặc restart web không dừng các phiên tmux đang chạy trên máy chủ.
 
-**Đặt lại dữ liệu có tính phá hủy:** `docker compose down -v` xóa cả named volume, gồm thông tin xác thực, project lưu trong đó và dữ liệu ứng dụng. Không dùng `-v` khi chỉ dừng hoặc cập nhật ứng dụng.
+`agent-harbor uninstall` chỉ gỡ dịch vụ, giữ database, hồ sơ agent, project và các phiên tmux.
 
-Project nằm ngoài `/home/node` chỉ bền vững nếu bạn cấu hình thêm volume hoặc bind mount. Chỉ chia sẻ những folder cần dùng; Compose mặc định không mount home của máy chủ hoặc Docker socket. LaunchAgent macOS `npm run service:install` chỉ là lựa chọn cho bản native, không thuộc luồng Docker.
+**Docker tùy chọn:** `docker compose up -d --build` vẫn chạy được, nhưng container Linux có volume, hồ sơ CLI và workspace riêng. Dừng dịch vụ native trước khi dùng cùng cổng. Không chạy `docker compose down -v` trừ khi muốn xóa volume Docker.
 
 | Dữ liệu | Vị trí / hành vi |
 | --- | --- |
-| Database, đăng ký máy, phiên, log, ảnh tạm | Docker: `/home/node/.local/share/terminal-monitor/` trong volume home bền vững; có thể đổi bằng `DATA_DIR` |
-| Hồ sơ agent cá nhân / team | Nên nằm trong `/home/node` hoặc thư mục bền vững được mount rõ ràng |
-| Hồ sơ mặc định | Cấu hình CLI của container tại `/home/node`, không phải hồ sơ trên máy Mac/Windows |
+| Database, đăng ký máy, phiên, log, ảnh tạm | `~/.local/share/terminal-monitor/` trên máy chủ; bản chạy thủ công có thể đổi bằng `DATA_DIR` |
+| Hồ sơ agent cá nhân / team | Các folder trên máy chủ được chọn khi tạo hồ sơ và team |
+| Hồ sơ mặc định | `~/.codex`, `~/.claude`, `~/.gemini` của người dùng cài dịch vụ |
 | Mật khẩu quản trị / token web | Lưu dưới dạng băm; đăng nhập web có thời hạn |
 | API key và mật khẩu SSH đã lưu | File riêng được giới hạn quyền; quyền file không thay thế mã hóa ổ đĩa |
 | Project làm việc | File nằm trên máy thực thi, không được sao chép về máy xem web tự động |
 
-Không commit auth file, token, private key, database hoặc folder dữ liệu vào Git. Compose chỉ công bố `127.0.0.1:4310` trên máy chủ Docker; bên trong container riêng biệt, server lắng nghe `0.0.0.0:4310`. `localhost` trên máy khác không trỏ đến máy chủ của bạn. Truy cập từ xa cần tự cấu hình mạng, Host/Origin, TLS và giới hạn client; đổi `HOST` riêng lẻ không tạo thành cấu hình triển khai đầy đủ. Chế độ `DOCKER_LOCAL_SETUP=1` chỉ dành cho Compose công bố cổng qua loopback; không dùng nó với cổng public. Script VPN native tùy chọn vẫn có các giá trị riêng của deployment trong `scripts/service.js`.
+Không commit auth file, token, private key, database hoặc dữ liệu chạy vào Git. Dịch vụ đã cài chỉ lắng nghe trên `127.0.0.1:4310`; localhost của thiết bị khác không trỏ đến máy chủ này. Truy cập từ xa cần cấu hình mạng, Host/Origin, TLS và giới hạn client. Cấu hình VPN tùy chọn trong `scripts/service.js` cần chứng chỉ hợp lệ và IP Mesh.
 
 | Triệu chứng | Kiểm tra / xử lý |
 | --- | --- |
-| Không mở được localhost:4310 | Kiểm tra Docker đang chạy, `docker compose ps` / `docker compose logs app`, và không có dịch vụ native cũ chiếm cổng 4310 |
-| Máy hiện tại xuất hiện nhưng chưa chạy được phiên | Container đã có tmux; cài CLI cần dùng trong container và đăng nhập hồ sơ, hoặc chuẩn bị đúng máy SSH thực thi |
+| Không mở được localhost:4310 | Chạy `agent-harbor status`, xem log dịch vụ và kiểm tra cổng 4310 có bị tiến trình khác chiếm không |
+| Máy hiện tại xuất hiện nhưng chưa chạy được phiên | Cài tmux và CLI cần dùng trên máy chủ, rồi đăng nhập hồ sơ |
 | Có agent mặc định ngay sau thêm máy | Đây là tham chiếu hồ sơ CLI hệ thống; thêm hồ sơ riêng nếu muốn tách tài khoản |
-| Gỡ máy bị từ chối dù có nút mới | Build/tạo lại container bằng `docker compose up -d --build`, rồi tải lại trang |
-| SSH không kết nối | Thử `docker compose exec app ssh …`; kiểm tra key/known_hosts trong container, xác thực, Node/tmux trên máy đích, dependency và đường dẫn repo |
-| Không thấy thay đổi giao diện | Chạy `docker compose up -d --build`, rồi tải lại trình duyệt |
-| Hộp chọn folder không mở | Docker dùng bộ duyệt folder trên web; đường dẫn thuộc máy đang chọn. Bản native macOS có thể cần quyền Automation/Finder |
+| Gỡ máy bị từ chối dù có nút mới | Chạy `agent-harbor install` từ checkout mới và tải lại trang |
+| SSH không kết nối | Thử `ssh …` trên máy chủ; kiểm tra key/known_hosts, Node/tmux trên máy đích và đường dẫn repo |
+| Không thấy thay đổi giao diện | Chạy `agent-harbor install` sau khi cập nhật mã nguồn, rồi tải lại trình duyệt |
+| Hộp chọn folder không mở | Linux dùng bộ duyệt trên web; macOS có thể cần quyền Automation/Finder |
 | Quota trống hoặc CLI chưa xác định trạng thái | Kiểm tra provider/tài khoản; không suy ra có quyền dùng model chỉ từ việc tạo hồ sơ |
 
 Các màn hình để đối chiếu: [thiết lập](docs/screenshots/vi/01-first-run.jpg), [máy SSH](docs/screenshots/vi/07-ssh-configuration.jpg), [hồ sơ agent](docs/screenshots/vi/08-agent-accounts.jpg), [usage](docs/screenshots/vi/20-team-usage.jpg).

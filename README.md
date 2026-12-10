@@ -40,27 +40,27 @@ Agent Harbor provides a browser interface for terminals and coding-agent teams r
 <a id="en-requirements"></a>
 ### 1. Dependencies and environment
 
-The recommended startup uses Docker Compose. Install **Git**, **Docker Desktop** (macOS/Windows) or **Docker Engine** (Linux), and the **Docker Compose plugin** on your computer. Start Docker before running the quickstart. Check:
+Install **Git**, **Node.js ≥22.13**, **npm**, and **tmux** on the machine that will run agents. On macOS, the installer creates a user LaunchAgent; on Linux, it creates a user systemd service. Check:
 
 ```sh
 git --version
-docker version
-docker compose version
+node --version
+npm --version
+tmux -V
 ```
 
-See [Docker Desktop installation](https://docs.docker.com/desktop/) or [Docker Engine installation](https://docs.docker.com/engine/install/). The included [Dockerfile](Dockerfile) builds the frontend and runtime dependencies; [compose.yaml](compose.yaml) runs the application.
+Install tmux with the commands below. On Linux, `systemctl --user` must be available in your login session. To keep the service running after logout, an administrator can enable user lingering with `sudo loginctl enable-linger "$USER"` ([systemd documentation](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)).
 
-| Component | Docker quickstart | Remote execution host |
+| Component | Local service | Remote SSH host |
 | --- | --- | --- |
-| Node.js / npm | Included in the image; no host Node installation needed | Node.js ≥22.13 and npm are required on an SSH destination |
-| tmux | Included in the image | Install on each SSH machine that executes terminals/teams |
-| Git, SSH client, Bash, curl, process tools | Included in the image | Install the tools required by your work; an SSH destination needs a running SSH server |
-| Codex / Claude / Gemini CLI | Install only the providers you use inside the container; not bundled by default | Install and authenticate the providers on the SSH machine |
-| Native build tools | Used during image build; not required on the host for Compose | Needed only if a native dependency must be compiled when installing the remote checkout |
+| Node.js / npm | Required on this machine | Required on the SSH destination |
+| tmux | Required for shell/agent terminals | Required on each SSH destination |
+| Codex / Claude / Gemini CLI | Install and sign in on this machine | Install and sign in on the destination |
+| Native build tools | May be needed for `node-pty` during `npm ci` | Same requirement on the destination |
 
-The **UI host** is the running container. The **execution host** can be that Linux container or a machine connected over SSH. Docker does not automatically expose host folders, macOS Keychain logins, host CLI profiles, or the Docker socket to the application.
+The service, local terminals, agent profiles, skills, and projects all use this machine and this user's home directory. Docker remains an optional isolated deployment; it does not use host CLI profiles or project folders automatically.
 
-The following tmux installation examples are for **external SSH machines or an optional native installation**. You do not need to run them on your computer just to start Compose.
+Install tmux on the local machine and on any SSH destination.
 
 **macOS — Homebrew:**
 
@@ -111,38 +111,40 @@ See [Microsoft's WSL guide](https://learn.microsoft.com/windows/wsl/install). Th
 
 ![Windows installation guidance using WSL](docs/screenshots/en/05-windows-wsl.jpg)
 
-**Folder selection:** Docker/Linux uses the web folder browser; macOS native installations can use Finder. Native file dialogs still require a macOS server, so type container/remote file paths into editable path fields when needed. Paths always refer to the selected execution machine. The optional `service:install` LaunchAgent is macOS-only and is not used by Compose.
+**Folder selection:** macOS can use Finder; Linux uses the web folder browser. Paths refer to the selected execution machine.
 
-Install the AI CLIs you intend to use **inside the running container**. The writable npm prefix and CLI files are kept under the persistent `/home/node` volume:
+Install the AI CLIs you intend to use **on the host machine**. Existing host installations and profiles are visible to Agent Harbor:
 
 ```sh
 # Codex
-docker compose exec app npm install -g @openai/codex
+npm install -g @openai/codex
 
 # Gemini
-docker compose exec app npm install -g @google/gemini-cli
+npm install -g @google/gemini-cli
 
 # Claude Code native installer
-docker compose exec app bash -lc 'curl -fsSL https://claude.ai/install.sh | bash'
+curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-You can also use **Agent accounts → Add account → CLI · install with a command** to install into a separate profile. For an SSH execution machine, run the provider's installation command on that machine instead, without the `docker compose exec app` prefix.
+You can also use **Agent accounts → Add account → CLI · install with a command** for a separate profile. On an SSH machine, install the provider CLI there.
 
 Consult the official [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup), and [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/installation.mdx) instructions. Installing a CLI does not sign it in: authenticate the profile you will use before assigning work. Additional tmux instructions: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
 
 <a id="en-start"></a>
-### 2. Clone and start with Docker at localhost:4310
+### 2. Clone and install the service at localhost:4310
 
 ```sh
 git clone https://github.com/ng14th/agent-harbor.git
 cd agent-harbor
-docker compose up -d --build
-docker compose ps
+npm ci
+npm link
+agent-harbor install
+agent-harbor status
 ```
 
-Docker builds the frontend, installs dependencies, and starts the app in the background. The published web port is bound to **127.0.0.1:4310** on your computer.
+`install` builds the UI, creates a user service, and starts it at **127.0.0.1:4310**. `npm link` makes the `agent-harbor` command available from your checkout; if your npm global bin directory is not on `PATH`, run `node bin/agent-harbor.js install` instead.
 
-Open **http://localhost:4310** in your computer’s browser. On first launch, create an administrator account: username length 3–64 characters, password length 12–256 characters. Compose enables the Docker local-setup mode for this loopback-published deployment; Host/Origin checks and login requirements remain enabled. Keep the Compose port binding on `127.0.0.1` when using this mode.
+Open **http://localhost:4310** in your browser. On first launch, create an administrator account: username length 3–64 characters, password length 12–256 characters.
 
 ![First-run administrator setup](docs/screenshots/en/01-first-run.jpg)
 
@@ -154,27 +156,26 @@ A new installation starts with no registered machines. After signing in, click *
 
 ![A new workspace before registering a machine](docs/screenshots/en/02-empty-workspace.jpg)
 
-To follow startup output or rebuild after pulling changes:
+After pulling changes:
 
 ```sh
-docker compose logs -f app
 git pull
-docker compose up -d --build
+agent-harbor install
 ```
 
-If a native `npm start` process or the old macOS LaunchAgent already uses port 4310, stop it before starting Compose. For a previously installed LaunchAgent, run `npm run service:uninstall` from the old native checkout; this removes the web service without deleting its data. Compose does not automatically import native data or running tmux processes.
+The old `npm run service:install` command is retained as an alias. Service removal keeps data and tmux sessions. If Docker currently owns port 4310, stop it with `docker compose stop` before installing the native service; Docker's volume is kept.
 
 <details>
-<summary>Optional: native development without Docker</summary>
+<summary>Optional: development without installing a service</summary>
 
-Install Node.js ≥22.13, npm, tmux, and the native dependency build tools if needed, then run:
+Run:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-For a native production-style run, use `npm run build` followed by `npm start`. Existing `dist` builds are preferred over Vite's development middleware.
+For a one-off production-style run, use `npm run build` followed by `npm start`.
 
 </details>
 
@@ -187,10 +188,10 @@ For a native production-style run, use `npm run build` followed by `npm start`. 
 
 1. Choose **Servers → Add this machine**.
 2. Select macOS, Windows/WSL, or Linux to read the tmux instructions.
-3. For the bundled container, tmux is already installed; verify it with `docker compose exec app tmux -V`. Install it yourself only on an external host.
+3. Confirm tmux is installed on this host with `tmux -V`.
 4. Confirm **Add this machine** to register and select the machine.
 
-With Compose, “This machine” means **the Linux container**, not your Mac/Windows computer or browser device. Node/npm and tmux are already installed in the image; AI CLIs and provider authentication must be configured separately. Use `/home/node/workspaces` for persistent project files, or explicitly mount the host project folders you want to expose. No SSH credentials are needed for the container itself. Registration does not clone your projects or create an AI provider account.
+“This machine” means the macOS or Linux host running the service. Existing project folders and CLI profiles in this user's home remain in place. Registration does not clone projects or create an AI provider account.
 
 ![Prerequisites before registering the local host](docs/screenshots/en/04-local-macos.jpg)
 
@@ -204,10 +205,10 @@ cd ~/agent-harbor
 npm ci
 ```
 
-From the **container**, test SSH. Its SSH configuration, keys, and `known_hosts` belong to `/home/node/.ssh`, not your host account. Verify the destination fingerprint with its administrator before accepting it into `known_hosts`:
+From the **host**, test SSH. Verify the destination fingerprint before accepting it into `~/.ssh/known_hosts`:
 
 ```sh
-docker compose exec app ssh developer@server.example.com
+ssh developer@server.example.com
 ```
 
 Choose **Servers → Add SSH server** and fill in:
@@ -218,7 +219,7 @@ Choose **Servers → Add SSH server** and fill in:
 | Host / SSH alias | IP, hostname, or an alias from `~/.ssh/config` |
 | Username / Port | SSH user and port; leave blank to use applicable SSH configuration |
 | Authentication | SSH key/ssh-agent or password |
-| File private key | A path inside the **container**, such as `/home/node/.ssh/id_ed25519`, not a Mac/Windows host path |
+| File private key | A path on the **Agent Harbor host**, such as `~/.ssh/id_ed25519` (enter its absolute path) |
 | Proxy | SSH config, SOCKS5, HTTP CONNECT, or an SSH Jump Host |
 | Agent Harbor folder | The actual remote checkout, such as `~/agent-harbor` |
 
@@ -226,7 +227,7 @@ Choose **Servers → Add SSH server** and fill in:
 
 ![SSH authentication, proxy, and checkout configuration](docs/screenshots/en/07-ssh-configuration.jpg)
 
-To manage your Mac from Docker Desktop, you may use `host.docker.internal` as the SSH host after configuring Remote Login and suitable SSH authentication on the Mac. Agent Harbor does not enable Remote Login automatically.
+The SSH connection starts from the machine running Agent Harbor. Its keys and `known_hosts` must be accessible to that user.
 
 Save with **Save configuration**, use **Check**, and select the machine. A companion worker runs over SSH stdio; the destination does not need a separate `npm start`, public web port, or installed web service. Automatic remote installation of Node/tmux/the repository is not implemented. For Windows destinations, SSH must reach the Linux/WSL environment.
 
@@ -375,53 +376,42 @@ Use account **Check** actions to refresh authentication status; supported Codex 
 <a id="en-operations"></a>
 ### 9. Operations, data, and troubleshooting
 
-**Manage the Docker application:**
+**Manage the native service:**
 
 ```sh
-# Status and logs
-docker compose ps
-docker compose logs -f app
-
-# Open a shell inside the application container
-docker compose exec app bash
-
-# Stop and start again without removing the container or its volume
-docker compose stop
-docker compose start
-
-# Rebuild/recreate after code changes
-docker compose up -d --build
-
-# Remove containers/network, keeping persistent data
-docker compose down
+agent-harbor status
+agent-harbor stop
+agent-harbor start
+agent-harbor restart
+agent-harbor uninstall
 ```
 
-The `harbor_home` named volume is mounted at `/home/node`. It keeps accounts, profiles, SSH configuration, workspaces, and application data when containers are replaced. The Compose project names the volume `agent-harbor_harbor_home`. **Stopping/restarting/recreating the container stops its tmux and agent processes**; saved files/history remain, but live processes do not survive. Closing the browser or disconnecting its viewer does not stop the container. If Docker Desktop or the host shuts down, the app is unavailable until Docker starts again.
+On macOS, logs are at `~/.local/share/terminal-monitor/service.log` and `service-error.log`; on Linux use `journalctl --user -u agent-harbor -f`. The service is installed for the current user. Browser disconnects and web-service restarts leave tmux sessions running on the host.
 
-**Destructive reset:** `docker compose down -v` also deletes the named volume, including credentials, project files stored there, and application data. Do not use `-v` for routine shutdown or updates.
+`agent-harbor uninstall` removes the service only; it keeps the database, agent profiles, project files, and tmux sessions.
 
-Project files outside `/home/node` are not persistent unless you configure another volume or bind mount. Add only the specific folders you intend to expose; the default Compose configuration does not mount your host home or Docker socket. The macOS `npm run service:install` LaunchAgent is an alternative for native installations, not part of Docker startup.
+**Optional Docker deployment:** `docker compose up -d --build` still works, but it is an isolated Linux execution host with its own named volume, CLI profiles, and workspaces. Stop the native service before using the same port. Do not run `docker compose down -v` unless you intend to delete that Docker volume.
 
 | Data | Location / behavior |
 | --- | --- |
-| Database, server registration, sessions, logs, temporary images | Docker: `/home/node/.local/share/terminal-monitor/` in the persistent home volume; configurable with `DATA_DIR` |
-| Personal/team agent profiles | Keep inside `/home/node` or an explicitly mounted persistent folder |
-| Default profiles | Container CLI configuration under `/home/node`; not the Mac/Windows host profiles |
+| Database, server registration, sessions, logs, temporary images | `~/.local/share/terminal-monitor/` on the host; configurable with `DATA_DIR` for manual runs |
+| Personal/team agent profiles | Host folders chosen when creating profiles and teams |
+| Default profiles | The current user's `~/.codex`, `~/.claude`, and `~/.gemini` |
 | Administrator password / web tokens | Stored as hashes; web login sessions expire |
 | Saved API keys / SSH passwords | Separate files with restricted permissions; file permissions are not disk encryption |
 | Project files | Stay on the execution host; not automatically copied to the browser's machine |
 
-Do not commit authentication files, tokens, private keys, databases, or runtime data to Git. Compose publishes only `127.0.0.1:4310` on the Docker host; the server listens on `0.0.0.0:4310` inside its isolated container. Localhost on another device is not your server. Remote access requires deliberate network, Host/Origin, TLS, and client restrictions. Changing `HOST` alone is not a complete deployment configuration. The `DOCKER_LOCAL_SETUP=1` mode is for this loopback-only Compose deployment; do not use it with a publicly published port. The optional native VPN service script contains deployment-specific values in `scripts/service.js`.
+Do not commit authentication files, tokens, private keys, databases, or runtime data to Git. The installed service listens on `127.0.0.1:4310`; localhost on another device is not your server. Remote access requires deliberate network, Host/Origin, TLS, and client restrictions. The optional VPN settings in `scripts/service.js` require a valid certificate and Mesh IP.
 
 | Symptom | What to check |
 | --- | --- |
-| localhost:4310 does not open | Check Docker is running, `docker compose ps` / `docker compose logs app`, and that no native service occupies port 4310 |
-| Registered local machine cannot start a session | tmux is bundled in the container; install the selected provider CLI there and authenticate its profile, or prepare the remote SSH host |
+| localhost:4310 does not open | Run `agent-harbor status`; check service logs and whether another process owns port 4310 |
+| Registered local machine cannot start a session | Install tmux and the selected provider CLI on this host; authenticate its profile |
 | Default agents appear immediately | They refer to system CLI profiles; create personal profiles to isolate accounts |
-| Removing this machine is rejected after a UI update | Rebuild/recreate with `docker compose up -d --build` and reload the browser |
-| SSH fails | Test with `docker compose exec app ssh …`; check container key/known_hosts paths, credentials, destination Node/tmux, dependencies, and checkout path |
-| UI changes are missing | Run `docker compose up -d --build`, then reload the browser |
-| Folder dialog does not open | Use the web folder browser in Docker; paths are inside the selected machine. Native macOS installations may need Automation/Finder permissions |
+| Removing this machine is rejected after a UI update | Run `agent-harbor install` from the updated checkout and reload the browser |
+| SSH fails | Test `ssh …` on the host; check key/known_hosts, destination Node/tmux, and checkout path |
+| UI changes are missing | Run `agent-harbor install` after pulling and reload the browser |
+| Folder dialog does not open | Linux uses the web browser; macOS may need Automation/Finder permissions |
 | Empty quota or uncertain CLI status | Check provider/account access; creating a profile does not grant model access |
 
 Reference screenshots: [initial setup](docs/screenshots/en/01-first-run.jpg), [SSH configuration](docs/screenshots/en/07-ssh-configuration.jpg), [agent accounts](docs/screenshots/en/08-agent-accounts.jpg), [usage](docs/screenshots/en/20-team-usage.jpg).
