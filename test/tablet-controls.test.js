@@ -217,3 +217,35 @@ test('desktop folders and SSH key file pickers keep their native endpoint', asyn
     await button.onclick(); assert.equal(input.value, '/chosen'); assert.equal(picker.hidden, true);
   }
 });
+
+test('desktop folder selection falls back to the server browser when a native chooser is unavailable', async () => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), document = globalThis.document;
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { maxTouchPoints: 0 } });
+  globalThis.document = { createElement: () => new Element() };
+  try {
+    const input = new Element(), button = new Element(), picker = new Element(), calls = [], selections = [];
+    input.value = '/work'; picker.id = 'folders';
+    const api = async (path, options) => {
+      calls.push(path);
+      if (path === '/directories/select') { assert.equal(options.method, 'POST'); throw new Error('Native chooser unavailable'); }
+      const current = new URL(path, 'http://fixture').searchParams.get('path');
+      return { path: current, parent: '/', directories: [{ name: '<user-folder>', path: '/work/child' }] };
+    };
+    bindFolderPicker({ api, input, button, picker, onSelect: path => selections.push(path) });
+    const opening = button.onclick();
+    await button.onclick();
+    await opening;
+    assert.deepEqual(calls, ['/directories/select', '/directories?path=%2Fwork']);
+    assert.equal(button.disabled, false); assert.equal(picker.hidden, false);
+    assert.equal(button.attributes['aria-expanded'], 'true');
+    assert.equal(button.attributes['aria-haspopup'], undefined);
+    assert.equal(picker.children[2].children[0].textContent, '<user-folder>');
+    await picker.children[2].children[0].onclick();
+    await picker.children[3].lastChild.onclick();
+    assert.equal(input.value, '/work/child'); assert.deepEqual(selections, ['/work/child']);
+    assert.equal(picker.hidden, true);
+  } finally {
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator); else delete globalThis.navigator;
+    if (document === undefined) delete globalThis.document; else globalThis.document = document;
+  }
+});

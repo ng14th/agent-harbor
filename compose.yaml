@@ -1,0 +1,19 @@
+name: agent-harbor
+services:
+  app:
+    image: agent-harbor:local
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HARBOR_PORT:-4310}:4310"
+    environment:
+      PUBLIC_ORIGIN: "http://localhost:${HARBOR_PORT:-4310}"
+      # Docker forwards localhost traffic from a bridge address. Keep the host port loopback-only.
+      DOCKER_LOCAL_SETUP: "1"
+    volumes:
+      - harbor_home:/home/node
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+volumes:
+  harbor_home:

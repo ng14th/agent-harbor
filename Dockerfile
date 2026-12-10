@@ -1,0 +1,40 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+COPY scripts/prepare-pty.js ./scripts/prepare-pty.js
+RUN npm ci
+COPY index.html ./
+COPY src ./src
+COPY shared ./shared
+RUN npm run build && npm prune --omit=dev
+
+FROM node:24-bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash ca-certificates curl git openssh-client procps tmux \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=4310 \
+    HOME=/home/node \
+    DATA_DIR=/home/node/.local/share/terminal-monitor \
+    WORKSPACE_ROOT=/home/node/workspaces \
+    NPM_CONFIG_PREFIX=/home/node/.local \
+    PATH=/home/node/.local/bin:$PATH \
+    LANG=C.UTF-8
+COPY --from=build /app/package.json /app/package-lock.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY server ./server
+COPY shared ./shared
+COPY src/installer-command.js ./src/installer-command.js
+COPY scripts ./scripts
+RUN mkdir -p /home/node/.local/share/terminal-monitor /home/node/.local/bin /home/node/workspaces \
+    && chown -R node:node /home/node
+USER node
+EXPOSE 4310
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+    CMD node -e "fetch('http://127.0.0.1:4310/api/auth').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "server/index.js"]

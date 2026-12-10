@@ -85,8 +85,10 @@ export async function createMonitor(options = {}) {
   app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
   app.use(express.json({ limit: '16kb' }));
-  const setupAllowed = req => options.allowSetup !== false && loopback(req.socket.remoteAddress)
-    && [`localhost:${port}`, `127.0.0.1:${port}`, ...(localPort ? [`localhost:${localPort}`, `127.0.0.1:${localPort}`] : [])].includes(req.headers.host)
+  // Compose publishes only on host loopback, but Docker presents a bridge peer to Node.
+  const dockerSetupHost = process.env.DOCKER_LOCAL_SETUP === '1' && ['localhost', '127.0.0.1'].includes(new URL(origin).hostname) ? new URL(origin).host : false;
+  const setupAllowed = req => options.allowSetup !== false && (loopback(req.socket.remoteAddress) || dockerSetupHost && req.headers.host === dockerSetupHost)
+    && ([`localhost:${port}`, `127.0.0.1:${port}`, ...(localPort ? [`localhost:${localPort}`, `127.0.0.1:${localPort}`] : [])].includes(req.headers.host) || dockerSetupHost && req.headers.host === dockerSetupHost)
     && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
   function setCookie(req, res, token, expires) {
     const secure = Boolean(req.socket.encrypted) || (new URL(origin).protocol === 'https:' && req.headers.host === new URL(origin).host);
