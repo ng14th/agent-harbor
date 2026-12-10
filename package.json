@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": { "agent-harbor": "./bin/agent-harbor.js" },
   "engines": {
     "node": ">=22.13"
   },
@@ -12,8 +13,8 @@
     "start": "node server/index.js",
     "build": "vite build",
     "test": "node --test --test-concurrency=1 test/*.test.js",
-    "service:install": "node scripts/service.js install",
-    "service:uninstall": "node scripts/service.js uninstall"
+    "service:install": "node bin/agent-harbor.js install",
+    "service:uninstall": "node bin/agent-harbor.js uninstall"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

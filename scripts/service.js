@@ -16,6 +16,12 @@ const data = join(homedir(), '.local/share/terminal-monitor');
 const plist = join(agents, `${label}.plist`);
 const xml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
 function unload() { try { execFileSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'pipe' }); } catch {} }
+async function load() {
+  for (let attempt = 0; ; attempt++) {
+    try { execFileSync('launchctl', ['bootstrap', domain, plist], { stdio: 'pipe' }); break; }
+    catch (error) { if (attempt >= 4) throw error; await delay(500); }
+  }
+}
 
 if (process.argv[2] === 'uninstall') {
   unload();
@@ -56,11 +62,18 @@ ${vpnAddress ? `<key>TLS_CERT_FILE</key><string>${xml(cert)}</string><key>TLS_KE
 </dict></plist>`, { mode: 0o600 });
   unload();
   // launchd can briefly reject bootstrap while the previous job is exiting.
-  for (let attempt = 0; ; attempt++) {
-    try { execFileSync('launchctl', ['bootstrap', domain, plist], { stdio: 'pipe' }); break; }
-    catch (error) { if (attempt >= 4) throw error; await delay(500); }
-  }
+  await load();
   writeFileSync(deploymentFile, JSON.stringify({ vpnAddress }, null, 2) + '\n', { mode: 0o600 });
   console.log(`Đã cài ${label}. Truy cập ${origin}`);
   console.log(vpnAddress ? `Chỉ lắng nghe trên IP Mesh ${vpnAddress}; cần Cloudflare One Client/WARP.` : 'Chỉ truy cập cục bộ trên Mac; không mở cổng trên LAN.');
-} else throw new Error('Dùng: node scripts/service.js install|uninstall');
+} else if (process.argv[2] === 'start') {
+  if (!existsSync(plist)) throw new Error('Run agent-harbor install first.');
+  await load();
+} else if (process.argv[2] === 'stop') {
+  unload();
+} else if (process.argv[2] === 'restart') {
+  if (!existsSync(plist)) throw new Error('Run agent-harbor install first.');
+  unload(); await load();
+} else if (process.argv[2] === 'status') {
+  execFileSync('launchctl', ['print', `${domain}/${label}`], { stdio: 'inherit' });
+} else throw new Error('Dùng: agent-harbor install|uninstall|start|stop|restart|status');
