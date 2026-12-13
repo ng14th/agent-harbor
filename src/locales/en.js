@@ -1,4 +1,8 @@
 export const english = {
+  "Quay lại terminal": "Back to terminal",
+  "Đang tải ảnh…": "Loading images…",
+  "Không tải được ảnh.": "Cannot load images.",
+  "Mở URL": "Open URL",
   "Nhập bằng giọng nói": "Voice input",
   "Dừng nhập giọng nói": "Stop voice input",
   "Voice cần HTTPS hoặc localhost để sử dụng micro.": "Voice input requires HTTPS or localhost to access the microphone.",

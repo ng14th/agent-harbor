@@ -2,15 +2,8 @@
 .session-tool-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px;flex-shrink:0}
 .session-tool-buttons .secondary{font-size:.75rem;min-width:0;min-height:44px;padding:7px 10px}
 .session-tool-buttons .secondary>span{overflow-wrap:anywhere}
-.session-tool-buttons [aria-expanded="true"]{border-color:var(--mint)!important;color:var(--mint)}
-.session-tools>.image-gallery{padding:0;border:0;margin:0}
-.session-tools>.image-gallery>summary{display:none!important}
-.session-tools>.image-gallery[open]{max-height:min(45dvh,360px);overflow:auto}
-.session-tools>.image-gallery .image-gallery-list{padding:0 12px 12px;margin:0}
 .image-gallery-empty{font-size:.8125rem;color:var(--muted);line-height:1.5}
 .main[data-view="terminals"] .session-tools{width:160px;overflow:auto;border-top:0;border-left:1px solid var(--chat-border);background:var(--chat-side)}
-.main[data-view="terminals"] .session-tools .session-image-panel{width:auto;border-left:0;max-height:none;background:transparent}
-.main[data-view="terminals"] .session-tools .session-image-panel[open]{width:auto;position:static;box-shadow:none}
 .main[data-view="terminals"] .session-tool-buttons{display:flex;flex-direction:column;padding:10px;gap:10px}
 .session-tool-viewer{position:fixed;inset:var(--workspace-top,0px) 0 auto;max-width:none;max-height:none;width:100%;height:var(--workspace-height,100dvh);margin:0;padding:0;border:0;border-radius:0;background:var(--panel);color:var(--text);overflow:hidden}
 .session-tool-viewer[open]{display:flex;flex-direction:column}
@@ -18,6 +11,7 @@
 .session-tool-header>div{min-width:0;flex:1}
 .session-tool-header strong,.session-tool-header small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .session-tool-header small{margin-top:4px;color:var(--muted);font-size:.75rem}
+.session-tool-back>span{white-space:nowrap}
 .session-tool-content{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
 .session-tool-help,.session-review-status{padding:10px 20px;font-size:.8125rem;line-height:1.5;flex-shrink:0;overflow-wrap:anywhere}
 .session-tool-help{color:var(--muted)}
@@ -30,34 +24,41 @@
 .session-review-actions>div{display:flex;gap:10px}
 .session-preview-controls{display:flex;gap:10px;padding:12px 20px 0;flex-shrink:0}
 .session-preview-controls input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+.session-preview-controls .secondary{flex:0 0 44px;width:44px;min-height:44px;padding:0;font-size:1.25rem}
 .session-preview-frame{display:block;width:100%;flex:1;min-height:0;border:0;background:white}
+.session-images-viewer .image-gallery{flex:1;min-height:0;max-height:none;padding:20px;border:0;background:transparent;overflow:auto}
+.session-images-viewer .image-gallery>summary{display:none}
+.session-images-viewer .image-gallery-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:18px;margin:0}
+.session-images-viewer .image-thumbnail{width:100%;min-width:0}
+.session-images-viewer .image-thumbnail img{width:100%;max-width:100%;height:min(40dvh,320px)}
+.session-images-viewer .image-caption{max-width:100%;padding:8px 12px;font-size:.75rem;overflow-wrap:anywhere}
+.session-images-viewer :is(.image-error,.image-gallery-empty){grid-column:1/-1}
 :root[data-theme="light"] .diff-added{color:#17663a}
 :root[data-theme="light"] .diff-removed{color:#a22525}
 :root[data-theme="light"] .diff-heading{color:#225f9e}
 @media(max-width:720px){
   .main[data-view="terminals"] .session-tools{width:46px}
-  .main[data-view="terminals"] .session-tools:has(.session-image-panel[open]){position:absolute;inset:0 0 0 auto;width:min(280px,calc(100% - 48px));z-index:6;box-shadow:-12px 0 30px #0002}
   .session-tool-buttons{padding:8px;gap:6px}
   .session-tool-buttons .secondary{gap:5px;padding:8px 6px}
   .main[data-view="terminals"] .session-tool-buttons{padding:8px 5px;gap:8px}
   .main[data-view="terminals"] .session-tool-buttons .secondary{min-height:44px;padding:8px 5px}
   .main[data-view="terminals"] .session-tool-buttons .secondary>span{display:none}
-  .main[data-view="terminals"] .session-tools:has(.session-image-panel[open]) .session-tool-buttons{flex-direction:row}
-  .main[data-view="terminals"] .session-tools:has(.session-image-panel[open]) .session-tool-buttons .secondary{flex:1;min-height:44px}
-  .main[data-view="terminals"] .session-tools:has(.session-image-panel[open]) .session-tool-buttons .secondary>span{display:inline}
-  .session-tool-header{display:grid;grid-template-columns:1fr auto;gap:8px;padding-block:max(10px,env(safe-area-inset-top)) 10px}
-  .session-tool-header>button:first-child{justify-self:start}
-  .session-tool-header>button:last-child:not(:first-child){grid-column:2;grid-row:1}
-  .session-tool-header>.secondary{font-size:.8125rem;min-height:44px;padding:8px 10px}
-  .session-tool-header>div{grid-column:1/-1;grid-row:2}
-  .session-tool-header strong{font-size:.875rem}
-  .session-tool-help,.session-review-status{padding:8px 12px;font-size:.75rem}
+  .session-tool-viewer{font-size:12px}
+  .session-tool-header{gap:8px;padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left))}
+  .session-tool-header>.secondary{font-size:12px;min-height:44px;padding:8px}
+  .session-tool-back{width:44px;min-width:44px}
+  .session-tool-back>span{display:none}
+  .session-tool-header strong{font-size:12px}
+  .session-tool-header small{font-size:10px}
+  .session-tool-help,.session-review-status{padding:6px 10px;font-size:11px}
   .session-review-status{padding-top:0}
   .session-diff{padding:12px;font-size:12px}
   .session-review-actions{flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom))}
   .session-review-actions textarea{font-size:16px}
-  .session-review-actions>div>*{flex:1;min-height:44px}
-  .session-preview-controls{flex-wrap:wrap;padding:10px 12px 0;gap:8px}
-  .session-preview-controls input{flex-basis:100%;font-size:16px}
-  .session-preview-controls button{flex:1;min-height:44px}
+  .session-review-actions>div>*{flex:1;min-height:44px;font-size:12px}
+  .session-preview-controls{padding:4px 8px 6px;gap:4px}
+  .session-preview-controls input{font-size:16px;min-height:44px;padding:8px}
+  .session-images-viewer .image-gallery{padding:12px}
+  .session-images-viewer .image-gallery-list{gap:12px}
+  .session-images-viewer .image-caption{font-size:11px}
 }

@@ -1,9 +1,8 @@
 import { ui } from './i18n.js';
-import './session-tools.css';
+import { refreshImageGallery } from './images.js';
 
 export function createSessionTools({ api, serverId = 'local' }) {
   let viewer, previewToken, generation = 0;
-  const openImages = new Map();
   function releasePreview() {
     if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
   }
@@ -16,7 +15,9 @@ export function createSessionTools({ api, serverId = 'local' }) {
     close();
     const dialog = document.createElement('dialog'); dialog.className = 'session-tool-viewer';
     const header = document.createElement('header'); header.className = 'session-tool-header';
-    const back = document.createElement('button'); back.type = 'button'; back.className = 'secondary'; back.textContent = ui('← Quay lại terminal'); back.onclick = close;
+    const back = document.createElement('button'); back.type = 'button'; back.className = 'secondary session-tool-back'; back.setAttribute('aria-label', ui('Quay lại terminal')); back.title = ui('Quay lại terminal');
+    back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h15"/></svg>';
+    const backLabel = document.createElement('span'); backLabel.textContent = ui('Quay lại terminal'); back.append(backLabel); back.onclick = close;
     const heading = document.createElement('div'), name = document.createElement('strong'), directory = document.createElement('small');
     name.textContent = title + ' · ' + session.name; directory.textContent = session.cwd; heading.append(name, directory); header.append(back, heading);
     const content = document.createElement('section'); content.className = 'session-tool-content';
@@ -27,6 +28,20 @@ export function createSessionTools({ api, serverId = 'local' }) {
   }
   function button(label, className = 'secondary') {
     const element = document.createElement('button'); element.type = 'button'; element.className = className; element.textContent = ui(label); return element;
+  }
+  function showImages(session) {
+    const { dialog, header, content, current } = open(ui('Ảnh trong phiên'), session);
+    dialog.classList.add('session-images-viewer');
+    const reload = button('Làm mới'); header.append(reload);
+    async function load() {
+      reload.disabled = true;
+      const loading = document.createElement('p'); loading.className = 'session-tool-help'; loading.setAttribute('role', 'status'); loading.textContent = ui('Đang tải ảnh…');
+      const gallery = document.createElement('details'); gallery.className = 'image-gallery'; gallery.open = true; gallery.dataset.keepEmpty = 'true'; gallery.dataset.manualToggle = 'true';
+      content.replaceChildren(loading, gallery);
+      await refreshImageGallery(gallery, api, session.id);
+      if (current()) { loading.remove(); reload.disabled = false; }
+    }
+    reload.onclick = load; load();
   }
   function showChanges(session) {
     const { dialog, header, content, current } = open('Code change', session);
@@ -74,24 +89,24 @@ export function createSessionTools({ api, serverId = 'local' }) {
     dialog.classList.add('session-preview-viewer');
     const key = 'web-preview:' + serverId + ':' + session.id;
     const form = document.createElement('form'); form.className = 'session-preview-controls';
-    const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || 'http://localhost:5173/';
-    const submit = button('Mở preview', 'primary'); submit.type = 'submit';
-    const reload = button('Làm mới'); reload.disabled = true; form.append(input, submit, reload);
+    const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || 'http://localhost:5173/'; input.autocapitalize = 'off'; input.spellcheck = false; input.enterKeyHint = 'go';
+    const submit = button('→'); submit.type = 'submit'; submit.setAttribute('aria-label', ui('Mở URL')); submit.title = ui('Mở URL');
+    const reload = button('↻'); reload.setAttribute('aria-label', ui('Làm mới')); reload.title = ui('Làm mới'); reload.disabled = true; form.append(input, submit, reload);
     const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Chạy web trong terminal trên server đang chọn, rồi nhập URL localhost. Dùng Làm mới để xem thay đổi mới nhất.');
     const frame = document.createElement('iframe'); frame.title = 'Web preview · ' + session.name; frame.className = 'session-preview-frame'; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-downloads'); frame.referrerPolicy = 'no-referrer'; frame.hidden = true;
     content.append(form, status, frame);
     form.onsubmit = async event => {
-      event.preventDefault(); const request = ++generation; submit.disabled = true; status.textContent = ui('Đang kết nối web local…');
+      event.preventDefault(); const request = ++generation, url = input.value; submit.disabled = true; status.hidden = false; status.textContent = ui('Đang kết nối web local…');
       releasePreview(); frame.hidden = true; frame.removeAttribute('src'); reload.disabled = true;
       try {
-        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/preview', { method: 'POST', body: JSON.stringify({ url: input.value }) });
+        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/preview', { method: 'POST', body: JSON.stringify({ url }) });
         if (!current() || request !== generation) { api('/session-previews/' + result.token, { method: 'DELETE' }).catch(() => {}); return; }
-        previewToken = result.token; localStorage.setItem(key, input.value); frame.src = result.url; frame.hidden = false; reload.disabled = false;
-        status.textContent = ui('Web local trên server đang chọn · Preview hết hạn sau 1 giờ; mở lại để tiếp tục.');
+        previewToken = result.token; localStorage.setItem(key, url); frame.src = result.url; frame.hidden = false; reload.disabled = false; status.hidden = true;
       } catch (error) { if (current() && request === generation) status.textContent = error.message; }
       finally { if (current() && request === generation) submit.disabled = false; }
     };
     reload.onclick = () => { frame.src = frame.src; };
+    form.requestSubmit();
   }
   return {
     close, dispose: close,
@@ -105,24 +120,13 @@ export function createSessionTools({ api, serverId = 'local' }) {
       actions.dataset.sessionKey = sessionKey;
       actions.replaceChildren();
       const images = button('Ảnh trong phiên'), changes = button('Code change'), preview = button('Web preview');
-      const gallery = root.querySelector('.image-gallery');
-      if (gallery) {
-        root.prepend(actions);
-        gallery.dataset.manualToggle = 'true';
-        gallery.id ||= 'session-images-' + session.id;
-        images.setAttribute('aria-controls', gallery.id);
-        const updateImages = () => { openImages.set(session.id, gallery.open); images.setAttribute('aria-expanded', String(gallery.open)); };
-        gallery.ontoggle = updateImages;
-        gallery.open = openImages.get(session.id) || false;
-        updateImages();
-        images.onclick = () => { gallery.open = !gallery.open; updateImages(); };
-      }
       const symbols = ['<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>', '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
       [images, changes, preview].forEach((control, index) => {
         const label = document.createElement('span'); label.textContent = control.textContent; control.setAttribute('aria-label', label.textContent); control.title = label.textContent;
+        control.setAttribute('aria-haspopup', 'dialog');
         control.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[index]}</svg>`; control.append(label);
       });
-      changes.onclick = () => showChanges(session); preview.onclick = () => showPreview(session); actions.append(images, changes, preview);
+      images.onclick = () => showImages(session); changes.onclick = () => showChanges(session); preview.onclick = () => showPreview(session); actions.append(images, changes, preview);
     },
   };
 }

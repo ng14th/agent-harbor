@@ -18,7 +18,7 @@ export async function readPreviewResource(input, blockedPorts = []) {
   const body = input.body ? Buffer.from(input.body, 'base64') : undefined;
   if (body?.length > 1024 * 1024) throw fail('Yêu cầu preview vượt 1 MB.');
   try {
-    const response = await fetch(target, { method: input.method, headers: { Accept: input.accept || '*/*', ...(input.contentType ? { 'Content-Type': input.contentType } : {}) }, ...(body && !['GET', 'HEAD'].includes(input.method) ? { body } : {}), redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(target, { method: input.method, headers: { Accept: input.accept || '*/*', ...(input.userAgent ? { 'User-Agent': input.userAgent } : {}), ...(input.contentType ? { 'Content-Type': input.contentType } : {}) }, ...(body && !['GET', 'HEAD'].includes(input.method) ? { body } : {}), redirect: 'manual', signal: AbortSignal.timeout(20_000) });
     const chunks = []; let size = 0;
     for await (const chunk of response.body || []) {
       size += chunk.length;
@@ -73,7 +73,7 @@ export function installWebPreview(app, { requireLogin, loggedInToken, authorized
     try {
       const chunks = []; let size = 0;
       for await (const chunk of req) { size += chunk.length; if (size > 1024 * 1024) throw fail('Yêu cầu preview vượt 1 MB.', 413); chunks.push(chunk); }
-      const input = { port: grant.port, path: req.url, method: req.method, accept: req.headers.accept, contentType: req.headers['content-type'], ...(size ? { body: Buffer.concat(chunks).toString('base64') } : {}) };
+      const input = { port: grant.port, path: req.url, method: req.method, accept: req.headers.accept, userAgent: req.headers['user-agent'], contentType: req.headers['content-type'], ...(size ? { body: Buffer.concat(chunks).toString('base64') } : {}) };
       let result;
       if (grant.serverId === 'local') {
         if (!sessionFor(grant.sessionId)) throw fail('Không tìm thấy phiên.', 404);
