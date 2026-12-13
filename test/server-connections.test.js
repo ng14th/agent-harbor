@@ -46,9 +46,21 @@ test('server profiles require login, validate SSH inputs and never expose a save
   const secret = join(directory, 'local/ssh-secrets', profile.id + '.json'); assert.equal(statSync(secret).mode & 0o777, 0o600);
   assert.ok(!JSON.stringify(monitor.store.get('servers')).includes('SSH_FIXTURE_PASSWORD'));
   assert.equal((await call('/overview', 'GET', undefined, 'server-unknown')).status, 404);
+  assert.equal((await call('/overview', 'GET', undefined, undefined, false)).status, 401);
+  const overview = await call('/overview');
+  assert.equal(overview.status, 200);
+  assert.ok(overview.body.monitoring.cpu.cores > 0);
+  assert.ok(overview.body.monitoring.memory.totalBytes > 0);
+  assert.equal(overview.body.monitoring.disk.path, overview.body.defaultCwd);
 });
 test('SSH stdio ignores malformed JSON frames and routes HTTP and terminal WebSockets to an isolated companion', async () => {
   const checked = await call(`/servers/${profile.id}/check`, 'POST'); assert.equal(checked.status, 200, JSON.stringify(checked)); assert.equal(checked.body.status, 'connected');
+  const remoteOverview = await call('/overview', 'GET', undefined, profile.id);
+  assert.equal(remoteOverview.status, 200);
+  assert.equal(remoteOverview.body.monitoring.disk.path, remoteOverview.body.defaultCwd);
+  assert.ok(remoteOverview.body.monitoring.disk.path.startsWith(remote));
+  assert.ok(remoteOverview.body.monitoring.memory.totalBytes > 0);
+  assert.ok(Number.isFinite(remoteOverview.body.monitoring.cpu.usedPercent) && remoteOverview.body.monitoring.cpu.usedPercent >= 0 && remoteOverview.body.monitoring.cpu.usedPercent <= 100);
   const args = JSON.parse(readFileSync(join(directory, 'ssh-args.json'))); assert.ok(args.includes('StrictHostKeyChecking=yes')); assert.ok(args.includes('ForwardAgent=no')); assert.ok(!args.join(' ').includes('SSH_FIXTURE_PASSWORD'));
   const created = await call('/sessions', 'POST', { name: 'Remote shell', provider: 'shell', cwd: remote }, profile.id); assert.equal(created.status, 201, JSON.stringify(created));
   assert.ok(!(await call('/overview')).body.sessions.some(row => row.id === created.body.id));
