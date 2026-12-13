@@ -1,0 +1,6 @@
+.voice-input-button{display:inline-grid;place-items:center;flex-shrink:0;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--chat-muted,var(--muted));touch-action:manipulation}
+.voice-input-button:hover:not(:disabled){background:var(--chat-input,var(--line));color:var(--chat-text,inherit)}
+.voice-input-button[aria-pressed="true"]{background:#e05c5c20;color:#e25b5b;border-color:#e25b5b}
+.voice-input-status{font-size:.75rem;line-height:1.5;color:var(--muted);margin:6px 8px 0;overflow-wrap:anywhere}
+.voice-input-status:empty{display:none}
+@media(max-width:720px){.voice-input-status{font-size:.6875rem}}

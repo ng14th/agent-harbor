@@ -27,6 +27,7 @@ import { trackWorkspaceViewport } from './workspace-viewport.js';
 import { createSessionTools } from './session-tools.js';
 import { renderServerMonitoring } from './server-monitoring.js';
 import './server-monitoring.css';
+import './voice-input.css';
 
 const root = document.querySelector('#app');
 trackWorkspaceViewport(window);
@@ -275,6 +276,7 @@ function renderMobileNavigation() {
 }
 function changeView(next) {
   if (!selectedServer) return;
+  if (next !== 'terminals') terminalInput?.stopVoice();
   view = next;
   document.querySelector('.workspace').classList.toggle('terminal-workspace', view === 'terminals');
   const copy = { terminals: ['Terminals', 'Terminal agents', ui('Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.')], teams: ['Agent Teams', 'Agent Teams', ui('Chọn folder agent, giao nhiệm vụ và theo dõi trưởng nhóm điều phối.')], accounts: [ui('Tài khoản agents'), ui('Tài khoản agents'), ui('Thêm tài khoản, quản lý đăng nhập và chọn tài khoản cho từng terminal.')], usage: [ui('Usage & giới hạn'), ui('Usage & giới hạn'), ui('Quota tài khoản và chi phí API, với nguồn dữ liệu rõ ràng.')], host: [ui('Máy chủ'), 'Mac workspace', ui('Kết nối, tiến trình và cách truy cập workspace của bạn.')] }[view];
