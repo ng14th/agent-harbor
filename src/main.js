@@ -63,6 +63,7 @@ let filter = 'all';
 let query = '';
 let terminal;
 let terminalTouch;
+let terminalDocuments;
 let terminalClipboard;
 let fit;
 let socket;
@@ -380,6 +381,7 @@ function disposeTerminal() {
   if (socket) { socket.onclose = null; socket.close(); socket = null; }
   observer?.disconnect();
   terminalTouch?.dispose(); terminalTouch = null;
+  terminalDocuments?.dispose(); terminalDocuments = null;
   terminalClipboard?.dispose(); terminalClipboard = null;
   terminal?.dispose();
   terminal = null; fit = null; mountedId = null; updateTerminalInput();
@@ -419,8 +421,9 @@ function selectSession(id, force = false) {
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(document.querySelector('#terminal'));
-  bindTerminalDocuments(terminal, source => sessionTools.showDocument(session, source));
-  terminalTouch = bindTerminalTouch(terminal);
+  terminalDocuments = bindTerminalDocuments(terminal, source => sessionTools.showDocument(session, source),
+    session.provider === 'codex' ? label => api(`/session-tools/${session.id}/document-link?label=${encodeURIComponent(label)}`).then(result => result.source) : null);
+  terminalTouch = bindTerminalTouch(terminal, { openDocumentAt: event => terminalDocuments?.openAt(event) });
   terminalClipboard = bindTerminalClipboard(terminal, {
     copy: copyTerminalSelection,
     copied: () => toast(ui('Đã sao chép vào clipboard của thiết bị này.')),

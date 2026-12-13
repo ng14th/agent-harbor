@@ -7,7 +7,7 @@ import { isDocumentLink } from '../shared/document-links.js';
 const limit = 1024 * 1024;
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
-function documentPath(source) {
+export function documentPath(source) {
   if (!isDocumentLink(source)) throw fail('Chỉ hỗ trợ tài liệu Markdown (.md, .markdown).');
   let value = source;
   if (/^file:\/\//i.test(value)) value = fileURLToPath(new URL(value));

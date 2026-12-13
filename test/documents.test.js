@@ -66,3 +66,20 @@ test('phone terminal links span wrapped rows and account for wide characters bef
     assert.equal(prevented, true); assert.equal(opened, source);
   });
 });
+
+test('tapping an underlined caption resolves its target and disposal cancels a pending open', async () => {
+  const label = 'báo cáo triển khai', cols = 10;
+  const cells = [...label].map(char => ({ getChars: () => char, getWidth: () => 1, isUnderline: () => true }));
+  const lines = [0, 10].map(offset => ({ isWrapped: offset > 0, getCell: column => cells[offset + column] }));
+  const terminal = { cols, rows: 2, element: { querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 40, width: 100, height: 40 }) }) },
+    buffer: { active: { viewportY: 0, length: 2, getLine: index => lines[index] } }, registerLinkProvider: () => ({ dispose() {} }) };
+  const opened = [], resolved = [];
+  const binding = bindTerminalDocuments(terminal, source => opened.push(source), async value => { resolved.push(value); return '/work/report.md'; });
+  assert.equal(binding.openAt({ clientX: 25, clientY: 30 }), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(resolved, [label]); assert.deepEqual(opened, ['/work/report.md']);
+  assert.equal(binding.openAt({ clientX: 101, clientY: 30 }), false);
+  binding.openAt({ clientX: 25, clientY: 10 }); binding.dispose();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(opened.length, 1);
+});
