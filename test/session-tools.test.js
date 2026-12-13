@@ -1,0 +1,123 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createWorkspaceReview } from '../server/workspace-review.js';
+import { previewTarget, rewritePreview } from '../server/web-preview.js';
+import { createMonitor } from '../server/index.js';
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+async function listen(server) { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return server.address().port; }
+function repository(cwd) {
+  mkdirSync(cwd, { recursive: true }); git(cwd, 'init', '-q'); git(cwd, 'config', 'user.email', 'fixture@example.test'); git(cwd, 'config', 'user.name', 'Fixture');
+  writeFileSync(join(cwd, 'file.txt'), 'before\n'); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'Initial');
+}
+
+test('review includes staged, unstaged, new and binary files; decisions bind to the exact diff and shared team scope', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'harbor-review-'));
+  try {
+    const cwd = join(root, 'repo'); repository(cwd);
+    writeFileSync(join(cwd, 'staged.txt'), 'staged\n'); git(cwd, 'add', '.');
+    writeFileSync(join(cwd, 'file.txt'), 'after\n'); writeFileSync(join(cwd, 'new file.txt'), '<script>literal</script>\n');
+    writeFileSync(join(cwd, 'image.bin'), Buffer.from([0, 1, 2, 3])); symlinkSync('/etc/hosts', join(cwd, 'link'));
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
+    const sessionFor = id => ['terminal', 'team'].includes(id) ? { key: 'shared', cwd } : null;
+    const review = createWorkspaceReview(store, sessionFor), snapshot = await review.snapshot('terminal');
+    for (const text of ['+after', '+staged', '+<script>literal</script>', 'GIT binary patch', '+/etc/hosts']) assert.ok(snapshot.diff.includes(text), text);
+    assert.ok(!snapshot.diff.includes('127.0.0.1\tlocalhost'));
+    await review.decide('terminal', { revision: snapshot.revision, decision: 'approved', note: 'Reviewed' });
+    assert.equal((await review.snapshot('team')).decision.decision, 'approved');
+    assert.equal(readFileSync(join(cwd, 'file.txt'), 'utf8'), 'after\n');
+    writeFileSync(join(cwd, 'image.bin'), Buffer.from([0, 1, 2, 4]));
+    assert.equal((await review.snapshot('team')).decision, null);
+    await assert.rejects(review.decide('terminal', { revision: snapshot.revision, decision: 'rejected' }), { status: 409 });
+    const next = await review.snapshot('team'); await review.decide('team', { revision: next.revision, decision: 'rejected' });
+    assert.equal((await createWorkspaceReview(store, sessionFor).snapshot('terminal')).decision.decision, 'rejected');
+    await assert.rejects(review.snapshot('missing'), { status: 404 });
+    await assert.rejects(review.decide('team', { decision: 'delete', revision: next.revision }), { status: 400 });
+    const sub = join(cwd, 'sub'); mkdirSync(sub); writeFileSync(join(sub, 'own.txt'), 'only scoped file');
+    const scoped = createWorkspaceReview(store, () => ({ key: 'sub', cwd: sub }));
+    assert.match((await scoped.snapshot('sub')).diff, /only scoped file/);
+    assert.doesNotMatch((await scoped.snapshot('sub')).diff, /\+after/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('review handles a repository without commits and refuses oversized changes', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'harbor-review-new-'));
+  try {
+    git(cwd, 'init', '-q'); writeFileSync(join(cwd, 'new.txt'), 'first change'); git(cwd, 'add', '.');
+    const review = createWorkspaceReview({ get() {}, set() {} }, () => ({ key: 'new', cwd }));
+    assert.match((await review.snapshot('new')).diff, /\+first change/);
+    writeFileSync(join(cwd, 'large.txt'), 'x'.repeat(1024 * 1024 + 1));
+    await assert.rejects(review.snapshot('new'), { status: 400 });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('preview validates loopback destinations and rewrites local assets without modifying binary data', () => {
+  assert.deepEqual(previewTarget('http://localhost:5173/demo?q=1#section'), { port: 5173, path: '/demo?q=1#section' });
+  for (const url of ['https://localhost:5173', 'http://example.com:5173', 'http://127.0.0.2:5173', 'http://user:pass@localhost:5173', 'http://localhost:22', 'http://localhost:4310']) assert.throws(() => previewTarget(url, [4310]));
+  const prefix = '/preview/token/';
+  const source = '<script type="module" src="/src/main.js"></script><img src="http://localhost:5173/a.png"><a href="nested/page">next</a>';
+  const rewritten = rewritePreview(Buffer.from(source), 'text/html', prefix, 5173).toString();
+  assert.match(rewritten, /src="\/preview\/token\/src\/main.js"/); assert.match(rewritten, /src="\/preview\/token\/a.png"/); assert.match(rewritten, /href="nested\/page"/);
+  const bytes = Buffer.from([0, 255, 1]); assert.deepEqual(rewritePreview(bytes, 'image/png', prefix, 5173), bytes);
+});
+
+test('authenticated local and SSH sessions expose review and isolated preview, with revocation and safe redirects', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'harbor-session-tools-'));
+  let monitor, cookie, base; const sessions = [];
+  const web = createServer(async (req, res) => {
+    if (req.url === '/redirect') { res.writeHead(302, { Location: '/next' }); res.end(); return; }
+    if (req.url === '/external') { res.writeHead(302, { Location: 'http://example.com/' }); res.end(); return; }
+    if (req.url === '/echo') { const chunks = []; for await (const chunk of req) chunks.push(chunk); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ body: Buffer.concat(chunks).toString(), cookie: req.headers.cookie || '' })); return; }
+    res.setHeader('Content-Type', req.url.endsWith('.js') ? 'text/javascript' : 'text/html');
+    res.setHeader('Set-Cookie', 'tm_session=untrusted'); res.end(req.url.endsWith('.js') ? 'export const value = 42;' : '<html><head><script type="module" src="/app.js"></script></head><body>LOCAL_PREVIEW</body></html>');
+  });
+  const webPort = await listen(web);
+  try {
+    const cwd = join(root, 'repo'); repository(cwd); writeFileSync(join(cwd, 'file.txt'), 'review me\n');
+    const ssh = join(root, 'ssh');
+    writeFileSync(ssh, `#!${process.execPath}\nconst cp=require('node:child_process');const child=cp.spawn('/bin/sh',['-c',process.argv.at(-1)],{env:{...process.env,DATA_DIR:${JSON.stringify(join(root, 'remote-data'))},HOME:${JSON.stringify(root)},SHELL:'/bin/sh'},stdio:['pipe','pipe','inherit']});child.stdout.pipe(process.stdout);process.stdin.pipe(child.stdin);process.on('SIGTERM',()=>child.kill('SIGTERM'));child.on('exit',code=>process.exit(code||0));\n`, { mode: 0o700 });
+    const reserve = createServer(); const port = await listen(reserve); await new Promise(resolve => reserve.close(resolve));
+    monitor = await createMonitor({ port, dataDir: join(root, 'data'), usageHome: root, noVite: true, sshCommand: ssh });
+    await listenOn(monitor.server, port); base = 'http://127.0.0.1:' + port; cookie = 'tm_session=' + monitor.store.login().token;
+    async function call(path, method = 'GET', body, serverId = 'local', auth = true) {
+      const response = await fetch(base + '/api' + path, { method, headers: { Origin: base, Cookie: auth ? cookie : '', 'Content-Type': 'application/json', 'X-Harbor-Server': serverId }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: response.status, body: await response.json() };
+    }
+    assert.equal((await call('/session-tools/missing/changes', 'GET', undefined, 'local', false)).status, 401);
+    assert.equal((await call('/session-tools/missing/changes')).status, 404);
+    const profile = await call('/servers', 'POST', { name: 'SSH preview', host: 'fixture', appPath: resolve('.') });
+    assert.equal(profile.status, 201);
+    for (const serverId of ['local', profile.body.id]) {
+      const created = await call('/sessions', 'POST', { name: 'Tools fixture', provider: 'shell', cwd }, serverId);
+      assert.equal(created.status, 201, JSON.stringify(created)); sessions.push({ id: created.body.id, serverId });
+      const endpoint = '/session-tools/' + created.body.id;
+      const snapshot = await call(endpoint + '/changes', 'GET', undefined, serverId); assert.equal(snapshot.status, 200); assert.match(snapshot.body.diff, /\+review me/);
+      assert.equal((await call(endpoint + '/changes', 'POST', { revision: snapshot.body.revision, decision: 'approved' }, serverId)).status, 200);
+      assert.equal((await call(endpoint + '/changes', 'GET', undefined, serverId)).body.decision.decision, 'approved');
+      const preview = await call(endpoint + '/preview', 'POST', { url: `http://localhost:${webPort}/` }, serverId); assert.equal(preview.status, 200, JSON.stringify(preview));
+      const response = await fetch(base + preview.body.url);
+      assert.equal(response.status, 200); assert.equal(response.headers.get('set-cookie'), null); assert.equal(response.headers.get('x-frame-options'), null);
+      assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts/); assert.equal(response.headers.get('access-control-allow-origin'), '*');
+      const html = await response.text(); assert.match(html, /LOCAL_PREVIEW/); assert.ok(html.includes(preview.body.url + 'app.js'));
+      assert.equal((await fetch(base + preview.body.url + 'app.js')).status, 200);
+      const echo = await fetch(base + preview.body.url + 'echo', { method: 'POST', headers: { Origin: 'null', Cookie: cookie, 'Content-Type': 'application/json' }, body: '{"preview":true}' });
+      assert.deepEqual(await echo.json(), { body: '{"preview":true}', cookie: '' });
+      const redirect = await fetch(base + preview.body.url + 'redirect', { redirect: 'manual' }); assert.equal(redirect.headers.get('location'), preview.body.url + 'next');
+      assert.equal((await fetch(base + preview.body.url + 'external', { redirect: 'manual' })).status, 400);
+      await call('/session-previews/' + preview.body.token, 'DELETE', undefined, serverId);
+      assert.equal((await fetch(base + preview.body.url)).status, 401);
+      await call('/sessions/' + created.body.id, 'DELETE', undefined, serverId);
+    }
+    assert.equal((await fetch(base + '/preview/invalid/')).status, 401);
+  } finally {
+    if (monitor) { for (const session of monitor.terminals.list()) monitor.terminals.remove(session.id); await monitor.close(); }
+    await new Promise(resolve => web.close(resolve)); rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+async function listenOn(server, port) { await new Promise(resolve => server.listen(port, '127.0.0.1', resolve)); }
