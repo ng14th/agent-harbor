@@ -37,6 +37,8 @@ connections fail 502, with no fallback to the local machine. Login/logout and
 server management remain local. Each machine owns its accounts, files, sessions
 and team state. Switching the UI only disconnects viewers.
 
+`GET /api/overview` includes `monitoring: {observedAt,cpu,memory,disk}` for the selected machine, with the same authentication and SSH routing. CPU exposes `usedPercent` (0–100, averaged across logical cores over a 200 ms sample), `cores` and `model`. Memory exposes `totalBytes`, `usedBytes`, `availableBytes` and `usedPercent`; used RAM is OS total minus free RAM and may include caches. Disk exposes the same capacity fields plus `path`, using the filesystem containing the server's default working directory. Unavailable measurements are omitted/null instead of reported as zero. Concurrent sampling is shared and results are cached for one second. The Server screen refreshes through the existing 10-second overview poll and shows the sample time.
+
 SSH uses the administration machine's SSH key/agent, strict known-host checks,
 and the selected user's installed Agent Harbor directory (`appPath`). The remote
 companion exposes its HTTP listener only on loopback and bridges authenticated

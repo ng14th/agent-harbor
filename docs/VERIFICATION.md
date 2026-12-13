@@ -1,5 +1,12 @@
 # Verification — 2026-12-04
 
+## Server monitoring — 2026-12-13
+
+- Added CPU, RAM and Disk cards to the Server screen, refreshing with the 10-second overview poll. CPU measures elapsed busy time across logical cores; RAM states its total-minus-free definition; Disk identifies the filesystem by the default working directory. Desktop uses three columns; mobile stacks the cards.
+- `node --test --test-concurrency=1 test/server-monitoring.test.js test/server-connections.test.js test/i18n.test.js`: 16/16 passed. Covers sampled CPU deltas, real capacity readings, concurrent sample reuse, missing filesystems, zero/unknown rendering, escaping/localization, authenticated local metrics and SSH metrics from the remote filesystem.
+- `node --test --test-concurrency=1 test/monitor.test.js test/session-tools.test.js`: 17/17 passed, including auth/Origin protections, live terminal state across restart and local/SSH review and preview.
+- `npm run build` and `git diff --check`: passed. No browser visual check was performed for this change.
+
 ## Session review and web preview — 2026-12-13
 
 - `node --test --test-concurrency=1 test/session-tools.test.js`: 4/4 passed, including real local and SSH-companion HTTP flows, Git staged/unstaged/new/binary/symlink changes, subdirectory scope, uncommitted repositories, decision persistence, stale-diff rejection, destination validation, asset rewriting, sandbox headers, request bodies, cookie isolation, redirect handling and capability revocation.
