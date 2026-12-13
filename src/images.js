@@ -196,7 +196,7 @@ export async function refreshImageGallery(root, api, scope) {
     state.sources = new Set(images.map(image => image.source));
     const summary = document.createElement('summary'); summary.textContent = ui('Ảnh trong phiên (') + images.length + ')';
     if (root.id === 'terminal-image-gallery') { summary.title = ui('Mở hoặc thu gọn ảnh trong phiên'); summary.setAttribute('aria-label', summary.textContent + ui(' · Mở hoặc thu gọn')); }
-    const list = document.createElement('div'); list.className = 'image-gallery-list'; root.replaceChildren(summary, list); root.hidden = !images.length;
+    const list = document.createElement('div'); list.className = 'image-gallery-list'; root.replaceChildren(summary, list); root.hidden = !images.length && !root.dataset.keepEmpty;
     for (const image of images) readPreview(api, scope, image.source, image.version).then(result => { if (list.isConnected) list.append(thumbnail(result.dataUrl, image.name, scope, ({ input: ui('Ảnh bạn gửi'), generated: ui('Ảnh AI tạo') })[image.kind] || ui('Ảnh trong thư mục'))); }).catch(() => { if (list.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Không tải được ảnh: ') + image.name; list.append(note); } });
   } catch {} finally { state.busy = false; }
 }

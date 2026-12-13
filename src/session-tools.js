@@ -1,0 +1,115 @@
+import { ui } from './i18n.js';
+import './session-tools.css';
+
+export function createSessionTools({ api, serverId = 'local' }) {
+  let viewer, previewToken, generation = 0;
+  function releasePreview() {
+    if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
+  }
+  function close() {
+    generation++;
+    releasePreview();
+    viewer?.close(); viewer?.remove(); viewer = null;
+  }
+  function open(title, session) {
+    close();
+    const dialog = document.createElement('dialog'); dialog.className = 'session-tool-viewer';
+    const header = document.createElement('header'); header.className = 'session-tool-header';
+    const back = document.createElement('button'); back.type = 'button'; back.className = 'secondary'; back.textContent = ui('← Quay lại terminal'); back.onclick = close;
+    const heading = document.createElement('div'), name = document.createElement('strong'), directory = document.createElement('small');
+    name.textContent = title + ' · ' + session.name; directory.textContent = session.cwd; heading.append(name, directory); header.append(back, heading);
+    const content = document.createElement('section'); content.className = 'session-tool-content';
+    dialog.append(header, content); document.body.append(dialog); viewer = dialog;
+    dialog.oncancel = event => { event.preventDefault(); close(); };
+    dialog.showModal();
+    return { dialog, header, content, current: () => viewer === dialog && dialog.isConnected };
+  }
+  function button(label, className = 'secondary') {
+    const element = document.createElement('button'); element.type = 'button'; element.className = className; element.textContent = ui(label); return element;
+  }
+  function showChanges(session) {
+    const { dialog, header, content, current } = open('Code change', session);
+    dialog.classList.add('session-diff-viewer');
+    const reload = button('Làm mới'); header.append(reload);
+    const help = document.createElement('p'); help.className = 'session-tool-help'; help.textContent = ui('Thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Quyết định review giữ nguyên file.');
+    const status = document.createElement('p'); status.className = 'session-review-status'; status.setAttribute('role', 'status');
+    const diff = document.createElement('pre'); diff.className = 'session-diff'; diff.tabIndex = 0; diff.setAttribute('aria-label', ui('Nội dung diff'));
+    const footer = document.createElement('footer'); footer.className = 'session-review-actions';
+    const note = document.createElement('textarea'); note.rows = 2; note.maxLength = 4000; note.placeholder = ui('Ghi chú review (không bắt buộc)'); note.setAttribute('aria-label', note.placeholder);
+    const actions = document.createElement('div'), approve = button('Approve', 'primary'), reject = button('Từ chối', 'secondary danger-text');
+    actions.append(reject, approve); footer.append(note, actions); content.append(help, status, diff, footer);
+    let snapshot, busy = false;
+    const updateButtons = () => { reload.disabled = busy; approve.disabled = reject.disabled = busy || !snapshot?.diff; };
+    function decisionStatus(decision) {
+      status.textContent = decision ? (decision.decision === 'approved' ? ui('Đã approve') : ui('Đã từ chối')) + ' · ' + new Date(decision.at).toLocaleString() : snapshot?.diff ? ui('Chờ review') : ui('Chưa có thay đổi.');
+    }
+    async function load() {
+      busy = true; snapshot = null; updateButtons(); status.textContent = ui('Đang tải diff…');
+      try {
+        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes');
+        if (!current()) return;
+        snapshot = result; diff.replaceChildren();
+        const fragment = document.createDocumentFragment();
+        for (const line of result.diff.split('\n')) {
+          const row = document.createElement('span'); row.className = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-removed' : /^(diff |@@|index )/.test(line) ? 'diff-heading' : ''; row.textContent = line; fragment.append(row);
+        }
+        diff.append(fragment); note.value = result.decision?.note || ''; decisionStatus(result.decision);
+      } catch (error) { if (current()) { diff.textContent = ''; status.textContent = error.message; } }
+      finally { busy = false; if (current()) updateButtons(); }
+    }
+    async function decide(decision) {
+      if (busy || !snapshot?.diff) return;
+      busy = true; updateButtons();
+      try {
+        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes', { method: 'POST', body: JSON.stringify({ revision: snapshot.revision, decision, note: note.value }) });
+        if (current()) { snapshot.decision = result; decisionStatus(result); }
+      } catch (error) { if (current()) { status.textContent = error.message; snapshot = null; } }
+      finally { busy = false; if (current()) updateButtons(); }
+    }
+    reload.onclick = load; approve.onclick = () => decide('approved'); reject.onclick = () => decide('rejected'); load();
+  }
+  function showPreview(session) {
+    const { dialog, content, current } = open('Web preview', session);
+    dialog.classList.add('session-preview-viewer');
+    const key = 'web-preview:' + serverId + ':' + session.id;
+    const form = document.createElement('form'); form.className = 'session-preview-controls';
+    const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || 'http://localhost:5173/';
+    const submit = button('Mở preview', 'primary'); submit.type = 'submit';
+    const reload = button('Làm mới'); reload.disabled = true; form.append(input, submit, reload);
+    const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Chạy web trong terminal trên server đang chọn, rồi nhập URL localhost. Dùng Làm mới để xem thay đổi mới nhất.');
+    const frame = document.createElement('iframe'); frame.title = 'Web preview · ' + session.name; frame.className = 'session-preview-frame'; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-downloads'); frame.referrerPolicy = 'no-referrer'; frame.hidden = true;
+    content.append(form, status, frame);
+    form.onsubmit = async event => {
+      event.preventDefault(); const request = ++generation; submit.disabled = true; status.textContent = ui('Đang kết nối web local…');
+      releasePreview(); frame.hidden = true; frame.removeAttribute('src'); reload.disabled = true;
+      try {
+        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/preview', { method: 'POST', body: JSON.stringify({ url: input.value }) });
+        if (!current() || request !== generation) { api('/session-previews/' + result.token, { method: 'DELETE' }).catch(() => {}); return; }
+        previewToken = result.token; localStorage.setItem(key, input.value); frame.src = result.url; frame.hidden = false; reload.disabled = false;
+        status.textContent = ui('Web local trên server đang chọn · Preview hết hạn sau 1 giờ; mở lại để tiếp tục.');
+      } catch (error) { if (current() && request === generation) status.textContent = error.message; }
+      finally { if (current() && request === generation) submit.disabled = false; }
+    };
+    reload.onclick = () => { frame.src = frame.src; };
+  }
+  return {
+    close, dispose: close,
+    bind(root, session) {
+      if (!root) return;
+      let actions = root.querySelector('.session-tool-buttons');
+      if (!session) { actions?.remove(); return; }
+      if (!actions) { actions = document.createElement('div'); actions.className = 'session-tool-buttons'; root.append(actions); }
+      const sessionKey = JSON.stringify([session.id, session.name, session.cwd]);
+      if (actions.dataset.sessionKey === sessionKey) return;
+      actions.dataset.sessionKey = sessionKey;
+      actions.replaceChildren();
+      const changes = button('Code change'), preview = button('Web preview');
+      const symbols = ['<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
+      [changes, preview].forEach((control, index) => {
+        const label = document.createElement('span'); label.textContent = control.textContent; control.setAttribute('aria-label', label.textContent); control.title = label.textContent;
+        control.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[index]}</svg>`; control.append(label);
+      });
+      changes.onclick = () => showChanges(session); preview.onclick = () => showPreview(session); actions.append(changes, preview);
+    },
+  };
+}

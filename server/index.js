@@ -21,6 +21,8 @@ import { chooseNativeFile } from './native-file.js';
 import { startCliInstaller } from './cli-installer.js';
 import { createSudoSession } from './team-sudo.js';
 import { createServers } from './servers.js';
+import { createWorkspaceReview } from './workspace-review.js';
+import { installWebPreview, readPreviewResource } from './web-preview.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -38,6 +40,11 @@ export async function createMonitor(options = {}) {
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
   const teams = createTeams(store, dataDir, accounts, terminals);
+  const sessionForTools = id => {
+    const run = teams.get(id), session = run || terminals.list().find(row => row.id === id);
+    return session ? { key: run?.id || session.id, cwd: session.cwd } : null;
+  };
+  const reviews = createWorkspaceReview(store, sessionForTools);
   const sudoSessions = new Map();
   function requireSessionSudo(id) {
     const run = teams.get(id);
@@ -74,17 +81,19 @@ export async function createMonitor(options = {}) {
     res.set({
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; font-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     if (!networkAllowed(req)) return res.status(403).json({ error: 'Cần kết nối Cloudflare One Client/WARP của tổ chức để truy cập.' });
     if (!allowedHosts.has(req.headers.host)) return res.status(421).json({ error: 'Host không được phép.' });
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !allowedOrigins.has(req.headers.origin)) return res.status(403).json({ error: 'Origin không được phép.' });
+    if (!req.path.startsWith('/preview/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !allowedOrigins.has(req.headers.origin)) return res.status(403).json({ error: 'Origin không được phép.' });
     next();
   });
   app.use(['/api/images', '/api/files'], express.json({ limit: '2mb' }));
   app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
-  app.use(express.json({ limit: '16kb' }));
+  app.use('/api/session-tools/:id/preview-resource', express.json({ limit: '2mb' }));
+  const jsonBody = express.json({ limit: '16kb' });
+  app.use((req, res, next) => req.path.startsWith('/preview/') ? next() : jsonBody(req, res, next));
   // Compose publishes only on host loopback, but Docker presents a bridge peer to Node.
   const dockerSetupHost = process.env.DOCKER_LOCAL_SETUP === '1' && ['localhost', '127.0.0.1'].includes(new URL(origin).hostname) ? new URL(origin).host : false;
   const setupAllowed = req => options.allowSetup !== false && (loopback(req.socket.remoteAddress) || dockerSetupHost && req.headers.host === dockerSetupHost)
@@ -151,6 +160,8 @@ export async function createMonitor(options = {}) {
   app.put('/api/servers/:id', (req, res) => { try { res.json(servers.save(req.body || {}, req.params.id)); } catch (error) { res.status(error.status || 400).json({ error: error.message }); } });
   app.delete('/api/servers/:id', (req, res) => { if (!servers.remove(req.params.id)) return res.status(404).json({ error: 'Không gỡ được máy chủ này.' }); res.json({ ok: true }); });
   app.post('/api/servers/:id/check', async (req, res) => { try { res.json(await servers.check(req.params.id)); } catch (error) { res.status(error.status || 502).json({ error: error.message }); } });
+  const blockedPreviewPorts = [port, localPort].filter(Boolean);
+  installWebPreview(app, { requireLogin, loggedInToken: cookieToken, authorized: token => store.authorized(token), sessionFor: sessionForTools, servers, blockedPorts: blockedPreviewPorts });
   app.use('/api', async (req, res, next) => {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
@@ -359,6 +370,24 @@ export async function createMonitor(options = {}) {
       await mkdir(path, { mode: 0o700 });
       res.status(201).json({ path });
     } catch (error) { res.status(error.code === 'EEXIST' ? 409 : 400).json({ error: error.code === 'EEXIST' ? 'Folder đã tồn tại.' : 'Không tạo được folder trên Mac.' }); }
+  });
+  app.get('/api/session-tools/:id/context', (req, res) => {
+    const session = sessionForTools(req.params.id);
+    if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    res.json(session);
+  });
+  app.get('/api/session-tools/:id/changes', async (req, res) => {
+    try { res.json(await reviews.snapshot(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được thay đổi Git trong thư mục phiên.' }); }
+  });
+  app.post('/api/session-tools/:id/changes', async (req, res) => {
+    try { res.json(await reviews.decide(req.params.id, req.body || {})); }
+    catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không lưu được quyết định review.' }); }
+  });
+  app.post('/api/session-tools/:id/preview-resource', async (req, res) => {
+    if (!sessionForTools(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    try { res.json(await readPreviewResource(req.body || {}, blockedPreviewPorts)); }
+    catch (error) { res.status(error.status || 502).json({ error: error.message }); }
   });
   app.post('/api/sessions', (req, res) => {
     if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
