@@ -72,7 +72,7 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
   const web = createServer(async (req, res) => {
     if (req.url === '/redirect') { res.writeHead(302, { Location: '/next' }); res.end(); return; }
     if (req.url === '/external') { res.writeHead(302, { Location: 'http://example.com/' }); res.end(); return; }
-    if (req.url === '/echo') { const chunks = []; for await (const chunk of req) chunks.push(chunk); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ body: Buffer.concat(chunks).toString(), cookie: req.headers.cookie || '' })); return; }
+    if (req.url === '/echo') { const chunks = []; for await (const chunk of req) chunks.push(chunk); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ body: Buffer.concat(chunks).toString(), cookie: req.headers.cookie || '', userAgent: req.headers['user-agent'] })); return; }
     res.setHeader('Content-Type', req.url.endsWith('.js') ? 'text/javascript' : 'text/html');
     res.setHeader('Set-Cookie', 'tm_session=untrusted'); res.end(req.url.endsWith('.js') ? 'export const value = 42;' : '<html><head><script type="module" src="/app.js"></script></head><body>LOCAL_PREVIEW</body></html>');
   });
@@ -105,8 +105,8 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
       assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts/); assert.equal(response.headers.get('access-control-allow-origin'), '*');
       const html = await response.text(); assert.match(html, /LOCAL_PREVIEW/); assert.ok(html.includes(preview.body.url + 'app.js'));
       assert.equal((await fetch(base + preview.body.url + 'app.js')).status, 200);
-      const echo = await fetch(base + preview.body.url + 'echo', { method: 'POST', headers: { Origin: 'null', Cookie: cookie, 'Content-Type': 'application/json' }, body: '{"preview":true}' });
-      assert.deepEqual(await echo.json(), { body: '{"preview":true}', cookie: '' });
+      const echo = await fetch(base + preview.body.url + 'echo', { method: 'POST', headers: { Origin: 'null', Cookie: cookie, 'Content-Type': 'application/json', 'User-Agent': 'Mobile-Preview-Fixture' }, body: '{"preview":true}' });
+      assert.deepEqual(await echo.json(), { body: '{"preview":true}', cookie: '', userAgent: 'Mobile-Preview-Fixture' });
       const redirect = await fetch(base + preview.body.url + 'redirect', { redirect: 'manual' }); assert.equal(redirect.headers.get('location'), preview.body.url + 'next');
       assert.equal((await fetch(base + preview.body.url + 'external', { redirect: 'manual' })).status, 400);
       await call('/session-previews/' + preview.body.token, 'DELETE', undefined, serverId);
