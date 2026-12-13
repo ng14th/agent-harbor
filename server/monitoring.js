@@ -21,7 +21,7 @@ function capacity(total, free, available = free) {
   return { totalBytes: total, usedBytes: used, availableBytes: Math.max(0, Math.min(total, available)), usedPercent: Math.round(used / total * 1000) / 10 };
 }
 
-export function createServerMonitoring(path) {
+export function createServerMonitoring(path, nativeHost) {
   let pending, latest;
   async function sample() {
     const before = cpus();
@@ -37,7 +37,7 @@ export function createServerMonitoring(path) {
   }
   return async () => {
     if (latest && Date.now() - latest.observedAt < 1000) return latest;
-    if (!pending) pending = sample().then(value => { latest = value; return value; }).finally(() => { pending = null; });
+    if (!pending) pending = (nativeHost?.available ? nativeHost.monitor(path) : sample()).then(value => { latest = value; return value; }).finally(() => { pending = null; });
     return pending;
   };
 }

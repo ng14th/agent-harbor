@@ -4,6 +4,7 @@ import { hostname, platform } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync, readFileSync, chmodSync, statSync, rmSync } from 'node:fs';
+import { NativeRuntime, nativeBinary } from './native-runtime.js';
 
 const quote = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
 const failure = () => Object.assign(new Error('Không kết nối được SSH. Kiểm tra proxy/Jump Host, xác thực, known_hosts, Node.js/tmux và thư mục Agent Harbor trên máy đích.'), { status: 502 });
@@ -22,40 +23,57 @@ export function sshArguments(profile, secretFile) {
 }
 
 class Connection {
-  constructor(profile, secretFile, sshCommand) {
+  constructor(profile, secretFile, sshCommand, native) {
     this.pending = new Map(); this.channels = new Map(); this.status = 'connecting'; this.counter = 0;
     const env = { ...process.env };
     for (const name of Object.keys(env)) if (/^(OPENAI_|CODEX_|ANTHROPIC_|CLAUDE_|GEMINI_|HARBOR_API_)/.test(name) || name === 'GOOGLE_API_KEY') delete env[name];
     if (profile.authMethod === 'password') Object.assign(env, { SSH_ASKPASS: fileURLToPath(new URL('./ssh-askpass.js', import.meta.url)), SSH_ASKPASS_REQUIRE: 'force', DISPLAY: env.DISPLAY || ':0', HARBOR_SSH_SECRET_FILE: secretFile });
-    this.child = spawn(sshCommand, sshArguments(profile, secretFile), { env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
     this.timer = setTimeout(() => this.close(), 20_000);
+    const receive = message => {
+      if (!message || typeof message !== 'object' || Array.isArray(message)) return;
+      if (message.type === 'ready' && message.protocol === 1 && this.status === 'connecting') {
+        if (![ ['hostname', 256], ['platform', 40], ['nodeVersion', 40] ].every(([key, limit]) => typeof message[key] === 'string' && message[key].length > 0 && message[key].length <= limit && !/[\x00-\x1f]/.test(message[key]))) { this.close(); return; }
+        this.status = 'connected'; this.info = { hostname: message.hostname, platform: message.platform, nodeVersion: message.nodeVersion };
+        clearTimeout(this.timer); this.resolveReady();
+      } else if (message.id && this.pending.has(message.id)) {
+        const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
+        message.error ? pending.reject(failure()) : pending.resolve(message.result);
+      } else if (message.type === 'socket-data') {
+        if (typeof message.data !== 'string' || message.data.length > 2 * 1024 * 1024) { this.close(); return; }
+        this.channels.get(message.channel)?.data(message.data);
+      } else if (message.type === 'socket-close') { this.channels.get(message.channel)?.close(); this.channels.delete(message.channel); }
+    };
+    if (native) {
+      this.native = native; this.nativeId = randomUUID();
+      const onMessage = event => { if (event.connection === this.nativeId) receive(event.message); };
+      const onClose = event => { if (event.connection === this.nativeId) this.close(); };
+      const onExit = () => this.close();
+      native.on('ssh-message', onMessage); native.on('ssh-close', onClose); native.on('closed', onExit);
+      this.detach = () => { native.off('ssh-message', onMessage); native.off('ssh-close', onClose); native.off('closed', onExit); };
+      native.ready.then(() => {
+        if (this.status !== 'closed') return native.request('ssh-open', { connection: this.nativeId, command: sshCommand, args: sshArguments(profile, secretFile), env });
+      }).catch(() => this.close());
+      return;
+    }
+    this.child = spawn(sshCommand, sshArguments(profile, secretFile), { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let buffer = '';
+    this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
       buffer += chunk.toString(); if (buffer.length > 16 * 1024 * 1024) { this.close(); return; }
       const lines = buffer.split('\n'); buffer = lines.pop();
       for (const line of lines) {
         let message; try { message = JSON.parse(line); } catch { continue; }
-        if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
-        if (message.type === 'ready' && message.protocol === 1 && this.status === 'connecting') {
-          if (![ ['hostname', 256], ['platform', 40], ['nodeVersion', 40] ].every(([key, limit]) => typeof message[key] === 'string' && message[key].length > 0 && message[key].length <= limit && !/[\x00-\x1f]/.test(message[key]))) { this.close(); return; }
-          this.status = 'connected'; this.info = { hostname: message.hostname, platform: message.platform, nodeVersion: message.nodeVersion };
-          clearTimeout(this.timer); this.resolveReady();
-        } else if (message.id && this.pending.has(message.id)) {
-          const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
-          message.error ? pending.reject(failure()) : pending.resolve(message.result);
-        } else if (message.type === 'socket-data') {
-          if (typeof message.data !== 'string' || message.data.length > 2 * 1024 * 1024) { this.close(); return; }
-          this.channels.get(message.channel)?.data(message.data);
-        }
-        else if (message.type === 'socket-close') { this.channels.get(message.channel)?.close(); this.channels.delete(message.channel); }
+        receive(message);
       }
     });
     this.child.stderr.resume();
     this.child.stdin.on('error', () => this.close()); this.child.on('error', () => this.close()); this.child.on('exit', () => this.close());
   }
   send(message) {
-    if (this.status === 'closed' || this.child.stdin.writableLength > 8 * 1024 * 1024) throw failure();
+    if (this.status === 'closed') throw failure();
+    if (this.native) { this.native.send({ type: 'ssh-send', connection: this.nativeId, message }); return; }
+    if (this.child.stdin.writableLength > 8 * 1024 * 1024) throw failure();
     this.child.stdin.write(JSON.stringify(message) + '\n');
   }
   async request(type, fields) {
@@ -75,14 +93,17 @@ class Connection {
   }
   close() {
     if (this.status === 'closed') return;
-    this.status = 'closed'; clearTimeout(this.timer); this.rejectReady(failure()); this.child.kill('SIGTERM');
+    this.status = 'closed'; clearTimeout(this.timer); this.rejectReady(failure());
+    if (this.native) { this.detach(); try { this.native.send({ type: 'ssh-close', connection: this.nativeId }); } catch {} }
+    else this.child.kill('SIGTERM');
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(failure()); } this.pending.clear();
     for (const handlers of this.channels.values()) handlers.close(); this.channels.clear();
   }
 }
 
-export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
+export function createServers(store, directory, { sshCommand = 'ssh', transportBinary = nativeBinary('harbor-transport') } = {}) {
   const connections = new Map(), errors = new Map();
+  let transport, closed = false;
   const secrets = join(directory, 'ssh-secrets'); mkdirSync(secrets, { recursive: true, mode: 0o700 }); chmodSync(secrets, 0o700);
   const saved = () => store.get('servers') || [];
   // Existing installations keep their local workspace; new installations opt in.
@@ -100,7 +121,7 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
   }
   function save(input, id) {
     const previous = id && get(id); if (id && (!previous || id === 'local')) throw Object.assign(new Error('Không chỉnh sửa được máy chủ này.'), { status: 404 });
-    if (!id && saved().length >= 16) throw new Error('Tối đa 16 máy chủ SSH.');
+    if (!id && saved().length >= 50) throw new Error('Tối đa 50 máy chủ SSH.');
     const value = { ...previous, ...input }, authMethod = value.authMethod || 'key';
     if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 80 || typeof value.host !== 'string' || !/^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*|[a-fA-F0-9:]+)$/.test(value.host) || value.host.length > 253) throw new Error('Tên hoặc host SSH không hợp lệ.');
     if (value.username && (typeof value.username !== 'string' || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(value.username))) throw new Error('Username SSH không hợp lệ.');
@@ -138,9 +159,13 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
     store.set('servers', [...saved().filter(row => row.id !== profile.id), profile]); return snapshot(profile);
   }
   async function connection(id) {
+    if (closed) throw failure();
     const profile = get(id); if (!profile || id === 'local') throw Object.assign(new Error('Không tìm thấy máy chủ SSH.'), { status: 404 });
     let current = connections.get(id);
-    if (!current || current.status === 'closed') { current = new Connection(profile, secretFile(id), sshCommand); connections.set(id, current); }
+    if (!current || current.status === 'closed') {
+      if (transportBinary && (!transport || transport.closed)) transport = new NativeRuntime(transportBinary, 'go-transport');
+      current = new Connection(profile, secretFile(id), sshCommand, transport); connections.set(id, current);
+    }
     try { await current.ready; errors.delete(id); return current; }
     catch (error) { errors.set(id, error.message); throw error; }
   }
@@ -151,6 +176,6 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
     async request(id, fields) { return (await connection(id)).request('request', fields); },
     async socket(id, path, handlers) { return (await connection(id)).socket(path, handlers); },
     remove(id) { if (!get(id)) return false; if (id === 'local') { store.set('localServerEnabled', false); return true; } connections.get(id)?.close(); connections.delete(id); errors.delete(id); store.set('servers', saved().filter(row => row.id !== id)); rmSync(secretFile(id), { force: true }); return true; },
-    close() { for (const current of connections.values()) current.close(); connections.clear(); },
+    close() { closed = true; for (const current of connections.values()) current.close(); connections.clear(); transport?.close(); },
   };
 }

@@ -946,7 +946,7 @@ export const english = {
   "Tùy chọn toàn quyền không hợp lệ.": "Invalid full-access option.",
   "Tạo hồ sơ riêng để lấy lệnh đăng nhập độc lập.": "Create a separate profile to get an independent login command.",
   "Tạo tài khoản trước tại localhost trên Mac.": "First create an account at localhost on the host.",
-  "Tối đa 16 máy chủ SSH.": "At most 16 SSH servers are allowed.",
+  "Tối đa 50 máy chủ SSH.": "At most 50 SSH servers are allowed.",
   "Tối đa 32 hồ sơ riêng đang hoạt động.": "At most 32 separate profiles can be active.",
   "Tối đa 32 phiên đang chạy.": "At most 32 sessions can be running.",
   "Tối đa 32 phiên; tài khoản thành viên cần hoàn tất đăng nhập/đăng xuất trước.": "At most 32 sessions are allowed; member accounts must finish signing in or out first.",

@@ -24,6 +24,7 @@ import { createServers } from './servers.js';
 import { createWorkspaceReview } from './workspace-review.js';
 import { installWebPreview, readPreviewResource } from './web-preview.js';
 import { createServerMonitoring } from './monitoring.js';
+import { createNativeHost } from './native-runtime.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -40,7 +41,8 @@ export async function createMonitor(options = {}) {
   const store = openStore(dataDir);
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
-  const monitoring = createServerMonitoring(terminals.defaultCwd);
+  const nativeHost = createNativeHost();
+  const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals);
   const sessionForTools = id => {
     const run = teams.get(id), session = run || terminals.list().find(row => row.id === id);
@@ -610,28 +612,37 @@ export async function createMonitor(options = {}) {
     const session = terminals.list().find(row => row.id === id);
     if (!session || !session.attachable) return reject('404 Not Found');
     if ([...wss.clients].filter(client => client.sessionId === id).length >= 8) return reject('429 Too Many Requests');
-    wss.handleUpgrade(req, socket, head, ws => {
+    wss.handleUpgrade(req, socket, head, async ws => {
       wss.emit('connection', ws, req);
       ws.token = cookieToken(req);
       ws.sessionId = id;
       let term;
-      try { term = pty.spawn(terminals.tmux, [...terminals.baseArgs, 'attach-session', '-t', id], { name: 'xterm-256color', cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } }); }
+      const queued = []; let queuedBytes = 0;
+      const queueInput = raw => { queuedBytes += raw.length; if (queuedBytes > 64 * 1024) ws.close(4002, 'Connection pending'); else queued.push(raw); };
+      ws.on('message', queueInput);
+      ws.on('error', () => ws.close());
+      const attach = { cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } };
+      try { term = nativeHost.available
+        ? await nativeHost.spawn(terminals.tmux, [...terminals.baseArgs, 'attach-session', '-t', id], attach)
+        : pty.spawn(terminals.tmux, [...terminals.baseArgs, 'attach-session', '-t', id], { name: 'xterm-256color', ...attach }); }
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
+      if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
       const send = data => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
       const dataSubscription = term.onData(data => {
         if (ws.bufferedAmount > 2 * 1024 * 1024) { ws.close(4002, 'Slow connection; reconnect'); return; }
         send({ type: 'output', data });
       });
       const exitSubscription = term.onExit(() => { send({ type: 'exit' }); ws.close(); });
-      ws.on('message', raw => {
+      const receiveInput = raw => {
         if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
         try {
           const message = JSON.parse(raw.toString());
           if (message.type === 'input' && typeof message.data === 'string' && message.data.length <= 32_768) term.write(message.data);
           if (message.type === 'resize' && Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 10 && message.cols <= 500 && message.rows >= 3 && message.rows <= 200) term.resize(message.cols, message.rows);
         } catch { ws.close(1008, 'Invalid message'); }
-      });
-      ws.on('error', () => ws.close());
+      };
+      ws.off('message', queueInput); ws.on('message', receiveInput);
+      for (const raw of queued) receiveInput(raw);
       ws.on('close', () => { dataSubscription.dispose(); exitSubscription.dispose(); try { term.kill(); } catch {} });
     });
   }
@@ -653,6 +664,7 @@ export async function createMonitor(options = {}) {
     for (const grant of sudoSessions.values()) grant.close();
     sudoSessions.clear();
     for (const ws of wss.clients) ws.terminate();
+    nativeHost.close();
     await new Promise(resolve => server.close(resolve));
     if (localServer) await new Promise(resolve => localServer.close(resolve));
     wss.close();

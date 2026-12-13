@@ -5,6 +5,9 @@
 .gemini
 node_modules
 dist
+native-bin
+native/host/target
+release
 docs
 test
 README*.md
