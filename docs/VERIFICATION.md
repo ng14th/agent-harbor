@@ -1,5 +1,11 @@
 # Verification — 2026-12-04
 
+## Mobile diff sizing and preview spacing — 2026-12-13
+
+- The supplied iPhone Safari screenshot showed long code rows enlarged relative to diff headers despite the 12px base size. Scoped `-webkit-text-size-adjust:100%` / `text-size-adjust:100%` to the diff and its rows, with explicit font inheritance, to prevent per-row text inflation while retaining horizontal scrolling and page zoom. See [MDN text-size-adjust](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-size-adjust).
+- Added bottom padding, a background and separator to the preview address toolbar so its input no longer touches the web frame, including on mobile.
+- `npm run build`, `git diff --check` and the five `test/session-tools-ui.test.js` checks passed. Real iPhone/Safari rendering after the fix remains unverified because browser access is unavailable.
+
 ## Fullscreen images and mobile preview — 2026-12-13
 
 - Session images now opens a fullscreen gallery with Back and Refresh, shared by terminals and teams. The former inline gallery and expansion state were removed. Loading remains visible until image reads finish; empty/error states remain visible.
