@@ -1,4 +1,5 @@
 export const english = {
+  "Chưa có ảnh trong phiên.": "No images in this session yet.",
   "← Quay lại terminal": "← Back to terminal",
   "Thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Quyết định review giữ nguyên file.": "Uncommitted Git changes in the session directory, including staged, unstaged and new files. Review decisions leave files unchanged.",
   "Nội dung diff": "Diff content",

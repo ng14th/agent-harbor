@@ -3,6 +3,7 @@ import './session-tools.css';
 
 export function createSessionTools({ api, serverId = 'local' }) {
   let viewer, previewToken, generation = 0;
+  const openImages = new Map();
   function releasePreview() {
     if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
   }
@@ -103,13 +104,25 @@ export function createSessionTools({ api, serverId = 'local' }) {
       if (actions.dataset.sessionKey === sessionKey) return;
       actions.dataset.sessionKey = sessionKey;
       actions.replaceChildren();
-      const changes = button('Code change'), preview = button('Web preview');
-      const symbols = ['<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
-      [changes, preview].forEach((control, index) => {
+      const images = button('Ảnh trong phiên'), changes = button('Code change'), preview = button('Web preview');
+      const gallery = root.querySelector('.image-gallery');
+      if (gallery) {
+        root.prepend(actions);
+        gallery.dataset.manualToggle = 'true';
+        gallery.id ||= 'session-images-' + session.id;
+        images.setAttribute('aria-controls', gallery.id);
+        const updateImages = () => { openImages.set(session.id, gallery.open); images.setAttribute('aria-expanded', String(gallery.open)); };
+        gallery.ontoggle = updateImages;
+        gallery.open = openImages.get(session.id) || false;
+        updateImages();
+        images.onclick = () => { gallery.open = !gallery.open; updateImages(); };
+      }
+      const symbols = ['<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>', '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
+      [images, changes, preview].forEach((control, index) => {
         const label = document.createElement('span'); label.textContent = control.textContent; control.setAttribute('aria-label', label.textContent); control.title = label.textContent;
         control.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[index]}</svg>`; control.append(label);
       });
-      changes.onclick = () => showChanges(session); preview.onclick = () => showPreview(session); actions.append(changes, preview);
+      changes.onclick = () => showChanges(session); preview.onclick = () => showPreview(session); actions.append(images, changes, preview);
     },
   };
 }

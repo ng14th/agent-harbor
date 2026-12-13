@@ -192,11 +192,12 @@ export async function refreshImageGallery(root, api, scope) {
     if (galleries.get(root) !== state || !root.isConnected) return;
     const version = JSON.stringify(images); if (state.version === version) return; state.version = version;
     const previous = state.sources || new Set();
-    if (images.some(image => !previous.has(image.source))) root.open = true;
+    if (!root.dataset.manualToggle && images.some(image => !previous.has(image.source))) root.open = true;
     state.sources = new Set(images.map(image => image.source));
     const summary = document.createElement('summary'); summary.textContent = ui('Ảnh trong phiên (') + images.length + ')';
     if (root.id === 'terminal-image-gallery') { summary.title = ui('Mở hoặc thu gọn ảnh trong phiên'); summary.setAttribute('aria-label', summary.textContent + ui(' · Mở hoặc thu gọn')); }
     const list = document.createElement('div'); list.className = 'image-gallery-list'; root.replaceChildren(summary, list); root.hidden = !images.length && !root.dataset.keepEmpty;
+    if (!images.length && root.dataset.keepEmpty) { const note = document.createElement('p'); note.className = 'image-gallery-empty'; note.textContent = ui('Chưa có ảnh trong phiên.'); list.append(note); }
     for (const image of images) readPreview(api, scope, image.source, image.version).then(result => { if (list.isConnected) list.append(thumbnail(result.dataUrl, image.name, scope, ({ input: ui('Ảnh bạn gửi'), generated: ui('Ảnh AI tạo') })[image.kind] || ui('Ảnh trong thư mục'))); }).catch(() => { if (list.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Không tải được ảnh: ') + image.name; list.append(note); } });
   } catch {} finally { state.busy = false; }
 }
