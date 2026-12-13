@@ -29,6 +29,8 @@ import './session-tools.css';
 import { renderServerMonitoring } from './server-monitoring.js';
 import './server-monitoring.css';
 import './voice-input.css';
+import { isDocumentLink } from '../shared/document-links.js';
+import { bindTerminalDocuments } from './terminal-documents.js';
 
 const root = document.querySelector('#app');
 trackWorkspaceViewport(window);
@@ -410,12 +412,14 @@ function selectSession(id, force = false) {
     activate(event, source) {
       event.preventDefault();
       if (/\.(png|jpe?g|webp|gif)(?:[?#].*)?$/i.test(source)) openSessionImage(api, id, source).catch(error => toast(error.message));
+      else if (isDocumentLink(source)) sessionTools.showDocument(session, source);
       else if (/^https?:\/\//i.test(source)) window.open(source, '_blank', 'noopener,noreferrer');
     },
   } });
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(document.querySelector('#terminal'));
+  bindTerminalDocuments(terminal, source => sessionTools.showDocument(session, source));
   terminalTouch = bindTerminalTouch(terminal);
   terminalClipboard = bindTerminalClipboard(terminal, {
     copy: copyTerminalSelection,
