@@ -670,3 +670,11 @@ fixture processes were closed; fixture data does not enter Git.
   other services). Negative access was verified from a non-Mesh Docker namespace
   and the LAN address; an owner test from a separate device with WARP off is a
   useful final environment check.
+
+## Mobile Markdown reader — 2026-12-13
+
+- Local Markdown links now open a full-screen reader instead of navigating to a filesystem-shaped web URL. Team Markdown and terminal OSC 8/plain paths are supported, including paths wrapped across phone terminal rows.
+- Added authenticated, session/workspace-scoped reads for local and SSH servers. Tests cover relative links, file URLs, line suffixes, missing files, symlink/traversal escapes, UTF-8 and the 1 MiB limit.
+- Real Chromium touch tests passed at 390×844 and 844×390: tap a report link, follow a relative document link, tap a wrapped terminal path, read in full screen and return using Back. Script/event-handler/javascript-URL payloads did not execute. This is browser emulation, not an actual iPhone/Safari test.
+- The report and plan Markdown files are included on main as documentation; native Go/Rust implementation remains on refactor/architech.
+- Main suite: 298/299 passed; the only failure is the previously reproduced installer-command.test.js:43 expectation. Production build passed. Reader/API regressions and mobile browser checks passed.
