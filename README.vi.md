@@ -380,11 +380,11 @@ Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; 
 
 ### Review code và xem web local
 
-Trong terminal hoặc phiên team, các mục được xếp **Ảnh trong phiên → Code change → Web preview**, dùng được với mọi provider. Bấm Code change hoặc Web preview để mở toàn màn hình; **Quay lại terminal** hoặc Escape trở về phiên đang chạy. Giao diện hỗ trợ desktop và mobile.
+Trong terminal hoặc phiên team, các mục được xếp **Ảnh trong phiên → Code change → Web preview**, dùng được với mọi provider. Bấm Ảnh trong phiên, Code change hoặc Web preview để mở toàn màn hình; **Quay lại terminal** hoặc Escape trở về phiên đang chạy. Giao diện hỗ trợ desktop và mobile.
 
 Code change hiển thị thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Bạn có thể **Approve** hoặc **Từ chối**, kèm ghi chú. Quyết định được lưu cho đúng nội dung diff; nếu code đổi, phải review lại. Quyết định không tự commit, hoàn tác file hoặc chặn agent thực thi.
 
-Để preview, chạy dev server trong terminal trên máy đang chọn, mở Web preview rồi nhập URL như `http://localhost:5173/`. Ứng dụng tải web qua server local hoặc SSH, không cần public port của dev server. Dùng **Làm mới** sau khi code thay đổi. Preview sandbox chưa hỗ trợ WebSocket/HMR, đăng nhập bằng cookie, browser storage/service worker hoặc mọi ứng dụng dùng origin/path đặc thù. Máy giao diện và máy SSH đều cần backend đã cập nhật.
+Để preview, chạy dev server trong terminal trên máy đang chọn rồi bấm Web preview. Trang tự mở URL đã lưu của phiên, hoặc `http://localhost:5173/` nếu chưa có URL; có thể đổi địa chỉ và bấm mũi tên/Enter. Trên mobile, thanh điều khiển dùng chữ nhỏ, thanh URL gọn và trang web giữ bố cục responsive theo chiều rộng điện thoại. Ứng dụng tải web qua server local hoặc SSH, không cần public port của dev server. Dùng **Làm mới** sau khi code thay đổi. Preview sandbox chưa hỗ trợ WebSocket/HMR, đăng nhập bằng cookie, browser storage/service worker hoặc mọi ứng dụng dùng origin/path đặc thù. Máy giao diện và máy SSH đều cần backend đã cập nhật.
 
 ### Nhập bằng giọng nói
 

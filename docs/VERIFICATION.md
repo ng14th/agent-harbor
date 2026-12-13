@@ -1,5 +1,13 @@
 # Verification — 2026-12-04
 
+## Fullscreen images and mobile preview — 2026-12-13
+
+- Session images now opens a fullscreen gallery with Back and Refresh, shared by terminals and teams. The former inline gallery and expansion state were removed. Loading remains visible until image reads finish; empty/error states remain visible.
+- Web preview submits its saved per-server/session URL immediately on opening; first use defaults to `http://localhost:5173/`. URL editing, retry, refresh, sandboxing and capability revocation are retained. A response arriving after Back cannot reopen the frame.
+- Mobile controls use 12px text, a compact back icon and a single-row address bar. URL editing retains a 16px font to avoid input zoom. The iframe uses the device width without scaling the website, and the proxy forwards the device User-Agent through local and SSH requests for server-rendered mobile layouts.
+- `node --test --test-concurrency=1 test/session-tools-ui.test.js test/session-tools.test.js test/image-input.test.js test/image-lifecycle.test.js test/i18n.test.js`: 22/22 passed, covering automatic preview opening, default/saved URLs, retries, late responses, fullscreen/empty/error galleries, image cleanup and mobile User-Agent forwarding with cookie isolation locally and over SSH.
+- `npm run build` and `git diff --check`: passed. The browser access host is unavailable, so desktop/mobile visual layout could not be checked in a real browser.
+
 ## Voice input — 2026-12-13
 
 - Added a microphone/stop control inside terminal and team composers, with a 44px target, listening/interim status and Vietnamese/English recognition matching the UI language. Final text enters the editable draft; submission remains explicit.

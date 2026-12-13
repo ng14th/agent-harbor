@@ -382,11 +382,11 @@ Use account **Check** actions to refresh authentication status; supported Codex 
 
 ### Code review and local web preview
 
-Every terminal/provider and team session offers **Session images → Code change → Web preview**. Code change and Web preview open full viewport dialogs with **Back to terminal** and Escape, preserving the running terminal. Controls adapt to desktop and mobile.
+Every terminal/provider and team session offers **Session images → Code change → Web preview**. Session images, Code change and Web preview open full viewport dialogs with **Back to terminal** and Escape, preserving the running terminal. Controls adapt to desktop and mobile.
 
 Code change includes staged, unstaged and new files under the session directory. **Approve** or **Reject** records a decision and optional note for that exact uncommitted Git diff; changing the code requires a new review. Decisions do not commit, roll back files or gate agent execution.
 
-Start the dev server in a terminal on the selected host, then enter a URL such as `http://localhost:5173/` in Web preview. Resources travel through the local or SSH connection without publishing the dev server port. Use **Refresh** after edits. The sandbox does not support WebSocket/HMR, cookie login, browser storage/service workers or every app with origin/path requirements. Update the backend on both the browser-facing host and SSH hosts.
+Start the dev server in a terminal on the selected host, then press Web preview. It immediately opens the session’s saved URL, or `http://localhost:5173/` when none is saved. Edit the address and press the arrow/Enter to navigate elsewhere. Mobile uses compact toolbar text and a single address row while keeping the website responsive to the phone viewport. Resources travel through the local or SSH connection without publishing the dev server port. Use **Refresh** after edits. The sandbox does not support WebSocket/HMR, cookie login, browser storage/service workers or every app with origin/path requirements. Update the backend on both the browser-facing host and SSH hosts.
 
 ### Voice input
 
