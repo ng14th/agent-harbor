@@ -60,7 +60,8 @@ impl Monitoring {
         self.system.refresh_cpu_all();
         self.system.refresh_memory();
         let mut disk = json!({"path": path});
-        if let (Ok(total), Ok(free), Ok(available)) = (
+        if let (true, Ok(total), Ok(free), Ok(available)) = (
+            std::path::Path::new(path).exists(),
             fs2::total_space(path),
             fs2::free_space(path),
             fs2::available_space(path),
@@ -314,7 +315,16 @@ mod tests {
         let first = monitoring.sample(path.to_str().unwrap());
         assert!(first["memory"]["totalBytes"].as_u64().unwrap() > 0);
         assert_eq!(first, monitoring.sample(path.to_str().unwrap()));
-        assert!(monitoring.sample("/missing-harbor-filesystem")["disk"]["totalBytes"].is_null());
+        let missing = std::env::temp_dir().join(format!(
+            "missing-harbor-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        assert!(!missing.exists());
+        assert!(monitoring.sample(missing.to_str().unwrap())["disk"]["totalBytes"].is_null());
     }
     #[test]
     fn pty_rejects_invalid_dimensions_and_missing_commands() {
