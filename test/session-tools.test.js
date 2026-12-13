@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createWorkspaceReview } from '../server/workspace-review.js';
+import { createWorkspaceReview, captureSessionReview, markSharedSessionReviews } from '../server/workspace-review.js';
 import { previewTarget, rewritePreview } from '../server/web-preview.js';
 import { createMonitor } from '../server/index.js';
 
@@ -20,10 +20,11 @@ test('review includes staged, unstaged, new and binary files; decisions bind to 
   const root = mkdtempSync(join(tmpdir(), 'harbor-review-'));
   try {
     const cwd = join(root, 'repo'); repository(cwd);
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
+    captureSessionReview(store, { key: 'shared', cwd });
     writeFileSync(join(cwd, 'staged.txt'), 'staged\n'); git(cwd, 'add', '.');
     writeFileSync(join(cwd, 'file.txt'), 'after\n'); writeFileSync(join(cwd, 'new file.txt'), '<script>literal</script>\n');
     writeFileSync(join(cwd, 'image.bin'), Buffer.from([0, 1, 2, 3])); symlinkSync('/etc/hosts', join(cwd, 'link'));
-    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
     const sessionFor = id => ['terminal', 'team'].includes(id) ? { key: 'shared', cwd } : null;
     const review = createWorkspaceReview(store, sessionFor), snapshot = await review.snapshot('terminal');
     for (const text of ['+after', '+staged', '+<script>literal</script>', 'GIT binary patch', '+/etc/hosts']) assert.ok(snapshot.diff.includes(text), text);
@@ -38,7 +39,7 @@ test('review includes staged, unstaged, new and binary files; decisions bind to 
     assert.equal((await createWorkspaceReview(store, sessionFor).snapshot('terminal')).decision.decision, 'rejected');
     await assert.rejects(review.snapshot('missing'), { status: 404 });
     await assert.rejects(review.decide('team', { decision: 'delete', revision: next.revision }), { status: 400 });
-    const sub = join(cwd, 'sub'); mkdirSync(sub); writeFileSync(join(sub, 'own.txt'), 'only scoped file');
+    const sub = join(cwd, 'sub'); mkdirSync(sub); captureSessionReview(store, { key: 'sub', cwd: sub }); writeFileSync(join(sub, 'own.txt'), 'only scoped file');
     const scoped = createWorkspaceReview(store, () => ({ key: 'sub', cwd: sub }));
     assert.match((await scoped.snapshot('sub')).diff, /only scoped file/);
     assert.doesNotMatch((await scoped.snapshot('sub')).diff, /\+after/);
@@ -48,11 +49,58 @@ test('review includes staged, unstaged, new and binary files; decisions bind to 
 test('review handles a repository without commits and refuses oversized changes', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'harbor-review-new-'));
   try {
-    git(cwd, 'init', '-q'); writeFileSync(join(cwd, 'new.txt'), 'first change'); git(cwd, 'add', '.');
-    const review = createWorkspaceReview({ get() {}, set() {} }, () => ({ key: 'new', cwd }));
+    git(cwd, 'init', '-q');
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
+    captureSessionReview(store, { key: 'new', cwd });
+    writeFileSync(join(cwd, 'new.txt'), 'first change'); git(cwd, 'add', '.');
+    const review = createWorkspaceReview(store, () => ({ key: 'new', cwd }));
     assert.match((await review.snapshot('new')).diff, /\+first change/);
     writeFileSync(join(cwd, 'large.txt'), 'x'.repeat(1024 * 1024 + 1));
     await assert.rejects(review.snapshot('new'), { status: 400 });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('a shared workspace refuses an unattributed global diff instead of presenting it as session changes', async () => {
+  const review = createWorkspaceReview({ get() {}, set() { assert.fail('Must not save an ambiguous approval'); } }, () => ({ key: 'first', cwd: '/unused', sharedWorkspace: true }));
+  await assert.rejects(review.snapshot('first'), { status: 409 });
+  await assert.rejects(review.decide('first', { decision: 'approved', revision: 'global' }), { status: 409 });
+});
+
+test('review excludes pre-session changes, preserves the real index and persists the baseline through restart', async () => {
+  const cwd = mkdtempSync('/tmp/tm-review-baseline-');
+  try {
+    repository(cwd); writeFileSync(join(cwd, 'file.txt'), 'before session\n');
+    writeFileSync(join(cwd, 'existing.txt'), 'other session file\n');
+    const index = readFileSync(join(cwd, '.git', 'index'));
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
+    captureSessionReview(store, { key: 'first', cwd });
+    writeFileSync(join(cwd, 'file.txt'), 'first session edit\n');
+    const sessionFor = id => ({ key: id, cwd });
+    const one = createWorkspaceReview(store, sessionFor), first = await one.snapshot('first');
+    assert.match(first.diff, /-before session/); assert.match(first.diff, /\+first session edit/);
+    assert.doesNotMatch(first.diff, /other session file/);
+    captureSessionReview(store, { key: 'second', cwd });
+    assert.equal((await one.snapshot('second')).diff, '');
+    assert.notEqual(first.revision, (await one.snapshot('second')).revision);
+    assert.deepEqual(readFileSync(join(cwd, '.git', 'index')), index);
+    const restarted = createWorkspaceReview(store, sessionFor);
+    assert.equal((await restarted.snapshot('first')).diff, first.diff);
+    await assert.rejects(restarted.decide('second', { revision: first.revision, decision: 'approved' }), { status: 409 });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('deleting a shared-workspace sibling never reattributes its edits to the remaining session', async () => {
+  const cwd = mkdtempSync('/tmp/tm-review-ambiguous-');
+  try {
+    repository(cwd);
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
+    for (const key of ['first', 'second']) captureSessionReview(store, { key, cwd });
+    markSharedSessionReviews(store, [{ id: 'first', cwd }, { id: 'second', cwd }]);
+    writeFileSync(join(cwd, 'file.txt'), 'second session edit\n');
+    const remaining = createWorkspaceReview(store, id => id === 'first' ? { key: 'first', cwd } : null);
+    await assert.rejects(remaining.snapshot('first'), { status: 409 });
+    const newSession = createWorkspaceReview(store, () => ({ key: 'new', cwd }));
+    assert.equal((await newSession.snapshot('new')).diff, '');
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
@@ -98,6 +146,7 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
     for (const serverId of ['local', profile.body.id]) {
       const created = await call('/sessions', 'POST', { name: 'Tools fixture', provider: 'shell', cwd }, serverId);
       assert.equal(created.status, 201, JSON.stringify(created)); sessions.push({ id: created.body.id, serverId });
+      writeFileSync(join(cwd, 'file.txt'), 'review me ' + serverId + '\n');
       const endpoint = '/session-tools/' + created.body.id;
       const document = await call(endpoint + '/document?source=report.md', 'GET', undefined, serverId);
       assert.equal(document.status, 200, JSON.stringify(document)); assert.match(document.body.content, /Đọc trên điện thoại/);

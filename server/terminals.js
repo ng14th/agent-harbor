@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from './api-credentials.js';
+import { imageReferences } from './session-images.js';
+import { captureSessionReview, markSharedSessionReviews } from './workspace-review.js';
 
 export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
@@ -24,6 +26,9 @@ export function createTerminals(store, directory, accounts) {
   const socket = join(directory, 'tmux.sock');
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
+  const reviewSessions = () => store.db.prepare("SELECT id,cwd FROM terminals WHERE kind IN ('agent','team')").all();
+  for (const session of reviewSessions()) captureSessionReview(store, { key: session.id, cwd: session.cwd });
+  markSharedSessionReviews(store, reviewSessions());
   const imageNames = new Map();
   let attachFeatures;
   function attachArgs(id) {
@@ -66,6 +71,7 @@ export function createTerminals(store, directory, accounts) {
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = `tm-${randomUUID()}`;
+    if (kind === 'agent' || kind === 'team') captureSessionReview(store, { key: id, cwd });
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
     if (!launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api') {
@@ -85,6 +91,7 @@ export function createTerminals(store, directory, accounts) {
       run(['set-option', '-t', id, 'remain-on-exit', 'on']);
       run(['set-option', '-t', id, 'window-size', 'latest']);
       run(['set-option', '-t', id, 'mouse', 'on']);
+      if (kind === 'agent' || kind === 'team') markSharedSessionReviews(store, [...reviewSessions(), { id, cwd }]);
       const envArgs = [...scope.unset.flatMap(key => ['-u', key]), ...Object.entries(scope.values).map(([key, value]) => `${key}=${value}`)];
       // tmux executes argument vectors directly, without shell interpolation.
       run(['respawn-pane', '-k', '-t', id, '-c', cwd, '--', '/usr/bin/env', ...envArgs, command, ...args]);
@@ -143,11 +150,11 @@ export function createTerminals(store, directory, accounts) {
     const names = imageNames.get(id) || new Set();
     try {
       const output = run(['capture-pane', '-p', '-J', '-S', '-2000', '-t', id]);
-      for (const name of output.match(/exec-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpe?g|webp|gif)/gi) || []) names.add(name);
+      for (const name of imageReferences(output)) names.add(name);
       while (names.size > 100) names.delete(names.values().next().value);
       imageNames.set(id, names);
     } catch {}
-    return [...names].join('\n');
+    return [...names].map(name => `[image](<${name}>)`).join('\n');
   }
   return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

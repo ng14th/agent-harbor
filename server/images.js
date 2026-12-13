@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync } from 'node:fs';
-import { join, resolve, relative, isAbsolute, basename } from 'node:path';
+import { join, resolve, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 export const imageUploadLimit = 1024 * 1024;
@@ -118,12 +118,12 @@ export function createImageStore(dataDir, getScope) {
         let target = source;
         if (target.startsWith('file://')) target = new URL(target).pathname;
         try { target = decodeURIComponent(target); } catch {}
-        const generated = scope.generatedImages?.() || [];
-        let matched = generated.find(image => image.source === target || image.name === target);
+        const associated = [...(scope.generatedImages?.() || []), ...(scope.workspaceImages?.() || [])];
+        let matched = associated.find(image => image.source === target || image.source === resolve(cwd, target));
+        matched ||= associated.find(image => image.kind === 'generated' && image.name === target);
         const path = matched?.source || realpathSync(resolve(cwd, target));
-        matched ||= generated.find(image => image.source === path);
-        const rel = relative(cwd, path);
-        if (!matched && (rel.startsWith('..') || isAbsolute(rel))) throw new Error('Chỉ xem ảnh trong workspace của phiên.');
+        matched ||= associated.find(image => image.source === path);
+        if (!matched) throw new Error('Chỉ xem ảnh đã gắn với workspace của phiên.');
         image = { ...imageFile(path), path, name: basename(path) };
       }
       return { name: image.name, dataUrl: 'data:' + image.mime + ';base64,' + image.data.toString('base64') };
@@ -135,23 +135,9 @@ export function createImageStore(dataDir, getScope) {
         if (meta.scope === scope.key && scope.active === false && meta.wasActive !== false) { removeImage(entry, meta); continue; }
         if (meta.scope === scope.key && meta.ext !== 'file') images.push({ source: 'harbor-image:' + entry.slice(0, -5), name: meta.name, kind: meta.kind || (meta.name === 'Ảnh AI tạo' ? 'generated' : 'input'), version: entry, createdAt: meta.createdAt || statSync(join(root, entry)).mtimeMs });
       }
-      let visited = 0;
-      const walk = (directory, depth) => {
-        if (depth > 4 || visited > 2000 || images.length >= 40) return;
-        for (const entry of readdirSync(directory, { withFileTypes: true })) {
-          if (++visited > 2000 || images.length >= 40) break;
-          if (entry.name.startsWith('.') || ['node_modules', 'vendor', 'venv'].includes(entry.name) || entry.isSymbolicLink()) continue;
-          const path = join(directory, entry.name);
-          if (entry.isDirectory()) { try { walk(path, depth + 1); } catch {} }
-          else if (/\.(png|jpe?g|webp|gif)$/i.test(entry.name)) {
-            const info = statSync(path);
-            if (info.mtimeMs >= Date.parse(scope.createdAt) && info.size <= 8 * 1024 * 1024) images.push({ source: path, name: entry.name, kind: 'workspace', version: String(info.mtimeMs), createdAt: info.mtimeMs });
-          }
-        }
-      };
       if (scope.active !== false) {
         images.push(...(scope.generatedImages?.() || []));
-        try { walk(realpathSync(scope.cwd), 0); } catch {}
+        images.push(...(scope.workspaceImages?.() || []));
       }
       return { images: images.sort((a, b) => a.createdAt - b.createdAt).slice(-12) };
     },
