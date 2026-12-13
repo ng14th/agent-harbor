@@ -378,6 +378,14 @@ Trong **Agent Teams → Usage**, bấm **Làm mới usage**. Dữ liệu đượ
 
 Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; quota Codex có thể được cập nhật qua nguồn hỗ trợ. Chi phí API/ngân sách nhập tay là số liệu do người dùng cung cấp, không phải hóa đơn tự động của nhà cung cấp. Nhóm tài khoản gốc và clone được minh họa ở [màn hình tài khoản](docs/screenshots/vi/08-agent-accounts.jpg).
 
+### Review code và xem web local
+
+Trong terminal hoặc phiên team, các mục được xếp **Ảnh trong phiên → Code change → Web preview**, dùng được với mọi provider. Bấm Code change hoặc Web preview để mở toàn màn hình; **Quay lại terminal** hoặc Escape trở về phiên đang chạy. Giao diện hỗ trợ desktop và mobile.
+
+Code change hiển thị thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Bạn có thể **Approve** hoặc **Từ chối**, kèm ghi chú. Quyết định được lưu cho đúng nội dung diff; nếu code đổi, phải review lại. Quyết định không tự commit, hoàn tác file hoặc chặn agent thực thi.
+
+Để preview, chạy dev server trong terminal trên máy đang chọn, mở Web preview rồi nhập URL như `http://localhost:5173/`. Ứng dụng tải web qua server local hoặc SSH, không cần public port của dev server. Dùng **Làm mới** sau khi code thay đổi. Preview sandbox chưa hỗ trợ WebSocket/HMR, đăng nhập bằng cookie, browser storage/service worker hoặc mọi ứng dụng dùng origin/path đặc thù. Máy giao diện và máy SSH đều cần backend đã cập nhật.
+
 <a id="vi-operations"></a>
 
 ### 9. Vận hành, dữ liệu và khắc phục lỗi

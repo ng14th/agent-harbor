@@ -380,6 +380,14 @@ Open **Agent Teams → Usage** and click **Refresh usage**. Measurements belong 
 
 Use account **Check** actions to refresh authentication status; supported Codex sources can update quota information. Manually entered API costs/budgets are user reports, not automatic provider billing. Root profiles and their clones are shown in [agent accounts](docs/screenshots/en/08-agent-accounts.jpg).
 
+### Code review and local web preview
+
+Every terminal/provider and team session offers **Session images → Code change → Web preview**. Code change and Web preview open full viewport dialogs with **Back to terminal** and Escape, preserving the running terminal. Controls adapt to desktop and mobile.
+
+Code change includes staged, unstaged and new files under the session directory. **Approve** or **Reject** records a decision and optional note for that exact uncommitted Git diff; changing the code requires a new review. Decisions do not commit, roll back files or gate agent execution.
+
+Start the dev server in a terminal on the selected host, then enter a URL such as `http://localhost:5173/` in Web preview. Resources travel through the local or SSH connection without publishing the dev server port. Use **Refresh** after edits. The sandbox does not support WebSocket/HMR, cookie login, browser storage/service workers or every app with origin/path requirements. Update the backend on both the browser-facing host and SSH hosts.
+
 <a id="en-operations"></a>
 
 ### 9. Operations, data, and troubleshooting

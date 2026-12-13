@@ -1,5 +1,14 @@
 # Verification — 2026-12-04
 
+## Session review and web preview — 2026-12-13
+
+- `node --test --test-concurrency=1 test/session-tools.test.js`: 4/4 passed, including real local and SSH-companion HTTP flows, Git staged/unstaged/new/binary/symlink changes, subdirectory scope, uncommitted repositories, decision persistence, stale-diff rejection, destination validation, asset rewriting, sandbox headers, request bodies, cookie isolation, redirect handling and capability revocation.
+- Relevant i18n, image lifecycle, tablet controls and terminal composer checks: 36/36 passed.
+- `npm test`: 270/271 passed. The failure is the existing `installer profiles accept existing files...` assertion at `test/installer-command.test.js:43`, expecting `accounts.create()` to reject a nonempty folder. It also fails when run separately; its test and the account/installer implementation files are unchanged from HEAD. No unrelated installer change was made.
+- `npm run build` and `git diff --check`: passed. Vite retains its bundle-size warning.
+- Chrome and the in-app browser both reported `The browser access host is unavailable`; desktop/mobile visual interaction could not be verified. Fullscreen dialogs use the existing visual-viewport dimensions and safe-area insets, and mobile actions use at least 44px touch targets.
+- Preview currently uses manual Refresh. WebSocket/HMR, cookie login, browser storage/service workers and applications requiring an unchanged origin/base path remain unsupported.
+
 ## Automated integration checks
 
 `npm test`: **64/64 passed** on this Mac, using real tmux, PTY and SQLite in
