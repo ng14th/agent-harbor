@@ -23,10 +23,11 @@ Enable tmux hyperlink negotiation on versions supporting OSC8 (3.4+). Allow xter
 
 ## Results and Report
 
-- Related tests: 28/28 passed, including wrapped Vietnamese captions, disposal cancellation, large session metadata, ambiguous session/target refusal, workspace/account separation, scrolling, selection and clipboard behavior.
-- Full main Node suite: 302/303 passed. Sole failure: existing `test/installer-command.test.js:43` missing expected exception (`/phải trống/`), previously reproduced on original main.
+- Related tests: 29/29 passed, including wrapped Vietnamese captions, disposal cancellation, large session metadata, ambiguous session/target refusal, workspace/account separation, scrolling, selection and clipboard behavior.
+- Full main Node suite before the additional native-link bypass regression: 302/303 passed. Sole failure: existing `test/installer-command.test.js:43` missing expected exception (`/phải trống/`), previously reproduced on original main.
 - Vite production build passed; existing bundle-size warning remains.
 - Actual tmux/browser fixtures passed for desktop and mobile in both modes (OSC8 and caption-only); no mouse bytes reached the fixture agent. These are mobile browser emulation checks, not a physical-phone test.
 - Existing Codex session caption resolved to `docs/NATIVE-RUNTIMES.md` inside its workspace. Transcript text is never returned to the browser.
 - Caption fallback is scoped to Codex sessions with an unambiguous primary rollout starting within the terminal creation window; it refuses to guess when identity or destination is ambiguous. Other providers retain standard URI/plain-path links.
 - Live main verification: authenticated caption and document APIs returned 200 for the exact workspace `docs/NATIVE-RUNTIMES.md`, and the updated frontend bundle was served. Both preexisting running pane PIDs survived; the retained demo on localhost:5173 still returned HTTP 200.
+- Native OSC8 links in a new Codex-session fixture bypassed deliberately unavailable caption lookup on desktop and mobile, with zero mouse bytes reaching the host. Caption-only fixtures still passed on both layouts without a native hyperlink pointer.

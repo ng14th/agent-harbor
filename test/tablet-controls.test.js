@@ -152,6 +152,25 @@ test('single caption taps open locally while drags and long holds keep selection
   binding.dispose();
 });
 
+test('touch identifies native hyperlinks before caption fallback without reporting hover to the agent', () => {
+  const previous = globalThis.MouseEvent;
+  globalThis.MouseEvent = class { constructor(type, options) { this.type = type; Object.assign(this, options); } };
+  const { element, terminal, binding: original } = selectionFixture(); original.dispose();
+  const screen = element.querySelector('.xterm-screen');
+  screen.dispatchEvent = event => {
+    assert.equal(event.type, 'mousemove'); assert.notEqual(event.bubbles, true);
+    screen.classList.add('xterm-cursor-pointer');
+  };
+  const binding = bindTerminalTouch(terminal, { openDocumentAt() { assert.fail('Native link must bypass caption lookup'); } });
+  try {
+    fire(element, 'touchstart', [touch(110, 55)]);
+    assert.equal(fire(element, 'touchend', []).prevented, false);
+  } finally {
+    binding.dispose();
+    if (previous === undefined) delete globalThis.MouseEvent; else globalThis.MouseEvent = previous;
+  }
+});
+
 test('Ctrl+C and Cmd+C copy selected terminal text locally and consume all shortcut events', () => {
   const terminal = { getSelection: () => 'Chữ từ terminal\nsecond line' };
   for (const modifier of ['ctrlKey', 'metaKey']) {
