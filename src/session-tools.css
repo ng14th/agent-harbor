@@ -17,12 +17,13 @@
 .session-tool-help{color:var(--muted)}
 .session-review-status{padding-top:0;color:var(--mint)}
 .session-diff{flex:1;min-height:0;margin:0;padding:16px 20px;overflow:auto;tab-size:4;line-height:1.6;font:12px/1.65 Menlo,Consolas,monospace;border-block:1px solid var(--line)}
-.session-diff>span{display:block;min-width:max-content;min-height:1.65em;white-space:pre}
+.session-diff,.session-diff>span{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.session-diff>span{display:block;min-width:max-content;min-height:1.65em;white-space:pre;font:inherit}
 .diff-added{color:#62c993;background:#2c9d6220}.diff-removed{color:#f28b8b;background:#c7444420}.diff-heading{color:#7baef0}
 .session-review-actions{display:flex;gap:16px;padding:12px 20px max(12px,env(safe-area-inset-bottom));align-items:center;flex-shrink:0}
 .session-review-actions textarea{flex:1;min-width:0;min-height:54px;resize:vertical;max-height:140px;padding:9px 12px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}
 .session-review-actions>div{display:flex;gap:10px}
-.session-preview-controls{display:flex;gap:10px;padding:12px 20px 0;flex-shrink:0}
+.session-preview-controls{display:flex;gap:10px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel);flex-shrink:0}
 .session-preview-controls input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
 .session-preview-controls .secondary{flex:0 0 44px;width:44px;min-height:44px;padding:0;font-size:1.25rem}
 .session-preview-frame{display:block;width:100%;flex:1;min-height:0;border:0;background:white}
@@ -56,7 +57,7 @@
   .session-review-actions{flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom))}
   .session-review-actions textarea{font-size:16px}
   .session-review-actions>div>*{flex:1;min-height:44px;font-size:12px}
-  .session-preview-controls{padding:4px 8px 6px;gap:4px}
+  .session-preview-controls{padding:6px 8px 10px;gap:4px}
   .session-preview-controls input{font-size:16px;min-height:44px;padding:8px}
   .session-images-viewer .image-gallery{padding:12px}
   .session-images-viewer .image-gallery-list{gap:12px}
