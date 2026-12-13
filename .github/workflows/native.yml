@@ -37,7 +37,7 @@ jobs:
       - run: cargo fmt --check
         working-directory: native/host
       - run: npm run build:native
-      - run: node --test test/native-runtime.test.js
+      - run: node --test --test-reporter=spec --test-reporter=./.github/native-test-reporter.mjs --test-reporter-destination=stdout --test-reporter-destination=stdout test/native-runtime.test.js
         env:
           HARBOR_REQUIRE_NATIVE: '1'
       - run: npm run build

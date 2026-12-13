@@ -35,7 +35,20 @@ test('Rust PTY preserves split UTF-8, input, resize, exit and independent viewer
     const create = () => host.spawn(process.execPath, ['-e', code], { cwd: process.cwd(), cols: 120, rows: 35, env: process.env });
     const [one, two] = await Promise.all([create(), create()]); terms.push(one, two);
     let output = '', other = '';
-    one.onData(data => { output += data; }); two.onData(data => { other += data; });
+    const observe = (term, append) => {
+      let pending = '';
+      term.onData(data => {
+        append(data);
+        // ConPTY inherits the terminal cursor. Headless tests must answer its
+        // cursor query just as xterm does in the browser, before input can flow.
+        if (process.platform === 'win32') {
+          pending += data;
+          if (pending.includes('\x1b[6n')) { pending = ''; term.write('\x1b[1;1R'); }
+          pending = pending.slice(-3);
+        }
+      });
+    };
+    observe(one, data => { output += data; }); observe(two, data => { other += data; });
     one.onExit(() => {}); two.onExit(() => {});
     for (let n = 0; n < 100 && (!output.includes('READY') || !other.includes('READY')); n++) await delay(20);
     one.resize(90, 24); one.write('FIRST_VIEWER\r'); two.write('SECOND_VIEWER\r');
