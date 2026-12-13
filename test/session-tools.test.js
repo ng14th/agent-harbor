@@ -79,6 +79,7 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
   const webPort = await listen(web);
   try {
     const cwd = join(root, 'repo'); repository(cwd); writeFileSync(join(cwd, 'file.txt'), 'review me\n');
+    writeFileSync(join(cwd, 'report.md'), '# Mobile report\n\nĐọc trên điện thoại');
     const ssh = join(root, 'ssh');
     writeFileSync(ssh, `#!${process.execPath}\nconst cp=require('node:child_process');const child=cp.spawn('/bin/sh',['-c',process.argv.at(-1)],{env:{...process.env,DATA_DIR:${JSON.stringify(join(root, 'remote-data'))},HOME:${JSON.stringify(root)},SHELL:'/bin/sh'},stdio:['pipe','pipe','inherit']});child.stdout.pipe(process.stdout);process.stdin.pipe(child.stdin);process.on('SIGTERM',()=>child.kill('SIGTERM'));child.on('exit',code=>process.exit(code||0));\n`, { mode: 0o700 });
     const reserve = createServer(); const port = await listen(reserve); await new Promise(resolve => reserve.close(resolve));
@@ -90,12 +91,17 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
     }
     assert.equal((await call('/session-tools/missing/changes', 'GET', undefined, 'local', false)).status, 401);
     assert.equal((await call('/session-tools/missing/changes')).status, 404);
+    assert.equal((await call('/session-tools/missing/document?source=report.md', 'GET', undefined, 'local', false)).status, 401);
+    assert.equal((await call('/session-tools/missing/document?source=report.md')).status, 404);
     const profile = await call('/servers', 'POST', { name: 'SSH preview', host: 'fixture', appPath: resolve('.') });
     assert.equal(profile.status, 201);
     for (const serverId of ['local', profile.body.id]) {
       const created = await call('/sessions', 'POST', { name: 'Tools fixture', provider: 'shell', cwd }, serverId);
       assert.equal(created.status, 201, JSON.stringify(created)); sessions.push({ id: created.body.id, serverId });
       const endpoint = '/session-tools/' + created.body.id;
+      const document = await call(endpoint + '/document?source=report.md', 'GET', undefined, serverId);
+      assert.equal(document.status, 200, JSON.stringify(document)); assert.match(document.body.content, /Đọc trên điện thoại/);
+      assert.equal((await call(endpoint + '/document?source=file.txt', 'GET', undefined, serverId)).status, 400);
       const snapshot = await call(endpoint + '/changes', 'GET', undefined, serverId); assert.equal(snapshot.status, 200); assert.match(snapshot.body.diff, /\+review me/);
       assert.equal((await call(endpoint + '/changes', 'POST', { revision: snapshot.body.revision, decision: 'approved' }, serverId)).status, 200);
       assert.equal((await call(endpoint + '/changes', 'GET', undefined, serverId)).body.decision.decision, 'approved');
