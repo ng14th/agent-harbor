@@ -41,6 +41,10 @@ test('image storage validates bytes and scope, preserves private permissions and
     assert.equal(store.list('one').images.find(image => image.source === uploaded.source).kind, 'input');
     assert.equal(statSync(uploaded.path).mode & 0o777, 0o600);
     assert.equal(store.read('one', uploaded.source).dataUrl, 'data:image/png;base64,' + png);
+    for (const source of [uploaded.path, 'file://' + uploaded.path]) {
+      assert.equal(store.read('one', source).dataUrl, 'data:image/png;base64,' + png);
+      assert.throws(() => store.read('two', source), /không thuộc/);
+    }
     assert.throws(() => store.read('two', uploaded.source), /không thuộc/);
     assert.throws(() => store.upload({ scopeId: 'missing', dataUrl: 'data:image/png;base64,' + png }), /Không tìm thấy/);
     assert.throws(() => store.upload({ scopeId: 'one', dataUrl: 'data:image/jpeg;base64,' + png }), /không hợp lệ/);
