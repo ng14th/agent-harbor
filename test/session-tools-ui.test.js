@@ -4,6 +4,7 @@ import { setImmediate as nextTick } from 'node:timers/promises';
 import { createSessionTools } from '../src/session-tools.js';
 import { resetImageCaches } from '../src/images.js';
 import { setLanguage } from '../src/i18n.js';
+import DOMPurify from 'dompurify';
 
 class Element {
   constructor(tag) {
@@ -88,4 +89,30 @@ test('empty galleries and image API errors remain visible in the fullscreen view
   const dialog = app.body.querySelector('dialog'); assert.equal(dialog.querySelector('.image-gallery-empty').textContent, 'No images in this session yet.');
   failed = true; await dialog.querySelector('header').querySelectorAll('button')[1].onclick();
   assert.equal(dialog.querySelector('.image-error').textContent, 'Images unavailable'); assert.equal(dialog.querySelector('details').hidden, false);
+});
+
+test('Markdown opens in a fullscreen reader with a Back button and renders report text', async t => {
+  const previous = DOMPurify.sanitize; DOMPurify.sanitize = value => value;
+  t.after(() => { if (previous) DOMPurify.sanitize = previous; else delete DOMPurify.sanitize; });
+  let requested;
+  const app = fixture(t, async path => { requested = path; return { name: 'report.md', path: '/tmp/demo/docs/report.md', content: '# Báo cáo\n\n**Đã triển khai**' }; });
+  await app.tools.showDocument({ id: 'demo-session', name: 'Demo', cwd: '/tmp/demo' }, 'docs/report.md');
+  assert.match(requested, /\/session-tools\/demo-session\/document\?source=docs%2Freport.md/);
+  const dialog = app.body.querySelector('dialog');
+  assert.ok(dialog.className.includes('session-document-viewer')); assert.equal(dialog.open, true);
+  assert.equal(dialog.querySelector('strong').textContent, 'report.md');
+  assert.match(dialog.querySelector('article').innerHTML, /<h1>Báo cáo<\/h1>/);
+  assert.match(dialog.querySelector('article').innerHTML, /<strong>Đã triển khai<\/strong>/);
+  dialog.querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
+});
+
+test('a document response arriving after Back never reopens the reader; errors stay visible', async t => {
+  let resolve, failing = false;
+  const app = fixture(t, () => failing ? Promise.reject(new Error('Document unavailable')) : new Promise(done => { resolve = done; }));
+  const loading = app.tools.showDocument({ id: 'demo-session', name: 'Demo', cwd: '/tmp/demo' }, 'report.md');
+  app.body.querySelector('dialog').querySelector('button').onclick(); resolve({ name: 'report.md', path: '/tmp/demo/report.md', content: 'late' });
+  await loading; assert.equal(app.body.querySelector('dialog'), undefined);
+  failing = true;
+  await app.tools.showDocument({ id: 'demo-session', name: 'Demo', cwd: '/tmp/demo' }, 'report.md');
+  assert.equal(app.body.querySelector('.session-tool-help').textContent, 'Document unavailable');
 });

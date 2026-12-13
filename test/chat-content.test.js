@@ -76,3 +76,16 @@ test('adding deferred image previews preserves ordinary Markdown headings and pa
     assert.ok(!rendered.includes('src='));
   } finally { if (previous) DOMPurify.sanitize = previous; else delete DOMPurify.sanitize; }
 });
+
+test('local Markdown links become document actions while external and unsafe links keep sanitization', () => {
+  const previous = DOMPurify.sanitize;
+  DOMPurify.sanitize = value => value;
+  try {
+    const rendered = renderMarkdown('[**Report**](/workspace/docs/report.md) [File](file:///workspace/plan.md) [Web](https://example.com/report.md)');
+    assert.match(rendered, /data-document-source="\/workspace\/docs\/report.md"/);
+    assert.match(rendered, /<strong>Report<\/strong>/);
+    assert.match(rendered, /data-document-source="file:\/\/\/workspace\/plan.md"/);
+    assert.match(rendered, /href="https:\/\/example.com\/report.md"/);
+    assert.doesNotMatch(rendered, /data-document-source="https:/);
+  } finally { if (previous) DOMPurify.sanitize = previous; else delete DOMPurify.sanitize; }
+});
