@@ -41,6 +41,8 @@ export async function createMonitor(options = {}) {
     cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE),
   } : null);
   const store = openStore(dataDir);
+  const sessionCookieName = options.sessionCookieName || process.env.SESSION_COOKIE_NAME || 'tm_session';
+  const sessionToken = req => cookieToken(req, sessionCookieName);
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
   const nativeHost = createNativeHost();
@@ -108,9 +110,9 @@ export async function createMonitor(options = {}) {
     && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
   function setCookie(req, res, token, expires) {
     const secure = Boolean(req.socket.encrypted) || (new URL(origin).protocol === 'https:' && req.headers.host === new URL(origin).host);
-    res.cookie('tm_session', token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
+    res.cookie(sessionCookieName, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
   }
-  function loggedIn(req) { return store.authorized(cookieToken(req)); }
+  function loggedIn(req) { return store.authorized(sessionToken(req)); }
   function requireLogin(req, res, next) {
     if (!loggedIn(req)) return res.status(401).json({ error: 'Vui lòng đăng nhập.' });
     next();
@@ -150,7 +152,7 @@ export async function createMonitor(options = {}) {
     res.json({ username: admin.username });
   });
   app.post('/api/logout', requireLogin, (req, res) => {
-    const token = cookieToken(req);
+    const token = sessionToken(req);
     store.logout(token);
     for (const client of wss.clients) if (client.token === token) client.close(4001, 'Logged out');
     setCookie(req, res, '', 0);
@@ -168,7 +170,7 @@ export async function createMonitor(options = {}) {
   app.delete('/api/servers/:id', (req, res) => { if (!servers.remove(req.params.id)) return res.status(404).json({ error: 'Không gỡ được máy chủ này.' }); res.json({ ok: true }); });
   app.post('/api/servers/:id/check', async (req, res) => { try { res.json(await servers.check(req.params.id)); } catch (error) { res.status(error.status || 502).json({ error: error.message }); } });
   const blockedPreviewPorts = [port, localPort].filter(Boolean);
-  installWebPreview(app, { requireLogin, loggedInToken: cookieToken, authorized: token => store.authorized(token), sessionFor: sessionForTools, servers, blockedPorts: blockedPreviewPorts });
+  installWebPreview(app, { requireLogin, loggedInToken: sessionToken, authorized: token => store.authorized(token), sessionFor: sessionForTools, servers, blockedPorts: blockedPreviewPorts });
   app.use('/api', async (req, res, next) => {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
@@ -578,7 +580,7 @@ export async function createMonitor(options = {}) {
       if (socket.destroyed) return;
       if (!loggedIn(req)) return reject('401 Unauthorized');
       wss.handleUpgrade(req, socket, head, ws => {
-        wss.emit('connection', ws, req); ws.token = cookieToken(req); ws.serverId = selectedServer;
+        wss.emit('connection', ws, req); ws.token = sessionToken(req); ws.serverId = selectedServer;
         let remote, queue = [], queuedBytes = 0;
         ws.on('message', raw => {
           if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
@@ -600,7 +602,7 @@ export async function createMonitor(options = {}) {
       if ([...wss.clients].filter(client => client.teamRunId === teamId).length >= 8) return reject('429 Too Many Requests');
       wss.handleUpgrade(req, socket, head, ws => {
         wss.emit('connection', ws, req);
-        ws.token = cookieToken(req); ws.teamRunId = teamId;
+        ws.token = sessionToken(req); ws.teamRunId = teamId;
         let watcher, timer;
         const changed = () => {
           if (ws.readyState !== WebSocket.OPEN) return;
@@ -628,7 +630,7 @@ export async function createMonitor(options = {}) {
     if ([...wss.clients].filter(client => client.sessionId === id).length >= 8) return reject('429 Too Many Requests');
     wss.handleUpgrade(req, socket, head, async ws => {
       wss.emit('connection', ws, req);
-      ws.token = cookieToken(req);
+      ws.token = sessionToken(req);
       ws.sessionId = id;
       let term;
       const queued = []; let queuedBytes = 0;

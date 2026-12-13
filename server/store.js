@@ -54,6 +54,7 @@ export function checkPassword(password, record) {
 
 export function hashToken(token) { return createHash('sha256').update(token).digest('hex'); }
 
-export function cookieToken(req) {
-  return (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('tm_session='))?.slice(11);
+export function cookieToken(req, name = 'tm_session') {
+  const prefix = name + '=';
+  return (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith(prefix))?.slice(prefix.length);
 }
