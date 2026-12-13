@@ -7,9 +7,10 @@ import { setLanguage } from '../src/i18n.js';
 function fixture({ bracketed = true, codex = false, initialState, sessions = new Map() } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
   const form = {}, submit = {}, status = {}, direct = { checked: false };
+  const voiceButton = { setAttribute(name, value) { this[name] = value; } }, voiceStatus = {};
   const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
   const modifiers = ['ctrl', 'shift', 'alt'].map(key => ({ dataset: { terminalModifier: key }, setAttribute(name, value) { this[name] = value; } }));
-  const elements = { form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-direct': direct };
+  const elements = { form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-input-status': status, '#terminal-direct': direct, '.voice-input-button': voiceButton, '.voice-input-status': voiceStatus };
   const root = { querySelector: selector => elements[selector], querySelectorAll: selector => selector === '[data-terminal-modifier]' ? modifiers : controls };
   let id = 'one', online = true, submitting, composer;
   function session(key = id) {
@@ -32,7 +33,7 @@ function fixture({ bracketed = true, codex = false, initialState, sessions = new
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
   return {
-    composer, input, controls, modifiers, direct, directChanges, session, sessions, update, send,
+    composer, input, controls, modifiers, direct, directChanges, session, sessions, update, send, voiceButton, voiceStatus,
     type(text, event = {}) { input.value = text; input.oninput(event); },
     async key(key, extra = {}) {
       let prevented = false;
@@ -42,6 +43,27 @@ function fixture({ bracketed = true, codex = false, initialState, sessions = new
     },
   };
 }
+
+test('voice text stays unsubmitted until Send/Enter, and switching terminals cancels recognition', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'SpeechRecognition'), recordings = [];
+  class Recognition {
+    constructor() { recordings.push(this); }
+    start() { this.onstart?.(); }
+    abort() { this.aborted = true; }
+    stop() {}
+  }
+  Object.defineProperty(globalThis, 'SpeechRecognition', { configurable: true, value: Recognition });
+  const app = fixture();
+  try {
+    app.type('echo'); app.voiceButton.onclick();
+    recordings[0].onresult({ results: [Object.assign([{ transcript: 'hello world' }], { isFinal: true })] });
+    assert.equal(app.input.value, 'echo hello world'); assert.deepEqual(app.session().prompts, []);
+    await app.key('Enter'); assert.deepEqual(app.session().prompts, ['echo hello world']); assert.equal(recordings[0].aborted, true);
+    app.voiceButton.onclick(); const late = recordings[1].onresult; app.update('two');
+    late({ results: [Object.assign([{ transcript: 'wrong session' }], { isFinal: true })] });
+    assert.equal(app.input.value, ''); assert.equal(recordings[1].aborted, true); assert.deepEqual(app.session('two').prompts, []);
+  } finally { app.composer.dispose(); if (descriptor) Object.defineProperty(globalThis, 'SpeechRecognition', descriptor); else delete globalThis.SpeechRecognition; }
+});
 
 test('typing streams immediately, edits replace the remote draft and Enter submits it exactly once', async () => {
   const app = fixture();
