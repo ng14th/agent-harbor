@@ -41,10 +41,10 @@ export async function sendTerminalPrompt(text, { send, bracketed = false, codex 
   return send('\r');
 }
 
-export function terminalControlKey(key, { ctrl = false, shift = false, alt = false } = {}) {
+export function terminalControlKey(key, { ctrl = false, shift = false, alt = false, applicationCursor = false } = {}) {
   const arrow = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D' }[key];
   const modifier = 1 + Number(shift) + 2 * Number(alt) + 4 * Number(ctrl);
-  if (arrow) return '\x1b[' + (modifier > 1 ? '1;' + modifier : '') + arrow;
+  if (arrow) return '\x1b' + (modifier > 1 ? '[1;' + modifier : applicationCursor ? 'O' : '[') + arrow;
   if (key === 'Tab') return shift ? '\x1b[Z' : '\t';
   const special = { Enter: '\r', Escape: '\x1b', Backspace: ctrl ? '\b' : '\x7f' }[key];
   if (special) return (alt ? '\x1b' : '') + special;
@@ -59,7 +59,7 @@ export function terminalControlKey(key, { ctrl = false, shift = false, alt = fal
   return (alt ? '\x1b' : '') + value;
 }
 
-export function createTerminalInput(root, { send, sendPrompt, bracketed, onDirect, api, initialState }) {
+export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, onDirect, api, initialState }) {
   const drafts = new Map(initialState?.drafts);
   const streamed = new Map(initialState?.streamed);
   const modifiers = { ctrl: false, shift: false, alt: false };
@@ -119,12 +119,22 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, onDirec
       input.selectionStart = input.selectionEnd = start + 1;
       input.oninput(); resetModifiers(); input.focus({ preventScroll: true }); return;
     }
-    const data = terminalControlKey(key, pressed);
+    const data = terminalControlKey(key, { ...pressed, applicationCursor: applicationCursor() });
     if (data === null) return;
     if (data === '\r' && input.value) { resetModifiers(); form.requestSubmit(); return; }
     if (input.value && data !== '\x03') { status.textContent = ui('Gửi hoặc xóa bản nháp trước khi dùng phím điều khiển.'); return; }
     if (!connected || !send(data)) { status.textContent = ui('Chưa kết nối terminal.'); return; }
     resetModifiers(); input.focus({ preventScroll: true });
+  }
+  function handleKeyEvent(event) {
+    if (disposed || sending || composing || event.isComposing || event.keyCode === 229 || event.metaKey || input.value || images?.hasImages || !keys.includes(event.key)) return false;
+    event.preventDefault();
+    if (!event.type || event.type === 'keydown') sendControl(event.key, {
+      ctrl: modifiers.ctrl || event.ctrlKey,
+      shift: modifiers.shift || event.shiftKey,
+      alt: modifiers.alt || event.altKey,
+    });
+    return true;
   }
   input.onbeforeinput = event => {
     if (!composing && !event.isComposing && event.inputType === 'insertText' && event.data?.length === 1 && Object.values(modifiers).some(Boolean) && terminalControlKey(event.data, modifiers) !== null) {
@@ -132,6 +142,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, onDirec
     }
   };
   input.onkeydown = event => {
+    if (composing || event.isComposing || event.keyCode === 229 || handleKeyEvent(event)) return;
     if (!composing && !event.isComposing && Object.values(modifiers).some(Boolean)) {
       const pressed = { ctrl: modifiers.ctrl || event.ctrlKey, shift: modifiers.shift || event.shiftKey, alt: modifiers.alt || event.altKey };
       if (terminalControlKey(event.key, pressed) !== null) { event.preventDefault(); sendControl(event.key, pressed); return; }
@@ -169,6 +180,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, onDirec
   direct.checked = Boolean(initialState?.direct);
   voice.bind(input, root.querySelector('.voice-input-button'), root.querySelector('.voice-input-status'));
   return {
+    handleKeyEvent,
     get busy() { return sending || composing || voice.active || Boolean(images?.busy); },
     captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], direct: direct.checked, images: images?.captureState() }; },
     dispose() { disposed = true; voice.dispose(); images?.dispose(); drafts.clear(); streamed.clear(); },

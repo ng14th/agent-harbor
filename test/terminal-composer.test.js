@@ -4,7 +4,7 @@ import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../
 import { createPromptDecoder } from '../server/prompt-decoder.js';
 import { setLanguage } from '../src/i18n.js';
 
-function fixture({ bracketed = true, codex = false, initialState, sessions = new Map() } = {}) {
+function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map() } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
   const form = {}, submit = {}, status = {}, direct = { checked: false };
   const voiceButton = { setAttribute(name, value) { this[name] = value; } }, voiceStatus = {};
@@ -28,7 +28,7 @@ function fixture({ bracketed = true, codex = false, initialState, sessions = new
     return true;
   }
   const directChanges = [];
-  composer = createTerminalInput(root, { initialState, send, bracketed: () => bracketed, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  composer = createTerminalInput(root, { initialState, send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
@@ -244,6 +244,50 @@ test('terminal modifier keys encode arrow combinations, backtab and character sh
   assert.equal(terminalControlKey('Enter', { alt: true }), '\x1b\r');
   assert.equal(terminalControlKey('Control', { ctrl: true }), null);
   assert.equal(terminalControlKey('ế', { ctrl: true }), null);
+});
+
+test('hardware arrows navigate agent menus after submitting a command and empty Enter confirms', async () => {
+  const app = fixture({ codex: true });
+  app.type('/skills'); await app.key('Enter');
+  assert.deepEqual(app.session().prompts, ['/skills']);
+  const before = app.session().packets.length;
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Escape', 'Enter']) {
+    assert.equal(await app.key(key), true);
+  }
+  assert.deepEqual(app.session().packets.slice(before), ['\x1b[B', '\x1b[B', '\x1b[A', '\x1b[D', '\x1b[C', '\x1b', '\r']);
+  assert.equal(app.composer.direct, false);
+  app.composer.dispose();
+});
+
+test('keyboard navigation preserves draft editing, browser shortcuts and IME composition', async () => {
+  const app = fixture();
+  app.type('draft'); const before = app.session().packets.length;
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Escape']) assert.equal(await app.key(key), false);
+  assert.equal(app.session().packets.length, before); assert.equal(app.input.value, 'draft');
+  app.composer.cancelDraft();
+  assert.equal(await app.key('ArrowUp', { metaKey: true }), false);
+  assert.equal(await app.key('ArrowDown', { isComposing: true }), false);
+  assert.equal(await app.key('ArrowDown', { keyCode: 229 }), false);
+  app.input.oncompositionstart();
+  assert.equal(await app.key('ArrowDown'), false);
+  app.input.oncompositionend();
+  app.update('one', false);
+  await app.key('ArrowDown'); assert.equal(app.session().packets.length, before);
+  app.composer.dispose();
+});
+
+test('terminal-focused navigation sends once and honors application cursor mode for hardware and virtual arrows', async () => {
+  const app = fixture({ applicationCursor: true });
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+    let prevented = false;
+    assert.equal(app.composer.handleKeyEvent({ type, key: 'ArrowDown', preventDefault() { prevented = true; } }), true);
+    assert.equal(prevented, true);
+  }
+  assert.deepEqual(app.session().packets, ['\x1bOB']);
+  app.controls[3].onclick(); assert.equal(app.session().packets.at(-1), '\x1bOA');
+  await app.key('ArrowUp', { ctrlKey: true }); assert.equal(app.session().packets.at(-1), '\x1b[1;5A');
+  assert.equal(app.composer.handleKeyEvent({ type: 'keydown', key: 'a' }), false);
+  app.composer.dispose();
 });
 
 test('virtual modifiers apply to the next control or typed key and reset on session changes', async () => {

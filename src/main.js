@@ -185,6 +185,7 @@ function renderShell(preserveUI = false) {
       });
     },
     bracketed: () => { const session = overview?.sessions.find(row => row.id === selected); return terminal?.modes.bracketedPasteMode || session?.kind === 'agent' && agentAccounts.find(account => account.id === session.accountId)?.connectionMode === 'api'; },
+    applicationCursor: () => terminal?.modes.applicationCursorKeysMode,
     onDirect: (enabled, focus) => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled && focus) terminal.focus(); } },
   });
   document.querySelector('#terminal').addEventListener('paste', event => { if (terminalInput.pasteImages(event)) { event.stopImmediatePropagation(); return; } if (!terminalInput.direct) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
@@ -427,7 +428,12 @@ function selectSession(id, force = false) {
   });
   // Keep terminal protocol replies enabled while directing keyboard input to the composer.
   terminal.textarea.readOnly = !terminalInput.direct;
-  terminal.attachCustomKeyEventHandler(event => !handleTerminalCopy(event, terminal, text => terminalClipboard.copy(text)) && terminalInput.direct);
+  terminal.attachCustomKeyEventHandler(event => {
+    if (handleTerminalCopy(event, terminal, text => terminalClipboard.copy(text))) return false;
+    if (terminalInput.direct) return true;
+    terminalInput.handleKeyEvent(event);
+    return false;
+  });
   if (!session.attachable) { terminal.writeln(ui('\r\nPhiên này đã dừng và không còn terminal để mở lại.')); return; }
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}${selectedServer === 'local' ? '' : '?serverId=' + encodeURIComponent(selectedServer)}`);
   socket.onopen = () => { retry = 0; fitTerminal(); updateTerminalInput(); const state = document.querySelector('#socket-state'); if (state) state.textContent = ui('Đã kết nối'); };
