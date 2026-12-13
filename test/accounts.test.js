@@ -232,7 +232,7 @@ test('folder creation and custom profile placement reuse populated folders but r
   const reused = await request('/accounts', 'POST', { name: 'Reuse folder', provider: 'codex', path: populated });
   assert.equal(reused.status, 201); assert.equal(reused.body.path, realpathSync(populated));
   assert.equal(readFileSync(join(populated, 'notes.txt'), 'utf8'), 'keep this file');
-  assert.match(readFileSync(join(populated, 'config.toml'), 'utf8'), /cli_auth_credentials_store = "file"/);
+  assert.equal(readFileSync(join(populated, 'config.toml'), 'utf8'), 'model = "old"\n');
   const reusedAccount = await request('/accounts', 'POST', { name: 'Renamed folder', provider: 'codex', path: made.body.path });
   assert.equal(reusedAccount.status, 201);
   assert.equal(reusedAccount.body.id, custom.body.id);

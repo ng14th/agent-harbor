@@ -40,8 +40,10 @@ test('installer profiles accept existing files and reuse a registered account wi
     const profile = join(directory, 'existing-codex'); mkdirSync(profile);
     const config = 'model = "existing-model"\n'; writeFileSync(join(profile, 'config.toml'), config);
     const input = { provider: 'codex', name: 'Install Codex', path: profile };
-    assert.throws(() => accounts.create(input), /phải trống/);
+    const registered = accounts.create(input);
+    assert.equal(readFileSync(join(profile, 'config.toml'), 'utf8'), config);
     const created = accounts.create({ ...input, installProfile: true });
+    assert.equal(created.id, registered.id);
     assert.equal(readFileSync(join(profile, 'config.toml'), 'utf8'), config);
     const repeated = accounts.create({ ...input, installProfile: true });
     assert.equal(repeated.id, created.id);

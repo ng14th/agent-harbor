@@ -4,12 +4,13 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSyn
 import { join } from 'node:path';
 import { createImageStore, promptImages } from '../server/images.js';
 import { createApiConversation } from '../server/api-agent.js';
+import { sessionWorkspaceImages } from '../server/session-images.js';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
 function fixture() {
   const directory = mkdtempSync('/tmp/tm-images-'), cwd = join(directory, 'workspace'); mkdirSync(cwd);
   const scope = { key: 'scope', cwd, createdAt: new Date(Date.now() - 1000).toISOString(), active: true };
-  const store = createImageStore(directory, id => ['one','two'].includes(id) ? { ...scope, key: id === 'one' ? 'scope' : 'other' } : null);
+  const store = createImageStore(directory, id => ['one','two'].includes(id) ? { ...scope, key: id === 'one' ? 'scope' : 'other', workspaceImages: () => sessionWorkspaceImages(cwd, id === 'one' ? 'generated.png' : '') } : null);
   return { directory, cwd, store };
 }
 test('file attachments keep their content, safe names, private permissions and session cleanup', () => {
@@ -52,6 +53,8 @@ test('image storage validates bytes and scope, preserves private permissions and
     assert.equal(store.read('one', 'generated.png').dataUrl, 'data:image/png;base64,' + png);
     assert.ok(store.list('one').images.some(image => image.name === 'generated.png'));
     assert.equal(store.list('one').images.find(image => image.name === 'generated.png').kind, 'workspace');
+    assert.ok(!store.list('two').images.some(image => image.name === 'generated.png'));
+    assert.throws(() => store.read('two', 'generated.png'), /phiên/);
     assert.ok(!store.list('two').images.some(image => image.source === uploaded.source));
     const images = promptImages('![clip](' + uploaded.source + ')', join(directory, 'images'), 'scope');
     assert.equal(images.length, 1); assert.equal(images[0].mime, 'image/png');

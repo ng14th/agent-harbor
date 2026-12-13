@@ -3,7 +3,7 @@ import { refreshImageGallery } from './images.js';
 import { renderMarkdown } from './chat-content.js';
 
 export function createSessionTools({ api, serverId = 'local' }) {
-  let viewer, previewToken, generation = 0;
+  let viewer, previewToken, generation = 0, boundSession;
   function releasePreview() {
     if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
   }
@@ -68,7 +68,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
     const { dialog, header, content, current } = open('Code change', session);
     dialog.classList.add('session-diff-viewer');
     const reload = button('Làm mới'); header.append(reload);
-    const help = document.createElement('p'); help.className = 'session-tool-help'; help.textContent = ui('Thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Quyết định review giữ nguyên file.');
+    const help = document.createElement('p'); help.className = 'session-tool-help'; help.textContent = ui('Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.');
     const status = document.createElement('p'); status.className = 'session-review-status'; status.setAttribute('role', 'status');
     const diff = document.createElement('pre'); diff.className = 'session-diff'; diff.tabIndex = 0; diff.setAttribute('aria-label', ui('Nội dung diff'));
     const footer = document.createElement('footer'); footer.className = 'session-review-actions';
@@ -86,6 +86,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
         const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes');
         if (!current()) return;
         snapshot = result; diff.replaceChildren();
+        if (result.since) help.textContent = ui('Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.') + ' · ' + new Date(result.since).toLocaleString();
         const fragment = document.createDocumentFragment();
         for (const line of result.diff.split('\n')) {
           const row = document.createElement('span'); row.className = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-removed' : /^(diff |@@|index )/.test(line) ? 'diff-heading' : ''; row.textContent = line; fragment.append(row);
@@ -108,9 +109,9 @@ export function createSessionTools({ api, serverId = 'local' }) {
   function showPreview(session) {
     const { dialog, content, current } = open('Web preview', session);
     dialog.classList.add('session-preview-viewer');
-    const key = 'web-preview:' + serverId + ':' + session.id;
+    const key = 'web-preview:v2:' + serverId + ':' + session.id;
     const form = document.createElement('form'); form.className = 'session-preview-controls';
-    const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || 'http://localhost:5173/'; input.autocapitalize = 'off'; input.spellcheck = false; input.enterKeyHint = 'go';
+    const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || ''; input.autocapitalize = 'off'; input.spellcheck = false; input.enterKeyHint = 'go';
     const submit = button('→'); submit.type = 'submit'; submit.setAttribute('aria-label', ui('Mở URL')); submit.title = ui('Mở URL');
     const reload = button('↻'); reload.setAttribute('aria-label', ui('Làm mới')); reload.title = ui('Làm mới'); reload.disabled = true; form.append(input, submit, reload);
     const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Chạy web trong terminal trên server đang chọn, rồi nhập URL localhost. Dùng Làm mới để xem thay đổi mới nhất.');
@@ -127,13 +128,14 @@ export function createSessionTools({ api, serverId = 'local' }) {
       finally { if (current() && request === generation) submit.disabled = false; }
     };
     reload.onclick = () => { frame.src = frame.src; };
-    form.requestSubmit();
+    if (input.value) form.requestSubmit();
   }
   return {
     close, dispose: close,
     showDocument, bindDocuments,
     bind(root, session) {
       if (!root) return;
+      if (boundSession !== session?.id) { close(); boundSession = session?.id; }
       let actions = root.querySelector('.session-tool-buttons');
       if (!session) { actions?.remove(); return; }
       if (!actions) { actions = document.createElement('div'); actions.className = 'session-tool-buttons'; root.append(actions); }

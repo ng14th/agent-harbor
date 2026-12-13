@@ -150,7 +150,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     const path = configPath(account);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
-    if (provider === 'codex' && (!installProfile || !existsSync(join(path, 'config.toml')))) writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
+    if (provider === 'codex' && !existsSync(join(path, 'config.toml'))) writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
     if (provider === 'gemini') mkdirSync(join(path, '.gemini'), { mode: 0o700, recursive: true });
     if (imported) saveProfileFiles(path, imported);
     store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, account.profilePath || null);

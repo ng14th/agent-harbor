@@ -41,7 +41,7 @@ function fixture(t, api, saved = new Map()) {
 }
 
 test('Web preview loads the saved URL on the first click and releases access on Back', async t => {
-  const calls = [], saved = new Map([['web-preview:local:demo-session', 'http://localhost:3000/mobile']]);
+  const calls = [], saved = new Map([['web-preview:v2:local:demo-session', 'http://localhost:3000/mobile']]);
   const app = fixture(t, async (path, options) => { calls.push({ path, options }); return path.endsWith('/preview') ? { token: 'preview-one', url: '/preview/preview-one/' } : { ok: true }; }, saved);
   app.actions[2].onclick(); await nextTick();
   assert.equal(calls.length, 1); assert.equal(JSON.parse(calls[0].options.body).url, 'http://localhost:3000/mobile');
@@ -53,9 +53,16 @@ test('Web preview loads the saved URL on the first click and releases access on 
   assert.equal(app.body.querySelector('dialog'), undefined); assert.equal(calls.at(-1).path, '/session-previews/preview-one'); assert.equal(calls.at(-1).options.method, 'DELETE');
 });
 
-test('first-time preview uses port 5173 and a response arriving after Back cannot reopen it', async t => {
+test('a session without its own preview URL does not open another session server on port 5173', async t => {
+  const calls = [], saved = new Map([['web-preview:v2:local:other-session', 'http://localhost:5173/'], ['web-preview:local:demo-session', 'http://localhost:5173/']]);
+  const app = fixture(t, async path => { calls.push(path); return {}; }, saved);
+  app.actions[2].onclick(); await nextTick();
+  assert.deepEqual(calls, []); assert.equal(app.body.querySelector('input').value, '');
+});
+
+test('a preview response arriving after Back cannot reopen it', async t => {
   const calls = []; let finish;
-  const app = fixture(t, (path, options) => { calls.push({ path, options }); return path.endsWith('/preview') ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ ok: true }); });
+  const app = fixture(t, (path, options) => { calls.push({ path, options }); return path.endsWith('/preview') ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ ok: true }); }, new Map([['web-preview:v2:local:demo-session', 'http://localhost:5173/']]));
   app.actions[2].onclick(); assert.equal(JSON.parse(calls[0].options.body).url, 'http://localhost:5173/');
   app.body.querySelector('dialog').querySelector('button').onclick(); finish({ token: 'late-preview', url: '/preview/late-preview/' }); await nextTick();
   assert.equal(app.body.querySelector('dialog'), undefined); assert.equal(calls.at(-1).path, '/session-previews/late-preview');
@@ -63,12 +70,24 @@ test('first-time preview uses port 5173 and a response arriving after Back canno
 
 test('failed automatic preview stays editable and retries the changed URL', async t => {
   let requests = 0;
-  const app = fixture(t, async path => { if (!path.endsWith('/preview')) return { ok: true }; if (!requests++) throw new Error('Server unavailable'); return { token: 'retry-preview', url: '/preview/retry-preview/' }; });
+  const app = fixture(t, async path => { if (!path.endsWith('/preview')) return { ok: true }; if (!requests++) throw new Error('Server unavailable'); return { token: 'retry-preview', url: '/preview/retry-preview/' }; }, new Map([['web-preview:v2:local:demo-session', 'http://localhost:5173/']]));
   app.actions[2].onclick(); await nextTick();
   const dialog = app.body.querySelector('dialog'), form = dialog.querySelector('form'), input = form.querySelector('input');
   assert.equal(dialog.querySelector('.session-tool-help').textContent, 'Server unavailable');
   input.value = 'http://localhost:3001/'; await form.requestSubmit();
-  assert.equal(requests, 2); assert.equal(app.saved.get('web-preview:local:demo-session'), 'http://localhost:3001/'); assert.equal(dialog.querySelector('iframe').hidden, false);
+  assert.equal(requests, 2); assert.equal(app.saved.get('web-preview:v2:local:demo-session'), 'http://localhost:3001/'); assert.equal(dialog.querySelector('iframe').hidden, false);
+});
+
+test('switching session closes its old viewer and releases only its preview grant', async t => {
+  const calls = [];
+  const app = fixture(t, async path => { calls.push(path); return path.endsWith('/preview') ? { token: 'first-session', url: '/preview/first-session/' } : { ok: true }; }, new Map([['web-preview:v2:local:demo-session', 'http://localhost:5173/']]));
+  app.actions[2].onclick(); await nextTick();
+  app.tools.bind(app.root, { id: 'second', name: 'Second', cwd: '/tmp/demo' }); await nextTick();
+  assert.equal(app.body.querySelector('dialog'), undefined);
+  assert.ok(calls.includes('/session-previews/first-session'));
+  app.root.querySelectorAll('button')[2].onclick(); await nextTick();
+  assert.equal(app.body.querySelector('input').value, '');
+  assert.equal(calls.filter(path => path.endsWith('/preview')).length, 1);
 });
 
 test('Session images opens a fullscreen gallery and reloads without expanding the toolbar', async t => {

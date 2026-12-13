@@ -4,7 +4,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import { WebSocketServer, WebSocket } from 'ws';
 import pty from 'node-pty';
 import { fileURLToPath } from 'node:url';
-import { join, resolve, dirname, isAbsolute } from 'node:path';
+import { join, resolve, dirname, isAbsolute, relative, sep } from 'node:path';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { readdir, realpath, stat, mkdir } from 'node:fs/promises';
 import { hostname, homedir } from 'node:os';
@@ -27,6 +27,7 @@ import { createServerMonitoring } from './monitoring.js';
 import { createNativeHost } from './native-runtime.js';
 import { readSessionDocument } from './documents.js';
 import { createCodexDocumentLinks } from './codex-document-links.js';
+import { sessionWorkspaceImages } from './session-images.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -49,8 +50,12 @@ export async function createMonitor(options = {}) {
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals);
   const sessionForTools = id => {
-    const run = teams.get(id), session = run || terminals.list().find(row => row.id === id);
-    return session ? { key: run?.id || session.id, cwd: session.cwd } : null;
+    const all = terminals.list(), run = teams.get(id), session = run || all.find(row => row.id === id);
+    if (!session) return null;
+    const terminalId = run?.terminalId || run?.sessionId || session.id;
+    const contains = (parent, child) => { const path = relative(parent, child); return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path); };
+    const sharedWorkspace = all.some(row => row.id !== terminalId && ['agent', 'team'].includes(row.kind) && (contains(session.cwd, row.cwd) || contains(row.cwd, session.cwd)));
+    return { key: run?.id || session.id, reviewKey: run?.sessionId || session.id, cwd: session.cwd, sharedWorkspace };
   };
   const reviews = createWorkspaceReview(store, sessionForTools);
   const codexDocumentLink = createCodexDocumentLinks();
@@ -64,7 +69,8 @@ export async function createMonitor(options = {}) {
     const run = teams.get(id);
     const session = run || terminals.list().find(row => row.id === id);
     const account = session?.provider === 'codex' && accounts.get(session.accountId || 'mac-codex');
-    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue), active: terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (row.status === 'running' || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), terminals.imageOutput(session.id), session.createdAt) : undefined } : null;
+    const output = () => terminals.imageOutput(run?.terminalId || run?.sessionId || session.id);
+    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue), active: terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (row.status === 'running' || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
   });
   function reapImages() {
     const active = new Set(terminals.list().filter(session => session.status === 'running' || session.statusKnown === false).map(session => session.id));
