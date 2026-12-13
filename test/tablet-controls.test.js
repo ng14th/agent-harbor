@@ -12,7 +12,16 @@ class Element {
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   get lastChild() { return this.children.at(-1); }
-  querySelector(selector) { return selector === '.xterm-screen' ? { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 400 }) } : this.children.find(node => node.attributes.role === 'alert'); }
+  querySelector(selector) {
+    if (selector !== '.xterm-screen') return this.children.find(node => node.attributes.role === 'alert');
+    if (!this.screen) {
+      const classes = new Set(), listeners = new Map();
+      this.screen = { listeners, classList: { contains: name => classes.has(name), add: name => classes.add(name) },
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 400 }),
+        addEventListener: (type, listener) => listeners.set(type, listener), removeEventListener: type => listeners.delete(type) };
+    }
+    return this.screen;
+  }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
   removeEventListener(type) { this.listeners.delete(type); }
   dispatchEvent(event) { this.events.push(event); }
@@ -109,6 +118,37 @@ test('tablet mouse emulation starts local selection without forwarding a mouse p
   const up = { preventDefault() {}, stopImmediatePropagation() { this.stopped = true; } };
   element.ownerDocument.listeners.get('mouseup')(up);
   assert.equal(up.stopped, true);
+  binding.dispose();
+});
+
+test('TUI hyperlinks reach xterm link activation while their button events never reach the agent', () => {
+  const { element, selections, binding } = selectionFixture();
+  const screen = element.querySelector('.xterm-screen'); screen.classList.add('xterm-cursor-pointer');
+  const down = { button: 0, clientX: 55, clientY: 110, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; }, stopPropagation() { this.bubbleStopped = true; } };
+  element.listeners.get('mousedown')(down);
+  assert.equal(down.stopped, undefined, 'xterm must receive the link mousedown');
+  screen.listeners.get('mousedown')(down);
+  assert.equal(down.bubbleStopped, true, 'the agent must not receive the button press');
+  const up = { ...down, prevented: false, bubbleStopped: false };
+  element.ownerDocument.listeners.get('mouseup')(up);
+  assert.equal(up.stopped, undefined, 'selection must not consume link mouseup');
+  screen.listeners.get('mouseup')(up); assert.equal(up.bubbleStopped, true);
+  assert.deepEqual(selections, []);
+  const right = { button: 2, preventDefault() { assert.fail('Right click was prevented'); }, stopPropagation() { assert.fail('Right click was stopped'); } };
+  screen.listeners.get('mousedown')(right);
+  binding.dispose(); assert.equal(screen.listeners.size, 0);
+});
+
+test('single caption taps open locally while drags and long holds keep selection', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { element, terminal, binding: original } = selectionFixture(); original.dispose();
+  const opened = [];
+  const binding = bindTerminalTouch(terminal, { openDocumentAt: event => { opened.push([event.clientX, event.clientY]); return true; } });
+  fire(element, 'touchstart', [touch(110, 55)]); fire(element, 'touchend', []);
+  assert.deepEqual(opened, [[55, 110]]);
+  fire(element, 'click', []); assert.equal(opened.length, 1, 'synthetic click must not open twice');
+  fire(element, 'touchstart', [touch(110, 55)]); t.mock.timers.tick(450); fire(element, 'touchend', []);
+  assert.equal(opened.length, 1, 'hold selects rather than opens');
   binding.dispose();
 });
 

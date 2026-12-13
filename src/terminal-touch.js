@@ -1,7 +1,8 @@
 // Selection stays in the browser; only wheel scrolling is forwarded to tmux.
-export function bindTerminalTouch(terminal) {
+export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   const element = terminal.element;
   const document = element.ownerDocument;
+  const screen = element.querySelector('.xterm-screen');
   let gesture, mouseAnchor, holdTimer, ignoreClickUntil = 0;
   function cellAt(x, y) {
     const rect = element.querySelector('.xterm-screen').getBoundingClientRect();
@@ -58,6 +59,10 @@ export function bindTerminalTouch(terminal) {
   };
   const end = event => {
     clearTimeout(holdTimer);
+    if (gesture && !gesture.selecting && !gesture.scrolling && event.type !== 'touchcancel' && openDocumentAt?.({ clientX: gesture.x, clientY: gesture.y })) {
+      event.preventDefault(); event.stopPropagation();
+      ignoreClickUntil = Date.now() + 500;
+    }
     if (gesture?.selecting || gesture?.scrolling) {
       event.preventDefault(); event.stopPropagation();
       ignoreClickUntil = Date.now() + 500;
@@ -72,25 +77,38 @@ export function bindTerminalTouch(terminal) {
   };
   const click = event => {
     if (Date.now() < ignoreClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); }
+    else if (!event.shiftKey && !terminal.hasSelection?.() && !screen.classList.contains('xterm-cursor-pointer') && openDocumentAt?.(event)) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
   const mouseDown = event => {
     if (event.button !== 0) return;
     if (gesture || Date.now() < ignoreClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
-    if (terminal.modes.mouseTrackingMode === 'none') return;
+    if (terminal.modes.mouseTrackingMode === 'none' || linkMouse(event)) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    mouseAnchor = cellAt(event.clientX, event.clientY);
+    mouseAnchor = { ...cellAt(event.clientX, event.clientY), x: event.clientX, y: event.clientY, shift: event.shiftKey, dragged: false };
     terminal.clearSelection(); terminal.focus();
+  };
+  function linkMouse(event) {
+    return event.button === 0 && !event.shiftKey && screen.classList.contains('xterm-cursor-pointer');
+  }
+  const keepLinkLocal = event => {
+    if (!linkMouse(event)) return;
+    // Linkifier listens on the screen too: let it activate the link, then stop
+    // the button event before the terminal's mouse-reporting handler sees it.
+    event.preventDefault(); event.stopPropagation();
   };
   const mouseMove = event => {
     if (!mouseAnchor) return;
     if (!(event.buttons & 1)) { mouseAnchor = null; return; }
     event.preventDefault(); event.stopImmediatePropagation();
+    if (!mouseAnchor.dragged && Math.max(Math.abs(event.clientX - mouseAnchor.x), Math.abs(event.clientY - mouseAnchor.y)) < 8) return;
+    mouseAnchor.dragged = true;
     selectTo(event.clientX, event.clientY, mouseAnchor);
     ignoreClickUntil = Date.now() + 500;
   };
   const mouseUp = event => {
     if (!mouseAnchor) return;
     event.preventDefault(); event.stopImmediatePropagation();
+    if (!mouseAnchor.dragged && !mouseAnchor.shift && openDocumentAt?.(event)) ignoreClickUntil = Date.now() + 500;
     mouseAnchor = null; terminal.focus();
   };
   element.addEventListener('touchstart', start, { passive: true, capture: true });
@@ -100,6 +118,8 @@ export function bindTerminalTouch(terminal) {
   element.addEventListener('contextmenu', contextMenu, true);
   element.addEventListener('click', click, true);
   element.addEventListener('mousedown', mouseDown, true);
+  screen.addEventListener('mousedown', keepLinkLocal);
+  screen.addEventListener('mouseup', keepLinkLocal);
   document.addEventListener('mousemove', mouseMove, true);
   document.addEventListener('mouseup', mouseUp, true);
   return { dispose() {
@@ -111,6 +131,8 @@ export function bindTerminalTouch(terminal) {
     element.removeEventListener('contextmenu', contextMenu, true);
     element.removeEventListener('click', click, true);
     element.removeEventListener('mousedown', mouseDown, true);
+    screen.removeEventListener('mousedown', keepLinkLocal);
+    screen.removeEventListener('mouseup', keepLinkLocal);
     document.removeEventListener('mousemove', mouseMove, true);
     document.removeEventListener('mouseup', mouseUp, true);
   } };

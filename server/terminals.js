@@ -25,6 +25,17 @@ export function createTerminals(store, directory, accounts) {
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
   const imageNames = new Map();
+  let attachFeatures;
+  function attachArgs(id) {
+    if (!attachFeatures) {
+      attachFeatures = [];
+      try {
+        const version = execFileSync(executable('tmux'), ['-V'], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] }).match(/(\d+)\.(\d+)/);
+        if (version && (+version[1] > 3 || +version[1] === 3 && +version[2] >= 4)) attachFeatures = ['-T', 'hyperlinks'];
+      } catch {}
+    }
+    return [...baseArgs, ...attachFeatures, 'attach-session', '-t', id];
+  }
   function run(args) {
     const command = executable('tmux');
     if (!command) throw new Error('Máy này chưa có tmux. Cài bằng brew install tmux (macOS) hoặc sudo apt install tmux (Ubuntu/Debian).');
@@ -138,5 +149,5 @@ export function createTerminals(store, directory, accounts) {
     } catch {}
     return [...names].join('\n');
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

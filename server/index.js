@@ -26,6 +26,7 @@ import { installWebPreview, readPreviewResource } from './web-preview.js';
 import { createServerMonitoring } from './monitoring.js';
 import { createNativeHost } from './native-runtime.js';
 import { readSessionDocument } from './documents.js';
+import { createCodexDocumentLinks } from './codex-document-links.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -50,6 +51,7 @@ export async function createMonitor(options = {}) {
     return session ? { key: run?.id || session.id, cwd: session.cwd } : null;
   };
   const reviews = createWorkspaceReview(store, sessionForTools);
+  const codexDocumentLink = createCodexDocumentLinks();
   const sudoSessions = new Map();
   function requireSessionSudo(id) {
     const run = teams.get(id);
@@ -390,6 +392,13 @@ export async function createMonitor(options = {}) {
     try { res.json(await readSessionDocument(sessionForTools(req.params.id), req.query.source, req.query.base)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
+  app.get('/api/session-tools/:id/document-link', async (req, res) => {
+    const session = terminals.list().find(row => row.id === req.params.id);
+    const account = session?.provider === 'codex' && accounts.get(session.accountId || 'mac-codex');
+    const source = account && await codexDocumentLink(accounts.configPath(account), session, req.query.label);
+    if (!source) return res.status(404).json({ error: 'Không tìm thấy đường dẫn tài liệu cho nhãn này.' });
+    res.json({ source });
+  });
   app.post('/api/session-tools/:id/changes', async (req, res) => {
     try { res.json(await reviews.decide(req.params.id, req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không lưu được quyết định review.' }); }
@@ -628,8 +637,8 @@ export async function createMonitor(options = {}) {
       ws.on('error', () => ws.close());
       const attach = { cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } };
       try { term = nativeHost.available
-        ? await nativeHost.spawn(terminals.tmux, [...terminals.baseArgs, 'attach-session', '-t', id], attach)
-        : pty.spawn(terminals.tmux, [...terminals.baseArgs, 'attach-session', '-t', id], { name: 'xterm-256color', ...attach }); }
+        ? await nativeHost.spawn(terminals.tmux, terminals.attachArgs(id), attach)
+        : pty.spawn(terminals.tmux, terminals.attachArgs(id), { name: 'xterm-256color', ...attach }); }
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
       if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
       const send = data => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
