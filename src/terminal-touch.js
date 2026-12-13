@@ -31,6 +31,9 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
     clearTimeout(holdTimer);
     const touch = event.touches[0];
     gesture = event.touches.length === 1 ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, scrolling: false } : null;
+    // Touch has no hover. Ask xterm to identify native links before caption
+    // fallback runs; a non-bubbling move never reaches TUI mouse reporting.
+    if (gesture && typeof MouseEvent !== 'undefined') screen.dispatchEvent(new MouseEvent('mousemove', { clientX: touch.clientX, clientY: touch.clientY }));
     if (gesture) holdTimer = setTimeout(select, 450);
   };
   const move = event => {
@@ -59,7 +62,7 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   };
   const end = event => {
     clearTimeout(holdTimer);
-    if (gesture && !gesture.selecting && !gesture.scrolling && event.type !== 'touchcancel' && openDocumentAt?.({ clientX: gesture.x, clientY: gesture.y })) {
+    if (gesture && !gesture.selecting && !gesture.scrolling && event.type !== 'touchcancel' && !screen.classList.contains('xterm-cursor-pointer') && openDocumentAt?.({ clientX: gesture.x, clientY: gesture.y })) {
       event.preventDefault(); event.stopPropagation();
       ignoreClickUntil = Date.now() + 500;
     }
