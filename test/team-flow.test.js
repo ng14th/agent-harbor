@@ -79,6 +79,26 @@ test('live watcher reports stale data on failure and resumes with a new connecti
   } finally { stop?.(); globalThis.WebSocket = savedSocket; if (savedLocation === undefined) delete globalThis.location; else globalThis.location = savedLocation; }
 });
 
+test('waking a team abandons a suspended fetch and reconciles fresh state without replaying the old response', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const saved = new Map(['WebSocket', 'location', 'window', 'document'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const window = new EventTarget(), document = new EventTarget(); document.hidden = false;
+  for (const [key, value] of Object.entries({ WebSocket: FakeSocket, location: { href: 'https://terminal.example/' }, window, document })) Object.defineProperty(globalThis, key, { value, configurable: true });
+  FakeSocket.instances = []; let stop;
+  try {
+    const pending = [], received = [];
+    stop = watchTeamRun('tm-resume', (_path, options) => new Promise(resolve => pending.push({ resolve, signal: options.signal })), run => received.push(run.revision), () => {});
+    FakeSocket.instances[0].open(); assert.equal(pending.length, 1);
+    document.hidden = true; document.dispatchEvent(new Event('visibilitychange'));
+    document.hidden = false; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('pageshow'));
+    t.mock.timers.tick(100); FakeSocket.instances[1].open();
+    assert.equal(pending.length, 2); assert.equal(pending[0].signal.aborted, true);
+    pending[1].resolve({ revision: 2 }); await delay(0);
+    pending[0].resolve({ revision: 1 }); await delay(0);
+    assert.deepEqual(received, [2]);
+  } finally { stop?.(); for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; } }
+});
+
 test('worker privileged requests route back to the leader and have a visible label', () => {
   const data = { ...run, activity: { agentId: 'leader' }, messages: [...run.messages, { kind: 'privileged_request', agentId: 'worker', target: 'leader', text: 'Run privileged prerequisite' }] };
   assert.deepEqual(flowState(data).traffic, { from: 'worker', to: 'leader', kind: 'privileged_request' });

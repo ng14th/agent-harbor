@@ -88,6 +88,20 @@ test('decomposed accents and pasted tabs stay literal while editing the streamed
   app.composer.dispose();
 });
 
+test('Ctrl/Cmd+V and mobile Paste insert a draft even with virtual Ctrl selected and never submit it', async () => {
+  const app = fixture();
+  try {
+    app.modifiers[0].onclick(); const before = app.session().packets.length;
+    assert.equal(await app.key('v', { ctrlKey: true }), false);
+    assert.equal(await app.key('v', { metaKey: true }), false);
+    assert.equal(app.session().packets.length, before);
+    const event = { clipboardData: { getData: type => type === 'text/plain' ? 'Tiếng Việt\r\nsecond line' : '' }, preventDefault() { this.prevented = true; } };
+    app.input.onpaste(event); assert.equal(event.prevented, true);
+    assert.equal(app.input.value, 'Tiếng Việt\nsecond line'); assert.deepEqual(app.session().prompts, []);
+    await app.key('Enter'); assert.deepEqual(app.session().prompts, ['Tiếng Việt\nsecond line']);
+  } finally { app.composer.dispose(); }
+});
+
 test('IME composition waits for the completed Vietnamese text and Shift+Enter never submits', async () => {
   const app = fixture({ codex: true });
   app.input.oncompositionstart(); app.type('tiee', { isComposing: true });

@@ -675,6 +675,7 @@ export async function createMonitor(options = {}) {
       if (!store.authorized(ws.token) || ws.alive === false) { ws.terminate(); continue; }
       ws.alive = false;
       ws.ping();
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'heartbeat' }));
     }
   }, 30_000);
   heartbeat.unref();

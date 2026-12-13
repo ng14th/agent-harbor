@@ -1,4 +1,5 @@
 import { ui } from './i18n.js';
+import { pasteComposerText } from './composer-paste.js';
 const previews = new Map();
 const scopeGenerations = new Map();
 let previewGeneration = 0;
@@ -74,7 +75,9 @@ export function createImageInput(api, getScope) {
   }
   function paste(event) {
     if (!getScope()) return false;
+    if (event.clipboardData?.getData?.('text/plain')) return false;
     const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file' && item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (!files.length) files.push(...[...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/')));
     if (!files.length) return false;
     event.preventDefault(); upload(files); return true;
   }
@@ -134,7 +137,7 @@ export function createImageInput(api, getScope) {
         status.className = 'image-input-status'; status.setAttribute('role', 'status');
       }
       add.onclick = () => { if (menu) menu.open = false; choose.click(); }; choose.onchange = () => { upload([...choose.files]); choose.value = ''; };
-      input.onpaste = paste;
+      input.onpaste = event => { if (input.isConnected !== false && !paste(event)) pasteComposerText(input, event); };
       if (menu) root.append(choose, status, list);
       else { toolbar.append(add, choose, status); root.append(toolbar, list); }
       mounted = { root, list, add, status, menu, fileButton }; render();

@@ -1,6 +1,7 @@
 import { ui } from './i18n.js';
 import { createImageInput } from './images.js';
 import { createVoiceInput } from './voice-input.js';
+import { pasteComposerText } from './composer-paste.js';
 
 export function handleTerminalCopy(event, terminal, copy) {
   const text = terminal.getSelection();
@@ -112,6 +113,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   };
   input.oncompositionstart = () => { composing = true; };
   input.oncompositionend = () => { composing = false; input.oninput(); };
+  input.onpaste = event => { if (!images?.paste(event)) pasteComposerText(input, event); };
   function sendControl(key, pressed = modifiers) {
     if (key === 'Enter' && pressed.shift && !pressed.ctrl && !pressed.alt) {
       const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
@@ -142,6 +144,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     }
   };
   input.onkeydown = event => {
+    if ((event.ctrlKey || event.metaKey) && event.key?.toLowerCase() === 'v') return;
     if (composing || event.isComposing || event.keyCode === 229 || handleKeyEvent(event)) return;
     if (!composing && !event.isComposing && Object.values(modifiers).some(Boolean)) {
       const pressed = { ctrl: modifiers.ctrl || event.ctrlKey, shift: modifiers.shift || event.shiftKey, alt: modifiers.alt || event.altKey };
@@ -187,6 +190,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     stopVoice() { voice.stop(); },
     cancelDraft() { voice.stop(); streamed.delete(currentId); drafts.delete(currentId); input.value = ''; resize(); updateDirect(); },
     pasteImages(event) { if (!images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
+    pasteText(event) { return pasteComposerText(input, event); },
     get direct() { return directEnabled(); },
     update(id, online, available, allowImages = true) {
       imagesAvailable = allowImages;

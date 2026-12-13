@@ -1,17 +1,23 @@
+import { createLiveSocket } from './live-socket.js';
+
 export function watchTeamRun(id, api, onRun, onStatus, serverId = 'local') {
-  let stopped = false, socket, retry, loading = false, again = false;
-  async function refresh() {
+  let stopped = false, socket, loading = false, again = false, revision = 0, controller;
+  async function refresh(restart = false) {
     if (stopped) return;
+    if (restart) { controller?.abort(); revision++; loading = false; again = false; }
     if (loading) { again = true; return; }
     loading = true;
+    const current = ++revision, request = new AbortController(); controller = request;
+    const timeout = setTimeout(() => request.abort(), 20_000);
     try {
       do {
         again = false;
-        const run = await api(`/team-runs/${encodeURIComponent(id)}`);
-        if (!stopped) { onRun(run); onStatus(socket?.readyState === 1 ? 'live' : 'reconnecting'); }
+        const run = await api(`/team-runs/${encodeURIComponent(id)}`, { signal: request.signal });
+        if (stopped || current !== revision) return;
+        onRun(run); onStatus(socket?.readyState === 1 ? 'live' : 'reconnecting');
       } while (again && !stopped);
-    } catch { if (!stopped) onStatus('stale'); }
-    finally { loading = false; }
+    } catch { if (!stopped && current === revision) onStatus('stale'); }
+    finally { clearTimeout(timeout); if (current === revision) loading = false; }
   }
   function connect() {
     if (stopped) return;
@@ -19,19 +25,16 @@ export function watchTeamRun(id, api, onRun, onStatus, serverId = 'local') {
     const url = new URL(`/team-runs/${encodeURIComponent(id)}`, location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     if (serverId !== 'local') url.searchParams.set('serverId', serverId);
-    const current = new WebSocket(url); socket = current;
-    current.onopen = () => { if (!stopped && current === socket) { onStatus('live'); refresh(); } };
-    current.onmessage = event => {
-      try { if (JSON.parse(event.data).type === 'team-changed') refresh(); } catch {}
-    };
-    current.onerror = () => current.close();
-    current.onclose = () => {
-      if (stopped || current !== socket) return;
-      onStatus('reconnecting'); retry = setTimeout(connect, 2000);
-    };
+    socket = createLiveSocket(url, {
+      onStatus,
+      onOpen: () => refresh(true),
+      onMessage(_event, message) {
+        if (message?.type === 'team-changed') refresh();
+      },
+    });
   }
   connect();
   // Also reconcile terminal exits and recover while the live channel reconnects.
   const poll = setInterval(refresh, 2000);
-  return () => { stopped = true; clearTimeout(retry); clearInterval(poll); socket?.close(); };
+  return () => { stopped = true; revision++; controller?.abort(); clearInterval(poll); socket?.dispose(); };
 }

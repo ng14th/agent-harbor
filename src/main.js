@@ -29,8 +29,10 @@ import './session-tools.css';
 import { renderServerMonitoring } from './server-monitoring.js';
 import './server-monitoring.css';
 import './voice-input.css';
+import './composer-paste.css';
 import { isDocumentLink } from '../shared/document-links.js';
 import { bindTerminalDocuments } from './terminal-documents.js';
+import { createLiveSocket } from './live-socket.js';
 
 const root = document.querySelector('#app');
 trackWorkspaceViewport(window);
@@ -71,8 +73,6 @@ let observer;
 let mountedId;
 let terminalInput;
 let refreshing = null;
-let retryTimer;
-let retry = 0;
 let poll;
 let teamsView;
 let sessionTools;
@@ -89,14 +89,18 @@ function toast(message) {
 }
 async function api(path, options = {}) {
   const scoped = !/^\/(auth|login|logout|setup|servers)(?:[/?]|$)/.test(path), epoch = serverEpoch;
-  const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(scoped ? { 'X-Harbor-Server': selectedServer } : {}), ...options.headers } });
-  const body = await response.json();
-  if (scoped && epoch !== serverEpoch) throw new Error(ui('Đã đổi máy chủ; bỏ qua phản hồi của máy trước.'));
-  if (!response.ok) {
-    if (response.status === 401 && path !== '/login') { clearInterval(poll); disposeTerminal(); auth = await api('/auth'); renderAuth(); }
-    throw new Error(localizeError(body.error) || ui('Không thể kết nối.'));
-  }
-  return localizeMetadata(body);
+  const controller = !options.signal && (!options.method || options.method === 'GET') ? new AbortController() : null;
+  const timeout = controller ? setTimeout(() => controller.abort(), 20_000) : null;
+  try {
+    const response = await fetch(`/api${path}`, { ...options, signal: options.signal || controller?.signal, headers: { 'Content-Type': 'application/json', ...(scoped ? { 'X-Harbor-Server': selectedServer } : {}), ...options.headers } });
+    const body = await response.json();
+    if (scoped && epoch !== serverEpoch) throw new Error(ui('Đã đổi máy chủ; bỏ qua phản hồi của máy trước.'));
+    if (!response.ok) {
+      if (response.status === 401 && path !== '/login') { clearInterval(poll); disposeTerminal(); auth = await api('/auth'); renderAuth(); }
+      throw new Error(localizeError(body.error) || ui('Không thể kết nối.'));
+    }
+    return localizeMetadata(body);
+  } finally { clearTimeout(timeout); }
 }
 const date = value => value ? new Date(value).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ui('Chưa có dữ liệu');
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value) : '—';
@@ -191,7 +195,7 @@ function renderShell(preserveUI = false) {
     applicationCursor: () => terminal?.modes.applicationCursorKeysMode,
     onDirect: (enabled, focus) => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled && focus) terminal.focus(); } },
   });
-  document.querySelector('#terminal').addEventListener('paste', event => { if (terminalInput.pasteImages(event)) { event.stopImmediatePropagation(); return; } if (!terminalInput.direct) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+  document.querySelector('#terminal').addEventListener('paste', event => { if (terminalInput.pasteImages(event)) { event.stopImmediatePropagation(); return; } if (!terminalInput.direct) { terminalInput.pasteText(event); event.preventDefault(); event.stopImmediatePropagation(); } }, true);
   document.querySelectorAll('[data-view]').forEach(button => {
     button.setAttribute('aria-label', { terminals: 'Terminals', teams: 'Agent Teams', accounts: ui('Tài khoản agents'), host: ui('Máy chủ') }[button.dataset.view]);
     button.dataset.tooltip = button.getAttribute('aria-label');
@@ -377,8 +381,7 @@ function updateTerminalInput() {
   terminalInput?.update(session?.id || null, socket?.readyState === WebSocket.OPEN && mountedId === selected, Boolean(session?.attachable), session?.provider !== 'shell' && session?.kind === 'agent');
 }
 function disposeTerminal() {
-  clearTimeout(retryTimer);
-  if (socket) { socket.onclose = null; socket.close(); socket = null; }
+  socket?.dispose(); socket = null;
   observer?.disconnect();
   terminalTouch?.dispose(); terminalTouch = null;
   terminalDocuments?.dispose(); terminalDocuments = null;
@@ -408,7 +411,7 @@ function selectSession(id, force = false) {
   mountedId = id;
   document.querySelector('#terminal-placeholder').hidden = true;
   const light = document.documentElement.dataset.theme === 'light';
-  const output = createTerminalOutput(light);
+  let output = createTerminalOutput(light);
   terminal = new Terminal({ cursorBlink: terminalInput.direct, fontSize: 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, minimumContrastRatio: light ? 7 : 4.5, theme: terminalTheme(), linkHandler: {
     allowNonHttpProtocols: true,
     activate(event, source) {
@@ -442,21 +445,21 @@ function selectSession(id, force = false) {
     return false;
   });
   if (!session.attachable) { terminal.writeln(ui('\r\nPhiên này đã dừng và không còn terminal để mở lại.')); return; }
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}${selectedServer === 'local' ? '' : '?serverId=' + encodeURIComponent(selectedServer)}`);
-  socket.onopen = () => { retry = 0; fitTerminal(); updateTerminalInput(); const state = document.querySelector('#socket-state'); if (state) state.textContent = ui('Đã kết nối'); };
-  socket.onmessage = event => {
-    const message = JSON.parse(event.data);
-    if (message.type === 'output') terminal?.write(output(message.data));
-    if (message.type === 'exit') { terminal?.writeln(ui('\r\n[Kết nối terminal đã kết thúc]')); refresh().catch(() => {}); }
-  };
-  socket.onclose = event => {
-    updateTerminalInput();
-    if (document.querySelector('#socket-state')) document.querySelector('#socket-state').textContent = ui('Mất kết nối');
-    if (event.code === 4001) { api('/auth').then(data => { if (!data.authenticated) { clearInterval(poll); disposeTerminal(); auth = data; renderAuth(); } }); return; }
-    if (retry++ < 3 && selected === id) retryTimer = setTimeout(async () => {
-      try { await refresh(); if (overview.sessions.find(s => s.id === id)?.status === 'running') selectSession(id, true); } catch {}
-    }, Math.min(5000, retry * 1500));
-  };
+  socket = createLiveSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}${selectedServer === 'local' ? '' : '?serverId=' + encodeURIComponent(selectedServer)}`, {
+    onOpen() { output = createTerminalOutput(light); fitTerminal(); updateTerminalInput(); refresh().catch(() => {}); },
+    onStatus(status) { updateTerminalInput(); const state = document.querySelector('#socket-state'); if (state) state.textContent = status === 'live' ? ui('Đã kết nối') : ui('Đang kết nối…'); },
+    onMessage(_event, message) {
+      if (!message) return;
+      if (message.type === 'output') terminal?.write(output(message.data));
+      if (message.type === 'exit') { terminal?.writeln(ui('\r\n[Kết nối terminal đã kết thúc]')); refresh().catch(() => {}); }
+    },
+    onClose(event) {
+      updateTerminalInput();
+      if (document.querySelector('#socket-state')) document.querySelector('#socket-state').textContent = ui('Mất kết nối');
+      if (event.code === 4001) { api('/auth').then(data => { if (!data.authenticated) { clearInterval(poll); disposeTerminal(); auth = data; renderAuth(); } }); return; }
+      refresh().catch(() => {});
+    },
+  });
   terminal.onData(data => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'input', data })); });
   observer = new ResizeObserver(() => fitTerminal());
   observer.observe(document.querySelector('#terminal'));
