@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync } from 'node:fs';
-import { join, resolve, basename } from 'node:path';
+import { join, resolve, basename, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 export const imageUploadLimit = 1024 * 1024;
@@ -118,13 +118,17 @@ export function createImageStore(dataDir, getScope) {
         let target = source;
         if (target.startsWith('file://')) target = new URL(target).pathname;
         try { target = decodeURIComponent(target); } catch {}
-        const associated = [...(scope.generatedImages?.() || []), ...(scope.workspaceImages?.() || [])];
-        let matched = associated.find(image => image.source === target || image.source === resolve(cwd, target));
-        matched ||= associated.find(image => image.kind === 'generated' && image.name === target);
-        const path = matched?.source || realpathSync(resolve(cwd, target));
-        matched ||= associated.find(image => image.source === path);
-        if (!matched) throw new Error('Chỉ xem ảnh đã gắn với workspace của phiên.');
-        image = { ...imageFile(path), path, name: basename(path) };
+        const managed = dirname(resolve(cwd, target)) === root && basename(target).match(/^([0-9a-f-]{36})\.(png|jpeg|gif|webp)$/);
+        if (managed && uuid.test(managed[1])) image = readUploadedImage(root, scope.key, managed[1]);
+        else {
+          const associated = [...(scope.generatedImages?.() || []), ...(scope.workspaceImages?.() || [])];
+          let matched = associated.find(image => image.source === target || image.source === resolve(cwd, target));
+          matched ||= associated.find(image => image.kind === 'generated' && image.name === target);
+          const path = matched?.source || realpathSync(resolve(cwd, target));
+          matched ||= associated.find(image => image.source === path);
+          if (!matched) throw new Error('Chỉ xem ảnh đã gắn với workspace của phiên.');
+          image = { ...imageFile(path), path, name: basename(path) };
+        }
       }
       return { name: image.name, dataUrl: 'data:' + image.mime + ';base64,' + image.data.toString('base64') };
     },
