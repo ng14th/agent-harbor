@@ -33,6 +33,20 @@ test('ordinary text paste and image paste without a selected session are left un
   assert.equal(selected.paste({ clipboardData: { items: [{ kind: 'string', type: 'text/plain' }] } }), false);
 });
 
+test('rich text with an image representation remains text, while Safari image files without items are attached', async () => {
+  const previous = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  const input = createImageInput(async () => { throw Error('Paste must not upload before Send'); }, () => 'one');
+  try {
+    const image = { type: 'image/png', size: 10, name: 'clipboard.png' };
+    const rich = { clipboardData: { getData: () => 'pasted text', items: [{ kind: 'file', type: 'image/png', getAsFile: () => image }] }, preventDefault() { assert.fail('Text must not be consumed as an attachment'); } };
+    assert.equal(input.paste(rich), false); assert.equal(input.hasImages, false);
+    let prevented = false;
+    assert.equal(input.paste({ clipboardData: { files: [image] }, preventDefault() { prevented = true; } }), true);
+    await nextTick(); assert.equal(prevented, true); assert.equal(input.hasImages, true);
+  } finally { input.dispose(); if (previous) globalThis.FileReader = previous; else delete globalThis.FileReader; }
+});
+
 test('language UI rebuild preserves image drafts in memory without uploading them twice', async () => {
   const previous = globalThis.FileReader;
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
