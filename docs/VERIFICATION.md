@@ -1,5 +1,13 @@
 # Verification — 2026-12-04
 
+## Voice input — 2026-12-13
+
+- Added a microphone/stop control inside terminal and team composers, with a 44px target, listening/interim status and Vietnamese/English recognition matching the UI language. Final text enters the editable draft; submission remains explicit.
+- `node --test --test-concurrency=1 test/voice-input.test.js test/terminal-composer.test.js`: 24/24 passed. Covers final/interim deduplication, cursor replacement, retained team drafts across remounts, scope cancellation and stale events, permission/network errors, secure-context/API support, the WebKit constructor, a single active recorder, page hiding/disposal, composer limits/control characters and terminal submission only after Send/Enter.
+- Existing i18n, image input, tablet controls and clipboard checks: 32/32 passed alongside the voice/composer regression run.
+- `npm run build` and `git diff --check`: passed. Recognition events were mocked; real microphone capture, browser permission prompts and speech-service accuracy were not tested.
+- Uses browser Web Speech recognition without a backend audio endpoint or recording storage. Browser support, service availability and recognition languages vary; browser services may send audio externally and require a network connection. The UI explains unsupported browsers, denied microphone access and insecure HTTP pages.
+
 ## Server monitoring — 2026-12-13
 
 - Added CPU, RAM and Disk cards to the Server screen, refreshing with the 10-second overview poll. CPU measures elapsed busy time across logical cores; RAM states its total-minus-free definition; Disk identifies the filesystem by the default working directory. Desktop uses three columns; mobile stacks the cards.

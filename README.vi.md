@@ -386,6 +386,12 @@ Code change hiển thị thay đổi Git chưa commit trong thư mục phiên, g
 
 Để preview, chạy dev server trong terminal trên máy đang chọn, mở Web preview rồi nhập URL như `http://localhost:5173/`. Ứng dụng tải web qua server local hoặc SSH, không cần public port của dev server. Dùng **Làm mới** sau khi code thay đổi. Preview sandbox chưa hỗ trợ WebSocket/HMR, đăng nhập bằng cookie, browser storage/service worker hoặc mọi ứng dụng dùng origin/path đặc thù. Máy giao diện và máy SSH đều cần backend đã cập nhật.
 
+### Nhập bằng giọng nói
+
+Nút micro nằm trong ô nhập của mọi terminal agent và phiên team, ngay cạnh nút Gửi, với vùng chạm 44px trên desktop/mobile. Bấm micro, cấp quyền khi trình duyệt yêu cầu, nói rồi bấm lại để dừng. Kết quả cuối cùng được chèn tại con trỏ; bạn có thể sửa rồi bấm **Gửi** hoặc Enter. Voice không tự gửi yêu cầu. Ngôn ngữ nhận dạng theo lựa chọn giao diện: Việt (`vi-VN`) hoặc Anh (`en-US`).
+
+Chỉ dùng được qua HTTPS hoặc localhost và trình duyệt có `SpeechRecognition`/`webkitSpeechRecognition`; trình duyệt không hỗ trợ vẫn cho gõ và có thể dùng micro của bàn phím thiết bị. Đổi phiên, rời màn hình nhập, ẩn trang hoặc đăng xuất sẽ tắt micro. Team cập nhật hội thoại vẫn giữ phiên nhận dạng đang mở. Agent Harbor nhận chữ và không tải/lưu bản thu âm trên server; dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh ra ngoài và cần mạng. Xem [giới hạn của Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+
 <a id="vi-operations"></a>
 
 ### 9. Vận hành, dữ liệu và khắc phục lỗi
