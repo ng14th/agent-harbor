@@ -23,6 +23,7 @@ import { createSudoSession } from './team-sudo.js';
 import { createServers } from './servers.js';
 import { createWorkspaceReview } from './workspace-review.js';
 import { installWebPreview, readPreviewResource } from './web-preview.js';
+import { createServerMonitoring } from './monitoring.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -39,6 +40,7 @@ export async function createMonitor(options = {}) {
   const store = openStore(dataDir);
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
+  const monitoring = createServerMonitoring(terminals.defaultCwd);
   const teams = createTeams(store, dataDir, accounts, terminals);
   const sessionForTools = id => {
     const run = teams.get(id), session = run || terminals.list().find(row => row.id === id);
@@ -310,12 +312,13 @@ export async function createMonitor(options = {}) {
     } catch (error) { res.status(400).json({ error: error.message }); }
     finally { for (const profile of affected) accountLocks.delete(profile.id); }
   });
-  app.get('/api/overview', (req, res) => res.json({
+  app.get('/api/overview', async (req, res) => res.json({
     hostname: hostname(), platform: process.platform,
     accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
     sessions: terminals.list().map(session => ({ ...session, imageScopeId: session.kind === 'team' ? teams.get(session.id)?.sessionId || session.id : session.id })), external: terminals.discover(),
     providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && (account.connectionMode === 'api' || Boolean(accounts.cliCommand(account)))) })),
     defaultCwd: terminals.defaultCwd,
+    monitoring: await monitoring(),
   }));
   app.post('/api/files', (req, res) => {
     try { res.status(201).json(images.uploadFile(req.body || {})); }

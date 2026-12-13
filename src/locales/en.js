@@ -1,4 +1,11 @@
 export const english = {
+  "CPU, RAM và ổ đĩa trên máy chủ đang chọn · cập nhật mỗi 10 giây": "CPU, RAM and disk on the selected server · updates every 10 seconds",
+  "{0} luồng CPU": "{0} CPU threads",
+  "{0} / {1} đang dùng": "{0} / {1} used",
+  "Còn trống {0}": "{0} available",
+  "Không đọc được số liệu trên server này.": "Metrics are unavailable on this server.",
+  "Ổ đĩa chứa thư mục làm việc mặc định: ": "Disk containing the default working directory: ",
+  "RAM đã dùng = tổng RAM − RAM trống do hệ điều hành báo cáo, có thể gồm bộ nhớ đệm.": "Used RAM = total RAM − free RAM reported by the OS; it may include caches.",
   "Chưa có ảnh trong phiên.": "No images in this session yet.",
   "← Quay lại terminal": "← Back to terminal",
   "Thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Quyết định review giữ nguyên file.": "Uncommitted Git changes in the session directory, including staged, unstaged and new files. Review decisions leave files unchanged.",
