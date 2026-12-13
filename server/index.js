@@ -28,6 +28,7 @@ import { createNativeHost } from './native-runtime.js';
 import { readSessionDocument } from './documents.js';
 import { createCodexDocumentLinks } from './codex-document-links.js';
 import { sessionWorkspaceImages } from './session-images.js';
+import { bindTerminalSocket } from './terminal-socket.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -649,23 +650,8 @@ export async function createMonitor(options = {}) {
         : pty.spawn(terminals.tmux, terminals.attachArgs(id), { name: 'xterm-256color', ...attach }); }
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
       if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
-      const send = data => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
-      const dataSubscription = term.onData(data => {
-        if (ws.bufferedAmount > 2 * 1024 * 1024) { ws.close(4002, 'Slow connection; reconnect'); return; }
-        send({ type: 'output', data });
-      });
-      const exitSubscription = term.onExit(() => { send({ type: 'exit' }); ws.close(); });
-      const receiveInput = raw => {
-        if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
-        try {
-          const message = JSON.parse(raw.toString());
-          if (message.type === 'input' && typeof message.data === 'string' && message.data.length <= 32_768) term.write(message.data);
-          if (message.type === 'resize' && Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 10 && message.cols <= 500 && message.rows >= 3 && message.rows <= 200) term.resize(message.cols, message.rows);
-        } catch { ws.close(1008, 'Invalid message'); }
-      };
-      ws.off('message', queueInput); ws.on('message', receiveInput);
-      for (const raw of queued) receiveInput(raw);
-      ws.on('close', () => { dataSubscription.dispose(); exitSubscription.dispose(); try { term.kill(); } catch {} });
+      ws.off('message', queueInput);
+      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued);
     });
   }
   server.on('upgrade', handleUpgrade);
