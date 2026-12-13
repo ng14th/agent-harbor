@@ -1,5 +1,6 @@
 import { ui } from './i18n.js';
 import { refreshImageGallery } from './images.js';
+import { renderMarkdown } from './chat-content.js';
 
 export function createSessionTools({ api, serverId = 'local' }) {
   let viewer, previewToken, generation = 0;
@@ -42,6 +43,26 @@ export function createSessionTools({ api, serverId = 'local' }) {
       if (current()) { loading.remove(); reload.disabled = false; }
     }
     reload.onclick = load; load();
+  }
+  function bindDocuments(root, session, base) {
+    root.querySelectorAll('[data-document-source]').forEach(link => {
+      link.onclick = event => { event.preventDefault(); showDocument(session, link.dataset.documentSource, base); };
+    });
+  }
+  async function showDocument(session, source, base) {
+    const { dialog, header, content, current } = open(ui('Tài liệu'), session);
+    dialog.classList.add('session-document-viewer');
+    const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Đang tải tài liệu…');
+    const article = document.createElement('article'); article.className = 'session-document-body chat-markdown';
+    content.append(status, article);
+    try {
+      const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/document?source=' + encodeURIComponent(source) + (base ? '&base=' + encodeURIComponent(base) : ''));
+      if (!current()) return;
+      header.querySelector('strong').textContent = result.name;
+      header.querySelector('small').textContent = result.path;
+      article.innerHTML = renderMarkdown(result.content);
+      bindDocuments(article, session, result.path); status.remove();
+    } catch (error) { if (current()) status.textContent = error.message; }
   }
   function showChanges(session) {
     const { dialog, header, content, current } = open('Code change', session);
@@ -110,6 +131,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
   }
   return {
     close, dispose: close,
+    showDocument, bindDocuments,
     bind(root, session) {
       if (!root) return;
       let actions = root.querySelector('.session-tool-buttons');

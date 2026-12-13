@@ -994,5 +994,15 @@ export const english = {
   "Gõ /auth logout để đăng xuất. Hồ sơ sẽ tự gỡ khỏi danh sách khi hoàn tất.": "Type /auth logout to sign out. The profile will be archived automatically when finished.",
   "Gõ /auth logout để đăng xuất. Sau đó dừng phiên xác thực và kiểm tra lại trạng thái.": "Type /auth logout to sign out. Then stop the authentication session and check its status again.",
   "Hoàn tất đăng nhập trong Gemini CLI. Sau đó dừng phiên xác thực và kiểm tra lại trạng thái.": "Complete sign-in in Gemini CLI. Then stop the authentication session and check its status again.",
-  "Hoàn tất đăng nhập theo hướng dẫn của CLI, sau đó kiểm tra lại trạng thái tài khoản.": "Complete sign-in by following the CLI instructions, then check the account status again."
+  "Hoàn tất đăng nhập theo hướng dẫn của CLI, sau đó kiểm tra lại trạng thái tài khoản.": "Complete sign-in by following the CLI instructions, then check the account status again.",
+  "Tài liệu": "Document",
+  "Đang tải tài liệu…": "Loading document…",
+  "Chỉ hỗ trợ tài liệu Markdown (.md, .markdown).": "Only Markdown documents (.md, .markdown) are supported.",
+  "Chỉ đọc tài liệu trong workspace của phiên.": "Only documents in this session's workspace can be read.",
+  "Đường dẫn không phải tệp tài liệu.": "The path is not a document file.",
+  "Tài liệu tối đa 1 MiB.": "Documents must be at most 1 MiB.",
+  "Tài liệu phải là văn bản UTF-8.": "The document must be UTF-8 text.",
+  "Không tìm thấy tài liệu trên máy chủ đang chọn.": "The document was not found on the selected server.",
+  "Không có quyền đọc tài liệu.": "You do not have permission to read this document.",
+  "Không đọc được tài liệu.": "Unable to read the document."
 };

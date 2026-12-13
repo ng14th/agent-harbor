@@ -24,6 +24,7 @@ import { createServers } from './servers.js';
 import { createWorkspaceReview } from './workspace-review.js';
 import { installWebPreview, readPreviewResource } from './web-preview.js';
 import { createServerMonitoring } from './monitoring.js';
+import { readSessionDocument } from './documents.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -382,6 +383,10 @@ export async function createMonitor(options = {}) {
   app.get('/api/session-tools/:id/changes', async (req, res) => {
     try { res.json(await reviews.snapshot(req.params.id)); }
     catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được thay đổi Git trong thư mục phiên.' }); }
+  });
+  app.get('/api/session-tools/:id/document', async (req, res) => {
+    try { res.json(await readSessionDocument(sessionForTools(req.params.id), req.query.source, req.query.base)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.post('/api/session-tools/:id/changes', async (req, res) => {
     try { res.json(await reviews.decide(req.params.id, req.body || {})); }
