@@ -254,7 +254,10 @@ func (m *manager) receive(r request) {
 }
 
 func run(ctx context.Context, input io.Reader, output io.Writer) {
-	m := &manager{ctx: ctx, output: json.NewEncoder(output), peers: make(map[string]*peer)}
+	encoder := json.NewEncoder(output)
+	// This is stdio, not HTML. Escaping '<' could inflate a remote frame sixfold.
+	encoder.SetEscapeHTML(false)
+	m := &manager{ctx: ctx, output: encoder, peers: make(map[string]*peer)}
 	m.emit(map[string]any{"type": "ready", "protocol": 1, "runtime": "go-transport", "maxServers": maxServers})
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 3*1024*1024)

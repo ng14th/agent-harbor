@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -19,6 +20,11 @@ func TestSSHFixture(t *testing.T) {
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	_ = encoder.Encode(map[string]string{"type": "ready"})
+	if mode == "html" {
+		_, _ = io.WriteString(os.Stdout, `{"html":"`+strings.Repeat("<", 4096)+`"}`+"\n")
+		time.Sleep(time.Hour)
+		os.Exit(0)
+	}
 	if mode == "slow" {
 		time.Sleep(time.Hour)
 		os.Exit(0)
@@ -38,6 +44,43 @@ type messageWriter chan []byte
 func (w messageWriter) Write(data []byte) (int, error) {
 	w <- append([]byte(nil), data...)
 	return len(data), nil
+}
+
+func TestWireDoesNotExpandHTMLBeyondFrameBudget(t *testing.T) {
+	input, writer := io.Pipe()
+	output := make(messageWriter, 16)
+	done := make(chan struct{})
+	go func() { run(context.Background(), input, output); close(done) }()
+	defer func() { _ = writer.Close(); <-done }()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"HARBOR_TRANSPORT_TEST_HELPER": "html"}
+	if system := os.Getenv("SYSTEMROOT"); system != "" {
+		env["SYSTEMROOT"] = system
+	}
+	if err = json.NewEncoder(writer).Encode(request{ID: "open", Type: "ssh-open", Connection: "html", Command: executable, Args: []string{"-test.run=^TestSSHFixture$"}, Env: env}); err != nil {
+		t.Fatal(err)
+	}
+	timer := time.After(10 * time.Second)
+	for {
+		select {
+		case data := <-output:
+			var event struct{ Message map[string]string }
+			if err = json.Unmarshal(data, &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Message["html"] != "" {
+				if len(data) > 4096+256 {
+					t.Fatalf("wire expanded HTML frame: %d bytes", len(data))
+				}
+				return
+			}
+		case <-timer:
+			t.Fatal("missing HTML frame")
+		}
+	}
 }
 
 func TestFiftyPeersAndSlowInputRemainIsolated(t *testing.T) {
