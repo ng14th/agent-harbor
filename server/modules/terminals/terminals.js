@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, statSync, realpathSync } from 'node:fs';
+import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
+import { idleAction, processTree, terminalIdle } from './terminal-lifecycle.js';
+import { activityLaunch, readActivity, writeActivity } from './terminal-activity.js';
 
 export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
@@ -22,7 +24,7 @@ export function executable(command) {
   }) || null;
 }
 
-export function createTerminals(store, directory, accounts) {
+export function createTerminals(store, directory, accounts, { now = Date.now } = {}) {
   const socket = join(directory, 'tmux.sock');
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
@@ -30,6 +32,14 @@ export function createTerminals(store, directory, accounts) {
   for (const session of reviewSessions()) captureSessionReview(store, { key: session.id, cwd: session.cwd });
   markSharedSessionReviews(store, reviewSessions());
   const imageNames = new Map();
+  const lifecycle = store.get('terminalLifecycle') || {};
+  const persist = () => store.set('terminalLifecycle', lifecycle);
+  const lifecycleDir = id => join(directory, 'terminal-lifecycle', id);
+  const historyFile = id => join(lifecycleDir(id), 'history.txt');
+  for (const row of store.db.prepare("SELECT id FROM terminals WHERE kind='agent'").all()) {
+    lifecycle[row.id] ||= { phase: 'running', lastActiveAt: now() };
+  }
+  persist();
   let attachFeatures;
   function attachArgs(id) {
     if (!attachFeatures) {
@@ -44,20 +54,23 @@ export function createTerminals(store, directory, accounts) {
   function run(args) {
     const command = executable('tmux');
     if (!command) throw new Error('Máy này chưa có tmux. Cài bằng brew install tmux (macOS) hoặc sudo apt install tmux (Ubuntu/Debian).');
-    return execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+    return execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
   let discoveryHealthy = true;
   function live() {
     try {
       discoveryHealthy = true;
-      return new Map(run(['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}'])
-        .split('\n').map(line => { const [id, pid, command, dead, viewers] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers) }]; }));
+      return new Map(run(['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}\t#{window_activity}\t#{pane_current_path}\t#{pane_program_state}'])
+        .split('\n').map(line => { const [id, pid, command, dead, viewers, activity, path, programState] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers), activity: Number(activity) * 1000, path, programState }]; }));
     } catch (error) { discoveryHealthy = error.status === 1 && /no server running|No such file or directory/.test(String(error.stderr || '')); return new Map(); }
   }
   function list() {
     const active = live();
-    return store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all().map(row => ({ ...row, accountId: row.accountId || (row.provider === 'shell' ? null : `mac-${row.provider}`), ...active.get(row.id), attachable: active.has(row.id), statusKnown: active.has(row.id) || discoveryHealthy, status: active.get(row.id)?.running ? 'running' : 'stopped' }));
+    return store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all().map(row => {
+      const sleeping = row.kind === 'agent' && lifecycle[row.id]?.phase === 'hibernated' && !active.has(row.id);
+      return { ...row, accountId: row.accountId || (row.provider === 'shell' ? null : `mac-${row.provider}`), ...active.get(row.id), attachable: active.has(row.id), statusKnown: active.has(row.id) || discoveryHealthy, status: active.get(row.id)?.running ? 'running' : sleeping ? 'hibernated' : 'stopped', ...(row.kind === 'agent' ? { lastActiveAt: lifecycle[row.id]?.lastActiveAt, canResume: sleeping } : {}) };
+    });
   }
-  function create({ name, provider, cwd, accountId }, kind = 'agent', launch = null) {
+  function create({ name, provider, cwd, accountId }, kind = 'agent', launch = null, restoring = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên phiên cần từ 1 đến 80 ký tự.');
     const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
@@ -70,8 +83,8 @@ export function createTerminals(store, directory, accounts) {
     if (kind !== 'agent' && !account) throw new Error('Không tìm thấy tài khoản đăng nhập.');
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
-    const id = `tm-${randomUUID()}`;
-    if (kind === 'agent' || kind === 'team') captureSessionReview(store, { key: id, cwd });
+    const id = restoring?.id || `tm-${randomUUID()}`;
+    if (!restoring && (kind === 'agent' || kind === 'team')) captureSessionReview(store, { key: id, cwd });
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
     if (!launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api') {
@@ -80,6 +93,17 @@ export function createTerminals(store, directory, accounts) {
         claude: ['--dangerously-skip-permissions'],
         gemini: ['--approval-mode', 'yolo'],
       }[provider]];
+    }
+    let activity;
+    if (!launch && kind === 'agent' && provider !== 'shell' && account) {
+      activity = activityLaunch(lifecycleDir(id), provider, accounts.configPath(account), account.connectionMode === 'api', restoring?.checkpoint);
+      Object.assign(scope.values, activity.env);
+      args = [...args, ...activity.args];
+      if (restoring?.checkpoint?.hasConversation && account.connectionMode !== 'api') {
+        const resumeId = restoring.checkpoint.sessionId;
+        if (!/^[a-f\d-]{36}$/i.test(resumeId || '')) throw new Error('Không xác định được hội thoại để khôi phục an toàn.');
+        args = [...args, ...{ codex: ['resume', resumeId], claude: ['--resume', resumeId], gemini: ['--resume', resumeId] }[provider]];
+      }
     }
     if (!launch && account?.connectionMode === 'api') args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
     else if (!launch && account?.authMode === 'api-key') { args = [fileURLToPath(new URL('../accounts/credential-launcher.js', import.meta.url)), command, ...args]; command = process.execPath; }
@@ -91,12 +115,14 @@ export function createTerminals(store, directory, accounts) {
       run(['set-option', '-t', id, 'remain-on-exit', 'on']);
       run(['set-option', '-t', id, 'window-size', 'latest']);
       run(['set-option', '-t', id, 'mouse', 'on']);
-      if (kind === 'agent' || kind === 'team') markSharedSessionReviews(store, [...reviewSessions(), { id, cwd }]);
+      if (!restoring && (kind === 'agent' || kind === 'team')) markSharedSessionReviews(store, [...reviewSessions(), { id, cwd }]);
       const envArgs = [...scope.unset.flatMap(key => ['-u', key]), ...Object.entries(scope.values).map(([key, value]) => `${key}=${value}`)];
       // tmux executes argument vectors directly, without shell interpolation.
       run(['respawn-pane', '-k', '-t', id, '-c', cwd, '--', '/usr/bin/env', ...envArgs, command, ...args]);
-      const session = { id, name: name.trim(), provider, cwd, createdAt: new Date().toISOString(), accountId: account?.id || null, kind };
-      store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
+      const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
+      if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
+      else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
+      if (kind === 'agent') { lifecycle[id] = { phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account) } : null }; persist(); }
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
   }
@@ -105,7 +131,88 @@ export function createTerminals(store, directory, accounts) {
     if (live().has(id)) run(['kill-session', '-t', id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
     imageNames.delete(id);
+    delete lifecycle[id]; persist();
+    rmSync(lifecycleDir(id), { recursive: true, force: true });
     return true;
+  }
+  function touch(id, data) {
+    const state = lifecycle[id];
+    if (!state || state.phase !== 'running' || !data) return;
+    state.lastActiveAt = now();
+    // Codex notify reports completion; protect submitted work until that notification.
+    const row = store.db.prepare('SELECT provider FROM terminals WHERE id=?').get(id);
+    if (row?.provider === 'codex' && state.activityFile && /[\r\n]/.test(data)) {
+      const activity = readActivity(state.activityFile);
+      if (activity) writeActivity(state.activityFile, { ...activity, busy: true });
+    }
+    persist();
+  }
+  function history(id) {
+    if (!store.db.prepare("SELECT id FROM terminals WHERE id=? AND kind='agent'").get(id)) return '';
+    try { return readFileSync(historyFile(id), 'utf8'); } catch { return ''; }
+  }
+  function resume(id) {
+    const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
+    const state = lifecycle[id];
+    if (!session || state?.phase !== 'hibernated') throw new Error('Phiên không ở trạng thái ngủ đông.');
+    if (live().has(id) || !discoveryHealthy) throw new Error('Không xác minh được trạng thái terminal. Thử lại sau.');
+    if (state.binding) {
+      const account = accounts.get(session.accountId || `mac-${session.provider}`);
+      if (!account || state.binding.mode !== (account.connectionMode || 'cli') || state.binding.profile !== accounts.configPath(account) || state.binding.mode === 'api' && state.binding.model !== account.model) throw new Error('Cấu hình hồ sơ đã thay đổi. Khôi phục chế độ kết nối, model và folder cũ trước khi tiếp tục hội thoại.');
+    }
+    return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint });
+  }
+  function sweepIdle() {
+    const active = live(), processes = processTree(), events = [];
+    if (!discoveryHealthy) return events;
+    for (const session of store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all()) {
+      const state = lifecycle[session.id] ||= { phase: 'running', lastActiveAt: now() };
+      const pane = active.get(session.id);
+      if (pane && state.phase === 'hibernated') { state.phase = 'running'; state.lastActiveAt = now(); }
+      let idle = !pane || !pane.running;
+      if (pane?.running && state.phase === 'running') {
+        const activity = state.activityFile ? readActivity(state.activityFile) : null;
+        let output = '';
+        try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
+        // window_activity is updated by tmux even when no browser is attached.
+        const changed = state.observedActivity !== undefined && pane.activity !== state.observedActivity;
+        state.observedActivity = pane.activity;
+        const hookChanged = activity?.updatedAt && state.observedHook !== activity.updatedAt;
+        state.observedHook = activity?.updatedAt;
+        idle = terminalIdle(session, pane, processes, output, activity);
+        if (!idle || changed || hookChanged) state.lastActiveAt = now();
+        // Only hibernate a native CLI when its own hook identified the conversation.
+        if (session.provider !== 'shell' && (!activity || !/^[a-f\d-]{36}$/i.test(activity.sessionId || ''))) idle = false;
+        if (idle) { state.checkpoint = activity; state.cwd = session.provider === 'shell' ? pane.path || session.cwd : session.cwd; }
+      }
+      const action = idleAction(session, state, now(), idle);
+      if (!action) continue;
+      // Recheck before a destructive action: an agent may have started work while we captured its screen.
+      if (pane?.running) {
+        const latest = live().get(session.id), activity = state.activityFile ? readActivity(state.activityFile) : null;
+        let output = '';
+        try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
+        if (!discoveryHealthy || !latest || latest.pid !== pane.pid || latest.activity !== pane.activity || activity?.updatedAt !== state.observedHook || !terminalIdle(session, latest, processTree(), output, activity)) { state.lastActiveAt = now(); continue; }
+      }
+      if (action === 'remove') { remove(session.id); events.push({ id: session.id, action }); continue; }
+      if (session.provider !== 'shell' && !state.checkpoint?.sessionId) {
+        const activity = readActivity(state.activityFile);
+        if (!/^[a-f\d-]{36}$/i.test(activity?.sessionId || '')) continue;
+        state.checkpoint = activity;
+      }
+      try {
+        const output = run(['capture-pane', '-p', '-e', '-J', '-S', '-20000', '-t', session.id]);
+        mkdirSync(lifecycleDir(session.id), { recursive: true, mode: 0o700 });
+        writeFileSync(historyFile(session.id), output.slice(-8 * 1024 * 1024), { mode: 0o600 });
+        imageOutput(session.id);
+        // Persist the checkpoint first, so a server crash cannot turn a sleeping session into a stopped one.
+        state.phase = 'hibernated'; persist();
+        try { run(['kill-session', '-t', session.id]); } catch (error) { state.phase = 'running'; persist(); throw error; }
+        events.push({ id: session.id, action });
+      } catch { /* Retain the running terminal if saving or stopping failed. */ }
+    }
+    persist();
+    return events;
   }
   function restart(id, launch) {
     const session = store.db.prepare('SELECT * FROM terminals WHERE id=?').get(id);
@@ -153,8 +260,8 @@ export function createTerminals(store, directory, accounts) {
       for (const name of imageReferences(output)) names.add(name);
       while (names.size > 100) names.delete(names.values().next().value);
       imageNames.set(id, names);
-    } catch {}
+    } catch { for (const name of imageReferences(history(id))) names.add(name); }
     return [...names].map(name => `[image](<${name}>)`).join('\n');
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, touch, history, resume, sweepIdle, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

@@ -176,3 +176,5 @@
   .workspace .topbar-brand{margin-right:14px;padding-right:14px;border-right:1px solid var(--line);font-size:1rem;font-weight:700;letter-spacing:-.04em;white-space:nowrap}
   .workspace .topbar-brand>span{font-weight:400;color:var(--muted)}
 }
+
+.state-dot.hibernated { background: #d49a36; box-shadow: 0 0 0 3px #d49a361f; }

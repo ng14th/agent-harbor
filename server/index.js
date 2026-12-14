@@ -46,7 +46,7 @@ export async function createMonitor(options = {}) {
   const sessionCookieName = options.sessionCookieName || process.env.SESSION_COOKIE_NAME || 'tm_session';
   const sessionToken = req => cookieToken(req, sessionCookieName);
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
-  const terminals = createTerminals(store, dataDir, accounts);
+  const terminals = createTerminals(store, dataDir, accounts, { now: options.terminalClock });
   const nativeHost = createNativeHost();
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals);
@@ -71,10 +71,10 @@ export async function createMonitor(options = {}) {
     const session = run || terminals.list().find(row => row.id === id);
     const account = session?.provider === 'codex' && accounts.get(session.accountId || 'mac-codex');
     const output = () => terminals.imageOutput(run?.terminalId || run?.sessionId || session.id);
-    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue), active: terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (row.status === 'running' || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
+    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue || session.canResume), active: terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (['running', 'hibernated'].includes(row.status) || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
   });
   function reapImages() {
-    const active = new Set(terminals.list().filter(session => session.status === 'running' || session.statusKnown === false).map(session => session.id));
+    const active = new Set(terminals.list().filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
     for (const run of store.get('teamRuns') || []) if (active.has(run.terminalId || run.sessionId)) active.add(run.id);
     images.reap(active);
     for (const [id, grant] of sudoSessions) if (!active.has(id)) { grant.close(); sudoSessions.delete(id); }
@@ -91,6 +91,19 @@ export async function createMonitor(options = {}) {
   const loopback = address => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
   const networkAllowed = req => clientAllowed(req.socket.remoteAddress) || Boolean(localPort && req.socket.localPort === localPort && loopback(req.socket.localAddress) && loopback(req.socket.remoteAddress));
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
+  function sweepTerminals() {
+    const events = terminals.sweepIdle();
+    for (const event of events) {
+      if (event.action === 'remove') { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); images.clear(event.id); }
+      for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === event.id) {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'lifecycle', action: event.action }));
+        ws.close(4003, event.action === 'hibernate' ? 'Terminal hibernated' : 'Session removed');
+      }
+    }
+    return events;
+  }
+  const terminalCleanup = setInterval(() => { try { sweepTerminals(); } catch { console.error('Không kiểm tra được terminal nhàn rỗi; sẽ thử lại.'); } }, 30_000);
+  terminalCleanup.unref();
   const failedLogins = new Map();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -431,6 +444,19 @@ export async function createMonitor(options = {}) {
     images.clear(run?.id || req.params.id);
     res.json({ ok: true, imageScopeIds: [...new Set([req.params.id, run?.sessionId, run?.terminalId].filter(Boolean))] });
   });
+  app.get('/api/sessions/:id/history', (req, res) => {
+    const session = terminals.list().find(row => row.id === req.params.id && row.kind === 'agent');
+    if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    res.json({ output: terminals.history(session.id) });
+  });
+  app.post('/api/sessions/:id/resume', (req, res) => {
+    const all = terminals.list(), session = all.find(row => row.id === req.params.id && row.kind === 'agent');
+    if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    if (all.filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
+    if (operationLocks().has(session.accountId) || all.some(row => row.accountId === session.accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.' });
+    try { res.json(terminals.resume(session.id)); }
+    catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khôi phục được terminal. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
+  });
   app.get('/api/teams', (req, res) => res.json(teams.folders.list()));
   app.post('/api/teams', (req, res) => {
     if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tạo team.' });
@@ -651,7 +677,7 @@ export async function createMonitor(options = {}) {
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
       if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
       ws.off('message', queueInput);
-      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued);
+      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => terminals.touch(id, data));
     });
   }
   server.on('upgrade', handleUpgrade);
@@ -669,6 +695,7 @@ export async function createMonitor(options = {}) {
   async function close() {
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
+    clearInterval(terminalCleanup);
     servers.close();
     for (const grant of sudoSessions.values()) grant.close();
     sudoSessions.clear();
@@ -679,7 +706,7 @@ export async function createMonitor(options = {}) {
     wss.close();
     store.db.close();
   }
-  return { server, localServer, close, store, terminals, accounts };
+  return { server, localServer, close, store, terminals, accounts, sweepTerminals };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

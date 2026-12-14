@@ -34,3 +34,25 @@ test('the actual API terminal makes one provider request for a multiline compose
     assert.equal(calls[0].messages.at(-1).content, 'first line\nsecond line'); assert.ok(output.includes('TERMINAL_OK')); assert.ok(!output.includes('FIXTURE_ONLY_KEY'));
   } finally { clearTimeout(timer); child.kill('SIGTERM'); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('API terminal resume keeps the same conversation and does not replay a completed prompt', async () => {
+  const directory = mkdtempSync('/tmp/tm-api-resume-'), keyFile = join(directory, 'key.json'), hook = join(directory, 'mock.mjs'), observed = join(directory, 'requests.jsonl');
+  const id = '12345678-1234-4234-8234-123456789abc', activityFile = join(directory, 'activity.json');
+  writeFileSync(keyFile, JSON.stringify({ provider: 'codex', apiKey: 'FIXTURE_ONLY_KEY' }), { mode: 0o600 });
+  writeFileSync(hook, `import{appendFileSync}from'node:fs';globalThis.fetch=async(url,options)=>{appendFileSync(${JSON.stringify(observed)},JSON.stringify(JSON.parse(options.body))+'\\n');return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:'SAVED_ANSWER'}}]}));};`);
+  async function run(prompt) {
+    const child = spawn(process.execPath, ['--import', pathToFileURL(hook).href, resolve('server/modules/terminals/api-terminal.js'), 'codex', keyFile, 'fixture-model', directory], { cwd: directory, stdio: ['pipe', 'ignore', 'pipe'], env: { ...process.env, HARBOR_API_SESSION_ID: id, HARBOR_TERMINAL_ACTIVITY: activityFile } });
+    child.stderr.resume(); const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    try { const done = new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); }); child.stdin.end(terminalPayload(prompt)); assert.equal(await done, 0); }
+    finally { clearTimeout(timer); child.kill('SIGTERM'); }
+  }
+  try {
+    await run('first prompt'); await run('second prompt');
+    const requests = readFileSync(observed, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1].messages.slice(1).map(message => message.content), ['first prompt', 'SAVED_ANSWER', 'second prompt']);
+    assert.equal(JSON.parse(readFileSync(activityFile)).busy, false);
+    assert.equal(JSON.parse(readFileSync(activityFile)).sessionId, id);
+    assert.equal(JSON.parse(readFileSync(join(directory, 'api-sessions', id + '.json'))).history.length, 4);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

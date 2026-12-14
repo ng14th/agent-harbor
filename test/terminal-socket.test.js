@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { bindTerminalSocket } from '../server/modules/terminals/terminal-socket.js';
 
 function fixture({ initial = [], bufferedOutput = false } = {}) {
-  const ws = new EventEmitter(), writes = [], sizes = [], sent = [];
+  const ws = new EventEmitter(), writes = [], sizes = [], sent = [], activity = [];
   let data, exit, killed = 0, disposed = 0, allowed = true;
   Object.assign(ws, { readyState: 1, bufferedAmount: 0,
     send: raw => sent.push(JSON.parse(raw)),
@@ -15,8 +15,8 @@ function fixture({ initial = [], bufferedOutput = false } = {}) {
     onData(fn) { data = fn; if (bufferedOutput) fn('screen'); return { dispose: () => disposed++ }; },
     onExit(fn) { exit = fn; return { dispose: () => disposed++ }; },
   };
-  bindTerminalSocket(ws, term, () => allowed, initial.map(message => JSON.stringify(message)));
-  return { ws, writes, sizes, sent, input: message => ws.emit('message', JSON.stringify(message)), output: value => data(value), exit: () => exit(), revoke: () => { allowed = false; }, killed: () => killed, disposed: () => disposed };
+  bindTerminalSocket(ws, term, () => allowed, initial.map(message => JSON.stringify(message)), value => activity.push(value));
+  return { ws, writes, sizes, sent, activity, input: message => ws.emit('message', JSON.stringify(message)), output: value => data(value), exit: () => exit(), revoke: () => { allowed = false; }, killed: () => killed, disposed: () => disposed };
 }
 
 test('terminal waits for tmux screen before writing first input, then writes exactly once', () => {
@@ -24,10 +24,12 @@ test('terminal waits for tmux screen before writing first input, then writes exa
   f.input({ type: 'input', data: '\r' });
   f.input({ type: 'resize', cols: 80, rows: 24 });
   assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.activity, []);
   assert.deepEqual(f.sizes, [[80, 24]]);
   f.output('screen'); f.output('more');
   f.input({ type: 'input', data: 'next' });
   assert.deepEqual(f.writes, ['paste', '\r', 'next']);
+  assert.deepEqual(f.activity, f.writes);
   assert.deepEqual(f.sent, [{ type: 'output', data: 'screen' }, { type: 'output', data: 'more' }]);
 });
 
@@ -47,6 +49,7 @@ test('closed or expired terminal discards pending input instead of replaying it'
     f.output('screen');
     f.input({ type: 'input', data: 'late' });
     assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.activity, []);
     assert.equal(f.killed(), 1);
     assert.equal(f.disposed(), 2);
     if (expire) assert.equal(f.ws.code, 4001);

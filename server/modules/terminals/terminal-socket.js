@@ -1,4 +1,4 @@
-export function bindTerminalSocket(ws, term, authorized, initial = []) {
+export function bindTerminalSocket(ws, term, authorized, initial = [], onInput = () => {}) {
   let ready = false, closed = false, pendingBytes = 0, dataSubscription, exitSubscription;
   const pending = [];
   const send = message => { if (ws.readyState === 1) ws.send(JSON.stringify(message)); };
@@ -9,7 +9,7 @@ export function bindTerminalSocket(ws, term, authorized, initial = []) {
       const message = JSON.parse(raw.toString());
       if (message.type === 'resize' && Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 10 && message.cols <= 500 && message.rows >= 3 && message.rows <= 200) term.resize(message.cols, message.rows);
       if (message.type !== 'input' || typeof message.data !== 'string' || message.data.length > 32_768) return;
-      if (ready) term.write(message.data);
+      if (ready) { term.write(message.data); onInput(message.data); }
       else {
         pendingBytes += Buffer.byteLength(message.data);
         if (pendingBytes > 64 * 1024) ws.close(4002, 'Terminal pending');
@@ -33,7 +33,7 @@ export function bindTerminalSocket(ws, term, authorized, initial = []) {
       ready = true;
       if (!authorized()) { ws.close(4001, 'Session expired'); return; }
       const queued = pending.splice(0); pendingBytes = 0;
-      try { for (const value of queued) term.write(value); }
+      try { for (const value of queued) { term.write(value); onInput(value); } }
       catch { ws.close(1011, 'Terminal unavailable'); }
     }
   });

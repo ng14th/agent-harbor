@@ -188,6 +188,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], direct: direct.checked, images: images?.captureState() }; },
     dispose() { disposed = true; voice.dispose(); images?.dispose(); drafts.clear(); streamed.clear(); },
     stopVoice() { voice.stop(); },
+    resetStream(id) { streamed.delete(id); },
     cancelDraft() { voice.stop(); streamed.delete(currentId); drafts.delete(currentId); input.value = ''; resize(); updateDirect(); },
     pasteImages(event) { if (!images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
     pasteText(event) { return pasteComposerText(input, event); },

@@ -314,7 +314,9 @@ test('new agent terminals default to full access for Codex, Claude and Gemini', 
       const marker = join(profile, ...(provider === 'gemini' ? ['.gemini'] : []), 'agent-start.json');
       await until(() => existsSync(marker));
       const started = JSON.parse(readFileSync(marker, 'utf8'));
-      assert.deepEqual(started.args, [...monitor.accounts.args(account), ...expected]);
+      const required = [...monitor.accounts.args(account), ...expected];
+      assert.deepEqual(started.args.slice(0, required.length), required);
+      assert.ok(monitor.store.get('terminalLifecycle')[result.body.id].activityFile);
       // Login, model discovery and team transports keep their own permission settings.
       for (const action of ['agent', 'login', 'check', 'logout']) assert.ok(!monitor.accounts.args(account, action).some(arg => expected.includes(arg)));
     } finally { await request(`/sessions/${result.body.id}`, 'DELETE'); monitor.accounts.archive(account); }

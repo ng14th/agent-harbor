@@ -94,6 +94,8 @@ local port, not request headers. The VPN listener does not inherit this exceptio
 | POST | /api/accounts/:id/login | Authenticated | Opens a persistent login terminal, returns session, 201. Existing running sessions for the account block reauthentication (409). Codex uses device auth; Claude/Gemini use official interactive flows |
 | POST | /api/accounts/:id/logout | Authenticated | Requires `{ confirmed: true }`. Blocks running sessions (409). Codex/Claude call CLI logout; Gemini returns an interactive logout terminal with instructions to enter `/auth logout`. Never logs out other profiles |
 | DELETE | /api/sessions/:id | Authenticated | Stops this managed tmux session and removes metadata; 404 for unknown id |
+| GET | /api/sessions/:id/history | Authenticated | Saved terminal output `{output}` for an ordinary terminal; 404 for unknown/Team id |
+| POST | /api/sessions/:id/resume | Authenticated, Origin checked | Explicitly resumes a hibernated ordinary terminal with its existing ID; validates account and running-session limits |
 | GET | /api/usage | Authenticated | Per-account quota snapshots and token metrics with accountId/name, source and observation time; missing values are null |
 | PUT | /api/usage/:provider | Authenticated | Manual report `{ accountId?, remainingPercent, resetAt, apiCostUsd, apiBudgetUsd }`; account must match provider, nullable values, source always manual |
 | WS | /terminal/:id | Authenticated, Origin checked | Client `{ type: "input", data }` or `{ type: "resize", cols, rows }`; server `{ type: "output", data }` or `{ type: "exit" }` |
@@ -102,6 +104,14 @@ Terminal disconnect only detaches the tmux client. Service restarts preserve tmu
 agents and persisted metadata. Machine reboots do not preserve processes. External
 processes are discovery only, without a fabricated attach capability. No arbitrary
 executable or shell fragment is accepted by the session creation API.
+
+Ordinary Terminal Agent/Shell sessions hibernate after 15 verified idle minutes
+and are removed like Stop session after 24 idle hours. Team/authentication
+terminals are excluded. Overview may report `status:"hibernated"`, `canResume`
+and `lastActiveAt`; WebSocket emits `{type:"lifecycle",action:"hibernate"|"remove"}`
+before closing the viewer. Viewing history never wakes a process. Unknown or busy
+provider states remain running. See [terminal hibernation](terminal-hibernation.md)
+for restoration semantics and provider requirements.
 
 Usage is account-level, not a per-terminal allowance. Codex snapshots come from
 local CLI JSONL logs (version-dependent). Manual quota/cost/budget reports are

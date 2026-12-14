@@ -1,0 +1,151 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { openStore } from '../server/infrastructure/store.js';
+import { createTerminals } from '../server/modules/terminals/terminals.js';
+import { hibernateAfter, removeAfter } from '../server/modules/terminals/terminal-lifecycle.js';
+import { activityLaunch, readActivity, writeActivity } from '../server/modules/terminals/terminal-activity.js';
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check) {
+  for (let i = 0; i < 100; i++) { if (check()) return; await wait(30); }
+  assert.fail('Timed out waiting for fixture terminal');
+}
+function fixture() {
+  const directory = realpathSync(mkdtempSync('/tmp/tm-hibernate-')), store = openStore(directory);
+  const worker = join(directory, 'worker.js');
+  writeFileSync(worker, 'console.log("fixture-ready"); setInterval(() => {}, 1000);');
+  const account = { id: 'fixture', provider: 'claude' };
+  const accounts = { get: id => id === 'fixture' ? account : null, cliCommand: () => process.execPath, configPath: () => directory, args: () => [worker], environment: () => ({ unset: [], values: {} }) };
+  let clock = Date.now();
+  let terminals = createTerminals(store, directory, accounts, { now: () => clock });
+  const tmux = args => execFileSync(terminals.tmux, [...terminals.baseArgs, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const create = (provider = 'shell', kind = 'agent') => terminals.create({ name: 'hibernation fixture', provider, cwd: directory, ...(provider === 'shell' ? {} : { accountId: 'fixture' }) }, kind);
+  const state = id => store.get('terminalLifecycle')[id];
+  return { directory, store, account, tmux, create, state, get terminals() { return terminals; }, advance: ms => { clock += ms; },
+    reload() { terminals = createTerminals(store, directory, accounts, { now: () => clock }); },
+    close() { for (const row of terminals.list()) terminals.remove(row.id); store.db.close(); rmSync(directory, { recursive: true, force: true }); },
+  };
+}
+
+test('real tmux hibernates without viewers, frees the pane process, restores cwd and deletes the entire idle session at 24h', async () => {
+  const f = fixture();
+  try {
+    const session = f.create(), sub = join(f.directory, 'work'); mkdirSync(sub);
+    f.tmux(['send-keys', '-t', session.id, `export HIBERNATION_MEMORY=lost; cd '${sub}'; echo saved-history-marker`, 'Enter']);
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('saved-history-marker') && f.terminals.list()[0].path === sub);
+    await wait(100);
+    const pid = f.terminals.list()[0].pid;
+    f.terminals.sweepIdle(); f.advance(hibernateAfter - 1);
+    assert.deepEqual(f.terminals.sweepIdle(), []);
+    f.advance(1); assert.deepEqual(f.terminals.sweepIdle(), [{ id: session.id, action: 'hibernate' }]);
+    assert.equal(f.terminals.list()[0].status, 'hibernated');
+    assert.equal(f.terminals.list()[0].attachable, false);
+    await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    assert.match(f.terminals.history(session.id), /saved-history-marker/);
+    f.reload(); assert.equal(f.terminals.list()[0].status, 'hibernated');
+    assert.equal(f.terminals.resume(session.id).id, session.id);
+    assert.equal(f.terminals.list()[0].createdAt, session.createdAt);
+    await until(() => f.terminals.list()[0].path === sub);
+    f.tmux(['send-keys', '-t', session.id, 'printf "memory-state:%s:end\\n" "$HIBERNATION_MEMORY"', 'Enter']);
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('memory-state::end'));
+    f.terminals.sweepIdle(); f.advance(hibernateAfter); f.terminals.sweepIdle();
+    assert.equal(f.terminals.list()[0].status, 'hibernated');
+    f.advance(removeAfter - hibernateAfter);
+    assert.deepEqual(f.terminals.sweepIdle(), [{ id: session.id, action: 'remove' }]);
+    assert.deepEqual(f.terminals.list(), []);
+    assert.equal(existsSync(join(f.directory, 'terminal-lifecycle', session.id)), false);
+    assert.equal(f.state(session.id), undefined);
+  } finally { f.close(); }
+});
+
+test('quiet shell jobs and detached output remain running; input refreshes the idle deadline', async () => {
+  const f = fixture();
+  try {
+    const session = f.create();
+    f.tmux(['send-keys', '-t', session.id, 'sleep 60 &', 'Enter']);
+    await wait(200); f.terminals.sweepIdle(); f.advance(removeAfter + 1);
+    assert.deepEqual(f.terminals.sweepIdle(), []);
+    assert.equal(f.terminals.list()[0].status, 'running');
+    f.tmux(['send-keys', '-t', session.id, 'kill %1; wait; echo idle-ready', 'Enter']);
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('idle-ready'));
+    await wait(150); f.terminals.sweepIdle();
+    f.advance(hibernateAfter - 1); f.terminals.touch(session.id, 'a');
+    f.advance(1); assert.deepEqual(f.terminals.sweepIdle(), []);
+    // Detached pane output must refresh the deadline even with no websocket attached.
+    await wait(1100); f.tmux(['send-keys', '-t', session.id, 'echo detached-output', 'Enter']);
+    await wait(150); f.advance(hibernateAfter); assert.deepEqual(f.terminals.sweepIdle(), []);
+  } finally { f.close(); }
+});
+
+test('native busy/unknown states are protected and a completed conversation resumes only its exact ID; Team is untouched', async () => {
+  const f = fixture();
+  try {
+    const session = f.create('claude'), team = f.create('claude', 'team');
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('fixture-ready'));
+    const teamPid = f.terminals.list().find(row => row.id === team.id).pid;
+    f.terminals.sweepIdle(); f.advance(removeAfter + 1);
+    assert.deepEqual(f.terminals.sweepIdle(), []);
+    const activityFile = f.state(session.id).activityFile;
+    const conversation = '12345678-1234-4234-8234-123456789abc';
+    writeActivity(activityFile, { sessionId: conversation, busy: true, hasConversation: true });
+    f.terminals.sweepIdle(); f.advance(removeAfter + 1); assert.deepEqual(f.terminals.sweepIdle(), []);
+    await wait(2); writeActivity(activityFile, { sessionId: conversation, busy: false, hasConversation: true });
+    f.terminals.sweepIdle(); f.advance(hibernateAfter);
+    assert.deepEqual(f.terminals.sweepIdle(), [{ id: session.id, action: 'hibernate' }]);
+    assert.equal(f.terminals.list().find(row => row.id === team.id).pid, teamPid);
+    assert.equal(f.state(team.id), undefined);
+    f.account.connectionMode = 'api';
+    assert.throws(() => f.terminals.resume(session.id), /Cấu hình hồ sơ đã thay đổi/);
+    delete f.account.connectionMode;
+    f.terminals.resume(session.id);
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('fixture-ready'));
+    const command = f.tmux(['display-message', '-p', '-t', session.id, '#{pane_start_command}']);
+    assert.ok(command.includes('--resume') && command.includes(conversation));
+    assert.ok(!command.includes('--last'));
+    assert.throws(() => f.terminals.resume(team.id));
+    assert.equal(f.terminals.list().find(row => row.id === team.id).pid, teamPid);
+  } finally { f.close(); }
+});
+
+test('activity hooks ignore subagents, record no prompts, preserve notification configuration and exact session IDs', () => {
+  const directory = mkdtempSync('/tmp/tm-hooks-');
+  try {
+    const config = 'notify = ["/usr/bin/true"]\n'; writeFileSync(join(directory, 'config.toml'), config);
+    const launch = activityLaunch(join(directory, 'runtime'), 'codex', directory, false);
+    assert.equal(readFileSync(join(directory, 'config.toml'), 'utf8'), config);
+    assert.deepEqual(readActivity(launch.file + '.notify.json'), ['/usr/bin/true']);
+    const hook = new URL('../server/modules/terminals/terminal-activity-hook.js', import.meta.url).pathname;
+    const id = '12345678-1234-4234-8234-123456789abc';
+    const send = (provider, data) => execFileSync(process.execPath, [hook, provider, launch.file, ...(provider === 'codex' ? [JSON.stringify(data)] : [])], { input: JSON.stringify(data), encoding: 'utf8' });
+    send('claude', { hook_event_name: 'UserPromptSubmit', session_id: id, prompt: 'private test prompt' });
+    assert.equal(readActivity(launch.file).busy, true);
+    send('claude', { hook_event_name: 'Stop', session_id: id, agent_id: 'child' });
+    assert.equal(readActivity(launch.file).busy, true);
+    send('codex', { type: 'agent-turn-complete', 'thread-id': id });
+    assert.equal(readActivity(launch.file).busy, false);
+    assert.equal(readActivity(launch.file).sessionId, id);
+    assert.ok(!readFileSync(launch.file, 'utf8').includes('private test prompt'));
+    const api = activityLaunch(join(directory, 'api'), 'claude', directory, true, readActivity(launch.file));
+    assert.equal(api.env.HARBOR_API_SESSION_ID, id);
+    assert.equal(readActivity(api.file).busy, false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('Gemini activity hooks preserve original system settings, defaults and existing hooks', () => {
+  const directory = mkdtempSync('/tmp/tm-gemini-hooks-'), system = join(directory, 'settings.json');
+  const previous = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
+  const original = JSON.stringify({ security: { auth: { selectedType: 'oauth-personal' } }, hooks: { AfterAgent: [{ hooks: [{ type: 'command', command: 'true' }] }] } });
+  writeFileSync(system, original); process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = system;
+  try {
+    const launch = activityLaunch(join(directory, 'runtime'), 'gemini', directory, false);
+    const settings = readActivity(launch.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH);
+    assert.deepEqual(settings.security, JSON.parse(original).security);
+    assert.equal(settings.hooks.AfterAgent.length, 2);
+    assert.deepEqual(settings.hooks.AfterAgent[0], JSON.parse(original).hooks.AfterAgent[0]);
+    assert.equal(launch.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH, process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH || join(directory, 'system-defaults.json'));
+    assert.equal(readFileSync(system, 'utf8'), original);
+  } finally { if (previous === undefined) delete process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH; else process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = previous; rmSync(directory, { recursive: true, force: true }); }
+});

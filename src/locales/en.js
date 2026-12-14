@@ -1,4 +1,8 @@
 export const english = {
+  "Terminal/Shell: ngủ đông sau 15 phút nhàn rỗi, xóa phiên sau 24 giờ. Team giữ nguyên.": "Terminal/Shell: hibernate after 15 idle minutes, delete after 24 hours. Teams are unchanged.",
+  "Ngủ đông": "Hibernated",
+  "Tiếp tục phiên": "Resume session",
+  "Đã ngủ đông để giảm RAM. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.": "Hibernated to reduce RAM. Choose Resume session to reopen. Shell restores the directory, but loses in-memory variables. Sessions are deleted after 24 hours of inactivity.",
   "Quay lại terminal": "Back to terminal",
   "Đang tải ảnh…": "Loading images…",
   "Không tải được ảnh.": "Cannot load images.",
