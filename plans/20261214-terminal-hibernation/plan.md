@@ -52,6 +52,15 @@ terminals are outside this policy.
 - Production frontend build passed; existing bundle-size warning remains.
 - ChatGPT in-app browser returned "Local browser access is unavailable for this
   chat". Direct UI verification is blocked; no browser UI pass is claimed.
-- Deployment to main/4310 pending final service verification.
+- Deployed main to localhost:4310 through the existing launchd service; HTTP 200,
+  existing session IDs/PIDs preserved, real native-PTY shell command succeeded,
+  accepted input updated activity, unauthorized history rejected, explicit resume
+  guard checked and the test-owned live session removed through normal Stop.
+- Additional native checks: Gemini could not authenticate because its installed
+  CLI reported that this client was no longer supported. Claude did not get past
+  the workspace trust prompt in the detached test harness. Neither is counted as
+  a successful real-provider test; their hook/resume fixture tests passed.
+- Final targeted lifecycle/socket/API checks: 17/17 passed after the last backend
+  changes. No Team source files were modified.
 - Existing CLI processes without activity hooks remain running while their state
   is unknown; fresh Codex needs its first completed turn to identify its history.

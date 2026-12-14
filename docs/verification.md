@@ -688,3 +688,27 @@ fixture processes were closed; fixture data does not enter Git.
 - Main suite: 298/299 passed; the only failure is the previously reproduced installer-command.test.js:43 expectation. Production build passed. Reader/API regressions and mobile browser checks passed.
 - Refactor validation: all 25 document/chat/session-tool/native-runtime checks passed after applying the same fix, retaining both native host and document-reader imports.
 - Live launchd deployment now runs main from `/Users/mac-dev05/project/terminal-monitor-main`. The authenticated report endpoint returned 200 and the served frontend included the document reader. Both running terminal pane PIDs survived the web restart; the retained demo folder and localhost:5173 server remained available.
+
+
+## Terminal hibernation — 2026-12-14
+
+- Full Node suite: **351 passed, 0 failed, 0 skipped**. Final targeted lifecycle,
+  native tmux, HTTP/WebSocket, API history and socket tests: **17 passed**.
+- Frontend production build succeeded; the existing large-chunk warning remains.
+- Controlled clocks verified 15-minute hibernation and complete 24-hour session
+  deletion. Tests verified pane PID exit, shell cwd restoration, stable session
+  IDs, native exact conversation arguments, API history without replay, attachment
+  retention/deletion, authentication, silent background jobs, detached output and
+  exclusion of Team/authentication terminals. Team regression suites passed.
+- The installed Codex CLI completed a short real prompt, emitted its conversation
+  ID, hibernated and resumed the same session with that ID.
+- Real Gemini testing was blocked by an installed-CLI sign-in rejection saying
+  the client was unsupported. The detached Claude harness did not pass workspace
+  trust. Their native conversation completion was not verified; fixture checks
+  passed and unknown states remain running.
+- Main was restarted through its existing launchd service. localhost:4310 returned
+  HTTP 200; existing session IDs/PIDs were preserved; a test-owned live shell ran
+  a command through the native WebSocket PTY, activity tracking/auth/resume guards
+  passed, and normal Stop removed the fixture.
+- ChatGPT in-app browser access returned **Local browser access is unavailable for
+  this chat**. Browser UI interaction was not verified in this run.
