@@ -187,7 +187,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
       return;
     }
     if (message.type === 'result') {
-      if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype || 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
+      if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype && message.subtype !== 'success' ? message.subtype : 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
       else finish(null, claudeAnswer(message, structured));
     }
   });

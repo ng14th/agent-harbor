@@ -87,6 +87,34 @@ test('CLI error formatting preserves useful diagnostics and bounds/redacts displ
   assert.ok(error.message.length < 8100);
 });
 
+test('Claude error results never report success and retain redacted provider diagnostics', async () => {
+  const path = mkdtempSync('/tmp/tm-claude-errors-');
+  const script = join(path, 'fixture.cjs');
+  writeFileSync(script, `#!${process.execPath}
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const message = JSON.parse(line);
+      console.log(JSON.stringify({ type: 'result', session_id: message.session_id,
+        subtype: process.env.ERROR_SUBTYPE, is_error: true,
+        result: 'API Error: 524 · token=' + process.env.API_TOKEN }));
+    });
+  `, { mode: 0o700 });
+  try {
+    for (const subtype of ['success', '', 'error_during_execution']) {
+      rmSync(join(path, 'agent-sessions.json'), { force: true });
+      const member = { id: 'agent', provider: 'claude', command: script, scope: { unset: [], values: { ERROR_SUBTYPE: subtype, API_TOKEN: 'PRIVATE_FIXTURE_CREDENTIAL' } } };
+      const runtime = createAgentSessions({ path, cwd: path, members: [member] });
+      try {
+        await assert.rejects(runtime.request(member, () => 'Test request', 0, false, {}), error => {
+          assert.match(error.message, /API Error: 524/);
+          assert.doesNotMatch(error.message, /Claude: success|PRIVATE_FIXTURE_CREDENTIAL/);
+          assert.match(error.message, subtype === 'error_during_execution' ? /error_during_execution/ : /lượt xử lý thất bại/);
+          return true;
+        });
+      } finally { runtime.close(); }
+    }
+  } finally { rmSync(path, { recursive: true, force: true }); }
+});
+
 test('team errors identify the failing agent in both terminal output and saved conversation', async () => {
   const path = mkdtempSync('/tmp/tm-team-error-');
   const log = console.log, output = [];
