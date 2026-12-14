@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createCodexDocumentLinks } from '../server/codex-document-links.js';
+import { createCodexDocumentLinks } from '../server/modules/workspace/codex-document-links.js';
 
 test('hidden Codex captions resolve only unique assistant final links in the bound session', async () => {
   const root = mkdtempSync(join(tmpdir(), 'harbor-codex-links-')), cwd = join(root, 'work'), profile = join(root, 'profile');

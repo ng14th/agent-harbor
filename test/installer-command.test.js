@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { installerCommand } from '../src/installer-command.js';
+import { installerCommand } from '../shared/installer-command.js';
 
 const quote = value => "'" + value + "'";
 test('installer scopes a pipeline to the profile and preserves quoting without changing parent environment', () => {
@@ -30,8 +30,8 @@ test('Codex install sets CODEX_HOME and validates inputs', () => {
 });
 
 test('installer profiles accept existing files and reuse a registered account without overwriting files before execution', async () => {
-  const { openStore } = await import('../server/store.js');
-  const { createAccounts } = await import('../server/accounts.js');
+  const { openStore } = await import('../server/infrastructure/store.js');
+  const { createAccounts } = await import('../server/modules/accounts/accounts.js');
   const directory = mkdtempSync('/tmp/tm-installer-profile-');
   const home = join(directory, 'home'); mkdirSync(home);
   const store = openStore(join(directory, 'data'));

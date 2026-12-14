@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../src/terminal-input.js';
-import { createPromptDecoder } from '../server/prompt-decoder.js';
-import { setLanguage } from '../src/i18n.js';
+import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../src/features/terminals/terminal-input.js';
+import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
+import { setLanguage } from '../src/app/i18n.js';
 
 function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map() } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };

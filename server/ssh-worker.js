@@ -8,7 +8,7 @@ for (const key of ['TLS_CERT_FILE', 'TLS_KEY_FILE', 'LOCAL_PORT', 'ALLOWED_CLIEN
 const reserve = createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
 const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
 const base = `http://127.0.0.1:${port}`;
-const monitor = await createMonitor({ port, localPort: 0, origin: base, allowedClientCidrs: ['127.0.0.0/8'], allowSetup: false, noVite: true });
+const monitor = await createMonitor({ port, localPort: 0, origin: base, allowedClientCidrs: ['127.0.0.0/8'], allowSetup: false, noVite: true, sessionCookieName: 'tm_session' });
 await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
 const sockets = new Map(), tokens = [];
 let login;

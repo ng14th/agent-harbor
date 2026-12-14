@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { openStore } from '../server/store.js';
-import { createAccounts } from '../server/accounts.js';
-import { createTeams } from '../server/teams.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createAccounts } from '../server/modules/accounts/accounts.js';
+import { createTeams } from '../server/modules/teams/teams.js';
 
 function fixture() {
   const root = realpathSync(mkdtempSync('/tmp/tm-team-skills-')), library = join(root, 'agents'); mkdirSync(library);

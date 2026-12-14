@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLiveSocket } from '../src/live-socket.js';
+import { createLiveSocket } from '../src/app/live-socket.js';
 
 class Socket {
   static instances = [];

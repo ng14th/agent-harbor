@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { createSudoSession, verifySudoPassword } from '../server/team-sudo.js';
-import { executionAccess } from '../server/team-access.js';
+import { createSudoSession, verifySudoPassword } from '../server/modules/teams/team-sudo.js';
+import { executionAccess } from '../server/modules/teams/team-access.js';
 const run = promisify(execFile);
 
 function verifier(valid) {

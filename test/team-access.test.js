@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { executionAccess, accessMode, permissionReply } from '../server/team-access.js';
-import { createLeaderApprover, approvalDecision } from '../server/team-approval.js';
-import { createAgentSessions } from '../server/agent-sessions.js';
-import { createApiConversation } from '../server/api-agent.js';
-import { runTeam } from '../server/team-runner.js';
+import { executionAccess, accessMode, permissionReply } from '../server/modules/teams/team-access.js';
+import { createLeaderApprover, approvalDecision } from '../server/modules/teams/team-approval.js';
+import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
+import { createApiConversation } from '../server/modules/agents/api-agent.js';
+import { runTeam } from '../server/modules/teams/team-runner.js';
 
 test('legacy access stays default, full access is explicit, and the leader decides its own Ask leader requests', () => {
   const job = { leaderId: 'leader' };

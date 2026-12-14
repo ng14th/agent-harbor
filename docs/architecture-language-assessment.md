@@ -4,7 +4,7 @@
 
 Đề xuất ngày 2026-12-13, dựa trên mã nguồn và phép đo chỉ đọc tại workspace này. Đây là thiết kế, chưa phải kết quả migration hay benchmark 50 server.
 
-**Cập nhật triển khai:** sau yêu cầu dùng Rust cho lớp OS/CLI, phân công đã điều chỉnh: Go quản lý SSH transport; Rust đảm nhiệm host metrics và PTY attach; Node giữ nghiệp vụ và adapter. Các bảng dưới đây là đánh giá ban đầu. Kết quả, ranh giới đã chuyển và phần Windows native còn lại được ghi riêng tại [NATIVE-RUNTIMES.md](NATIVE-RUNTIMES.md).
+**Cập nhật triển khai:** sau yêu cầu dùng Rust cho lớp OS/CLI, phân công đã điều chỉnh: Go quản lý SSH transport; Rust đảm nhiệm host metrics và PTY attach; Node giữ nghiệp vụ và adapter. Các bảng dưới đây là đánh giá ban đầu. Kết quả, ranh giới đã chuyển và phần Windows native còn lại được ghi riêng tại [native-runtimes.md](native-runtimes.md).
 
 **Mục tiêu:** giữ UI JavaScript; ưu tiên tốc độ, RAM và dung lượng cài đặt; chạy Windows native và WSL2, macOS, Linux; kết nối đồng thời 50 server. Chọn ngôn ngữ theo nhiệm vụ và thư viện thực tế, không dùng một ngôn ngữ cho mọi phần hoặc thêm đủ bốn runtime chỉ để có đủ công nghệ.
 
@@ -33,12 +33,12 @@ Go có thư viện PTY hỗ trợ Unix và Windows ConPTY: [go-pty](https://gith
 
 ### Bằng chứng trong project
 
-- `server/servers.js`: giới hạn 16 server lưu; remote launcher dùng lệnh POSIX `cd ... && exec node server/ssh-worker.js`. Tăng con số thành 50 chưa giải quyết tương thích Windows hoặc khả năng chịu tải.
+- `server/modules/servers/servers.js`: giới hạn 16 server lưu; remote launcher dùng lệnh POSIX `cd ... && exec node server/ssh-worker.js`. Tăng con số thành 50 chưa giải quyết tương thích Windows hoặc khả năng chịu tải.
 - `server/ssh-worker.js`: khởi tạo `createMonitor`, gồm backend HTTP trên remote rồi bridge API/WS. Cơ hội lớn là thay bằng host agent gọn theo capability, tránh khởi tạo phần không cần dùng.
-- `server/terminals.js`: phụ thuộc tmux và nhiều lệnh `execFileSync`; phần này đang cần thiết kế riêng cho Windows native. Language compile đa OS không chuyển được tmux thành ConPTY tự động.
-- `server/web-preview.js`: gom response, encode base64 qua JSON, rồi decode. Base64 tăng khoảng một phần ba payload chưa tính JSON/copy; stream binary có thể giảm cấp phát và thời gian chờ.
-- `server/team-runner.js`, `server/teams.js`: giữ/đọc lịch sử và ghi lại cả state JSON đồng bộ. Cần tách summary khỏi transcript, phân trang và cập nhật tăng dần trước khi nghĩ đến đổi ngôn ngữ điều phối.
-- `src/images.js`: cache ảnh giới hạn theo số lượng, chưa theo byte. `src/main.js` polling/render nhiều phần; giảm công việc không hiển thị có lợi cả mobile lẫn gateway.
+- `server/modules/terminals/terminals.js`: phụ thuộc tmux và nhiều lệnh `execFileSync`; phần này đang cần thiết kế riêng cho Windows native. Language compile đa OS không chuyển được tmux thành ConPTY tự động.
+- `server/modules/workspace/web-preview.js`: gom response, encode base64 qua JSON, rồi decode. Base64 tăng khoảng một phần ba payload chưa tính JSON/copy; stream binary có thể giảm cấp phát và thời gian chờ.
+- `server/modules/teams/team-runner.js`, `server/modules/teams/teams.js`: giữ/đọc lịch sử và ghi lại cả state JSON đồng bộ. Cần tách summary khỏi transcript, phân trang và cập nhật tăng dần trước khi nghĩ đến đổi ngôn ngữ điều phối.
+- `src/features/workspace/images.js`: cache ảnh giới hạn theo số lượng, chưa theo byte. `src/main.js` polling/render nhiều phần; giảm công việc không hiển thị có lợi cả mobile lẫn gateway.
 - `Dockerfile` đã multi-stage và prune dev dependencies. Cần tối ưu gói native release riêng; không cần thêm một multi-stage build tương tự nữa.
 
 Snapshot tại máy phát triển: `dist` khoảng 840 KiB; `node_modules` 96 MiB; riêng `node-pty` khoảng 62 MiB, trong đó prebuild Windows x64/arm64 chiếm gần 58 MiB. Đóng gói đúng OS/architecture có thể bỏ phần không dùng khỏi **bản phát hành**, sau khi kiểm tra dependency, quyền executable và license. Đây là tiết kiệm disk, không phải 58 MiB RAM. Không xóa dependency trong workspace đang chạy để đạt số đo đẹp.
@@ -108,4 +108,4 @@ Các provider cũng có ma trận OS riêng: [Codex Windows](https://developers.
 
 Ưu tiên giảm disk bằng gói release đúng nền tảng, bỏ dependency dev khỏi bản phát hành và không nhân bản toàn bộ backend trên mỗi remote worker. Ưu tiên RAM bằng queue/cache có giới hạn, transcript phân trang, streaming, ít polling và worker tùy chọn. Không mặc định dừng provider idle để giảm RAM nếu chưa chứng minh resume đúng và chấp nhận đánh đổi độ trễ.
 
-Đánh giá ban đầu đã xác minh cấu trúc và bottleneck trong mã, dependency/build, giới hạn server và snapshot tài nguyên; đã đối chiếu tài liệu thư viện/OS liên quan. Kết quả triển khai Go/Rust tiếp theo và các giới hạn chưa xử lý được ghi tại [NATIVE-RUNTIMES.md](NATIVE-RUNTIMES.md). Các thay đổi UI có sẵn và demo tạm người dùng đang test được giữ nguyên.
+Đánh giá ban đầu đã xác minh cấu trúc và bottleneck trong mã, dependency/build, giới hạn server và snapshot tài nguyên; đã đối chiếu tài liệu thư viện/OS liên quan. Kết quả triển khai Go/Rust tiếp theo và các giới hạn chưa xử lý được ghi tại [native-runtimes.md](native-runtimes.md). Các thay đổi UI có sẵn và demo tạm người dùng đang test được giữ nguyên.

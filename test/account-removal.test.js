@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { createMonitor } from '../server/index.js';
 import { accountFamilyIds, accountFamilyBusy } from '../shared/account-family.js';
-import { apiKeyName } from '../server/api-credentials.js';
+import { apiKeyName } from '../server/modules/accounts/api-credentials.js';
 
 test('logout busy state includes descendant workers, unknown terminal status and local account operations', () => {
   const profiles = [{ id: 'root' }, { id: 'clone', sourceAccountId: 'root' }, { id: 'nested', sourceAccountId: 'clone' }, { id: 'other' }];

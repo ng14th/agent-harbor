@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { codexProfile, codexSelection, localizeCodexCatalog } from '../server/codex-profile.js';
-import { createAccounts } from '../server/accounts.js';
-import { openStore } from '../server/store.js';
-import { createTeams } from '../server/teams.js';
-import { createModelCatalog } from '../server/codex-models.js';
-import { createAgentSessions } from '../server/agent-sessions.js';
+import { codexProfile, codexSelection, localizeCodexCatalog } from '../server/modules/accounts/codex-profile.js';
+import { createAccounts } from '../server/modules/accounts/accounts.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createTeams } from '../server/modules/teams/teams.js';
+import { createModelCatalog } from '../server/modules/accounts/codex-models.js';
+import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
 
 function fixture() {
   const root = realpathSync(mkdtempSync('/tmp/codex-profile-')), home = join(root, 'home'); mkdirSync(home);

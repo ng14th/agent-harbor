@@ -2,10 +2,10 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { totalmem } from 'node:os';
 import { statfs } from 'node:fs/promises';
-import { createServerMonitoring, cpuUsage } from '../server/monitoring.js';
-import { renderServerMonitoring } from '../src/server-monitoring.js';
-import { setLanguage } from '../src/i18n.js';
-import { macosMemory, linuxMemory } from '../server/memory.js';
+import { createServerMonitoring, cpuUsage } from '../server/modules/servers/monitoring.js';
+import { renderServerMonitoring } from '../src/features/servers/server-monitoring.js';
+import { setLanguage } from '../src/app/i18n.js';
+import { macosMemory, linuxMemory } from '../server/modules/servers/memory.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const cpu = (user, idle) => ({ times: { user, nice: 0, sys: 0, idle, irq: 0 } });

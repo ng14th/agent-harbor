@@ -5,8 +5,8 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, realpathSync
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chooseNativeFolder } from '../server/native-folder.js';
-import { chooseNativeFile } from '../server/native-file.js';
+import { chooseNativeFolder } from '../server/runtime/native-folder.js';
+import { chooseNativeFile } from '../server/runtime/native-file.js';
 import { createMonitor } from '../server/index.js';
 
 test('native folder selection passes the starting path as data and handles cancel and unsupported servers', async () => {

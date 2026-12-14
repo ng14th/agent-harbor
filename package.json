@@ -12,6 +12,8 @@
     "dev": "node --watch server/index.js",
     "start": "node server/index.js",
     "build": "vite build",
+    "build:native": "node scripts/build-native.js",
+    "package:release": "node scripts/package-release.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "service:install": "node bin/agent-harbor.js install",
     "service:uninstall": "node bin/agent-harbor.js uninstall"

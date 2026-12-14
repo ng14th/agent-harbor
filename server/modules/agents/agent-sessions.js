@@ -1,0 +1,271 @@
+import { cliError } from './cli-errors.js';
+import { promptImages, storeGeneratedImage } from '../workspace/images.js';
+import { createApiConversation } from './api-agent.js';
+import { applyApiCredential } from '../accounts/api-credentials.js';
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, renameSync, existsSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { claudeAnswer } from './provider-runs.js';
+import { executionAccess, authorizeAccess, permissionReply } from '../teams/team-access.js';
+import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/codex-profile.js';
+
+const turnTimeout = 30 * 60_000;
+const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
+
+// A private stdio connection lives for the whole team conversation, including idle time.
+class Connection {
+  constructor(member, args, cwd, onExit) {
+    const env = { ...process.env, LANG: 'en_US.UTF-8', NO_COLOR: '1' };
+    for (const key of member.scope.unset) delete env[key];
+    Object.assign(env, member.scope.values);
+    applyApiCredential(env);
+    this.secrets = Object.entries(env).filter(([key]) => /key|token|password|secret/i.test(key)).map(([, value]) => value);
+    this.stderr = '';
+    this.provider = member.provider || 'codex'; this.pending = new Map(); this.nextId = 0;
+    this.command = ({ codex: 'codex app-server --stdio', claude: 'claude --print --input-format stream-json --output-format stream-json', gemini: 'gemini --acp' })[this.provider];
+    this.transport = this.provider === 'claude' ? 'stream-json stdio' : 'JSON-RPC stdio';
+    this.child = spawn(member.command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.closed = false;
+    let buffer = '';
+    const fail = error => this.close(this.failure(`${this.provider}: kết nối CLI đã đóng.`, error));
+    this.onExit = onExit;
+    this.child.stderr.setEncoding('utf8');
+    this.child.stderr.on('data', chunk => { this.stderr = (this.stderr + chunk).slice(-4000); });
+    this.child.stdin.on('error', fail); this.child.once('error', fail); this.child.once('close', (code, signal) => fail({ message: `CLI thoát: mã ${code ?? 'không có'}${signal ? ` · signal ${signal}` : ''}` }));
+    this.child.stdout.setEncoding('utf8');
+    this.child.stdout.on('data', chunk => {
+      buffer += chunk;
+      if (buffer.length > 12 * 1024 * 1024) { this.close(new Error(`${this.provider}: dữ liệu CLI vượt 12 MiB.`)); return; }
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      for (const line of lines) {
+        if (this.closed || !line.trim()) continue;
+        let message; try { message = JSON.parse(line); } catch { continue; }
+        if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
+        const request = this.pending.get(message.id);
+        if (request && !message.method) {
+          this.pending.delete(message.id); clearTimeout(request.timer);
+          if (message.error) request.reject(this.failure(`${this.provider}: yêu cầu ${request.method} thất bại.`, message.error));
+          else request.resolve(message.result);
+        } else Promise.resolve(this.onMessage?.(message)).catch(error => this.close(error));
+      }
+    });
+  }
+  failure(summary, detail) { return cliError(summary, [detail, this.stderr.trim()], this.secrets); }
+  send(message) {
+    if (this.closed) throw new Error(`${this.provider}: CLI đã dừng.`);
+    this.child.stdin.write(JSON.stringify(message) + '\n');
+  }
+  request(method, params, timeout = 20_000) {
+    if (this.closed) return Promise.reject(new Error(`${this.provider}: CLI đã dừng.`));
+    return new Promise((resolve, reject) => {
+      const id = ++this.nextId;
+      const timer = setTimeout(() => this.close(new Error(`${this.provider}: quá thời gian ${method}. Gửi tiếp để khôi phục phiên.`)), timeout);
+      this.pending.set(id, { resolve, reject, timer, method });
+      this.send({ ...(this.provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id, method, params });
+    });
+  }
+  close(error = new Error('Phiên agent đã dừng.')) {
+    if (this.closed) return;
+    this.closed = true;
+    for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(error); }
+    this.pending.clear(); this.failTurn?.(error);
+    if (this.child.pid) { try { process.kill(-this.child.pid, 'SIGKILL'); } catch {} }
+    this.onExit?.();
+  }
+}
+
+function waitForTurn(connection, send, receive) {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const timer = setTimeout(() => connection.close(new Error(`${connection.provider}: lượt xử lý vượt 30 phút.`)), turnTimeout);
+    const finish = (error, answer) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer); connection.failTurn = null; connection.receiveTurn = null;
+      if (error) reject(error); else resolve(answer);
+    };
+    connection.failTurn = error => finish(error);
+    connection.receiveTurn = message => { try { receive(message, finish); } catch (error) { finish(error); } };
+    Promise.resolve().then(send).catch(error => finish(error));
+  });
+}
+
+async function connect(member, record, job, structured, schema, changed, exited, approve) {
+  const provider = member.provider || 'codex';
+  const access = executionAccess(member, job, structured);
+  const restricted = structured && access !== 'full-access';
+  const model = member.model && member.model !== 'default' ? ['--model', member.model] : [];
+  let args;
+  if (provider === 'codex') {
+    const profile = member.scope?.values?.CODEX_HOME ? codexProfile(member.scope.values.CODEX_HOME) : null;
+    args = [...member.args, ...(profile?.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'];
+  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(access === 'ask-leader' ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  else if (provider === 'gemini') args = ['--acp', '--approval-mode', access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit', ...model];
+  else throw new Error('Loại agent không được hỗ trợ.');
+  const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
+  connection.fullAccess = access === 'full-access';
+  connection.turnPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : job.fullServerAccess ? restricted ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd], networkAccess: true } : null;
+  const fileChanges = new Map();
+  const patchKey = params => JSON.stringify([params.threadId, params.turnId, params.itemId || params.item?.id]);
+  connection.onMessage = async message => {
+    const params = message.params;
+    if (provider === 'codex' && params?.threadId === record.sessionId) {
+      if (message.method === 'item/started' && params.item?.type === 'fileChange') fileChanges.set(patchKey(params), params.item.changes);
+      if (message.method === 'item/fileChange/patchUpdated') fileChanges.set(patchKey(params), params.changes);
+      if (message.method === 'turn/completed') fileChanges.clear();
+    }
+    const reply = await permissionReply(provider, message, async request => {
+      const suppliedSession = request.threadId || request.sessionId || message.session_id;
+      if (!connection.busy || suppliedSession && suppliedSession !== record.sessionId) return false;
+      if (provider === 'codex' && request.method === 'item/fileChange/requestApproval') {
+        const changes = fileChanges.get(patchKey(request));
+        if (changes) request = { ...request, changes };
+      }
+      const approved = await authorizeAccess(access, request => approve(member, request), request);
+      return !connection.closed && connection.busy && approved;
+    });
+    if (reply) { if (!connection.closed) connection.send(reply); return; }
+    connection.receiveTurn?.(message);
+  };
+  try {
+    if (provider === 'codex') {
+      await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
+      connection.send({ method: 'initialized' });
+      const settings = { cwd: job.cwd, approvalPolicy: access === 'ask-leader' ? 'untrusted' : 'never', ...(access === 'ask-leader' ? { approvalsReviewer: 'user' } : {}), sandbox: access === 'full-access' ? 'danger-full-access' : access === 'ask-leader' || restricted ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
+      const result = await connection.request(record.sessionId ? 'thread/resume' : 'thread/start', { ...settings, ...(record.sessionId ? { threadId: record.sessionId, excludeTurns: true } : { ephemeral: false }) });
+      if (!sessionId(result?.thread?.id) || record.sessionId && result.thread.id !== record.sessionId) throw new Error('Codex không khôi phục đúng thread đã lưu.');
+      record.sessionId = result.thread.id;
+    } else if (provider === 'gemini') {
+      const capabilities = await connection.request('initialize', { protocolVersion: 1, clientInfo: { name: 'agent-harbor', version: '0.2.0' }, clientCapabilities: {} });
+      if (capabilities?.protocolVersion !== 1) throw new Error('Gemini không hỗ trợ phiên bản ACP cần thiết.');
+      if (record.sessionId && !capabilities.agentCapabilities?.loadSession) throw new Error('Gemini CLI này không hỗ trợ khôi phục phiên đã lưu.');
+      const result = await connection.request(record.sessionId ? 'session/load' : 'session/new', { cwd: job.cwd, mcpServers: [], ...(record.sessionId ? { sessionId: record.sessionId } : {}) });
+      if (!record.sessionId) {
+        if (!sessionId(result?.sessionId)) throw new Error('Gemini không trả mã phiên hợp lệ.');
+        record.sessionId = result.sessionId;
+      }
+      const modeId = access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit';
+      if (result.modes?.currentModeId !== modeId) await connection.request('session/set_mode', { sessionId: record.sessionId, modeId });
+    }
+    changed();
+    return connection;
+  } catch (error) { connection.close(); throw error; }
+}
+
+async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null) {
+  const provider = member.provider || 'codex';
+  if (provider === 'codex') {
+    let answer = '', turnId, turnError; const generated = [];
+    connection.stderr = '';
+    return waitForTurn(connection, async () => {
+      const result = await connection.request('turn/start', { threadId: record.sessionId, ...(connection.turnPolicy ? { approvalPolicy: 'never', sandboxPolicy: connection.turnPolicy } : {}), input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
+      turnId = result.turn?.id;
+    }, (message, finish) => {
+      if (message.params?.threadId !== record.sessionId) return;
+      if (turnId && message.params.turnId && message.params.turnId !== turnId) return;
+      if (message.method === 'error') turnError = message.params.error;
+      if (message.method === 'item/completed' && message.params.item?.type === 'agentMessage') {
+        const item = message.params.item;
+        if (item.phase === 'final_answer' || !item.phase) answer = item.text;
+      }
+      if (message.method === 'item/completed' && message.params.item?.type === 'imageGeneration') {
+        const image = saveImage(message.params.item); if (image) generated.push(image);
+      }
+      if (message.method === 'turn/completed' && (!turnId || message.params.turn?.id === turnId)) {
+        if (message.params.turn?.status !== 'completed') finish(connection.failure(`Codex: lượt xử lý ${message.params.turn?.status || 'thất bại'}${turnId ? ` · turn ${turnId}` : ''}.`, message.params.turn?.error || turnError));
+        else finish(null, structured ? answer : [answer, ...generated].filter(Boolean).join('\n\n'));
+      }
+    });
+  }
+  if (provider === 'claude') return waitForTurn(connection, () => {
+    connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } }))] : prompt } });
+  }, (message, finish) => {
+    if (message.parent_tool_use_id) return;
+    if (message.session_id && message.session_id !== record.sessionId) {
+      if (message.type === 'result' || message.type === 'system' && message.subtype === 'init') connection.close(new Error('Claude không khôi phục đúng mã phiên đã lưu.'));
+      return;
+    }
+    if (message.type === 'result') {
+      if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype && message.subtype !== 'success' ? message.subtype : 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
+      else finish(null, claudeAnswer(message, structured));
+    }
+  });
+  let answer = '';
+  connection.receiveTurn = message => {
+    const params = message.params;
+    if (message.method === 'session/update' && params?.sessionId === record.sessionId && params.update?.sessionUpdate === 'agent_message_chunk' && params.update.content?.type === 'text') {
+      answer += params.update.content.text;
+      if (answer.length > 64 * 1024) connection.close(new Error('Gemini: phản hồi vượt 64 KiB.'));
+    }
+  };
+  try {
+    const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
+    if (result?.stopReason !== 'end_turn') throw connection.failure(`Gemini: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
+    return answer.trim();
+  } finally { connection.receiveTurn = null; }
+}
+
+export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {}) {
+  const file = join(job.path, 'agent-sessions.json'), live = new Map();
+  let records = Object.create(null);
+  if (!reset && existsSync(file)) {
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    if (!saved || Array.isArray(saved) || typeof saved !== 'object' || Object.values(saved).some(record => !record || !sessionId(record.sessionId) || !Number.isInteger(record.cursor) || record.cursor < 0)) throw new Error('Không đọc được mã phiên agent đã lưu. Giữ file hiện có để khôi phục.');
+    records = Object.assign(records, saved);
+  }
+  if (!reset && existsSync(join(job.path, 'state.json'))) {
+    const state = JSON.parse(readFileSync(join(job.path, 'state.json'), 'utf8'));
+    if (Array.isArray(state.agentSessions) && state.agentSessions.some(agent => agent.sessionId && records[agent.id]?.sessionId !== agent.sessionId)) throw new Error('Thiếu mã phiên agent hoặc không khớp lịch sử. Khôi phục agent-sessions.json trước khi tiếp tục.');
+  }
+  if (reset) writeFileSync(file, '{}', { mode: 0o600 });
+  const runtime = {
+    onChange: null, onApproval: null,
+    snapshot: () => job.members.map(member => {
+      const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
+      return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child?.pid || null : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
+    }),
+    async request(member, buildPrompt, cursor, structured, schema) {
+      const provider = member.provider || 'codex';
+      if (job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment) member = { ...member, scope: { ...member.scope, values: { ...member.scope.values, ...job.sudoEnvironment, PATH: dirname(job.sudoEnvironment.HARBOR_SUDO_WRAPPER) + ':' + (member.scope.values.PATH || process.env.PATH || '') } } };
+      if (provider === 'codex' && member.connectionMode !== 'api' && member.scope?.values?.CODEX_HOME) member = { ...member, ...codexSelection(localizeCodexCatalog(member.scope.values.CODEX_HOME), member) };
+      const record = records[member.id] ||= { provider, connectionMode: member.connectionMode || 'cli', sessionId: null, cursor: 0, seeded: false };
+      if ((record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) throw new Error('Chế độ kết nối không khớp phiên đã lưu.');
+      if (record.provider !== provider) throw new Error('Loại agent không khớp với phiên đã lưu.');
+      if (record.cursor > cursor) throw new Error('Lịch sử team không khớp với phiên agent đã lưu.');
+      let connection = live.get(member.id);
+      if (!connection || connection.closed) {
+        if (member.connectionMode === 'api') {
+          const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
+          const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
+          if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot: join(dirname(dirname(job.path)), 'images'), imageScope: job.id });
+          connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
+        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request));
+        live.set(member.id, connection); runtime.onChange?.();
+      }
+      const prompt = buildPrompt(record);
+      if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
+      connection.busy = true; runtime.onChange?.();
+      let answer;
+      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, join(dirname(dirname(job.path)), 'images'), job.id), item => {
+        if (!item.savedPath && !item.result) return null;
+        if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
+        const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
+        return storeGeneratedImage(join(dirname(dirname(job.path)), 'images'), job.id, data);
+      }); }
+      finally { connection.busy = false; runtime.onChange?.(); }
+      if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
+      record.cursor = cursor; record.seeded = true; persist();
+      return answer.trim();
+    },
+    close() { for (const connection of live.values()) connection.close(); },
+  };
+  function persist() {
+    // Do not persist a partially initialized record as a resumable conversation.
+    const saved = Object.fromEntries(Object.entries(records).filter(([, record]) => record.sessionId));
+    writeFileSync(file + '.tmp', JSON.stringify(saved), { mode: 0o600 }); renameSync(file + '.tmp', file);
+    runtime.onChange?.();
+  }
+  return runtime;
+}

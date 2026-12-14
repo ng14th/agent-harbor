@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { readSessionDocument } from '../server/documents.js';
+import { readSessionDocument } from '../server/modules/workspace/documents.js';
 import { isDocumentLink, documentLinks } from '../shared/document-links.js';
-import { bindTerminalDocuments } from '../src/terminal-documents.js';
+import { bindTerminalDocuments } from '../src/features/terminals/terminal-documents.js';
 
 test('Markdown reads support absolute, relative, file URL, line suffix and nested document links', async () => {
   const root = mkdtempSync(join(tmpdir(), 'harbor-documents-')), cwd = join(root, 'workspace'); mkdirSync(cwd);
@@ -48,7 +48,7 @@ test('document link parsing preserves Markdown destinations and never claims ext
 });
 
 test('phone terminal links span wrapped rows and account for wide characters before a path', () => {
-  const source = '/workspace/docs/NATIVE-RUNTIMES.md';
+  const source = '/workspace/docs/native-runtimes.md';
   const text = '🦀 ' + source, cols = 12, cells = [];
   for (const char of text) {
     cells.push({ getChars: () => char, getWidth: () => char === '🦀' ? 2 : 1 });

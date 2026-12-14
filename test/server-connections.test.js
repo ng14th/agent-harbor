@@ -6,7 +6,7 @@ import { WebSocket } from 'ws';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
-import { sshArguments } from '../server/servers.js';
+import { sshArguments } from '../server/modules/servers/servers.js';
 
 const directory = mkdtempSync('/tmp/tm-servers-'), remote = join(directory, 'remote'); mkdirSync(remote);
 let monitor, base, cookie, profile;
@@ -16,7 +16,7 @@ before(async () => {
 const fs=require('node:fs'),cp=require('node:child_process');
 fs.writeFileSync(${JSON.stringify(join(directory, 'ssh-args.json'))},JSON.stringify(process.argv.slice(2)));
 if(process.env.HARBOR_SSH_SECRET_FILE){const password=cp.execFileSync(process.env.SSH_ASKPASS,['Password:'],{encoding:'utf8'}).trim();if(password!=='SSH_FIXTURE_PASSWORD')process.exit(9);}
-const env={...process.env,HOME:${JSON.stringify(remote)},DATA_DIR:${JSON.stringify(join(remote, 'data'))},SHELL:'/bin/sh'};
+const env={...process.env,HOME:${JSON.stringify(remote)},WORKSPACE_ROOT:${JSON.stringify(remote)},DATA_DIR:${JSON.stringify(join(remote, 'data'))},SHELL:'/bin/sh'};
 for(const key of ['CODEX_HOME','CODEX_SQLITE_HOME','CLAUDE_CONFIG_DIR','GEMINI_CLI_HOME'])delete env[key];
 process.stdout.write('null\\n[]\\n0\\n"banner"\\n');
 const bad=process.argv.find(arg=>arg.startsWith('bad-ready-'));if(bad)console.log(JSON.stringify({type:'ready',protocol:1,hostname:'fixture',platform:'linux',nodeVersion:'v22',[bad.slice(10)]:{toString:null}}));

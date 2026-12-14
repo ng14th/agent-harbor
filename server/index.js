@@ -8,26 +8,27 @@ import { join, resolve, dirname, isAbsolute, relative, sep } from 'node:path';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { readdir, realpath, stat, mkdir } from 'node:fs/promises';
 import { hostname, homedir } from 'node:os';
-import { openStore, passwordRecord, checkPassword, cookieToken } from './store.js';
-import { createTerminals, providers, executable } from './terminals.js';
-import { createUsage, validateManualUsage } from './usage.js';
-import { createAccounts } from './accounts.js';
-import { createClientGate } from './network.js';
-import { createTeams } from './teams.js';
-import { createImageStore } from './images.js';
-import { codexImages } from './codex-images.js';
-import { chooseNativeFolder } from './native-folder.js';
-import { chooseNativeFile } from './native-file.js';
-import { startCliInstaller } from './cli-installer.js';
-import { createSudoSession } from './team-sudo.js';
-import { createServers } from './servers.js';
-import { createWorkspaceReview } from './workspace-review.js';
-import { installWebPreview, readPreviewResource } from './web-preview.js';
-import { createServerMonitoring } from './monitoring.js';
-import { readSessionDocument } from './documents.js';
-import { createCodexDocumentLinks } from './codex-document-links.js';
-import { sessionWorkspaceImages } from './session-images.js';
-import { bindTerminalSocket } from './terminal-socket.js';
+import { openStore, passwordRecord, checkPassword, cookieToken } from './infrastructure/store.js';
+import { createTerminals, providers, executable } from './modules/terminals/terminals.js';
+import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
+import { createAccounts } from './modules/accounts/accounts.js';
+import { createClientGate } from './infrastructure/network.js';
+import { createTeams } from './modules/teams/teams.js';
+import { createImageStore } from './modules/workspace/images.js';
+import { codexImages } from './modules/workspace/codex-images.js';
+import { chooseNativeFolder } from './runtime/native-folder.js';
+import { chooseNativeFile } from './runtime/native-file.js';
+import { startCliInstaller } from './modules/accounts/cli-installer.js';
+import { createSudoSession } from './modules/teams/team-sudo.js';
+import { createServers } from './modules/servers/servers.js';
+import { createWorkspaceReview } from './modules/workspace/workspace-review.js';
+import { installWebPreview, readPreviewResource } from './modules/workspace/web-preview.js';
+import { createServerMonitoring } from './modules/servers/monitoring.js';
+import { createNativeHost } from './runtime/native-runtime.js';
+import { readSessionDocument } from './modules/workspace/documents.js';
+import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
+import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
+import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -42,9 +43,12 @@ export async function createMonitor(options = {}) {
     cert: readFileSync(process.env.TLS_CERT_FILE), key: readFileSync(process.env.TLS_KEY_FILE),
   } : null);
   const store = openStore(dataDir);
+  const sessionCookieName = options.sessionCookieName || process.env.SESSION_COOKIE_NAME || 'tm_session';
+  const sessionToken = req => cookieToken(req, sessionCookieName);
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts);
-  const monitoring = createServerMonitoring(terminals.defaultCwd);
+  const nativeHost = createNativeHost();
+  const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals);
   const sessionForTools = id => {
     const all = terminals.list(), run = teams.get(id), session = run || all.find(row => row.id === id);
@@ -113,9 +117,9 @@ export async function createMonitor(options = {}) {
     && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
   function setCookie(req, res, token, expires) {
     const secure = Boolean(req.socket.encrypted) || (new URL(origin).protocol === 'https:' && req.headers.host === new URL(origin).host);
-    res.cookie('tm_session', token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
+    res.cookie(sessionCookieName, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
   }
-  function loggedIn(req) { return store.authorized(cookieToken(req)); }
+  function loggedIn(req) { return store.authorized(sessionToken(req)); }
   function requireLogin(req, res, next) {
     if (!loggedIn(req)) return res.status(401).json({ error: 'Vui lòng đăng nhập.' });
     next();
@@ -155,7 +159,7 @@ export async function createMonitor(options = {}) {
     res.json({ username: admin.username });
   });
   app.post('/api/logout', requireLogin, (req, res) => {
-    const token = cookieToken(req);
+    const token = sessionToken(req);
     store.logout(token);
     for (const client of wss.clients) if (client.token === token) client.close(4001, 'Logged out');
     setCookie(req, res, '', 0);
@@ -173,7 +177,7 @@ export async function createMonitor(options = {}) {
   app.delete('/api/servers/:id', (req, res) => { if (!servers.remove(req.params.id)) return res.status(404).json({ error: 'Không gỡ được máy chủ này.' }); res.json({ ok: true }); });
   app.post('/api/servers/:id/check', async (req, res) => { try { res.json(await servers.check(req.params.id)); } catch (error) { res.status(error.status || 502).json({ error: error.message }); } });
   const blockedPreviewPorts = [port, localPort].filter(Boolean);
-  installWebPreview(app, { requireLogin, loggedInToken: cookieToken, authorized: token => store.authorized(token), sessionFor: sessionForTools, servers, blockedPorts: blockedPreviewPorts });
+  installWebPreview(app, { requireLogin, loggedInToken: sessionToken, authorized: token => store.authorized(token), sessionFor: sessionForTools, servers, blockedPorts: blockedPreviewPorts });
   app.use('/api', async (req, res, next) => {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
@@ -583,7 +587,7 @@ export async function createMonitor(options = {}) {
       if (socket.destroyed) return;
       if (!loggedIn(req)) return reject('401 Unauthorized');
       wss.handleUpgrade(req, socket, head, ws => {
-        wss.emit('connection', ws, req); ws.token = cookieToken(req); ws.serverId = selectedServer;
+        wss.emit('connection', ws, req); ws.token = sessionToken(req); ws.serverId = selectedServer;
         let remote, queue = [], queuedBytes = 0;
         ws.on('message', raw => {
           if (!store.authorized(ws.token)) { ws.close(4001, 'Session expired'); return; }
@@ -605,7 +609,7 @@ export async function createMonitor(options = {}) {
       if ([...wss.clients].filter(client => client.teamRunId === teamId).length >= 8) return reject('429 Too Many Requests');
       wss.handleUpgrade(req, socket, head, ws => {
         wss.emit('connection', ws, req);
-        ws.token = cookieToken(req); ws.teamRunId = teamId;
+        ws.token = sessionToken(req); ws.teamRunId = teamId;
         let watcher, timer;
         const changed = () => {
           if (ws.readyState !== WebSocket.OPEN) return;
@@ -631,14 +635,23 @@ export async function createMonitor(options = {}) {
     const session = terminals.list().find(row => row.id === id);
     if (!session || !session.attachable) return reject('404 Not Found');
     if ([...wss.clients].filter(client => client.sessionId === id).length >= 8) return reject('429 Too Many Requests');
-    wss.handleUpgrade(req, socket, head, ws => {
+    wss.handleUpgrade(req, socket, head, async ws => {
       wss.emit('connection', ws, req);
-      ws.token = cookieToken(req);
+      ws.token = sessionToken(req);
       ws.sessionId = id;
       let term;
-      try { term = pty.spawn(terminals.tmux, terminals.attachArgs(id), { name: 'xterm-256color', cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } }); }
+      const queued = []; let queuedBytes = 0;
+      const queueInput = raw => { queuedBytes += raw.length; if (queuedBytes > 64 * 1024) ws.close(4002, 'Connection pending'); else queued.push(raw); };
+      ws.on('message', queueInput);
+      ws.on('error', () => ws.close());
+      const attach = { cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } };
+      try { term = nativeHost.available
+        ? await nativeHost.spawn(terminals.tmux, terminals.attachArgs(id), attach)
+        : pty.spawn(terminals.tmux, terminals.attachArgs(id), { name: 'xterm-256color', ...attach }); }
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
-      bindTerminalSocket(ws, term, () => store.authorized(ws.token));
+      if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
+      ws.off('message', queueInput);
+      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued);
     });
   }
   server.on('upgrade', handleUpgrade);
@@ -660,6 +673,7 @@ export async function createMonitor(options = {}) {
     for (const grant of sudoSessions.values()) grant.close();
     sudoSessions.clear();
     for (const ws of wss.clients) ws.terminate();
+    nativeHost.close();
     await new Promise(resolve => server.close(resolve));
     if (localServer) await new Promise(resolve => localServer.close(resolve));
     wss.close();

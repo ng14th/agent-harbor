@@ -5,9 +5,12 @@
 .gemini
 node_modules
 dist
+native-bin
+native/host/target
+release
 docs
 test
-README*.md
+readme*.md
 .env
 .env.*
 *.log

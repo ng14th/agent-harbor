@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { platform } from 'node:os';
 import { createServer } from 'node:net';
-import { openStore } from '../server/store.js';
-import { createServers } from '../server/servers.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createServers } from '../server/modules/servers/servers.js';
 import { createMonitor } from '../server/index.js';
 
 for (const existing of [false, true]) test(`local registration persists across restart (existing=${existing})`, () => {

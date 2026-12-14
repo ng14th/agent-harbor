@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { createSessionTools } from '../src/session-tools.js';
-import { resetImageCaches } from '../src/images.js';
-import { setLanguage } from '../src/i18n.js';
+import { createSessionTools } from '../src/features/workspace/session-tools.js';
+import { resetImageCaches } from '../src/features/workspace/images.js';
+import { setLanguage } from '../src/app/i18n.js';
 import DOMPurify from 'dompurify';
 
 class Element {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canReadAccountQuota, renderAccountQuota } from '../src/account-quota.js';
-import { setLanguage } from '../src/i18n.js';
+import { canReadAccountQuota, renderAccountQuota } from '../src/features/accounts/account-quota.js';
+import { setLanguage } from '../src/app/i18n.js';
 
 setLanguage('vi');
 

@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { openStore } from '../server/store.js';
-import { createAccounts } from '../server/accounts.js';
-import { codexProfile } from '../server/codex-profile.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createAccounts } from '../server/modules/accounts/accounts.js';
+import { codexProfile } from '../server/modules/accounts/codex-profile.js';
 
 function fixture() {
   const root = mkdtempSync('/tmp/catalog-import-'), home = join(root, 'home'); mkdirSync(home);

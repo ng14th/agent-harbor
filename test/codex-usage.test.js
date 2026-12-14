@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openStore } from '../server/store.js';
-import { createAccounts } from '../server/accounts.js';
-import { createUsage } from '../server/usage.js';
-import { createCodexUsageReader } from '../server/codex-usage.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createAccounts } from '../server/modules/accounts/accounts.js';
+import { createUsage } from '../server/modules/accounts/usage.js';
+import { createCodexUsageReader } from '../server/modules/accounts/codex-usage.js';
 
 const root = mkdtempSync('/tmp/tm-live-usage-'), bin = join(root, 'bin');
 const savedPath = process.env.PATH, savedKey = process.env.OPENAI_API_KEY;
