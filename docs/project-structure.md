@@ -47,7 +47,7 @@ Runtime connections and build flow are illustrated in
 ## Placement rules
 
 - Name documentation files in lowercase, using hyphens between words, such as
-  `readme.md`, `project-structure.md` and `native-runtimes.md`.
+  `README.md`, `project-structure.md` and `native-runtimes.md`.
 - Put feature-specific browser code and CSS together in `src/features/<feature>/`.
   Reusable browser controls and their CSS belong in `src/components/`.
 - Keep global CSS in `src/styles/`. The existing stylesheet import order in

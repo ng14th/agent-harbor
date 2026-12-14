@@ -10,7 +10,7 @@ native/host/target
 release
 docs
 test
-readme*.md
+README*.md
 .env
 .env.*
 *.log

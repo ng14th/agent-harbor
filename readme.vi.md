@@ -2,7 +2,7 @@
 
 **Không gian làm việc trên trình duyệt cho coding agent, shell và các nhóm agent.**
 
-[English](readme.md) · **Tiếng Việt**
+[English](README.md) · **Tiếng Việt**
 
 ![Agent Harbor — hội thoại team minh họa](docs/screenshots/vi/18-team-conversation.jpg)
 

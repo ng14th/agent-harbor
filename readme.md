@@ -2,7 +2,7 @@
 
 **A browser workspace for your coding agents, shell sessions, and agent teams.**
 
-**English** · [Tiếng Việt](readme.vi.md)
+**English** · [Tiếng Việt](README.vi.md)
 
 ![Agent Harbor — demo team conversation](docs/screenshots/en/18-team-conversation.jpg)
 
@@ -24,7 +24,7 @@
 
 ### What does Agent Harbor do?
 
-Agent Harbor provides a browser interface for terminals and coding-agent teams running on your own machines. The application supports English and Vietnamese, with English selected by default. Use the language selector on the sign-in page or workspace top bar; your choice is saved in this browser. The screenshots and action labels in this guide use English. For Vietnamese instructions and screenshots, see [readme.vi.md](readme.vi.md).
+Agent Harbor provides a browser interface for terminals and coding-agent teams running on your own machines. The application supports English and Vietnamese, with English selected by default. Use the language selector on the sign-in page or workspace top bar; your choice is saved in this browser. The screenshots and action labels in this guide use English. For Vietnamese instructions and screenshots, see [README.vi.md](README.vi.md).
 
 | Feature | Typical workflow | Screenshot |
 | --- | --- | --- |
