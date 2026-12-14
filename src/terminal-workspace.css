@@ -133,10 +133,24 @@
   .main[data-view="terminals"] .search{flex:1;min-width:0}
   .main[data-view="terminals"] .session-panel>.search{flex:0 0 auto}
   .main[data-view="terminals"] .search input{width:100%;min-width:0}
-  .main[data-view="terminals"] .terminal-heading{padding-inline:12px}
-  .main[data-view="terminals"] .terminal-directory{padding-inline:12px;font-size:.625rem}
-  .main[data-view="terminals"] #terminal{padding:8px 8px 8px 12px}
-  .main[data-view="terminals"] .terminal-footer{padding-inline:12px}
+  .main[data-view="terminals"] .terminal-heading{height:36px;padding-inline:8px;gap:6px}
+  .terminal-workspace .terminal-title{gap:6px;flex:1}
+  .terminal-workspace .terminal-title strong{font-size:.75rem}
+  .terminal-workspace .socket-state{font-size:.625rem;overflow:hidden;text-overflow:ellipsis}
+  .terminal-workspace .terminal-actions{gap:6px}
+  .terminal-workspace .terminal-actions .danger-text{font-size:.6875rem}
+  .main[data-view="terminals"] .terminal-directory{padding:0 8px 3px;font-size:.625rem}
+  .main[data-view="terminals"] #terminal{padding:4px 4px 4px 6px}
+  .main[data-view="terminals"] .terminal-footer{padding:0 8px 4px;gap:4px}
+  .terminal-workspace .terminal-footer>span{display:none}
+  .terminal-workspace .terminal-footer>div{width:100%;justify-content:space-between;gap:6px}
+  .terminal-workspace .terminal-footer button{font-size:.6875rem}
+  .main[data-view="terminals"] #terminal-input{padding:4px 8px max(4px,env(safe-area-inset-bottom))}
+  .terminal-workspace .terminal-composer-shell{padding:4px;border-radius:24px}
+  .main[data-view="terminals"] .terminal-input-row textarea{max-height:100px}
+  .terminal-workspace .terminal-input-tools{padding:0 4px;margin:0;gap:8px}
+  .terminal-workspace .terminal-input-tools details{position:relative}
+  .terminal-workspace .terminal-input-tools details>div{position:absolute;bottom:calc(100% + 8px);right:0;z-index:8;width:min(340px,calc(100vw - 16px));max-height:40dvh;overflow:auto;padding:8px;border:1px solid var(--chat-border);border-radius:12px;background:var(--chat-side);box-shadow:0 6px 24px #0004}
   .terminal-workspace .terminal-touch-hint{display:none}
   .terminal-workspace .terminal-input-tools details{margin-left:auto}
   .main[data-view="terminals"] .section-toolbar{min-height:48px}
