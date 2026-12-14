@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTerminalOutput } from '../src/terminal-output.js';
+import { createTerminalOutput } from '../src/features/terminals/terminal-output.js';
 
 test('light terminal makes CLI pastel text readable and dark highlights light', () => {
   const output = createTerminalOutput(true);

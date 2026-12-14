@@ -5,13 +5,13 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync, 
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openStore } from '../server/store.js';
-import { createAccounts } from '../server/accounts.js';
-import { createTerminals } from '../server/terminals.js';
-import { createAgentSessions } from '../server/agent-sessions.js';
-import { runTeam } from '../server/team-runner.js';
-import { apiKeyName } from '../server/api-credentials.js';
-import { createApiConversation, workspaceTool } from '../server/api-agent.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createAccounts } from '../server/modules/accounts/accounts.js';
+import { createTerminals } from '../server/modules/terminals/terminals.js';
+import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
+import { runTeam } from '../server/modules/teams/team-runner.js';
+import { apiKeyName } from '../server/modules/accounts/api-credentials.js';
+import { createApiConversation, workspaceTool } from '../server/modules/agents/api-agent.js';
 import { createMonitor } from '../server/index.js';
 
 const directory = mkdtempSync('/tmp/tm-api-'), home = join(directory, 'home'), calls = [], savedPath = process.env.PATH;

@@ -4,9 +4,9 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { nativeBinary, NativeRuntime, createNativeHost } from '../server/native-runtime.js';
-import { createServers } from '../server/servers.js';
-import { openStore } from '../server/store.js';
+import { nativeBinary, NativeRuntime, createNativeHost } from '../server/runtime/native-runtime.js';
+import { createServers } from '../server/modules/servers/servers.js';
+import { openStore } from '../server/infrastructure/store.js';
 
 const hostBinary = nativeBinary('harbor-host'), transportBinary = nativeBinary('harbor-transport');
 const skipHost = !hostBinary && 'Run npm run build:native for Rust runtime tests';

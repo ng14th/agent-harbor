@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeAnswer, coordinatorDecision, workerPrivilegeRequest } from '../server/provider-runs.js';
+import { claudeAnswer, coordinatorDecision, workerPrivilegeRequest } from '../server/modules/agents/provider-runs.js';
 
 test('native result envelopes and Gemini JSON fences normalize to coordinator decisions', () => {
   const decision = { action: 'finish', memberId: '', task: '', result: 'Done' };

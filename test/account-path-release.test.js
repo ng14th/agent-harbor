@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { openStore } from '../server/store.js';
-import { createAccounts } from '../server/accounts.js';
+import { openStore } from '../server/infrastructure/store.js';
+import { createAccounts } from '../server/modules/accounts/accounts.js';
 
 test('archiving clears the database path and lets an empty custom folder be reused after restart', () => {
   const root = realpathSync(mkdtempSync('/tmp/account-path-release-')), home = join(root, 'home'), folder = join(home, 'custom');

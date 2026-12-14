@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runTeam } from '../server/team-runner.js';
+import { runTeam } from '../server/modules/teams/team-runner.js';
 
 const assignments = [{ memberId: 'frontend', task: 'Build UI' }, { memberId: 'backend', task: 'Build storage' }];
 const delegate = (items = assignments) => JSON.stringify({ action: 'delegate', assignments: items, result: '' });

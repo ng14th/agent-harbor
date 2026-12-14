@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { createAgentSessions } from '../server/agent-sessions.js';
-import { runTeam } from '../server/team-runner.js';
-import { cliError } from '../server/cli-errors.js';
+import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
+import { runTeam } from '../server/modules/teams/team-runner.js';
+import { cliError } from '../server/modules/agents/cli-errors.js';
 
 test('missing or damaged native session metadata never silently creates a fresh conversation', () => {
   const path = mkdtempSync('/tmp/tm-native-metadata-');

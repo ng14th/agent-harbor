@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createPromptDecoder } from '../server/prompt-decoder.js';
-import { terminalPayload } from '../src/terminal-input.js';
+import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
+import { terminalPayload } from '../src/features/terminals/terminal-input.js';
 
 test('bracketed prompts keep multiline boundaries across every input split and discard oversized input', () => {
   const value = 'Xin chào\nDòng thứ hai 😀', frame = terminalPayload(value, true);
@@ -24,7 +24,7 @@ test('the actual API terminal makes one provider request for a multiline compose
   const directory = mkdtempSync('/tmp/tm-api-terminal-'), keyFile = join(directory, 'key.json'), hook = join(directory, 'mock.mjs'), observed = join(directory, 'requests.jsonl');
   writeFileSync(keyFile, JSON.stringify({ provider: 'codex', apiKey: 'FIXTURE_ONLY_KEY' }), { mode: 0o600 });
   writeFileSync(hook, `import{appendFileSync}from'node:fs';globalThis.fetch=async(url,options)=>{appendFileSync(${JSON.stringify(observed)},JSON.stringify(JSON.parse(options.body))+'\\n');return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:'TERMINAL_OK'}}]}));};`);
-  const child = spawn(process.execPath, ['--import', pathToFileURL(hook).href, resolve('server/api-terminal.js'), 'codex', keyFile, 'fixture-model', directory], { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', pathToFileURL(hook).href, resolve('server/modules/terminals/api-terminal.js'), 'codex', keyFile, 'fixture-model', directory], { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.resume();
   const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
   try {

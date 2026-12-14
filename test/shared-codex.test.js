@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { inspectSharedCodex, prepareSharedCodex } from '../server/shared-codex.js';
+import { inspectSharedCodex, prepareSharedCodex } from '../server/modules/accounts/shared-codex.js';
 import { parse } from 'smol-toml';
 
 function fixture() {

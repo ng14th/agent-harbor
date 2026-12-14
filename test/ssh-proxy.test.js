@@ -5,8 +5,8 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { connectProxy } from '../server/ssh-proxy.js';
-import { createServers, sshArguments } from '../server/servers.js';
+import { connectProxy } from '../server/modules/servers/ssh-proxy.js';
+import { createServers, sshArguments } from '../server/modules/servers/servers.js';
 
 async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return server.address().port; }
 async function exchange(socket) {

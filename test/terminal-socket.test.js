@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { bindTerminalSocket } from '../server/terminal-socket.js';
+import { bindTerminalSocket } from '../server/modules/terminals/terminal-socket.js';
 
 function fixture({ initial = [], bufferedOutput = false } = {}) {
   const ws = new EventEmitter(), writes = [], sizes = [], sent = [];

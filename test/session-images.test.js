@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { imageReferences, sessionWorkspaceImages } from '../server/session-images.js';
+import { imageReferences, sessionWorkspaceImages } from '../server/modules/workspace/session-images.js';
 
 test('workspace gallery uses references from its own session, not every new image in a shared cwd', () => {
   const root = mkdtempSync('/tmp/tm-image-scope-'), cwd = join(root, 'work'); mkdirSync(cwd);

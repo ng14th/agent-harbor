@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
-import { codexImages } from '../server/codex-images.js';
-import { createImageStore } from '../server/images.js';
+import { codexImages } from '../server/modules/workspace/codex-images.js';
+import { createImageStore } from '../server/modules/workspace/images.js';
 
 test('Codex previews include referenced generated files outside cwd, reject unrelated, old and escaping files, and expire with the session', () => {
   const directory = mkdtempSync('/tmp/tm-codex-images-');

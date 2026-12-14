@@ -47,7 +47,6 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY shared ./shared
-COPY src/installer-command.js ./src/installer-command.js
 COPY scripts ./scripts
 RUN mkdir -p /home/node/.local/share/terminal-monitor /home/node/.local/bin /home/node/workspaces \
     && chown -R node:node /home/node

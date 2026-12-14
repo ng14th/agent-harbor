@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runTeam } from '../server/team-runner.js';
-import { waitForTeamResume } from '../server/team-pause.js';
+import { runTeam } from '../server/modules/teams/team-runner.js';
+import { waitForTeamResume } from '../server/modules/teams/team-pause.js';
 
 test('pause finishes the current agent turn and holds its result without replaying the request', async () => {
   const path = mkdtempSync('/tmp/team-pause-');

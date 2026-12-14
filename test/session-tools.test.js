@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createWorkspaceReview, captureSessionReview, markSharedSessionReviews } from '../server/workspace-review.js';
-import { previewTarget, rewritePreview } from '../server/web-preview.js';
+import { createWorkspaceReview, captureSessionReview, markSharedSessionReviews } from '../server/modules/workspace/workspace-review.js';
+import { previewTarget, rewritePreview } from '../server/modules/workspace/web-preview.js';
 import { createMonitor } from '../server/index.js';
 
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });

@@ -6,7 +6,7 @@ import { WebSocket } from 'ws';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
-import { sshArguments } from '../server/servers.js';
+import { sshArguments } from '../server/modules/servers/servers.js';
 
 const directory = mkdtempSync('/tmp/tm-servers-'), remote = join(directory, 'remote'); mkdirSync(remote);
 let monitor, base, cookie, profile;

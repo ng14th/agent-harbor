@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createSecureContext } from 'node:tls';
-import { createClientGate } from '../server/network.js';
+import { createClientGate } from '../server/infrastructure/network.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 if (process.platform !== 'darwin') throw new Error('Dịch vụ launchd chỉ hỗ trợ macOS.');

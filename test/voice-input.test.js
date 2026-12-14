@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoiceInput } from '../src/voice-input.js';
-import { setLanguage } from '../src/i18n.js';
+import { createVoiceInput } from '../src/components/voice-input.js';
+import { setLanguage } from '../src/app/i18n.js';
 
 afterEach(() => setLanguage('en'));
 function fixture(t, { supported = true, secure = true, prefixed = false } = {}) {

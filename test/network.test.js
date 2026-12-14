@@ -7,7 +7,7 @@ import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { WebSocket } from 'ws';
 import { createMonitor } from '../server/index.js';
-import { createClientGate } from '../server/network.js';
+import { createClientGate } from '../server/infrastructure/network.js';
 
 const directory = mkdtempSync('/tmp/tm-network-');
 let port, monitor;

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { WebSocket } from 'ws';
 import { createMonitor } from '../server/index.js';
-import { nativeBinary } from '../server/native-runtime.js';
+import { nativeBinary } from '../server/runtime/native-runtime.js';
 
 if (!nativeBinary('harbor-host') || !nativeBinary('harbor-transport')) throw new Error('Build native runtimes first.');
 const directory = mkdtempSync(join(tmpdir(), 'harbor-native-smoke-'));

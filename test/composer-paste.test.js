@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pasteComposerText } from '../src/composer-paste.js';
+import { pasteComposerText } from '../src/components/composer-paste.js';
 
 const paste = value => ({ clipboardData: { getData: type => type === 'text/plain' ? value : '' }, preventDefault() { this.defaultPrevented = true; } });
 test('native text paste replaces selection, preserves Unicode/newlines and emits one draft change without submitting', () => {

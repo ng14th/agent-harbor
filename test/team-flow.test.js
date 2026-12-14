@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { flowState, renderTeamFlow } from '../src/team-flow.js';
-import { watchTeamRun } from '../src/team-live.js';
+import { flowState, renderTeamFlow } from '../src/features/teams/team-flow.js';
+import { watchTeamRun } from '../src/features/teams/team-live.js';
 import { setTimeout as delay } from 'node:timers/promises';
-import { setLanguage } from '../src/i18n.js';
+import { setLanguage } from '../src/app/i18n.js';
 
 setLanguage('vi');
 

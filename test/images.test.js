@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { createImageStore, promptImages } from '../server/images.js';
-import { createApiConversation } from '../server/api-agent.js';
-import { sessionWorkspaceImages } from '../server/session-images.js';
+import { createImageStore, promptImages } from '../server/modules/workspace/images.js';
+import { createApiConversation } from '../server/modules/agents/api-agent.js';
+import { sessionWorkspaceImages } from '../server/modules/workspace/session-images.js';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
 function fixture() {

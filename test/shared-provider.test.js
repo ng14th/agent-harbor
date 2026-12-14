@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync, rmSync, lstatSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTeams } from '../server/teams.js';
-import { sharedProviderFields, prepareSharedProvider } from '../server/shared-provider.js';
+import { createTeams } from '../server/modules/teams/teams.js';
+import { sharedProviderFields, prepareSharedProvider } from '../server/modules/accounts/shared-provider.js';
 
 function fixture() {
   const root = mkdtempSync('/tmp/tm-shared-provider-'), library = join(root, 'agents'), skills = join(root, 'skills');

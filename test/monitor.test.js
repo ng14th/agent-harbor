@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { WebSocket } from 'ws';
 import { createMonitor } from '../server/index.js';
-import { codexUsage, validateManualUsage } from '../server/usage.js';
+import { codexUsage, validateManualUsage } from '../server/modules/accounts/usage.js';
 
 const directory = mkdtempSync('/tmp/tm-test-');
 let monitor, port, base, cookie, session;
