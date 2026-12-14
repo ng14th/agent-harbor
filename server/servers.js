@@ -100,7 +100,7 @@ export function createServers(store, directory, { sshCommand = 'ssh' } = {}) {
   }
   function save(input, id) {
     const previous = id && get(id); if (id && (!previous || id === 'local')) throw Object.assign(new Error('Không chỉnh sửa được máy chủ này.'), { status: 404 });
-    if (!id && saved().length >= 16) throw new Error('Tối đa 16 máy chủ SSH.');
+    if (!id && saved().length >= 50) throw new Error('Tối đa 50 máy chủ SSH.');
     const value = { ...previous, ...input }, authMethod = value.authMethod || 'key';
     if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 80 || typeof value.host !== 'string' || !/^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*|[a-fA-F0-9:]+)$/.test(value.host) || value.host.length > 253) throw new Error('Tên hoặc host SSH không hợp lệ.');
     if (value.username && (typeof value.username !== 'string' || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(value.username))) throw new Error('Username SSH không hợp lệ.');

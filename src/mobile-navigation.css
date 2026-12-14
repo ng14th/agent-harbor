@@ -113,9 +113,48 @@
 .team-session-search,.team-session-empty-desktop{display:none}
 /* Mobile session actions open above the dock on a long press. */
 @media(max-width:720px){
-  .main[data-view="teams"]{padding-bottom:calc(84px + env(safe-area-inset-bottom));position:relative}
+  .main:is([data-view="terminals"],[data-view="teams"]) .topbar{height:44px;min-height:44px;padding:0 8px}
+  body:has(.main[data-view="teams"]){overflow:hidden}
+  .workspace:has(>.main[data-view="teams"]){position:fixed;top:var(--workspace-top,0px);left:0;width:100%;height:var(--workspace-height,100dvh);min-height:0;overflow:hidden}
+  .main[data-view="teams"]:has(#team-panel-sessions:not([hidden])) .page-title{display:none}
+  .main[data-view="teams"] #teams-view>.team-selector{padding:4px 8px}
+  .main[data-view="teams"] .team-panels{padding:4px}
+  .main[data-view="teams"] .team-chat-workspace{border-radius:8px}
+  .main[data-view="teams"] .team-chat-header{min-height:0;padding:6px 8px;gap:2px}
+  .main[data-view="teams"] .team-chat-header h2{font-size:.8125rem}
+  .main[data-view="teams"] .team-chat-header p{margin-top:1px;max-width:100%;font-size:.625rem}
+  .main[data-view="teams"] .team-chat-header>div:last-child{gap:10px}
+  .main[data-view="teams"] .team-conversation{padding:10px 8px 12px;scrollbar-gutter:auto}
+  .main[data-view="teams"] .chat-turn{margin-bottom:22px}
+  .main[data-view="teams"] .chat-user-message{margin-bottom:14px;max-width:96%}
+  .main[data-view="teams"] .chat-user-message>span{margin-bottom:4px}
+  .main[data-view="teams"] .chat-user-message>div{padding:8px 10px;border-radius:12px 12px 4px 12px;font-size:.8125rem;line-height:1.6}
+  .main[data-view="teams"] .chat-assistant-message{margin-top:14px}
+  .main[data-view="teams"] .chat-assistant-message>header{gap:7px;margin-bottom:10px;font-size:.75rem}
+  .main[data-view="teams"] .chat-assistant-mark{width:24px;height:24px;border-radius:6px}
+  .main[data-view="teams"] .chat-markdown{font-size:.8125rem;line-height:1.6}
+  .main[data-view="teams"] .chat-markdown p{margin-bottom:10px}
+  .main[data-view="teams"] .chat-markdown :is(h1,h2,h3,h4,h5,h6){margin:16px 0 8px}
+  .main[data-view="teams"] .chat-markdown h1{font-size:1.125rem}
+  .main[data-view="teams"] .chat-markdown h2{font-size:1rem}
+  .main[data-view="teams"] .chat-markdown h3{font-size:.875rem}
+  .main[data-view="teams"] .chat-markdown :is(ul,ol){padding-left:20px;margin:8px 0 12px}
+  .main[data-view="teams"] .chat-markdown li{margin:4px 0}
+  .main[data-view="teams"] .chat-markdown pre{padding:10px;margin:12px 0;border-radius:6px}
+  .main[data-view="teams"] .chat-markdown code{font-size:.75rem}
+  .main[data-view="teams"] .chat-markdown table{font-size:.75rem}
+  .main[data-view="teams"] .chat-markdown :is(th,td){padding:6px 8px}
+  .main[data-view="teams"] .chat-agent-exchanges{margin:8px 0 14px}
+  .main[data-view="teams"] .chat-agent-exchanges summary{padding:8px 10px;font-size:.75rem}
+  .main[data-view="teams"] .chat-agent-exchanges section{padding:10px}
+  .main[data-view="teams"] .chat-working{padding:10px 2px;gap:8px;font-size:.75rem}
+  .main[data-view="teams"] .team-chat-bottom{padding:4px 6px}
+  .main[data-view="teams"] .team-composer-row{padding:4px;border-radius:24px}
+  .main[data-view="teams"] .chat-composer textarea{padding:9px 6px;max-height:100px}
+  .main[data-view="teams"] .chat-composer-hint{margin-top:4px;font-size:.625rem}
+  .main[data-view="teams"]{padding-bottom:calc(64px + env(safe-area-inset-bottom));position:relative}
   .main[data-view="teams"] .team-layout{grid-template-columns:minmax(0,1fr)}
-  .main[data-view="teams"] .team-tab-sidebar{display:flex;position:fixed;top:calc(var(--workspace-height,100dvh) - 72px - env(safe-area-inset-bottom));left:12px;right:12px;z-index:20;height:60px;padding:8px;border:1px solid var(--line);border-radius:30px;background:var(--panel);box-shadow:0 4px 20px #0004}
+  .main[data-view="teams"] .team-tab-sidebar{display:flex;position:absolute;top:auto;bottom:max(4px,env(safe-area-inset-bottom));left:8px;right:8px;z-index:20;height:54px;padding:4px;border:1px solid var(--line);border-radius:27px;background:var(--panel);box-shadow:0 4px 20px #0004}
   .main[data-view="teams"] .team-tabs{flex-direction:row;gap:0;width:100%}
   .main[data-view="teams"] .team-tabs [role="tab"]{flex:1;width:auto;min-width:0;height:44px;padding:10px;border-radius:22px}
   .main[data-view="teams"] #team-tab-sessions{-webkit-touch-callout:none;user-select:none;touch-action:manipulation}

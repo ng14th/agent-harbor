@@ -392,6 +392,7 @@ function disposeTerminal() {
 function fitTerminal() {
   if (!fit || !terminal || view !== 'terminals') return;
   try {
+    terminal.options.fontSize = window.matchMedia('(max-width:720px)').matches ? 12 : 14;
     fit.fit();
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
     const size = document.querySelector('#terminal-size');
@@ -412,7 +413,7 @@ function selectSession(id, force = false) {
   document.querySelector('#terminal-placeholder').hidden = true;
   const light = document.documentElement.dataset.theme === 'light';
   let output = createTerminalOutput(light);
-  terminal = new Terminal({ cursorBlink: terminalInput.direct, fontSize: 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, minimumContrastRatio: light ? 7 : 4.5, theme: terminalTheme(), linkHandler: {
+  terminal = new Terminal({ cursorBlink: terminalInput.direct, fontSize: window.matchMedia('(max-width:720px)').matches ? 12 : 14, fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace', scrollback: 10_000, minimumContrastRatio: light ? 7 : 4.5, theme: terminalTheme(), linkHandler: {
     allowNonHttpProtocols: true,
     activate(event, source) {
       event.preventDefault();
