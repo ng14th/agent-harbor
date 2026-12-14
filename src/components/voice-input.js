@@ -1,4 +1,4 @@
-import { ui, locale } from '../app/i18n.js';
+import { ui } from '../app/i18n.js';
 
 let owner;
 const microphone = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>';
@@ -12,10 +12,18 @@ const errors = {
   'language-not-supported': 'Dịch vụ nhận dạng chưa hỗ trợ ngôn ngữ này.',
 };
 
+function storedLanguage(fallback) {
+  try {
+    const value = globalThis.localStorage?.getItem('voice-language');
+    if (value === 'vi-VN' || value === 'en-US') return value;
+  } catch {}
+  return fallback;
+}
+
 export function createVoiceInput(getScope) {
   const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
   const unavailable = globalThis.isSecureContext === false ? ui('Voice cần HTTPS hoặc localhost để sử dụng micro.') : !Recognition ? ui('Trình duyệt này chưa hỗ trợ nhập giọng nói. Bạn vẫn có thể gõ hoặc dùng micro trên bàn phím thiết bị.') : '';
-  let mounted, scope, active, message = '', disposed = false;
+  let mounted, scope, active, message = '', disposed = false, language = 'vi-VN', menuOpen = false;
   function render() {
     if (!mounted) return;
     const { input, button, status } = mounted;
@@ -24,6 +32,11 @@ export function createVoiceInput(getScope) {
     button.setAttribute('aria-label', label); button.setAttribute('aria-pressed', String(Boolean(active)));
     button.title = unavailable || label + ' · ' + ui('Giọng nói do trình duyệt xử lý; có thể cần mạng.');
     button.disabled = Boolean(unavailable || !getScope() || input.disabled || input.readOnly || active?.stopping);
+    if (mounted.menu) {
+      mounted.menu.hidden = !menuOpen;
+      button.setAttribute('aria-expanded', String(menuOpen));
+      for (const choice of mounted.choices) { choice.setAttribute('aria-checked', String(choice.dataset.voiceLanguage === language)); choice.disabled = button.disabled; }
+    }
     if (status) status.textContent = unavailable || message;
   }
   function clear() {
@@ -33,6 +46,7 @@ export function createVoiceInput(getScope) {
     return run;
   }
   function stop() {
+    menuOpen = false;
     const run = clear(); message = '';
     if (run) { try { run.recognition.abort(); } catch {} }
     render();
@@ -65,10 +79,20 @@ export function createVoiceInput(getScope) {
     }
     update();
     if (disposed || unavailable || !mounted || mounted.button.disabled) return;
+    if (mounted.menu) {
+      menuOpen = !menuOpen; render();
+      if (menuOpen) mounted.choices.find(choice => choice.dataset.voiceLanguage === language)?.focus();
+      return;
+    }
+    start();
+  }
+  function start() {
+    menuOpen = false; update();
+    if (disposed || unavailable || active || !mounted || mounted.button.disabled) return;
     owner?.stop();
     let recognition;
     try { recognition = new Recognition(); } catch { message = ui('Không khởi động được nhận dạng giọng nói. Thử lại hoặc dùng micro trên bàn phím thiết bị.'); render(); return; }
-    recognition.lang = locale(); recognition.continuous = true; recognition.interimResults = true; recognition.maxAlternatives = 1;
+    recognition.lang = language; recognition.continuous = true; recognition.interimResults = true; recognition.maxAlternatives = 1;
     const run = { recognition, scope: getScope(), committed: 0, heard: false, stopping: false };
     active = run; owner = controller; message = ui('Đang mở micro…'); render();
     recognition.onstart = () => {
@@ -103,20 +127,47 @@ export function createVoiceInput(getScope) {
     const next = getScope();
     if (next !== scope) { stop(); scope = next; }
     if (active && !current(active)) stop();
+    if (!active) language = storedLanguage(language);
     render();
   }
   const hidden = () => { if (globalThis.document?.hidden) stop(); };
+  function closeMenu() { if (menuOpen) { menuOpen = false; render(); } }
+  const outside = event => {
+    if (menuOpen && event.target !== mounted.button && !mounted.button.contains?.(event.target) && !mounted.menu.contains(event.target)) closeMenu();
+  };
+  function unbind() {
+    if (!mounted) return;
+    mounted.button.onclick = null;
+    if (mounted.menu) mounted.menu.onkeydown = null;
+    for (const choice of mounted.choices) choice.onclick = null;
+  }
   globalThis.document?.addEventListener?.('visibilitychange', hidden);
+  globalThis.document?.addEventListener?.('pointerdown', outside);
   globalThis.addEventListener?.('pagehide', stop);
   const controller = {
     get active() { return Boolean(active); }, stop, update,
-    bind(input, button, status) {
+    bind(input, button, status, menu) {
       if (!input || !button) return;
-      if (mounted) mounted.button.onclick = null;
-      mounted = { input, button, status }; button.onclick = toggle;
+      unbind();
+      mounted = { input, button, status, menu, choices: [...(menu?.querySelectorAll('[data-voice-language]') || [])] }; button.onclick = toggle;
+      for (const choice of mounted.choices) choice.onclick = () => {
+        if (mounted?.menu !== menu) return;
+        owner?.stop(); language = choice.dataset.voiceLanguage;
+        try { globalThis.localStorage?.setItem('voice-language', language); } catch {}
+        start(); button.focus?.({ preventScroll: true });
+      };
+      if (menu) menu.onkeydown = event => {
+        if (event.key === 'Escape') { event.preventDefault(); closeMenu(); button.focus?.(); }
+        else if (event.key === 'Tab') closeMenu();
+        else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const choices = mounted.choices, index = choices.indexOf(event.target);
+          choices[(index + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length]?.focus();
+        }
+      };
       update();
     },
-    dispose() { stop(); disposed = true; if (mounted) mounted.button.onclick = null; mounted = null; globalThis.document?.removeEventListener?.('visibilitychange', hidden); globalThis.removeEventListener?.('pagehide', stop); },
+    dispose() { stop(); disposed = true; unbind(); mounted = null; globalThis.document?.removeEventListener?.('visibilitychange', hidden); globalThis.document?.removeEventListener?.('pointerdown', outside); globalThis.removeEventListener?.('pagehide', stop); },
   };
   return controller;
 }

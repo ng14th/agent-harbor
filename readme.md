@@ -390,7 +390,7 @@ Start the dev server in a terminal on the selected host, then press Web preview.
 
 ### Voice input
 
-Every terminal agent and team composer has a microphone button beside Send, with a 44px touch target on desktop/mobile. Press it, grant microphone access when prompted, speak, then press it again to stop. Final text is inserted at the cursor for editing; **Send** or Enter submits it explicitly. Recognition follows the UI language: Vietnamese (`vi-VN`) or English (`en-US`).
+Every terminal agent and team composer has a microphone button beside Send, with a 44px touch target on desktop/mobile. Press the microphone to open the Tiếng Việt/English menu, then choose a language to start recognition and grant microphone access when prompted. Press the microphone again to stop. Voice defaults to Vietnamese (`vi-VN`) independently of the UI language; the browser remembers the selected voice language for both terminal and team composers. Final text is inserted at the cursor for editing; **Send** or Enter submits it explicitly. Opening or dismissing the language menu does not start recording.
 
 Voice requires HTTPS or localhost and a browser exposing `SpeechRecognition`/`webkitSpeechRecognition`. Unsupported browsers retain typing and can use their device keyboard microphone. Switching sessions, leaving the composer view, hiding the page or logging out cancels capture. Team conversation updates preserve an active recognition session. Agent Harbor receives text and does not upload/store recordings on the server; the browser's recognition service may send audio to an external service and require a network connection. See [Web Speech API limitations](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
 

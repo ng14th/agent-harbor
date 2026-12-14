@@ -1,3 +1,9 @@
+.voice-input-control{position:relative;display:inline-flex;flex-shrink:0}
+.voice-input-language-menu{position:absolute;bottom:calc(100% + 8px);right:0;z-index:30;display:grid;gap:4px;min-width:160px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 6px 24px #0004}
+.voice-input-language-menu[hidden]{display:none}
+.voice-input-control .voice-input-language-menu>button{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:8px;background:transparent;color:var(--text);text-align:left;white-space:nowrap}
+.voice-input-language-menu>button[aria-checked="true"]::after{content:'✓';float:right;margin-left:16px}
+.voice-input-language-menu>button:is(:hover,:focus-visible){background:var(--line)}
 .voice-input-button{display:inline-grid;place-items:center;flex-shrink:0;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--chat-muted,var(--muted));touch-action:manipulation}
 .voice-input-button:hover:not(:disabled){background:var(--chat-input,var(--line));color:var(--chat-text,inherit)}
 .voice-input-button[aria-pressed="true"]{background:#e05c5c20;color:#e25b5b;border-color:#e25b5b}

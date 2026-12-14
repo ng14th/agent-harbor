@@ -1,5 +1,13 @@
 # Verification — 2026-12-04
 
+## Vietnamese voice and microphone language menu — 2026-12-14
+
+- Voice defaults to Vietnamese (`vi-VN`) even when the interface is English. The independent voice preference is saved for terminal and team composers; English remains available. The regression reproduced the previous `en-US` default before the fix. See [SpeechRecognition.lang](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/lang).
+- Language choices stay hidden until the microphone is clicked. Choosing Tiếng Việt or English starts recognition; clicking the active microphone stops it. Escape, Tab and outside clicks dismiss the menu without requesting microphone access; arrow keys move between its choices.
+- `npm test`: 340/340 passed, zero skips. The 14 voice tests cover language defaults/preferences, blocked storage, menu interaction, capture lifecycle, late results and draft preservation. Production build and `git diff --check` passed.
+- Actual in-app webview checks on localhost:4310 passed for hidden/open menu state, both language choices, Escape/outside dismissal and keyboard navigation. At 390 × 844 the menu remains within the viewport with no horizontal overflow; opening it leaves recording inactive. Desktop viewport and English interface were restored.
+- Real microphone audio and speech-service accuracy were not exercised. The test-only shell `Voice language check` is retained for review; no AI prompt was sent during this change.
+
 ## Mobile diff sizing and preview spacing — 2026-12-13
 
 - The supplied iPhone Safari screenshot showed long code rows enlarged relative to diff headers despite the 12px base size. Scoped `-webkit-text-size-adjust:100%` / `text-size-adjust:100%` to the diff and its rows, with explicit font inheritance, to prevent per-row text inflation while retaining horizontal scrolling and page zoom. See [MDN text-size-adjust](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-size-adjust).

@@ -4,6 +4,7 @@ export const english = {
   "Không tải được ảnh.": "Cannot load images.",
   "Mở URL": "Open URL",
   "Nhập bằng giọng nói": "Voice input",
+  "Ngôn ngữ giọng nói": "Voice language",
   "Dừng nhập giọng nói": "Stop voice input",
   "Voice cần HTTPS hoặc localhost để sử dụng micro.": "Voice input requires HTTPS or localhost to access the microphone.",
   "Trình duyệt này chưa hỗ trợ nhập giọng nói. Bạn vẫn có thể gõ hoặc dùng micro trên bàn phím thiết bị.": "This browser does not support voice input. You can still type or use your device keyboard's microphone.",

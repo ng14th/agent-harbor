@@ -388,7 +388,7 @@ Code change hiển thị thay đổi Git chưa commit trong thư mục phiên, g
 
 ### Nhập bằng giọng nói
 
-Nút micro nằm trong ô nhập của mọi terminal agent và phiên team, ngay cạnh nút Gửi, với vùng chạm 44px trên desktop/mobile. Bấm micro, cấp quyền khi trình duyệt yêu cầu, nói rồi bấm lại để dừng. Kết quả cuối cùng được chèn tại con trỏ; bạn có thể sửa rồi bấm **Gửi** hoặc Enter. Voice không tự gửi yêu cầu. Ngôn ngữ nhận dạng theo lựa chọn giao diện: Việt (`vi-VN`) hoặc Anh (`en-US`).
+Nút micro nằm trong ô nhập của mọi terminal agent và phiên team, ngay cạnh nút Gửi, với vùng chạm 44px trên desktop/mobile. Bấm icon micro để hiện menu Tiếng Việt/English, chọn ngôn ngữ để bắt đầu nhận dạng và cấp quyền micro khi trình duyệt yêu cầu. Bấm micro lần nữa để dừng. Voice mặc định nhận tiếng Việt (`vi-VN`), độc lập với ngôn ngữ giao diện; trình duyệt ghi nhớ lựa chọn voice cho cả terminal và team. Kết quả cuối cùng được chèn tại con trỏ; bạn có thể sửa rồi bấm **Gửi** hoặc Enter. Chỉ mở hoặc đóng menu ngôn ngữ sẽ không bắt đầu ghi âm.
 
 Chỉ dùng được qua HTTPS hoặc localhost và trình duyệt có `SpeechRecognition`/`webkitSpeechRecognition`; trình duyệt không hỗ trợ vẫn cho gõ và có thể dùng micro của bàn phím thiết bị. Đổi phiên, rời màn hình nhập, ẩn trang hoặc đăng xuất sẽ tắt micro. Team cập nhật hội thoại vẫn giữ phiên nhận dạng đang mở. Agent Harbor nhận chữ và không tải/lưu bản thu âm trên server; dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh ra ngoài và cần mạng. Xem [giới hạn của Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
 
