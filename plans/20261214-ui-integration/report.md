@@ -72,6 +72,7 @@ The build comparison exposed pre-existing main gaps: refactor’s compact mobile
 - Supporting capacity boundary checks on both branches: accept 50 SSH configurations, reject the 51st, permit editing an existing configuration at capacity; no remote connection requested.
 - Final JS and CSS production assets are byte-identical between main and refactor.
 - Supporting checks confirm installer sentinel `UI_E2E_INSTALL_OK`, preserved Git fixture contents and stopped real team state.
+- Final local-server restart: authenticated browser session remained valid, live monitoring resumed, and a real shell command returned `UI_E2E_AFTER_SERVER_RESTART:1`, proving its tmux variable survived. Desktop viewport was 909px with no horizontal overflow; app tab left on Monitoring server.
 
 ## Retained test data and cleanup
 
