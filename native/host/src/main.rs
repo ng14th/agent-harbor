@@ -13,6 +13,8 @@ use std::{
 };
 use sysinfo::System;
 
+mod memory;
+
 type Sessions = Arc<Mutex<HashMap<String, Session>>>;
 type Output = SyncSender<Value>;
 const MAX_FRAME: usize = 2 * 1024 * 1024;
@@ -71,13 +73,11 @@ impl Monitoring {
                 disk.as_object_mut().unwrap().extend(values.clone());
             }
         }
-        let total = self.system.total_memory();
-        let available = self.system.available_memory().min(total);
         let value = json!({
             "observedAt": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
             "cpu": {"usedPercent": (self.system.global_cpu_usage() as f64 * 10.0).round() / 10.0,
                 "cores": self.system.cpus().len(), "model": self.system.cpus().first().map(|cpu| cpu.brand()).unwrap_or("")},
-            "memory": capacity(total, total - available, available), "disk": disk,
+            "memory": memory::sample(&self.system), "disk": disk,
         });
         self.latest = Some((path.into(), Instant::now(), value.clone()));
         value

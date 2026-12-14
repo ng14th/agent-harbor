@@ -1,6 +1,7 @@
-import { cpus, totalmem, freemem } from 'node:os';
+import { cpus } from 'node:os';
 import { statfs } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { readMemory } from './memory.js';
 
 export function cpuUsage(before, after) {
   if (!before.length || before.length !== after.length) return null;
@@ -25,13 +26,13 @@ export function createServerMonitoring(path, nativeHost) {
   let pending, latest;
   async function sample() {
     const before = cpus();
-    const [disk] = await Promise.allSettled([statfs(path), delay(200)]);
+    const [disk, memory] = await Promise.allSettled([statfs(path), readMemory(), delay(200)]);
     const after = cpus();
     const info = disk.status === 'fulfilled' ? disk.value : null;
     return {
       observedAt: Date.now(),
       cpu: { usedPercent: cpuUsage(before, after), cores: after.length, model: after[0]?.model || '' },
-      memory: capacity(totalmem(), freemem()),
+      memory: memory.status === 'fulfilled' ? memory.value : null,
       disk: { path, ...(info ? capacity(info.blocks * info.bsize, info.bfree * info.bsize, info.bavail * info.bsize) : null) },
     };
   }

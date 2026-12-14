@@ -20,6 +20,13 @@ test('Rust monitoring shares samples and reports real OS capacity without invent
     assert.deepEqual(one, two);
     assert.equal(one.memory.totalBytes, totalmem());
     assert.equal(one.memory.usedBytes + one.memory.availableBytes, totalmem());
+    assert.ok(one.memory.swapUsedBytes >= 0);
+    assert.ok(one.memory.swapTotalBytes >= one.memory.swapUsedBytes);
+    if (process.platform === 'darwin') {
+      assert.equal(one.memory.source, 'macos-vm');
+      assert.equal(one.memory.availableBytes, one.memory.freeBytes + one.memory.cachedBytes);
+      for (const key of ['appBytes', 'wiredBytes', 'compressedBytes', 'cachedBytes', 'freeBytes']) assert.ok(Number.isFinite(one.memory[key]) && one.memory[key] >= 0, key);
+    }
     assert.ok(one.cpu.cores > 0 && one.cpu.usedPercent >= 0 && one.cpu.usedPercent <= 100);
     assert.ok(one.disk.totalBytes > 0);
     const missing = join(tmpdir(), 'missing-harbor-' + Date.now());

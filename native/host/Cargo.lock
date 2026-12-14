@@ -71,6 +71,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "fs2",
+ "libc",
  "portable-pty",
  "serde_json",
  "sysinfo",
