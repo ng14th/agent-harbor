@@ -76,7 +76,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
   function create(input) {
     if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Tên team cần từ 1 đến 80 ký tự.');
     if (input.coordinationPrompt !== undefined && (typeof input.coordinationPrompt !== 'string' || !input.coordinationPrompt.trim() || input.coordinationPrompt.length > 6000)) throw new Error('Prompt điều phối cần từ 1 đến 6000 ký tự.');
-    if (!Array.isArray(input.accountIds) || input.accountIds.length < 2 || input.accountIds.length > 6 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 2 đến 6 tài khoản agent khác nhau.');
+    if (!Array.isArray(input.accountIds) || input.accountIds.length < 2 || input.accountIds.length > 10 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 2 đến 10 tài khoản agent khác nhau.');
     const sources = input.accountIds.map(id => {
       const account = accounts.get(id);
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
@@ -126,7 +126,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     }
     if (!statSync(file).isFile() || statSync(file).size > 64 * 1024) throw new Error('team.json không hợp lệ.');
     const saved = JSON.parse(readFileSync(file, 'utf8'));
-    if (typeof saved.id !== 'string' || !/^team-[a-f0-9-]+$/.test(saved.id) || typeof saved.name !== 'string' || !Array.isArray(saved.members) || saved.members.length > 6) throw new Error('Folder không chứa cấu hình team hợp lệ.');
+    if (typeof saved.id !== 'string' || !/^team-[a-f0-9-]+$/.test(saved.id) || typeof saved.name !== 'string' || !Array.isArray(saved.members) || saved.members.length > 10) throw new Error('Folder không chứa cấu hình team hợp lệ.');
     if (new Set(saved.members.map(member => member?.id)).size !== saved.members.length || new Set(saved.members.map(member => member?.accountId)).size !== saved.members.length) throw new Error('Thành viên trong team bị trùng.');
     const agentsPath = realpathSync(join(path, 'agents'));
     if (!agentsPath.startsWith(path + '/')) throw new Error('Folder agent phải nằm trong team.');
@@ -147,7 +147,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       const key = 'teamSkills:' + catalog.path;
       if (store.get(key) == null && catalog.agents.length && catalog.skillsPaths.length) store.set(key, catalog.skillsPaths);
     };
-    if (!Array.isArray(input.accountIds) || !input.accountIds.length || input.accountIds.length > 6 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 1 đến 6 tài khoản agent khác nhau.');
+    if (!Array.isArray(input.accountIds) || !input.accountIds.length || input.accountIds.length > 10 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 1 đến 10 tài khoản agent khác nhau.');
     const sources = input.accountIds.map(accountId => {
       const account = accounts.get(accountId);
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
@@ -170,7 +170,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
         return updated;
       } catch (error) { store.db.exec('ROLLBACK'); throw error; }
     }
-    if (team.members.length + sources.length > 6) throw new Error('Mỗi team tối đa 6 agent.');
+    if (team.members.length + sources.length > 10) throw new Error('Mỗi team tối đa 10 agent.');
     const existingIds = new Set(team.members.flatMap(member => [member.accountId, member.sourceAccountId]));
     if (sources.some(source => existingIds.has(source.id))) { const error = new Error('Tài khoản này đã có trong team.'); error.status = 409; throw error; }
     const manifest = join(team.path, 'team.json'), original = readFileSync(manifest, 'utf8');

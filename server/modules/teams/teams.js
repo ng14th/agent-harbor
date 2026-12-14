@@ -259,7 +259,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const name = text(input.name, 'Tên phiên', 80);
     const cwd = directory(input.cwd);
     const coordinationPrompt = text(input.coordinationPrompt, 'Prompt điều phối', 6000);
-    if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 6 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 6 folder agent khác nhau.');
+    if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
     const catalog = library(input.teamId);
     const members = input.agentIds.map(id => {
       const agent = catalog.agents.find(row => row.id === id);

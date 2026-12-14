@@ -14,6 +14,26 @@ function fixture() {
   return { path, prompt: 'Build app', coordinationPrompt: 'Use specialists', leaderId: 'leader', members };
 }
 
+test('a ten-agent team delegates to all nine workers in parallel and collects every reply', { timeout: 5000 }, async () => {
+  const job = fixture(), started = new Set(), all = Promise.withResolvers();
+  job.members = [job.members[0], ...Array.from({ length: 9 }, (_, i) => ({ id: 'worker-' + i, name: 'Worker ' + i, instructions: 'Fixture role' }))];
+  let leaderCalls = 0;
+  const runtime = { snapshot: () => [], async request(member, build) {
+    if (member.id === job.leaderId) {
+      if (++leaderCalls === 1) return delegate(job.members.slice(1).map(worker => ({ memberId: worker.id, task: 'Fixture task' })));
+      for (const worker of job.members.slice(1)) assert.ok(build({ seeded: false, cursor: 0 }).includes(worker.id + ' done'));
+      return finish;
+    }
+    started.add(member.id); if (started.size === 9) all.resolve();
+    await all.promise; return member.id + ' done';
+  } };
+  try {
+    const state = await runTeam(job, [], runtime);
+    assert.equal(state.status, 'completed'); assert.equal(started.size, 9);
+    assert.equal(state.messages.filter(message => message.kind === 'reply').length, 9);
+  } finally { all.resolve(); rmSync(job.path, { recursive: true, force: true }); }
+});
+
 test('leader sees specialties and starts both workers before either finishes, then receives both replies', { timeout: 5000 }, async () => {
   const job = fixture(), started = new Map(), both = Promise.withResolvers();
   let leaderCalls = 0;

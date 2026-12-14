@@ -712,3 +712,24 @@ fixture processes were closed; fixture data does not enter Git.
   passed, and normal Stop removed the fixture.
 - ChatGPT in-app browser access returned **Local browser access is unavailable for
   this chat**. Browser UI interaction was not verified in this run.
+
+
+## Ten-agent team capacity — 2026-12-14
+
+- Raised saved-team creation/import/addition and session creation/configuration
+  limits from six to ten agents, including the leader. Updated both UI languages,
+  default selection, remaining-capacity messages and English/Vietnamese guides.
+- Full Node suite: **354 passed, 0 failed, 0 skipped**. Frontend build passed.
+- Added HTTP integration checks for creating/importing ten members, adding eight
+  members to an existing pair, ten-participant run snapshots/configuration,
+  rejecting an eleventh without mutations and retaining ten across restart.
+- A runner fixture verified one leader delegating to nine workers concurrently
+  and collecting all nine replies before finishing.
+- Oversized-input fixtures use invalid IDs beyond the request count limit, avoiding
+  unnecessary account creation and interference with the separate 32-account cap.
+- Updated the existing launchd service from the deleted main worktree to the
+  current checkout. Service environment, network/TLS settings and stored data were
+  retained; configuration and SQLite backups were saved before the update.
+- Live localhost:4310 returned HTTP 200 and served the new frontend bundle. The
+  authenticated API admitted ten IDs through the capacity guard, rejected eleven,
+  and validated missing accounts without creating a test team.

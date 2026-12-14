@@ -32,7 +32,7 @@ Agent Harbor provides a browser interface for terminals and coding-agent teams r
 | Agent profiles | Manage separate or shared Codex, Claude, and Gemini CLI profiles | [Accounts](docs/screenshots/en/08-agent-accounts.jpg) |
 | Agent terminals | Select a provider, account, and project directory | [Agent session](docs/screenshots/en/13-agent-session.jpg) |
 | Shell terminals | Run project commands on the selected machine | [Shell session](docs/screenshots/en/12-shell-session.jpg) |
-| Agent teams | Create a 2–6-member team and choose a leader for each session | [Create team](docs/screenshots/en/14-create-team.jpg) |
+| Agent teams | Create a 2–10-member team and choose a leader for each session | [Create team](docs/screenshots/en/14-create-team.jpg) |
 | Team conversations | Submit work, read Markdown results, and send follow-up requests | [Conversation](docs/screenshots/en/18-team-conversation.jpg) |
 | Coordination flow | Inspect delegation, replies, process connections, and activity | [Agent flow](docs/screenshots/en/19-team-flow.jpg) |
 | Team configuration | Edit roles, models, effort, permissions, skills, and shared resources | [Settings](docs/screenshots/en/15-team-settings.jpg) |
@@ -296,7 +296,7 @@ First create and authenticate at least **two agent profiles**. Teams can use mul
 
 1. Open **Agent Teams → Create team** (the Add team icon).
 2. Name the team and choose/create an **empty folder on the selected host**.
-3. Select **2–6 accounts** and click **Create team**.
+3. Select **2–10 accounts** and click **Create team**.
 4. Select it in the team dropdown and open **Team and agent settings**.
 
 ![Naming a team and choosing its folder](docs/screenshots/en/14a-create-team-details.jpg)
@@ -332,7 +332,7 @@ Use the settings tab to configure:
 
 Choose models supported by the account. Codex reads its profile's model catalog; Claude/Gemini accept appropriate model names/aliases. Library/model/skill changes apply to new sessions; existing sessions retain their captured configuration except for changes saved through **Session configuration**.
 
-**Add another member:** open settings → **Add agents**, choose an account not already in the team, and confirm. Created teams allow up to six members. Start a new session to use the newly added member.
+**Add another member:** open settings → **Add agents**, choose an account not already in the team, and confirm. Created teams allow up to ten members. Start a new session to use the newly added member.
 
 ![Adding an account to an existing team](docs/screenshots/en/21-add-team-agent.jpg)
 
@@ -344,7 +344,7 @@ Read removal confirmations carefully: **Remove from team** currently permanently
 
 1. Select a team, open **Working sessions**, and click **Create session / +**.
 2. Name the session and select the project directory.
-3. Select 2–6 participants and a **Leader**.
+3. Select 2–10 participants and a **Leader**.
 4. Provide a shared coordination prompt and the team's task.
 5. Click **Start team**.
 

@@ -30,7 +30,7 @@
 | Quản lý hồ sơ agent | Thêm hồ sơ Codex, Claude hoặc Gemini; dùng riêng hoặc dùng hồ sơ CLI mặc định | [Tài khoản](docs/screenshots/vi/08-agent-accounts.jpg) |
 | Terminal agent | Chọn agent, tài khoản và thư mục project để mở phiên | [Phiên agent](docs/screenshots/vi/13-agent-session.jpg) |
 | Shell | Mở shell trên máy đang chọn để chạy lệnh trong project | [Phiên shell](docs/screenshots/vi/12-shell-session.jpg) |
-| Team nhiều agent | Tạo team 2–6 thành viên, giao vai trò và chọn trưởng nhóm cho từng phiên | [Tạo team](docs/screenshots/vi/14-create-team.jpg) |
+| Team nhiều agent | Tạo team 2–10 thành viên, giao vai trò và chọn trưởng nhóm cho từng phiên | [Tạo team](docs/screenshots/vi/14-create-team.jpg) |
 | Hội thoại team | Giao nhiệm vụ, xem kết quả Markdown và gửi yêu cầu tiếp theo | [Hội thoại](docs/screenshots/vi/18-team-conversation.jpg) |
 | Sơ đồ điều phối | Xem trưởng nhóm giao việc, các thành viên phản hồi và trạng thái kết nối | [Luồng agent](docs/screenshots/vi/19-team-flow.jpg) |
 | Cấu hình team | Sửa vai trò, model, effort, quyền, skills và nguồn tài nguyên dùng chung | [Cấu hình](docs/screenshots/vi/15-team-settings.jpg) |
@@ -294,7 +294,7 @@ Trước tiên, tạo và đăng nhập ít nhất **hai hồ sơ agent**. Team 
 
 1. Mở **Agent Teams → Tạo team mới** (biểu tượng thêm team).
 2. Đặt tên team và chọn/tạo **folder trống trên máy đang chọn**.
-3. Chọn **2–6 tài khoản** rồi bấm **Tạo team**.
+3. Chọn **2–10 tài khoản** rồi bấm **Tạo team**.
 4. Chọn team vừa tạo trong dropdown; mở tab **Cấu hình team & agent** để chỉnh thành viên.
 
 ![Đặt tên và chọn folder cho team mới](docs/screenshots/vi/14a-create-team-details.jpg)
@@ -330,7 +330,7 @@ Trong **Cấu hình team & agent**:
 
 Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Claude/Gemini nhận tên model/alias phù hợp. Thay đổi thư viện agent/model/skills áp dụng khi tạo phiên mới; phiên đang chạy giữ cấu hình đã chụp, trừ các thay đổi được lưu qua **Cấu hình phiên**.
 
-**Thêm thành viên vào team có sẵn:** mở **Cấu hình team & agent → Thêm agents**, chọn tài khoản chưa có trong team và xác nhận. Giới hạn team được tạo là sáu thành viên. Tạo phiên mới để sử dụng thành viên vừa thêm.
+**Thêm thành viên vào team có sẵn:** mở **Cấu hình team & agent → Thêm agents**, chọn tài khoản chưa có trong team và xác nhận. Giới hạn team được tạo là 10 thành viên. Tạo phiên mới để sử dụng thành viên vừa thêm.
 
 ![Bổ sung agent vào team](docs/screenshots/vi/21-add-team-agent.jpg)
 
@@ -342,7 +342,7 @@ Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Cl
 
 1. Chọn team, mở tab **Phiên làm việc** và bấm **Tạo phiên / +**.
 2. Đặt tên phiên và chọn folder project cần làm việc.
-3. Chọn 2–6 thành viên và **Trưởng nhóm**.
+3. Chọn 2–10 thành viên và **Trưởng nhóm**.
 4. Điền **Prompt điều phối chung** và **Nhiệm vụ của team**.
 5. Bấm **Bắt đầu team**.
 

@@ -22,6 +22,53 @@ async function fixture() {
   return f;
 }
 
+test('ten-member teams can be created, imported and selected for a session; eleven are rejected without mutation', async () => {
+  const f = await fixture();
+  try {
+    const sources = [...f.sources, ...Array.from({ length: 8 }, (_, i) => f.monitor.accounts.create({ name: 'Capacity ' + i, provider: 'codex' }))];
+    const input = { name: 'Capacity', path: join(f.root, 'Capacity'), accountIds: sources.slice(0, 10).map(source => source.id) };
+    const created = await f.request('/teams', 'POST', input);
+    assert.equal(created.status, 201); assert.equal(created.body.members.length, 10);
+    const team = created.body, manifest = readFileSync(join(team.path, 'team.json'));
+    assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 200);
+    const catalog = (await f.request(`/agents?teamId=${team.id}`)).body;
+    assert.equal(catalog.agents.length, 10);
+    assert.equal((await f.request('/teams', 'POST', { ...input, path: join(f.root, 'Too many'), accountIds: sources.map(source => source.id) })).status, 400);
+    assert.equal(existsSync(join(f.root, 'Too many', 'team.json')), false);
+    assert.equal((await f.request(`/teams/${team.id}/members`, 'POST', { accountIds: [sources[10].id] })).status, 400);
+    assert.deepEqual(readFileSync(join(team.path, 'team.json')), manifest);
+    f.monitor.accounts.cliCommand = () => process.execPath;
+    f.monitor.terminals.create = () => ({ id: 'capacity-session', status: 'running', createdAt: new Date().toISOString() });
+    const payload = { teamId: team.id, name: 'Ten participants', cwd: f.root, prompt: 'Fixture', coordinationPrompt: 'Coordinate', agentIds: catalog.agents.map(agent => agent.id), leaderId: catalog.agents[0].id };
+    assert.equal((await f.request('/team-runs', 'POST', { ...payload, agentIds: [...payload.agentIds, 'eleventh'] })).status, 400);
+    const run = await f.request('/team-runs', 'POST', payload);
+    assert.equal(run.status, 201); assert.equal(run.body.run.members.length, 10);
+    const config = (await f.request(`/team-runs/${run.body.session.id}/configuration`)).body;
+    assert.equal(config.agentIds.length, 10);
+    assert.equal((await f.request(`/team-runs/${run.body.session.id}/configuration`, 'PUT', { ...config, agentIds: [...config.agentIds, 'eleventh'] })).status, 400);
+    assert.equal((await f.request(`/team-runs/${run.body.session.id}/configuration`, 'PUT', config)).status, 200);
+    const manifestFile = join(team.path, 'team.json');
+    writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(manifest), members: [...team.members, team.members[0]] }));
+    assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 400);
+  } finally { await f.close(); }
+});
+
+test('adding eight members fills a two-member team to ten and rejects the eleventh', async () => {
+  const f = await fixture();
+  try {
+    const sources = [...f.sources, ...Array.from({ length: 8 }, (_, i) => f.monitor.accounts.create({ name: 'Additional ' + i, provider: 'codex' }))];
+    const team = (await f.request('/teams', 'POST', { name: 'Grow', path: join(f.root, 'Grow'), accountIds: sources.slice(0, 2).map(source => source.id) })).body;
+    const added = await f.request(`/teams/${team.id}/members`, 'POST', { accountIds: sources.slice(2, 10).map(source => source.id) });
+    assert.equal(added.status, 200); assert.equal(added.body.members.length, 10);
+    const original = readFileSync(join(team.path, 'team.json'));
+    assert.equal((await f.request(`/teams/${team.id}/members`, 'POST', { accountIds: [sources[10].id] })).status, 400);
+    assert.deepEqual(readFileSync(join(team.path, 'team.json')), original);
+    await f.monitor.close(); await f.open();
+    const imported = await f.request('/teams/import', 'POST', { path: team.path });
+    assert.equal(imported.status, 200); assert.equal(imported.body.members.length, 10);
+  } finally { await f.close(); }
+});
+
 test('removing owned members deletes clone accounts and folders, preserves originals and history, and permits new clones', async () => {
   const f = await fixture();
   try {

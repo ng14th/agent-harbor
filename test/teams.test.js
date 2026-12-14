@@ -648,8 +648,7 @@ test('failed or oversized member additions roll back copied profiles, directorie
   assert.deepEqual(readFileSync(join(team.path, 'team.json')), manifest);
   assert.deepEqual(readdirSync(team.agentsPath), folders);
   assert.ok(!readdirSync(team.path).some(name => name.startsWith('.team-')));
-  const extra = [];
-  for (let i = 0; i < 3; i++) extra.push((await request('/accounts', 'POST', { name: `Extra ${i}`, provider: 'codex' })).body.id);
+  const extra = Array.from({ length: 9 }, (_, i) => `oversized-account-${i}`);
   assert.equal((await request(`/teams/${team.id}/members`, 'POST', { accountIds: [first.id, broken.id, ...extra] })).status, 400);
   assert.deepEqual(readFileSync(join(team.path, 'team.json')), manifest);
 });
