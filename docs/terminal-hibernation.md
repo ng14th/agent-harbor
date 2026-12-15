@@ -25,7 +25,7 @@ Chọn phiên ngủ đông để đọc lịch sử đã lưu; bấm **Tiếp t�
 Việc xem phiên, kết nối lại hoặc tải lại trang không tự đánh thức tiến trình.
 
 - Shell khôi phục thư mục hiện tại, mất biến và trạng thái trong RAM.
-- Codex, Claude và Gemini dùng ID hội thoại do hook trả về, không chọn hội thoại
+- Codex và Claude dùng ID hội thoại do hook trả về, không chọn hội thoại
   gần nhất trong hồ sơ dùng chung.
 - Agent API trực tiếp dùng lại ID và lịch sử JSON, không gửi lại prompt đã xong.
 - Mã phiên, thời điểm tạo, review workspace và phạm vi ảnh/tệp đính kèm được giữ
@@ -41,8 +41,8 @@ Hook bị tắt hoặc CLI không báo hoàn tất cũng giữ phiên chạy.
 
 Cấu hình hook chỉ được truyền cho Terminal Agent; không sửa hồ sơ gốc và không
 thêm hook vào Team. Hook chỉ lưu ID, trạng thái và thời điểm, không lưu prompt.
-Claude nhận settings riêng; Gemini giữ nội dung system settings/defaults và thêm
-hook trong bản sao riêng; Codex chuyển tiếp notify đã cấu hình trong hồ sơ.
+Claude nhận settings riêng và Codex chuyển tiếp notify đã cấu hình trong hồ sơ.
+Terminal Antigravity CLI tiếp tục chạy khi nhàn rỗi vì chưa có hook theo từng phiên.
 Các daemon dùng chung hoặc tiến trình ngoài phiên không bị chủ động đóng.
 
 Trạng thái ngủ đông và thời gian hoạt động được lưu trong SQLite; lịch sử màn

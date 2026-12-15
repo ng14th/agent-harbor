@@ -29,7 +29,7 @@ Agent Harbor provides a browser interface for terminals and coding-agent teams r
 | Feature | Typical workflow | Screenshot |
 | --- | --- | --- |
 | Multiple servers | Register this host or an SSH host and switch from the top bar | [Server menu](docs/screenshots/en/03-server-menu.jpg) |
-| Agent profiles | Manage separate or shared Codex, Claude, and Gemini CLI profiles | [Accounts](docs/screenshots/en/08-agent-accounts.jpg) |
+| Agent profiles | Manage separate or shared Codex, Claude, and Antigravity CLI profiles | [Accounts](docs/screenshots/en/08-agent-accounts.jpg) |
 | Agent terminals | Select a provider, account, and project directory | [Agent session](docs/screenshots/en/13-agent-session.jpg) |
 | Shell terminals | Run project commands on the selected machine | [Shell session](docs/screenshots/en/12-shell-session.jpg) |
 | Agent teams | Create a 2–10-member team and choose a leader for each session | [Create team](docs/screenshots/en/14-create-team.jpg) |
@@ -57,7 +57,7 @@ Install tmux with the commands below. On Linux, `systemctl --user` must be avail
 | --- | --- | --- |
 | Node.js / npm | Required on this machine | Required on the SSH destination |
 | tmux | Required for shell/agent terminals | Required on each SSH destination |
-| Codex / Claude / Gemini CLI | Install and sign in on this machine | Install and sign in on the destination |
+| Codex / Claude / Antigravity CLI | Install and sign in on this machine | Install and sign in on the destination |
 | Native build tools | May be needed for `node-pty` during `npm ci` | Same requirement on the destination |
 
 The service, local terminals, agent profiles, skills, and projects all use this machine and this user's home directory. Docker remains an optional isolated deployment; it does not use host CLI profiles or project folders automatically.
@@ -121,8 +121,8 @@ Install the AI CLIs you intend to use **on the host machine**. Existing host ins
 # Codex
 npm install -g @openai/codex
 
-# Gemini
-npm install -g @google/gemini-cli
+# Antigravity
+curl -fsSL https://antigravity.google/cli/install.sh | bash
 
 # Claude Code native installer
 curl -fsSL https://claude.ai/install.sh | bash
@@ -130,7 +130,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 
 You can also use **Agent accounts → Add account → CLI · install with a command** for a separate profile. On an SSH machine, install the provider CLI there.
 
-Consult the official [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup), and [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/installation.mdx) instructions. Installing a CLI does not sign it in: authenticate the profile you will use before assigning work. Additional tmux instructions: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
+Consult the official [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup), and [Antigravity CLI](https://antigravity.google/docs/getting-started/) instructions. Installing a CLI does not sign it in: authenticate the profile you will use before assigning work. Additional tmux instructions: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
 
 <a id="en-start"></a>
 
@@ -242,14 +242,16 @@ Select a machine, then open **Agent accounts**. The automatically listed **Defau
 ![Personal agent profiles and team clones](docs/screenshots/en/08-agent-accounts.jpg)
 
 1. Click **Add account**.
-2. Select Codex, Claude, or Gemini.
+2. Select Codex, Claude, or Antigravity.
 3. Choose **Personal · separate folder**, give it a name, and select/create an empty profile directory.
 4. Choose a connection method, save, and finish authentication.
+
+In **Skills and shared folders**, add one or more skill directories and choose shared `.codex`, `.claude`, or `.gemini` directories. The selected CLI loads its provider’s resources alongside the profile’s own skills. Edit the same settings from the private account card. For profiles with Gemini CLI credentials, sign in with Antigravity and start a new session.
 
 | UI choice | Workflow |
 | --- | --- |
 | CLI · account login | Create a profile and run its generated login command on the execution host, or use its Login action when available |
-| CLI · import configuration | Import Codex `config.toml`, `auth.json`, and/or a model catalog, or Claude `settings.json`; Gemini currently has no JSON import option here |
+| CLI · import configuration | Import Codex `config.toml`, `auth.json`, and/or a model catalog, or Claude `settings.json`; Antigravity currently has no JSON import option here |
 | CLI · install with command | Provide an appropriate installer command; monitor it in a dedicated terminal with a separate profile environment |
 | Shared · host default folder | Use the provider's default host profile; login/logout may affect other CLI applications using that profile |
 
@@ -266,7 +268,7 @@ Use **Check** to refresh account status. Web authentication and CLI authenticati
 #### Agent session
 
 1. Open **Terminals** and click **+ / Create terminal** in the session list.
-2. Choose Codex/Claude/Gemini and a **root agent account**.
+2. Choose Codex/Claude/Antigravity and a **root agent account**.
 3. Name the session and select/type the project directory on the **selected execution host**.
 4. Click **Create and open terminal**, complete any CLI onboarding, and enter your task.
 
@@ -276,7 +278,7 @@ Example request: “Read README and app.js, explain the structure, and propose o
 
 ![Agent terminal with a simulated documentation response](docs/screenshots/en/13-agent-session.jpg)
 
-New Codex, Claude, and Gemini CLI terminals start with **Full access** by default. Existing sessions keep their original permissions.
+New Antigravity CLI terminals request **Auto mode** with the terminal sandbox enabled. Antigravity uses Default mode where Auto mode is unavailable. New Codex and Claude terminals start with **Full access**.
 
 The composer synchronizes with the terminal: **Enter** submits, **Shift + Enter** inserts a newline. **Control keys** supplies Esc, Tab, arrow keys, and Ctrl+C. Enable **Direct interaction** to operate an interactive CLI when the composer is empty. Supported agent sessions expose image/file attachment controls; inspect outputs and images within their session.
 
@@ -292,7 +294,7 @@ Closing the browser or switching machines detaches the viewer; tmux sessions con
 
 ### 6. Create a team and configure its agents
 
-First create and authenticate at least **two agent profiles**. Teams can use multiple accounts from one provider or combine Codex, Claude, and Gemini.
+First create and authenticate at least **two agent profiles**. Teams can use multiple accounts from one provider or combine Codex, Claude, and Antigravity.
 
 1. Open **Agent Teams → Create team** (the Add team icon).
 2. Name the team and choose/create an **empty folder on the selected host**.
@@ -323,14 +325,14 @@ Use the settings tab to configure:
 
 - **Edit agent**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks.
 - **Skills:** add skill directories and apply them with **Apply skills to all agents**.
-- **Shared resources:** choose a provider and its Codex/Claude/Gemini resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
+- **Shared resources:** choose a provider and its Codex/Claude/Antigravity resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
 - **Permissions:** Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approval requests to the leader. Choose permissions appropriate for the task.
 
 ![Skills, shared resources, and team members](docs/screenshots/en/15-team-settings.jpg)
 
 ![Editing model, effort, permissions, and role instructions](docs/screenshots/en/16-edit-agent.jpg)
 
-Choose models supported by the account. Codex reads its profile's model catalog; Claude/Gemini accept appropriate model names/aliases. Library/model/skill changes apply to new sessions; existing sessions retain their captured configuration except for changes saved through **Session configuration**.
+Choose models supported by the account. Codex reads its profile's model catalog; Claude/Antigravity accept appropriate model names/aliases. Library/model/skill changes apply to new sessions; existing sessions retain their captured configuration except for changes saved through **Session configuration**.
 
 **Add another member:** open settings → **Add agents**, choose an account not already in the team, and confirm. Created teams allow up to ten members. Start a new session to use the newly added member.
 

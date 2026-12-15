@@ -89,10 +89,11 @@ local port, not request headers. The VPN listener does not inherit this exceptio
 | GET | /api/directories?path=... | Authenticated | Lists Mac subdirectories only; defaults to the Mac user's home. Returns `{ path, parent, directories: [{ name, path }] }` with canonical current path. Absolute paths required; 400 for invalid input, 404 if missing, 403 if inaccessible |
 | POST | /api/sessions | Authenticated | `{ name, provider, cwd, accountId? }`; provider one of codex, claude, gemini, shell. Account must match provider; omitted selects existing Mac account. Returns created session, 201 |
 | GET | /api/accounts | Authenticated | Default Mac accounts and isolated named profiles; credential-presence status only, no tokens or passwords |
-| POST | /api/accounts | Authenticated | `{ name, provider }`, creates isolated profile, 201; only codex/claude/gemini |
-| POST | /api/accounts/:id/check | Authenticated | Refresh local login status; Codex/Claude use official CLI status, Gemini checks local OAuth cache; no model requests |
-| POST | /api/accounts/:id/login | Authenticated | Opens a persistent login terminal, returns session, 201. Existing running sessions for the account block reauthentication (409). Codex uses device auth; Claude/Gemini use official interactive flows |
-| POST | /api/accounts/:id/logout | Authenticated | Requires `{ confirmed: true }`. Blocks running sessions (409). Codex/Claude call CLI logout; Gemini returns an interactive logout terminal with instructions to enter `/auth logout`. Never logs out other profiles |
+| POST | /api/accounts | Authenticated | `{ name, provider }`, creates an isolated profile, 201. Optional `resources` has the same fields as the resources endpoint. `gemini` launches Antigravity CLI |
+| PUT | /api/accounts/:id/resources | Authenticated | Private profile settings `{ skillsPaths?, sharedCodexPath?, sharedClaudePath?, sharedGeminiPath? }`. Use absolute paths on the host. Empty paths clear selections. Busy profiles return 409 |
+| POST | /api/accounts/:id/check | Authenticated | Refresh local login status; Antigravity uses `agy login --status`; no model requests |
+| POST | /api/accounts/:id/login | Authenticated | Opens a persistent login terminal, returns session, 201. Existing running sessions for the account block reauthentication (409). Codex uses device auth; Claude uses its interactive flow and Antigravity runs `agy login --no-browser` |
+| POST | /api/accounts/:id/logout | Authenticated | Requires `{ confirmed: true }`. Blocks running sessions (409). Calls the provider logout command, including `agy logout` for Antigravity. Never logs out other profiles |
 | DELETE | /api/sessions/:id | Authenticated | Stops this managed tmux session and removes metadata; 404 for unknown id |
 | GET | /api/sessions/:id/history | Authenticated | Saved terminal output `{output}` for an ordinary terminal; 404 for unknown/Team id |
 | POST | /api/sessions/:id/resume | Authenticated, Origin checked | Explicitly resumes a hibernated ordinary terminal with its existing ID; validates account and running-session limits |
@@ -119,7 +120,7 @@ labelled as such. Local token totals are not treated as provider billing.
 
 Login metadata is local CLI status, not proof of a valid/unexpired remote
 subscription. Named profiles isolate provider configuration through CODEX_HOME,
-CLAUDE_CONFIG_DIR and GEMINI_CLI_HOME. Authentication secrets remain with the CLI;
+CLAUDE_CONFIG_DIR and the private Antigravity home with file-based token storage. Authentication secrets remain with the CLI;
 no credential file contents are returned. Default profiles intentionally share
 Mac credentials. Auth terminals preserve their final output after CLI exit.
 
@@ -191,7 +192,7 @@ GET /api/accounts/:id/usage returns fresh usage for exactly that profile, includ
 
 - GET /api/accounts/archived: archived named profiles, same safe metadata shape, including archivedAt.
 - POST /api/accounts/:id/restore: restores the same profile ID/path to the active list, preserving references and history; does not sign in. 404 unknown, 400 default profile, 409 active-profile limit.
-- POST /api/accounts/:id/logout: after confirming local logged-out status, returns { account, removed: true } for a named profile. Failed/unknown logout does not archive. Gemini records pending removal until its official interactive logout is observed through local credential status; normal account polling finishes the removal, including after a backend restart.
+- POST /api/accounts/:id/logout: after confirming local logged-out status, returns { account, removed: true } for a named profile. Failed/unknown logout does not archive.
 
 A newly created, not-yet-signed-in profile stays visible until the user requests logout. Archived profiles cannot be selected for new terminals/teams or used for follow-up work until restored. Existing team copies remain independent of their archived source profile.
 

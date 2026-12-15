@@ -27,7 +27,7 @@
 | Tính năng | Cách dùng nhanh | Ảnh minh họa |
 | --- | --- | --- |
 | Quản lý nhiều máy | Thêm máy hiện tại hoặc máy SSH, chuyển máy trên thanh trên cùng | [Chọn máy](docs/screenshots/vi/03-server-menu.jpg) |
-| Quản lý hồ sơ agent | Thêm hồ sơ Codex, Claude hoặc Gemini; dùng riêng hoặc dùng hồ sơ CLI mặc định | [Tài khoản](docs/screenshots/vi/08-agent-accounts.jpg) |
+| Quản lý hồ sơ agent | Thêm hồ sơ Codex, Claude hoặc Antigravity; dùng riêng hoặc dùng hồ sơ CLI mặc định | [Tài khoản](docs/screenshots/vi/08-agent-accounts.jpg) |
 | Terminal agent | Chọn agent, tài khoản và thư mục project để mở phiên | [Phiên agent](docs/screenshots/vi/13-agent-session.jpg) |
 | Shell | Mở shell trên máy đang chọn để chạy lệnh trong project | [Phiên shell](docs/screenshots/vi/12-shell-session.jpg) |
 | Team nhiều agent | Tạo team 2–10 thành viên, giao vai trò và chọn trưởng nhóm cho từng phiên | [Tạo team](docs/screenshots/vi/14-create-team.jpg) |
@@ -55,7 +55,7 @@ Cài tmux theo lệnh bên dưới. Trên Linux cần dùng được `systemctl 
 | --- | --- | --- |
 | Node.js / npm | Bắt buộc trên máy này | Bắt buộc trên máy đích |
 | tmux | Cần để chạy terminal/agent | Cần trên từng máy đích |
-| CLI Codex / Claude / Gemini | Cài và đăng nhập trên máy này | Cài và đăng nhập trên máy đích |
+| CLI Codex / Claude / Antigravity | Cài và đăng nhập trên máy này | Cài và đăng nhập trên máy đích |
 | Công cụ biên dịch native | Có thể cần cho `node-pty` khi chạy `npm ci` | Tương tự trên máy đích |
 
 Dịch vụ, terminal cục bộ, hồ sơ agent, skills và project đều dùng chính máy này và home directory của người dùng đang cài. Docker là cách triển khai riêng tùy chọn; nó không tự dùng hồ sơ CLI hay project của máy gốc.
@@ -119,8 +119,8 @@ Xem [hướng dẫn WSL của Microsoft](https://learn.microsoft.com/windows/wsl
 # Codex
 npm install -g @openai/codex
 
-# Gemini
-npm install -g @google/gemini-cli
+# Antigravity
+curl -fsSL https://antigravity.google/cli/install.sh | bash
 
 # Bộ cài native Claude Code
 curl -fsSL https://claude.ai/install.sh | bash
@@ -128,7 +128,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 
 Bạn cũng có thể dùng **Tài khoản agents → Thêm tài khoản → CLI · cài bằng lệnh** cho hồ sơ riêng. Với máy SSH, cài CLI trên chính máy đó.
 
-Đối chiếu tài liệu của [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup) và [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/installation.mdx). Cài CLI không đồng nghĩa đã đăng nhập. Hoàn tất xác thực cho hồ sơ sẽ sử dụng trước khi giao việc. Hướng dẫn cài tmux đầy đủ: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
+Đối chiếu tài liệu của [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup) và [Antigravity CLI](https://antigravity.google/docs/getting-started/). Cài CLI không đồng nghĩa đã đăng nhập. Hoàn tất xác thực cho hồ sơ sẽ sử dụng trước khi giao việc. Hướng dẫn cài tmux đầy đủ: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
 
 <a id="vi-start"></a>
 
@@ -240,14 +240,16 @@ Sau khi chọn máy, mở **Tài khoản agents**. Các mục **Mặc định tr
 ![Hồ sơ agent riêng và các bản clone trong team](docs/screenshots/vi/08-agent-accounts.jpg)
 
 1. Bấm **Thêm tài khoản**.
-2. Chọn **Codex**, **Claude** hoặc **Gemini**.
+2. Chọn **Codex**, **Claude** hoặc **Antigravity**.
 3. Chọn **Cá nhân · folder riêng**, đặt tên dễ nhận biết và chọn/tạo một folder hồ sơ trống.
 4. Chọn cách kết nối, lưu hồ sơ và hoàn tất xác thực.
+
+Trong **Skills và thư mục chung**, thêm thư mục skill và chọn nguồn `.codex`, `.claude` hoặc `.gemini` dùng chung. CLI nạp tài nguyên tương ứng cùng skill của hồ sơ riêng. Có thể chỉnh lại từ thẻ tài khoản. Với hồ sơ còn dùng xác thực Gemini CLI, đăng nhập Antigravity trong hồ sơ đó rồi tạo phiên mới.
 
 | Cách kết nối trong UI | Cách dùng |
 | --- | --- |
 | CLI · đăng nhập tài khoản | Tạo hồ sơ, lấy lệnh login dành cho hồ sơ đó rồi chạy trên máy thực thi; hoặc dùng nút Đăng nhập khi khả dụng |
-| CLI · nhập file cấu hình | Codex: nhập `config.toml`, `auth.json` và/hoặc file model catalog; Claude: nhập `settings.json`. Gemini hiện không có lựa chọn nhập JSON này |
+| CLI · nhập file cấu hình | Codex: nhập `config.toml`, `auth.json` và/hoặc file model catalog; Claude: nhập `settings.json`. Antigravity hiện không có lựa chọn nhập JSON này |
 | CLI · cài bằng lệnh | Dán lệnh cài CLI phù hợp; ứng dụng mở terminal cài đặt trong môi trường hồ sơ riêng để theo dõi kết quả |
 | Dùng chung · folder gốc trên máy chủ | Dùng mục mặc định của provider; đăng nhập/đăng xuất có thể ảnh hưởng CLI ngoài Agent Harbor dùng cùng hồ sơ |
 
@@ -264,7 +266,7 @@ Dùng **Kiểm tra** để cập nhật trạng thái. Đăng nhập của web v
 #### Phiên agent
 
 1. Mở **Terminals**, bấm nút **+ / Tạo terminal** ở danh sách phiên.
-2. Chọn Codex/Claude/Gemini và tài khoản **agent gốc**.
+2. Chọn Codex/Claude/Antigravity và tài khoản **agent gốc**.
 3. Đặt tên phiên, nhập hoặc chọn thư mục project trên **máy đang chọn**.
 4. Bấm **Tạo & mở terminal**, hoàn tất onboarding của CLI nếu có rồi nhập nhiệm vụ.
 
@@ -274,7 +276,7 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 ![Làm việc trong một phiên agent — phản hồi demo](docs/screenshots/vi/13-agent-session.jpg)
 
-Terminal CLI mới của Codex, Claude và Gemini mặc định chạy với **Full access**. Các phiên đang chạy giữ quyền đã khởi tạo.
+Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
 
 Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
 
@@ -290,7 +292,7 @@ Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn projec
 
 ### 6. Tạo team và cấu hình agent
 
-Trước tiên, tạo và đăng nhập ít nhất **hai hồ sơ agent**. Team có thể dùng các tài khoản cùng provider hoặc phối hợp Codex, Claude và Gemini.
+Trước tiên, tạo và đăng nhập ít nhất **hai hồ sơ agent**. Team có thể dùng các tài khoản cùng provider hoặc phối hợp Codex, Claude và Antigravity.
 
 1. Mở **Agent Teams → Tạo team mới** (biểu tượng thêm team).
 2. Đặt tên team và chọn/tạo **folder trống trên máy đang chọn**.
@@ -321,14 +323,14 @@ Trong **Cấu hình team & agent**:
 
 - **Chỉnh sửa agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra.
 - **Skills:** thêm các thư mục skills, rồi bấm **Áp dụng skills cho tất cả agents**.
-- **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Gemini tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
+- **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
 - **Quyền:** Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển yêu cầu phê duyệt cho trưởng nhóm. Chỉ bật quyền phù hợp với công việc.
 
 ![Skills, nguồn dùng chung và thành viên team](docs/screenshots/vi/15-team-settings.jpg)
 
 ![Chỉnh model, effort, quyền và agent.md](docs/screenshots/vi/16-edit-agent.jpg)
 
-Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Claude/Gemini nhận tên model/alias phù hợp. Thay đổi thư viện agent/model/skills áp dụng khi tạo phiên mới; phiên đang chạy giữ cấu hình đã chụp, trừ các thay đổi được lưu qua **Cấu hình phiên**.
+Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Claude/Antigravity nhận tên model/alias phù hợp. Thay đổi thư viện agent/model/skills áp dụng khi tạo phiên mới; phiên đang chạy giữ cấu hình đã chụp, trừ các thay đổi được lưu qua **Cấu hình phiên**.
 
 **Thêm thành viên vào team có sẵn:** mở **Cấu hình team & agent → Thêm agents**, chọn tài khoản chưa có trong team và xác nhận. Giới hạn team được tạo là 10 thành viên. Tạo phiên mới để sử dụng thành viên vừa thêm.
 
