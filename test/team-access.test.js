@@ -68,7 +68,8 @@ function complete(allowed){if(allowed)fs.writeFileSync(artifact,'APPROVED');
 process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
  if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1}: {}});
  if(m.method==='thread/start'){fs.writeFileSync(trace,JSON.stringify({args,settings:m.params}));send({id:m.id,result:{thread:{id:session}}});}
- if(m.method==='session/new')send({id:m.id,result:{sessionId:session,modes:{currentModeId:args[args.indexOf('--approval-mode')+1]}}});
+ if(m.method==='session/new')send({id:m.id,result:{sessionId:session,modes:{currentModeId:'default'}}});
+ if(m.method==='session/set_mode'){fs.writeFileSync(trace,JSON.stringify({args,mode:m.params.modeId}));send({id:m.id,result:{}});}
  if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'turn'}}});send({id:900,method:'item/commandExecution/requestApproval',params:{threadId:session,command:'write fixture artifact'}});}
  if(m.method==='session/prompt'){turn=m.id;send({id:900,method:'session/request_permission',params:{sessionId:session,toolCall:{title:'Write fixture artifact'},options:[{kind:'allow_always',optionId:'always'},{kind:'allow_once',optionId:'once'}]}});}
  if(m.type==='user')send({type:'control_request',request_id:'permission',request:{subtype:'can_use_tool',tool_name:'Bash',input:{command:'write fixture artifact'}}});
@@ -95,7 +96,11 @@ for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} native t
         const full = mode === 'full-access' || isLeader;
         if (provider === 'codex') { assert.equal(config.settings.sandbox, full ? 'danger-full-access' : mode === 'ask-leader' ? 'read-only' : 'workspace-write'); assert.equal(config.settings.approvalPolicy, mode === 'ask-leader' && !isLeader ? 'untrusted' : 'never'); }
         if (provider === 'claude') assert.equal(config.args[config.args.indexOf('--permission-mode') + 1], full ? 'bypassPermissions' : mode === 'ask-leader' ? 'default' : 'acceptEdits');
-        if (provider === 'gemini') assert.equal(config.args[config.args.indexOf('--approval-mode') + 1], full ? 'yolo' : mode === 'ask-leader' ? 'default' : 'auto_edit');
+        if (provider === 'gemini') {
+          assert.equal(config.args[0], 'acp');
+          assert.equal(config.args.includes('--dangerously-skip-permissions'), full);
+          assert.equal(config.mode || 'default', full || mode === 'ask-leader' ? 'default' : 'accept-edits');
+        }
       } finally { runtime.close(); }
     }
   } finally { rmSync(root, { recursive: true, force: true }); }

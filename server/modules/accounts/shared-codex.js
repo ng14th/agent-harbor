@@ -1,5 +1,6 @@
 import { existsSync, statSync, readFileSync, writeFileSync, readdirSync, mkdirSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, realpathSync } from 'node:fs';
 import { join, dirname, relative, isAbsolute } from 'node:path';
+import { hasLocalParents, linkAccountSkills } from './account-resources.js';
 import { parse } from 'smol-toml';
 
 function smallText(path) {
@@ -28,18 +29,20 @@ export function inspectSharedCodex(path) {
 }
 
 // Share only code/rules assets. Auth, MCP credentials, sessions and config.toml stay private.
-export function prepareSharedCodex(source, home) {
+export function prepareSharedCodex(source, home, { skillsPaths = [], instructions = false } = {}) {
   const settings = inspectSharedCodex(source);
   const ledgerFile = join(home, '.agent-harbor-shared.json');
   let previous = [];
   try { previous = JSON.parse(smallText(ledgerFile)).links || []; } catch {}
   const links = [];
-  const allowed = path => typeof path === 'string' && /^(plugins\/cache(?:\/|$)|\.tmp\/marketplaces(?:\/|$)|skills(?:\/|$)|rules\/agent-harbor-)/.test(path) && !path.split('/').includes('..') && !isAbsolute(path);
+  const allowed = path => typeof path === 'string' && /^(AGENTS\.md$|plugins\/cache(?:\/|$)|\.tmp\/marketplaces(?:\/|$)|skills(?:\/|$)|rules\/agent-harbor-)/.test(path) && !path.split('/').includes('..') && !isAbsolute(path);
   const removeLink = link => {
     const file = join(home, link.path);
-    if (allowed(link.path) && lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(file) === link.source) unlinkSync(file);
+    if (allowed(link.path) && hasLocalParents(home, file) && lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(file) === link.source) unlinkSync(file);
   };
   function link(from, to) {
+    if (!hasLocalParents(home, to) || lstatSync(to, { throwIfNoEntry: false })) return;
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
     const path = relative(home, to);
     symlinkSync(from, to);
     links.push({ path, source: from });
@@ -48,7 +51,7 @@ export function prepareSharedCodex(source, home) {
     if (!existsSync(from) || !statSync(from).isDirectory()) return;
     if (existsSync(to) && realpathSync(from) === realpathSync(to)) return;
     const target = lstatSync(to, { throwIfNoEntry: false });
-    if (!target) { mkdirSync(dirname(to), { recursive: true, mode: 0o700 }); link(from, to); }
+    if (!target) link(from, to);
     else if (target.isDirectory() && depth < 4) {
       for (const name of readdirSync(from)) {
         const child = join(from, name), dest = join(to, name);
@@ -59,14 +62,16 @@ export function prepareSharedCodex(source, home) {
   }
   try {
     for (const old of previous) removeLink(old);
+    linkAccountSkills(skillsPaths, join(home, 'skills'), link);
     if (source && realpathSync(source) !== realpathSync(home)) {
       source = realpathSync(source);
       shareDirectory(join(source, 'plugins', 'cache'), join(home, 'plugins', 'cache'));
       shareDirectory(join(source, '.tmp', 'marketplaces'), join(home, '.tmp', 'marketplaces'));
       shareDirectory(join(source, 'skills'), join(home, 'skills'));
+      const guide = join(source, 'AGENTS.md');
+      if (instructions && statSync(guide, { throwIfNoEntry: false })?.isFile()) link(guide, join(home, 'AGENTS.md'));
       const rules = join(source, 'rules');
       if (existsSync(rules)) {
-        mkdirSync(join(home, 'rules'), { recursive: true, mode: 0o700 });
         for (const name of readdirSync(rules).filter(name => name.endsWith('.rules'))) {
           const dest = join(home, 'rules', `agent-harbor-${name}`);
           if (!lstatSync(dest, { throwIfNoEntry: false })) link(join(rules, name), dest);
@@ -76,7 +81,7 @@ export function prepareSharedCodex(source, home) {
     if (links.length || previous.length) writeFileSync(ledgerFile, JSON.stringify({ links }, null, 2) + '\n', { mode: 0o600 });
   } catch {
     for (const created of links.reverse()) removeLink(created);
-    for (const old of previous) if (allowed(old.path) && !lstatSync(join(home, old.path), { throwIfNoEntry: false })) symlinkSync(old.source, join(home, old.path));
+    for (const old of previous) if (allowed(old.path) && hasLocalParents(home, join(home, old.path)) && !lstatSync(join(home, old.path), { throwIfNoEntry: false })) symlinkSync(old.source, join(home, old.path));
     throw new Error('Không nối được tài nguyên Codex dùng chung. Kiểm tra quyền ghi hồ sơ agent.');
   }
   return settings;

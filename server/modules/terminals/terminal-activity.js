@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { codexProfile } from '../accounts/codex-profile.js';
@@ -31,17 +31,8 @@ export function activityLaunch(directory, provider, profile, api, previous = nul
     writeFileSync(settings, JSON.stringify({ hooks: hooks(['SessionStart', 'UserPromptSubmit', 'Stop']) }), { mode: 0o600 });
     return { file, env, args: ['--settings', settings] };
   }
-  if (provider === 'gemini') {
-    const system = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH || (process.platform === 'darwin' ? '/Library/Application Support/GeminiCli/settings.json' : '/etc/gemini-cli/settings.json');
-    let settings = {};
-    try { settings = JSON.parse(readFileSync(system, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') return { file, env, args: [] }; }
-    settings.hooks = { ...settings.hooks };
-    for (const [event, added] of Object.entries(hooks(['SessionStart', 'BeforeAgent', 'AfterAgent']))) settings.hooks[event] = [...(settings.hooks[event] || []), ...added];
-    const path = file + '.settings.json';
-    writeFileSync(path, JSON.stringify(settings), { mode: 0o600 });
-    Object.assign(env, { GEMINI_CLI_SYSTEM_SETTINGS_PATH: path, GEMINI_CLI_SYSTEM_DEFAULTS_PATH: process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH || join(dirname(system), 'system-defaults.json') });
-    return { file, env, args: [] };
-  }
+  // Antigravity's global hooks cannot be scoped to a single terminal using CLI settings.
+  if (provider === 'gemini') return { file, env, args: [] };
   let notify;
   try { notify = codexProfile(profile).config.notify; } catch { return { file, env, args: [] }; }
   if (notify !== undefined && (!Array.isArray(notify) || !notify.every(value => typeof value === 'string'))) return { file, env, args: [] };

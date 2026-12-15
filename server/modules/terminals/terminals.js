@@ -13,7 +13,7 @@ import { activityLaunch, readActivity, writeActivity } from './terminal-activity
 export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
   claude: { name: 'Claude', command: 'claude', usageCommand: '/usage' },
-  gemini: { name: 'Gemini', command: 'gemini', usageCommand: '/stats model' },
+  gemini: { name: 'Antigravity', command: 'agy', usageCommand: '/usage' },
   shell: { name: 'Shell', command: process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'), usageCommand: null },
 };
 
@@ -88,10 +88,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
     if (!launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api') {
-      args = [...args, ...{
+      args = [...args, ...(accounts?.prepareResources?.(account)?.args || []), ...{
         codex: ['--dangerously-bypass-approvals-and-sandbox'],
         claude: ['--dangerously-skip-permissions'],
-        gemini: ['--approval-mode', 'yolo'],
+        gemini: ['--mode', 'auto', '--sandbox'],
       }[provider]];
     }
     let activity;
@@ -102,7 +102,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       if (restoring?.checkpoint?.hasConversation && account.connectionMode !== 'api') {
         const resumeId = restoring.checkpoint.sessionId;
         if (!/^[a-f\d-]{36}$/i.test(resumeId || '')) throw new Error('Không xác định được hội thoại để khôi phục an toàn.');
-        args = [...args, ...{ codex: ['resume', resumeId], claude: ['--resume', resumeId], gemini: ['--resume', resumeId] }[provider]];
+        args = [...args, ...{ codex: ['resume', resumeId], claude: ['--resume', resumeId], gemini: ['--conversation', resumeId] }[provider]];
       }
     }
     if (!launch && account?.connectionMode === 'api') args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
@@ -122,7 +122,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
       if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
       else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
-      if (kind === 'agent') { lifecycle[id] = { phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account) } : null }; persist(); }
+      if (kind === 'agent') { lifecycle[id] = { phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
   }
@@ -156,6 +156,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const state = lifecycle[id];
     if (!session || state?.phase !== 'hibernated') throw new Error('Phiên không ở trạng thái ngủ đông.');
     if (live().has(id) || !discoveryHealthy) throw new Error('Không xác minh được trạng thái terminal. Thử lại sau.');
+    if (session.provider === 'gemini' && state.binding?.mode !== 'api' && state.binding?.cli !== providers.gemini.command) throw new Error('Terminal này dùng Gemini CLI cũ. Tạo terminal mới để dùng Antigravity CLI.');
     if (state.binding) {
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       if (!account || state.binding.mode !== (account.connectionMode || 'cli') || state.binding.profile !== accounts.configPath(account) || state.binding.mode === 'api' && state.binding.model !== account.model) throw new Error('Cấu hình hồ sơ đã thay đổi. Khôi phục chế độ kết nối, model và folder cũ trước khi tiếp tục hội thoại.');
@@ -237,10 +238,13 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const candidates = rows.flatMap(row => {
       const words = row.command.split(/\s+/);
       const commands = words.slice(0, 2).map(word => word.split('/').at(-1));
-      const provider = ['codex', 'claude', 'gemini'].find(key => commands[0] === key || (['node', 'nodejs'].includes(commands[0]) && (commands[1] === key || words[1]?.includes(`/${key}/`))));
+      const provider = ['codex', 'claude', 'gemini'].find(key => {
+        const command = providers[key].command;
+        return commands[0] === command || (['node', 'nodejs'].includes(commands[0]) && (commands[1] === command || words[1]?.includes(`/${command}/`)));
+      });
       if (!provider) return [];
       const argumentsStart = ['node', 'nodejs'].includes(commands[0]) ? 2 : 1;
-      if (words.slice(argumentsStart, argumentsStart + 3).some(word => ['app-server', 'exec-server', 'mcp', 'remote-control'].includes(word))) return [];
+      if (words.slice(argumentsStart, argumentsStart + 3).some(word => ['app-server', 'exec-server', 'mcp', 'remote-control', 'acp', 'login', 'logout', 'usage'].includes(word))) return [];
       let pid = row.pid;
       for (let depth = 0; pid && depth < 100; depth++, pid = parents.get(pid)) if (managed.has(pid)) return [];
       return [{ pid: row.pid, tty: row.tty, provider }];

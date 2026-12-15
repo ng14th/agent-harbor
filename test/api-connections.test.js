@@ -23,8 +23,8 @@ async function providerFetch(url, options) {
 }
 before(async () => {
   mkdirSync(home); const bin = join(directory, 'bin'); mkdirSync(bin);
-  for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider), `#!${process.execPath}
-const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, provider + '-cli.json'))},JSON.stringify({pid:process.pid,args:process.argv.slice(2),key:process.env[${JSON.stringify({ codex: 'OPENAI_API_KEY', claude: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' }[provider])}],scope:process.env[${JSON.stringify({ codex: 'CODEX_HOME', claude: 'CLAUDE_CONFIG_DIR', gemini: 'GEMINI_CLI_HOME' }[provider])}]}));console.log('API_KEY_CLI_OK');setInterval(()=>{},1000);
+  for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider === 'gemini' ? 'agy' : provider), `#!${process.execPath}
+const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, provider + '-cli.json'))},JSON.stringify({pid:process.pid,args:process.argv.slice(2),key:process.env[${JSON.stringify({ codex: 'OPENAI_API_KEY', claude: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' }[provider])}],scope:process.env[${JSON.stringify({ codex: 'CODEX_HOME', claude: 'CLAUDE_CONFIG_DIR', gemini: 'HOME' }[provider])}]}));console.log('API_KEY_CLI_OK');setInterval(()=>{},1000);
 `, { mode: 0o700 });
   process.env.PATH = bin + ':' + savedPath;
   mock = createServer(async (req, res) => {

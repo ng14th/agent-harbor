@@ -28,24 +28,24 @@ async function until(predicate) {
   for (let n = 0; n < 250; n++) { if (await predicate()) return; await delay(30); }
   throw new Error('Timed out waiting for mixed team');
 }
-const credential = (provider, home) => join(home, provider === 'codex' ? 'auth.json' : provider === 'claude' ? '.credentials.json' : '.gemini/oauth_creds.json');
+const credential = (provider, home) => join(home, provider === 'codex' ? 'auth.json' : provider === 'claude' ? '.credentials.json' : '.gemini/antigravity-cli/antigravity-oauth-token');
 before(async () => {
   mkdirSync(bin);
   const script = `#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const provider=path.basename(process.argv[1]),args=process.argv.slice(2);
-const home=process.env[({codex:'CODEX_HOME',claude:'CLAUDE_CONFIG_DIR',gemini:'GEMINI_CLI_HOME'})[provider]];
-if(args.includes('status')){console.log(provider==='claude'?JSON.stringify({loggedIn:true}):'Logged in using ChatGPT');process.exit(0);}
+const binary=path.basename(process.argv[1]),provider=binary==='agy'?'gemini':binary,args=process.argv.slice(2);
+const home=process.env[({codex:'CODEX_HOME',claude:'CLAUDE_CONFIG_DIR',gemini:'HOME'})[provider]];
+if(args.includes('status')||args.includes('--status')){console.log(provider==='claude'?JSON.stringify({loggedIn:true}):'Logged in using ChatGPT');process.exit(0);}
 const file=path.join(home||process.cwd(),'fixture-sessions.json');let sessions={};try{sessions=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
 const save=()=>fs.writeFileSync(file,JSON.stringify(sessions));
 const send=message=>console.log(JSON.stringify(message));
 let claudeId=args[args.indexOf(args.includes('--resume')?'--resume':'--session-id')+1];
 function respond(id,text,leader,done){
  const thread=sessions[id];thread.history+=text+'\\n';save();const input=thread.history;
- const expected=leader?'plan':provider==='claude'?'acceptEdits':'auto_edit';
+ const expected=leader?'plan':provider==='claude'?'acceptEdits':'accept-edits';
  if(!home||!home.includes('/auth')||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
  if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);
- if(provider==='gemini'&&args[args.indexOf('--approval-mode')+1]!==expected)process.exit(10);
+ if(provider==='gemini'&&(args[0]!=='acp'||thread.mode!==expected))process.exit(10);
  if(provider==='claude'&&args[args.indexOf('--permission-prompts')+1]!=='none')process.exit(12);
  if(args.some(a=>/bypass|yolo/.test(a)))process.exit(11);
  fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,pid:process.pid,sessionId:id,prompt:text})+'\\n');
@@ -72,16 +72,18 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1,agentCapabilities:{loadSession:true}}:{}});
  if(m.method?.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Fixture unsupported'}});
  if(['thread/start','session/new'].includes(m.method)){
-  const id=crypto.randomUUID();sessions[id]={history:''};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,modes:{currentModeId:args[args.indexOf('--approval-mode')+1]}}});
+  const id=crypto.randomUUID();sessions[id]={history:''};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,modes:{currentModeId:'default'}}});
  }
  if(['thread/resume','session/load'].includes(m.method)){
   const id=m.params.threadId||m.params.sessionId;
   if(!sessions[id]){send({id:m.id,error:{code:404,message:'Missing native session'}});continue;}
   if(provider==='gemini')send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OLD_REPLAY_SHOULD_NOT_BE_FINAL'}}}});
-  send({id:m.id,result:provider==='codex'?{thread:{id}}:{modes:{currentModeId:args[args.indexOf('--approval-mode')+1]}}});
+  send({id:m.id,result:provider==='codex'?{thread:{id}}:{modes:{currentModeId:'default'}}});
  }
+ if(m.method==='session/set_mode'){sessions[m.params.sessionId].mode=m.params.modeId;save();send({id:m.id,result:{}});}
+ if(m.method==='session/set_model')send({id:m.id,result:{}});
  if(['turn/start','session/prompt'].includes(m.method)){
-  const id=m.params.threadId||m.params.sessionId,leader=provider==='codex'?!!m.params.outputSchema:args[args.indexOf('--approval-mode')+1]==='plan';
+  const id=m.params.threadId||m.params.sessionId,leader=provider==='codex'?!!m.params.outputSchema:sessions[id].mode==='plan';
   const text=provider==='codex'?m.params.input[0].text:m.params.prompt[0].text,turnId=crypto.randomUUID();
   const blocks=provider==='codex'?m.params.input:m.params.prompt;if(blocks.length>1)fs.appendFileSync(path.join(process.cwd(),'image-inputs.jsonl'),JSON.stringify({provider,blocks})+'\\n');
   if(provider==='codex')send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
@@ -93,7 +95,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  }
 }});
 `;
-  for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider), script, { mode: 0o700 });
+  for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider === 'gemini' ? 'agy' : provider), script, { mode: 0o700 });
   process.env.PATH = `${bin}:${savedPath}`;
   await start();
   const setup = await fetch(`${base}/api/setup`, { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'mixed', password: 'Mixed-fixture-password-739' }) });

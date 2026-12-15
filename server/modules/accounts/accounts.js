@@ -8,6 +8,8 @@ import { apiKeyName, readApiCredential, applyApiCredential } from './api-credent
 import { accountFamilyIds } from '../../../shared/account-family.js';
 import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
+import { accountResources, sharedProviderFields } from './account-resources.js';
+import { prepareSharedProvider } from './shared-provider.js';
 import { localizeCodexCatalog } from './codex-profile.js';
 
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
@@ -15,10 +17,11 @@ import { parseProfileImport, saveProfileFiles, saveProfileJson } from './profile
 
 const exec = promisify(execFile);
 const supported = ['codex', 'claude', 'gemini'];
+const antigravityFiles = ['.gemini/antigravity-cli/antigravity-oauth-token', '.gemini/antigravity-cli/settings.json'];
 const inheritedAuth = {
   codex: ['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CODEX_EXEC_SERVER_URL', 'CODEX_ACCESS_TOKEN', 'CODEX_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_WORKLOAD_IDENTITY_CONTEXT', 'CODEX_CLOUD_TASKS_MODE'],
   claude: ['CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'],
-  gemini: ['GEMINI_CLI_HOME', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GENAI_USE_VERTEXAI'],
+  gemini: ['GEMINI_CLI_HOME', 'ANTIGRAVITY_GEMINI_DIR', 'ANTIGRAVITY_APP_DATA_DIR', 'ANTIGRAVITY_CONFIG_REL_DIR', 'ANTIGRAVITY_CREDENTIAL_SCOPE', 'AGY_ACCOUNT', 'AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GENAI_USE_VERTEXAI'],
 };
 
 export function createAccounts(store, directory, home = homedir(), apiFetch = fetch) {
@@ -57,11 +60,11 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (JSON.stringify(origins) !== before) store.set('accountOrigins', origins);
   }
   function list(includeArchived = false) {
-    const connections = store.get('accountConnections') || {};
+    const connections = store.get('accountConnections') || {}, resources = store.get('accountResources') || {};
     return [
       ...supported.map(provider => ({ id: `mac-${provider}`, name: process.platform === 'darwin' ? 'Mặc định trên Mac' : 'Mặc định trên máy chủ', provider, system: true })),
       ...store.db.prepare(`SELECT * FROM accounts ${includeArchived ? '' : 'WHERE archivedAt IS NULL'} ORDER BY createdAt`).all().map(row => ({ ...row, system: false })),
-    ].map(account => ({ ...account, authMode: 'cli', connectionMode: 'cli', ...(connections[account.id] || {}) }));
+    ].map(account => ({ ...account, authMode: 'cli', connectionMode: 'cli', ...(connections[account.id] || {}), resources: resources[account.id] }));
   }
   function get(id) { return list(true).find(account => account.id === id); }
   function family(account) {
@@ -106,14 +109,28 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   function configPath(account) {
     // Keep provider socket paths below macOS Unix-domain socket length limits.
     if (!account.system) return account.profilePath || join(directory, 'accounts', account.id.slice(-16), account.provider);
-    return ({ codex: process.env.CODEX_HOME || join(home, '.codex'), claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), gemini: process.env.GEMINI_CLI_HOME || home })[account.provider];
+    return ({ codex: process.env.CODEX_HOME || join(home, '.codex'), claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), gemini: home })[account.provider];
   }
-  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, modelCatalogPath, installProfile = false }, isBusy = () => false) {
+  function prepareResources(account, resources = account.resources) {
+    if (account.system || account.connectionMode === 'api' || !resources) return { args: [], instructions: '' };
+    return prepareSharedProvider(account.provider, resources[sharedProviderFields[account.provider]], configPath(account), { skillsPaths: resources.skillsPaths, instructions: true });
+  }
+  function saveResources(account, resources) {
+    prepareResources(account, resources);
+    store.set('accountResources', { ...(store.get('accountResources') || {}), [account.id]: resources });
+  }
+  function configureResources(account, input) {
+    if (account.system || account.archivedAt) throw new Error('Chọn hồ sơ riêng đang hoạt động để thêm tài nguyên.');
+    saveResources(account, accountResources(input));
+    return get(account.id);
+  }
+  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, modelCatalogPath, installProfile = false, resources }, isBusy = () => false) {
+    if (resources !== undefined) resources = accountResources(resources);
     if (installProfile && (authMode !== 'cli' || connectionMode !== 'cli' || profileJson !== undefined || configToml !== undefined || modelCatalogPath !== undefined)) throw new Error('Cài bằng lệnh chỉ dùng cho hồ sơ CLI.');
     const imported = profileJson === undefined && configToml === undefined && modelCatalogPath === undefined ? null : parseProfileImport(provider, { profileJson, configToml, modelCatalogPath });
     if (imported && (authMode !== 'cli' || connectionMode !== 'cli')) throw new Error('Nhập JSON chỉ dùng cho hồ sơ CLI riêng.');
     validateConnection({ authMode, connectionMode, apiKey, model }, true);
-    if (!supported.includes(provider)) throw new Error('Chỉ hỗ trợ tài khoản Codex, Claude và Gemini.');
+    if (!supported.includes(provider)) throw new Error('Chỉ hỗ trợ tài khoản Codex, Claude và Antigravity.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên tài khoản cần từ 1 đến 80 ký tự.');
     const account = { id: `account-${randomUUID()}`, name: name.trim(), provider, createdAt: new Date().toISOString(), system: false, authMode, connectionMode, model };
     if (chosenPath !== undefined) {
@@ -129,8 +146,12 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
         if (existing) {
           if (existing.system) throw new Error('Chọn folder hồ sơ riêng, không dùng folder mặc định trên máy chủ.');
           if (existing.provider !== provider) throw new Error('Folder này thuộc ' + providers[existing.provider].name + '. Chọn đúng loại agent hoặc folder khác.');
+          if (isBusy(existing) && (resources || existing.authMode !== 'cli' || existing.connectionMode !== 'cli')) {
+            const error = new Error('Dừng phiên đang dùng hồ sơ trước khi đổi cấu hình.'); error.status = 409; throw error;
+          }
+          if (resources) saveResources({ ...existing, connectionMode }, resources);
           if (existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
-            if (isBusy(existing)) { const error = new Error('Dừng phiên đang dùng hồ sơ trước khi chuyển sang CLI.'); error.status = 409; throw error; }
+            if (provider === 'gemini' && existing.authMode === 'api-key') configureAntigravityKey(path, false);
             store.db.exec('BEGIN IMMEDIATE');
             try {
               store.set('accountConnections', { ...(store.get('accountConnections') || {}), [existing.id]: { authMode: 'cli', connectionMode: 'cli', model: '' } });
@@ -151,12 +172,14 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
     if (provider === 'codex' && !existsSync(join(path, 'config.toml'))) writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
-    if (provider === 'gemini') mkdirSync(join(path, '.gemini'), { mode: 0o700, recursive: true });
+    if (provider === 'gemini') antigravityDirectory(path);
     if (imported) saveProfileFiles(path, imported);
+    if (resources) prepareResources(account, resources);
     store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, account.profilePath || null);
     if (authMode === 'api-key') saveKey(account, apiKey);
     store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode, connectionMode, model } });
-    return account;
+    if (resources) store.set('accountResources', { ...(store.get('accountResources') || {}), [account.id]: resources });
+    return { ...account, resources };
   }
   function cliCommand(account) {
     const seen = new Set(); let current = account;
@@ -166,10 +189,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       try { if (statSync(candidate).isFile()) return candidate; } catch {}
       current = get(lineage(current).sourceAccountId);
     }
-    return executable(providers[account.provider].command);
+    return executable(providers[account.provider].command) || (account.provider === 'gemini' ? executable(join(home, '.local', 'bin', 'agy')) : null);
   }
   function credentialVersion(account) {
-    const files = account.provider === 'claude' ? ['settings.json', '.credentials.json', '.claude.json'] : account.provider === 'codex' ? ['auth.json', 'config.toml'] : ['.gemini/oauth_creds.json', '.gemini/settings.json'];
+    const files = account.provider === 'claude' ? ['settings.json', '.credentials.json', '.claude.json'] : account.provider === 'codex' ? ['auth.json', 'config.toml'] : antigravityFiles;
     return [...files, apiKeyName].map(file => {
       try { const info = statSync(join(configPath(account), file)); return [info.mtimeMs, info.ctimeMs, info.size].join(':'); } catch { return '-'; }
     }).join('|');
@@ -177,10 +200,17 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   function environment(account) {
     if (account.system) return { unset: [], values: {} };
     const path = configPath(account);
+    if (account.provider === 'gemini' && !account.archivedAt) {
+      antigravityDirectory(path);
+      const token = lstatSync(join(path, antigravityFiles[0]), { throwIfNoEntry: false });
+      if (token && !token.isFile()) throw new Error('Token Antigravity phải là file thường bên trong hồ sơ riêng.');
+      if (account.authMode === 'api-key' && account.connectionMode === 'cli') configureAntigravityKey(path, true);
+    }
     const values = ({
       codex: { CODEX_HOME: path, CODEX_SQLITE_HOME: path },
       claude: { CLAUDE_CONFIG_DIR: path, CLAUDE_SECURESTORAGE_CONFIG_DIR: path },
-      gemini: { GEMINI_CLI_HOME: path },
+      // Antigravity reads ~/.gemini and defaults to the OS-wide keyring.
+      gemini: { HOME: path, USERPROFILE: path, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_ENABLE_SHARED_SERVER: 'false' },
     })[account.provider];
     const command = cliCommand(account);
     if (command?.includes('/.harbor-installer-home/')) values.PATH = dirname(command) + ':' + (process.env.PATH || '');
@@ -206,7 +236,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (action === 'agent') return prefix;
     if (account.provider === 'codex') return [...prefix, ...(action === 'login' ? ['login', '--device-auth'] : action === 'check' ? ['login', 'status'] : ['logout'])];
     if (account.provider === 'claude') return ['auth', ...(action === 'login' ? ['login', '--claudeai'] : action === 'check' ? ['status', '--json'] : ['logout'])];
-    return [];
+    return action === 'login' ? ['login', '--no-browser'] : action === 'check' ? ['login', '--status'] : ['logout'];
   }
   function loginCommand(account, platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux') {
     if (!['macos', 'linux', 'windows'].includes(platform)) throw new Error('Hệ điều hành không hợp lệ.');
@@ -214,25 +244,27 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (account.authMode === 'api-key') throw new Error('Hồ sơ dùng API Key; cập nhật key trong cấu hình kết nối.');
     const quote = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
     const scope = environment(account);
+    const binary = platform === (process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux') ? cliCommand(account) : null;
     if (platform === 'windows') {
       const psQuote = value => "'" + String(value).replace(/'/g, "''") + "'";
       const keys = [...new Set([...scope.unset, ...Object.keys(scope.values)])];
       const save = keys.map(key => `  $saved[${psQuote(key)}] = [Environment]::GetEnvironmentVariable(${psQuote(key)}, 'Process')`);
       const clear = scope.unset.map(key => `    [Environment]::SetEnvironmentVariable(${psQuote(key)}, $null, 'Process')`);
       const set = Object.entries(scope.values).map(([key, value]) => `    [Environment]::SetEnvironmentVariable(${psQuote(key)}, ${psQuote(value)}, 'Process')`);
-      const command = [providers[account.provider].command, ...args(account, 'login')].map(psQuote).join(' ');
+      const command = [binary || providers[account.provider].command, ...args(account, 'login')].map(psQuote).join(' ');
       return ['& {', '  $saved = @{}', ...save, '  try {', `    New-Item -ItemType Directory -Force -Path ${psQuote(configPath(account))} -ErrorAction Stop | Out-Null`, ...clear, ...set, `    & ${command}`, '  } finally {', "    foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key], 'Process') }", '  }', '}'].join('\n');
     }
-    const command = ['/usr/bin/env', ...scope.unset.flatMap(key => ['-u', key]), ...Object.entries(scope.values).map(([key, value]) => `${key}=${value}`), providers[account.provider].command, ...args(account, 'login')].map(quote).join(' ');
+    const command = ['/usr/bin/env', ...scope.unset.flatMap(key => ['-u', key]), ...Object.entries(scope.values).map(([key, value]) => `${key}=${value}`), binary || providers[account.provider].command, ...args(account, 'login')].map(quote).join(' ');
     return `(\n  umask 077\n  mkdir -p -- ${quote(configPath(account))}\n  ${command}\n)`;
   }
   function copyProfile(source, name, path) {
-    const account = create({ name, provider: source.provider, path });
-    const files = source.provider === 'codex' ? ['auth.json', 'config.toml'] : source.provider === 'claude' ? ['.credentials.json', 'settings.json'] : ['.gemini/oauth_creds.json', '.gemini/google_accounts.json', '.gemini/settings.json'];
+    const account = create({ name, provider: source.provider, path, resources: source.resources });
+    const files = source.provider === 'codex' ? ['auth.json', 'config.toml'] : source.provider === 'claude' ? ['.credentials.json', 'settings.json'] : antigravityFiles;
     for (const file of files) {
       const from = join(configPath(source), file), to = join(configPath(account), file);
       if (!existsSync(from)) continue;
-      if (!statSync(from).isFile() || statSync(from).size > 1024 * 1024) throw new Error('File cấu hình tài khoản không hợp lệ.');
+      const info = source.provider === 'gemini' ? lstatSync(from) : statSync(from);
+      if (!info.isFile() || info.size > 1024 * 1024) throw new Error('File cấu hình tài khoản không hợp lệ.');
       mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
       copyFileSync(from, to); chmodSync(to, 0o600);
     }
@@ -267,14 +299,31 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (value.model && (typeof value.model !== 'string' || !/^[a-zA-Z0-9._:/-]{1,100}$/.test(value.model))) throw new Error('Tên model không hợp lệ.');
     if (value.connectionMode === 'api' && (typeof value.model !== 'string' || !/^[a-zA-Z0-9._:/-]{1,100}$/.test(value.model) || value.model === 'default')) throw new Error('Nhập tên model API cụ thể.');
   }
+  function antigravityDirectory(home) {
+    let directory = home;
+    for (const name of ['.gemini', 'antigravity-cli']) {
+      directory = join(directory, name);
+      const info = lstatSync(directory, { throwIfNoEntry: false });
+      if (info && !info.isDirectory()) throw new Error('Cấu hình Antigravity cần thư mục thật bên trong hồ sơ riêng.');
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+    }
+    return directory;
+  }
+  function configureAntigravityKey(home, enabled) {
+    const directory = antigravityDirectory(home), file = join(directory, 'settings.json');
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (info && (!info.isFile() || info.size > 1024 * 1024)) throw new Error('settings.json của Antigravity phải là file thường dưới 1 MiB.');
+    const settings = info ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    if (enabled === (settings.modelProvider === 'gemini')) return;
+    if (enabled) settings.modelProvider = 'gemini';
+    else delete settings.modelProvider;
+    saveProfileFiles(directory, [{ name: 'settings.json', content: JSON.stringify(settings, null, 2) + '\n' }]);
+  }
   function saveKey(account, key) {
     const path = configPath(account), file = join(path, apiKeyName);
     writeFileSync(file + '.tmp', JSON.stringify({ provider: account.provider, apiKey: key }), { mode: 0o600 }); renameSync(file + '.tmp', file); chmodSync(file, 0o600);
     if (account.provider === 'codex') { writeFileSync(join(path, 'auth.json.tmp'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: key }), { mode: 0o600 }); renameSync(join(path, 'auth.json.tmp'), join(path, 'auth.json')); }
-    if (account.provider === 'gemini') {
-      const file = join(path, '.gemini/settings.json'); let saved = {}; try { saved = JSON.parse(readFileSync(file, 'utf8')); } catch {}
-      writeFileSync(file, JSON.stringify({ ...saved, security: { ...saved.security, auth: { ...saved.security?.auth, selectedType: 'gemini-api-key' } } }), { mode: 0o600 }); chmodSync(file, 0o600);
-    }
+    if (account.provider === 'gemini' && account.connectionMode === 'cli') configureAntigravityKey(path, true);
     statusCache.delete(account.id);
   }
   function configureProfileJson(account, input) {
@@ -352,13 +401,13 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
           try { const saved = JSON.parse(result.output); loggedIn = saved.loggedIn === true; if (loggedIn) email = safeEmail(saved.email); }
           catch { status = 'unknown'; }
         }
-      } else {
-        const path = join(configPath(account), '.gemini', 'oauth_creds.json');
-        if (existsSync(path)) {
-          try { const saved = JSON.parse(readFileSync(path, 'utf8')); loggedIn = Boolean(saved.refresh_token || saved.access_token); if (loggedIn) { email = tokenEmail(saved.id_token); loginMethod = 'Google OAuth'; } } catch { status = 'unknown'; }
+      } else if (!account.archivedAt) {
+        const result = await run(account, 'check');
+        loggedIn = result.ok;
+        if (loggedIn) {
+          email = safeEmail(result.output.match(/[^\s<>()@]+@[^\s<>()@]+/)?.[0]);
+          loginMethod = 'Antigravity CLI';
         }
-        if (loggedIn && !email) { try { email = safeEmail(JSON.parse(readFileSync(join(configPath(account), '.gemini/google_accounts.json'), 'utf8')).active); } catch {} }
-        if (account.system && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)) loggedIn = true;
       }
       if (loggedIn) status = 'logged-in';
     } catch { status = 'unknown'; }
@@ -377,7 +426,6 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   function snapshot(account) { return { ...account, ...lineage(account), path: configPath(account), apiKeyConfigured: account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)), installed: account.connectionMode === 'api' || Boolean(cliCommand(account)), ...(statusCache.get(account.id) || { status: 'unchecked', checkedAt: null }) }; }
   async function logout(account) {
     if (account.authMode === 'api-key') { rmSync(join(configPath(account), apiKeyName), { force: true }); if (account.provider === 'codex') rmSync(join(configPath(account), 'auth.json'), { force: true }); statusCache.delete(account.id); return check(account, false); }
-    if (account.provider === 'gemini') throw new Error('Gemini đăng xuất bằng /auth logout trong terminal.');
     if (account.provider === 'codex' && !account.system) {
       let config;
       try { config = parseToml(readFileSync(join(configPath(account), 'config.toml'), 'utf8')); } catch {}
@@ -398,5 +446,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, check, ensureStatus, snapshot, logout };
+  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
 }

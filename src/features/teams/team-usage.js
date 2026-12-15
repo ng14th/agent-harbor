@@ -1,5 +1,5 @@
 import { ui, locale, usageSource, quotaLabel } from '../../app/i18n.js';
-const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' };
+const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' };
 const number = value => Number.isFinite(value) ? value.toLocaleString(locale()) : '—';
 const date = value => value && Number.isFinite(new Date(value).getTime()) ? new Date(value).toLocaleString(locale()) : ui('Chưa ghi nhận');
 

@@ -23,7 +23,7 @@ class Connection {
     this.secrets = Object.entries(env).filter(([key]) => /key|token|password|secret/i.test(key)).map(([, value]) => value);
     this.stderr = '';
     this.provider = member.provider || 'codex'; this.pending = new Map(); this.nextId = 0;
-    this.command = ({ codex: 'codex app-server --stdio', claude: 'claude --print --input-format stream-json --output-format stream-json', gemini: 'gemini --acp' })[this.provider];
+    this.command = ({ codex: 'codex app-server --stdio', claude: 'claude --print --input-format stream-json --output-format stream-json', gemini: 'agy acp' })[this.provider];
     this.transport = this.provider === 'claude' ? 'stream-json stdio' : 'JSON-RPC stdio';
     this.child = spawn(member.command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.closed = false;
@@ -101,7 +101,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
     const profile = member.scope?.values?.CODEX_HOME ? codexProfile(member.scope.values.CODEX_HOME) : null;
     args = [...member.args, ...(profile?.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'];
   } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(access === 'ask-leader' ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
-  else if (provider === 'gemini') args = ['--acp', '--approval-mode', access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit', ...model];
+  else if (provider === 'gemini') args = ['acp', ...(access === 'full-access' ? ['--dangerously-skip-permissions'] : [])];
   else throw new Error('Loại agent không được hỗ trợ.');
   const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
   connection.fullAccess = access === 'full-access';
@@ -138,14 +138,15 @@ async function connect(member, record, job, structured, schema, changed, exited,
       record.sessionId = result.thread.id;
     } else if (provider === 'gemini') {
       const capabilities = await connection.request('initialize', { protocolVersion: 1, clientInfo: { name: 'agent-harbor', version: '0.2.0' }, clientCapabilities: {} });
-      if (capabilities?.protocolVersion !== 1) throw new Error('Gemini không hỗ trợ phiên bản ACP cần thiết.');
-      if (record.sessionId && !capabilities.agentCapabilities?.loadSession) throw new Error('Gemini CLI này không hỗ trợ khôi phục phiên đã lưu.');
+      if (capabilities?.protocolVersion !== 1) throw new Error('Antigravity không hỗ trợ phiên bản ACP cần thiết.');
+      if (record.sessionId && !capabilities.agentCapabilities?.loadSession) throw new Error('Antigravity CLI này không hỗ trợ khôi phục phiên đã lưu.');
       const result = await connection.request(record.sessionId ? 'session/load' : 'session/new', { cwd: job.cwd, mcpServers: [], ...(record.sessionId ? { sessionId: record.sessionId } : {}) });
       if (!record.sessionId) {
-        if (!sessionId(result?.sessionId)) throw new Error('Gemini không trả mã phiên hợp lệ.');
+        if (!sessionId(result?.sessionId)) throw new Error('Antigravity không trả mã phiên hợp lệ.');
         record.sessionId = result.sessionId;
       }
-      const modeId = access === 'full-access' ? 'yolo' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'auto_edit';
+      if (model.length && result.models?.currentModelId !== member.model) await connection.request('session/set_model', { sessionId: record.sessionId, modelId: member.model });
+      const modeId = access === 'full-access' || access === 'ask-leader' ? 'default' : structured ? 'plan' : 'accept-edits';
       if (result.modes?.currentModeId !== modeId) await connection.request('session/set_mode', { sessionId: record.sessionId, modeId });
     }
     changed();
@@ -196,12 +197,12 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     const params = message.params;
     if (message.method === 'session/update' && params?.sessionId === record.sessionId && params.update?.sessionUpdate === 'agent_message_chunk' && params.update.content?.type === 'text') {
       answer += params.update.content.text;
-      if (answer.length > 64 * 1024) connection.close(new Error('Gemini: phản hồi vượt 64 KiB.'));
+      if (answer.length > 64 * 1024) connection.close(new Error('Antigravity: phản hồi vượt 64 KiB.'));
     }
   };
   try {
     const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
-    if (result?.stopReason !== 'end_turn') throw connection.failure(`Gemini: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
+    if (result?.stopReason !== 'end_turn') throw connection.failure(`Antigravity: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
     return answer.trim();
   } finally { connection.receiveTurn = null; }
 }

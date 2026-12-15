@@ -268,6 +268,13 @@ export async function createMonitor(options = {}) {
     try { res.status(201).json(startCliInstaller({ account, command: req.body?.command, dataDir, accounts, terminals })); }
     catch (error) { res.status(400).json({ error: error.message }); }
   });
+  app.put('/api/accounts/:id/resources', (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && (row.status === 'running' || row.statusKnown === false))) return res.status(409).json({ error: 'Dừng phiên đang dùng hồ sơ trước khi đổi tài nguyên.' });
+    try { res.json(accounts.snapshot(accounts.configureResources(account, req.body))); }
+    catch (error) { res.status(400).json({ error: error.message }); }
+  });
   app.put('/api/accounts/:id/profile-json', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     if (accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi nhập JSON.' });
@@ -325,7 +332,7 @@ export async function createMonitor(options = {}) {
         const updated = finishRemoval(account);
         return res.json({ account: accounts.snapshot(updated), removed: !account.system });
       }
-      if (action === 'logout' && account.provider !== 'gemini') {
+      if (action === 'logout') {
         const status = await accounts.logout(account);
         store.set(`usageSince:${account.id}`, Date.now());
         const updated = status.status === 'logged-out' ? finishRemoval(account) : account;
@@ -333,9 +340,8 @@ export async function createMonitor(options = {}) {
       }
       if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
       const session = terminals.create({ name: `${action === 'login' ? 'Đăng nhập' : 'Đăng xuất'} ${providers[account.provider].name} · ${account.name}`.slice(0, 80), provider: account.provider, accountId: account.id, cwd: accounts.configPath(account) }, action);
-      if (action === 'logout' && !account.system) store.set('pendingAccountRemovals', [...new Set([...pendingRemovals(), account.id])]);
       store.set(`usageSince:${account.id}`, Date.now());
-      res.status(201).json({ session, instruction: account.provider === 'gemini' ? action === 'logout' && !account.system ? 'Gõ /auth logout để đăng xuất. Hồ sơ sẽ tự gỡ khỏi danh sách khi hoàn tất.' : `${action === 'logout' ? 'Gõ /auth logout để đăng xuất.' : 'Hoàn tất đăng nhập trong Gemini CLI.'} Sau đó dừng phiên xác thực và kiểm tra lại trạng thái.` : 'Hoàn tất đăng nhập theo hướng dẫn của CLI, sau đó kiểm tra lại trạng thái tài khoản.' });
+      res.status(201).json({ session, instruction: 'Hoàn tất đăng nhập theo hướng dẫn của CLI, sau đó kiểm tra lại trạng thái tài khoản.' });
     } catch (error) { res.status(400).json({ error: error.message }); }
     finally { for (const profile of affected) accountLocks.delete(profile.id); }
   });

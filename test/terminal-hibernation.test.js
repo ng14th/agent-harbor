@@ -134,18 +134,12 @@ test('activity hooks ignore subagents, record no prompts, preserve notification 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('Gemini activity hooks preserve original system settings, defaults and existing hooks', () => {
-  const directory = mkdtempSync('/tmp/tm-gemini-hooks-'), system = join(directory, 'settings.json');
-  const previous = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
-  const original = JSON.stringify({ security: { auth: { selectedType: 'oauth-personal' } }, hooks: { AfterAgent: [{ hooks: [{ type: 'command', command: 'true' }] }] } });
-  writeFileSync(system, original); process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = system;
+test('Antigravity terminals wait for positive conversation activity before hibernating', () => {
+  const directory = mkdtempSync('/tmp/tm-agy-hooks-');
   try {
     const launch = activityLaunch(join(directory, 'runtime'), 'gemini', directory, false);
-    const settings = readActivity(launch.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH);
-    assert.deepEqual(settings.security, JSON.parse(original).security);
-    assert.equal(settings.hooks.AfterAgent.length, 2);
-    assert.deepEqual(settings.hooks.AfterAgent[0], JSON.parse(original).hooks.AfterAgent[0]);
-    assert.equal(launch.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH, process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH || join(directory, 'system-defaults.json'));
-    assert.equal(readFileSync(system, 'utf8'), original);
-  } finally { if (previous === undefined) delete process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH; else process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = previous; rmSync(directory, { recursive: true, force: true }); }
+    assert.deepEqual(launch.args, []);
+    assert.equal(readActivity(launch.file).sessionId, null);
+    assert.equal(readActivity(launch.file).busy, null);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

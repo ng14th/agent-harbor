@@ -1,5 +1,5 @@
 import { ui, locale } from '../../app/i18n.js';
-const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' };
+const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' };
 const statuses = () => ({ running: ui('Đang làm việc'), ready: ui('Đang chờ · giữ kết nối'), saved: ui('Đã lưu phiên'), stopped: ui('Đã ngắt kết nối'), 'not-started': ui('Chưa nhận nhiệm vụ') });
 const kinds = () => ({ task: ui('Yêu cầu'), assignment: ui('Giao việc'), reply: ui('Phản hồi'), result: ui('Tổng hợp'), error: ui('Lỗi'), privileged_request: ui('Nhờ trưởng nhóm thực thi'), approval_request: ui('Xin phê duyệt'), approval_decision: ui('Quyết định phê duyệt') });
 export function flowState(run) {

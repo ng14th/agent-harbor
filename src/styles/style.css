@@ -48,6 +48,10 @@
 .clone-team{font-size:.875rem;color:var(--mint);line-height:1.6;margin:7px 0;overflow-wrap:anywhere}
 .clone-count{margin-top:14px}
 .account-profile-fields{border:0;padding:0;margin:0;min-width:0}
+.account-resource-section{margin-top:16px}
+.account-resource-section>h3{font-size:.9375rem;font-weight:600}
+.account-skill-input{align-items:flex-start}
+.account-skill-input textarea{flex:1;min-width:0;min-height:42px;padding:9px 12px;line-height:1.5}
 .account-running{font-size:.8125rem;line-height:1.7;color:#ccba92}
 .usage-account-name{font-size:.875rem;color:var(--mint);margin:-10px 0 22px;overflow-wrap:anywhere;line-height:1.6}
 .auth-terminal-notice{padding:10px 16px;background:#172924;border-bottom:1px solid #2a4438;font-size:.8125rem;line-height:1.6;color:#99bcae}

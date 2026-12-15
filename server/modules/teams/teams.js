@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, rmSync, chmodSync, existsSync } from 'node:fs';
-import { join, isAbsolute, dirname } from 'node:path';
+import { basename, join, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { providers } from '../terminals/terminals.js';
@@ -280,6 +280,17 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const command = members.find(member => member.id === input.leaderId).command;
     return { name, cwd, coordinationPrompt, members, command, catalog };
   }
+  function prepareMemberResources(member) {
+    ensureMetadata(member);
+    const account = accounts.get(member.accountId), field = sharedProviderFields[member.provider];
+    const source = member[field] || account.resources?.[field];
+    const skillsPaths = account.resources?.skillsPaths || [];
+    const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(account), { skillsPaths, instructions: Boolean(account.resources?.[field] && !member[field]) });
+    member.skillsPaths = [...new Set([...member.skillsPaths, ...skillsPaths])];
+    if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
+    if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
+    member.sharedInstructions = shared.instructions;
+  }
   function start(input, accountLocks, sudoEnvironment = null) {
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     const prompt = text(input.prompt, 'Nhiệm vụ', 6000);
@@ -289,14 +300,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
       const original = readSmall(manifestFile);
       replaceFiles([{ file: manifestFile, original, content: JSON.stringify({ ...JSON.parse(original), coordinationPrompt }, null, 2) + '\n' }]);
     }
-    for (const member of members) {
-      ensureMetadata(member);
-      const source = member[sharedProviderFields[member.provider]];
-      const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(accounts.get(member.accountId)));
-      if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
-      if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
-      member.sharedInstructions = shared.instructions;
-    }
+    for (const member of members) prepareMemberResources(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -331,14 +335,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
     if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
     const prepared = prepareRun({ ...input, fullServerAccess, teamId: record.teamId }, accountLocks);
-    for (const member of prepared.members) {
-      ensureMetadata(member);
-      const source = member[sharedProviderFields[member.provider]];
-      const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(accounts.get(member.accountId)));
-      if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
-      if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
-      member.sharedInstructions = shared.instructions;
-    }
+    for (const member of prepared.members) prepareMemberResources(member);
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
     const job = { ...JSON.parse(original), ...snapshot, fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
@@ -365,6 +362,9 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     const job = JSON.parse(readFileSync(jobFile, 'utf8'));
+    if (job.members.some(member => member.provider === 'gemini' && member.connectionMode !== 'api' && basename(member.command || job.command || '') === 'gemini')) {
+      const error = new Error('Phiên team này dùng Gemini CLI cũ. Tạo phiên mới để dùng Antigravity CLI.'); error.status = 409; throw error;
+    }
     // Opening a saved conversation must never replay its first model request.
     if (existsSync(join(path, 'state.json'))) {
       try { if (!Array.isArray(JSON.parse(readFileSync(join(path, 'state.json'), 'utf8')).messages)) throw new Error(); }

@@ -37,26 +37,25 @@ before(async () => {
   // Stand-in CLIs exercise real exec/tmux/PTY without provider network calls.
   const fixture = `#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path');
-const provider=path.basename(process.argv[1]);
-const dir=provider==='codex'?process.env.CODEX_HOME:provider==='claude'?process.env.CLAUDE_CONFIG_DIR:path.join(process.env.GEMINI_CLI_HOME||'', '.gemini');
+const binary=path.basename(process.argv[1]);const provider=binary==='agy'?'gemini':binary;
+const dir=provider==='codex'?process.env.CODEX_HOME:provider==='claude'?process.env.CLAUDE_CONFIG_DIR:path.join(process.env.HOME||'', '.gemini');
 let args=process.argv.slice(2); if(args[0]==='-c')args=args.slice(2);
-const file=path.join(dir||'',provider==='gemini'?'oauth_creds.json':'auth.json');
-if(args.includes('status')) {
+const file=path.join(dir||'',provider==='gemini'?'antigravity-cli/antigravity-oauth-token':'auth.json');
+if(args.includes('status') || args.includes('--status')) {
   const active=fs.existsSync(file);
   if(provider==='claude') { console.log(JSON.stringify({loggedIn:active})); console.error('fixture warning'); }
   else console.log(active?'Logged in using an API key: FIXTURE_ONLY_SECRET':'Not logged in');
   process.exit(active?0:1);
 }
 if(args.includes('logout')) { if(fs.existsSync(path.join(dir,'fail-logout')))process.exit(2);fs.rmSync(file,{force:true}); console.log('Signed out'); process.exit(0); }
-if(args.includes('login') || (provider==='gemini'&&!fs.existsSync(file))) {
+if(args.includes('login')) {
   const idToken='header.'+Buffer.from(JSON.stringify({email:'fixture@example.test'})).toString('base64url')+'.signature';
-  fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(file,JSON.stringify({refresh_token:'FIXTURE_ONLY_SECRET',tokens:{id_token:idToken}}),{mode:0o600}); console.log('Fixture login complete'); process.exit(0);
+  fs.mkdirSync(path.dirname(file),{recursive:true}); fs.writeFileSync(file,JSON.stringify({refresh_token:'FIXTURE_ONLY_SECRET',tokens:{id_token:idToken}}),{mode:0o600}); console.log('Fixture login complete'); process.exit(0);
 }
 fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(path.join(dir,'agent-start.json'),JSON.stringify({cwd:process.cwd(),dir,args:process.argv.slice(2),apiKeyInherited:!!process.env.OPENAI_API_KEY}));
-process.stdin.setEncoding('utf8');process.stdin.on('data',text=>{if(text.includes('/auth logout')){fs.rmSync(file,{force:true});console.log('Fixture Gemini signed out');process.exit(0);}});
 setInterval(()=>{},1000);
 `;
-  for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider), fixture, { mode: 0o700 });
+  for (const provider of ['codex', 'claude', 'gemini']) writeFileSync(join(bin, provider === 'gemini' ? 'agy' : provider), fixture, { mode: 0o700 });
   process.env.PATH = `${bin}:${savedPath}`;
   process.env.OPENAI_API_KEY = 'POISON_INHERITED_KEY';
   const reserve = createServer();
@@ -150,17 +149,14 @@ test('Claude uses its own CLI login/logout and parses status despite stderr warn
   assert.equal((await request(`/accounts/${second.id}/check`, 'POST')).body.status, 'logged-in');
 });
 
-test('Gemini logout provides an interactive official command in the scoped terminal', async () => {
+test('Antigravity login, status and logout use the private profile through agy', async () => {
   await login(gemini);
   assert.equal((await request(`/accounts/${gemini.id}/check`, 'POST')).body.status, 'logged-in');
+  const path = monitor.accounts.configPath(gemini);
   const result = await request(`/accounts/${gemini.id}/logout`, 'POST', { confirmed: true });
-  assert.equal(result.status, 201);
-  assert.match(result.body.instruction, /\/auth logout/);
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal/${result.body.session.id}`, { headers: { Cookie: cookie, Origin: base } });
-  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
-  ws.send(JSON.stringify({ type: 'input', data: '/auth logout\r' }));
-  await until(() => !existsSync(join(monitor.accounts.configPath(gemini), '.gemini/oauth_creds.json')));
-  await new Promise(resolve => { ws.once('close', resolve); ws.close(); });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.removed, true);
+  assert.equal(existsSync(join(path, '.gemini/antigravity-cli/antigravity-oauth-token')), false);
   await monitor.close(); await start();
   assert.ok(!(await request('/accounts')).body.some(account => account.id === gemini.id));
   assert.ok((await request('/accounts/archived')).body.some(account => account.id === gemini.id));
@@ -250,6 +246,37 @@ test('folder creation and custom profile placement reuse populated folders but r
   assert.equal((await request('/accounts')).body.find(row => row.id === custom.body.id).path, made.body.path);
 });
 
+test('personal profiles persist skill and shared-folder choices and link only provider resources', async () => {
+  const root = join(directory, 'resource-library');
+  const extra = join(root, 'extra'), claudeHome = join(root, '.claude'), geminiHome = join(root, '.gemini'), codexHome = join(root, '.codex');
+  for (const path of [extra, claudeHome, geminiHome, join(codexHome, 'skills', 'shared')]) mkdirSync(path, { recursive: true });
+  writeFileSync(join(extra, 'SKILL.md'), 'Extra skill');
+  writeFileSync(join(codexHome, 'skills', 'shared', 'SKILL.md'), 'Shared skill');
+  writeFileSync(join(codexHome, 'auth.json'), 'SOURCE_ONLY');
+  writeFileSync(join(codexHome, 'AGENTS.md'), 'Shared guidance');
+  const resources = { skillsPaths: [extra, extra], sharedCodexPath: codexHome, sharedClaudePath: claudeHome, sharedGeminiPath: geminiHome };
+  const created = await request('/accounts', 'POST', { name: 'Private skills', provider: 'codex', resources });
+  assert.equal(created.status, 201);
+  const { id, path } = created.body;
+  const endpoint = '/accounts/' + id + '/resources';
+  assert.deepEqual(created.body.resources.skillsPaths, [realpathSync(extra)]);
+  assert.equal(readFileSync(join(path, 'skills', 'extra', 'SKILL.md'), 'utf8'), 'Extra skill');
+  assert.equal(readFileSync(join(path, 'skills', 'shared', 'SKILL.md'), 'utf8'), 'Shared skill');
+  assert.equal(readFileSync(join(path, 'AGENTS.md'), 'utf8'), 'Shared guidance');
+  assert.equal(existsSync(join(path, 'auth.json')), false);
+  assert.equal((await request('/accounts')).body.find(row => row.id === id).resources.sharedGeminiPath, realpathSync(geminiHome));
+
+  assert.equal((await request(endpoint, 'PUT', { skillsPaths: ['relative'] })).status, 400);
+  assert.ok(existsSync(join(path, 'skills', 'extra', 'SKILL.md')));
+  const local = join(path, 'skills', 'local');
+  mkdirSync(local); writeFileSync(join(local, 'SKILL.md'), 'Local skill');
+  assert.equal((await request(endpoint, 'PUT', { skillsPaths: [] })).status, 200);
+  assert.equal(existsSync(join(path, 'skills', 'extra')), false);
+  assert.equal(existsSync(join(path, 'skills', 'shared')), false);
+  assert.equal(readFileSync(join(local, 'SKILL.md'), 'utf8'), 'Local skill');
+  assert.equal(readFileSync(join(codexHome, 'auth.json'), 'utf8'), 'SOURCE_ONLY');
+});
+
 test('generated login commands work for each provider in quoted paths without changing simulated Mac defaults', async () => {
   assert.equal((await request('/accounts/mac-codex/login-command')).status, 400);
   assert.equal((await request('/accounts/missing/login-command')).status, 404);
@@ -265,7 +292,7 @@ test('generated login commands work for each provider in quoted paths without ch
       const result = await request(`/accounts/${created.body.id}/login-command`);
       assert.equal(result.status, 200); assert.equal(result.body.command.includes('FIXTURE_ONLY_SECRET'), false);
       for (const platform of ['macos', 'linux']) {
-        if (provider === 'gemini') rmSync(join(path, '.gemini', 'oauth_creds.json'), { force: true });
+        if (provider === 'gemini') rmSync(join(path, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), { force: true });
         const generated = await request(`/accounts/${created.body.id}/login-command?platform=${platform}`);
         assert.equal(generated.status, 200);
         assert.equal(generated.body.platform, platform);
@@ -280,7 +307,7 @@ test('generated login commands work for each provider in quoted paths without ch
       assert.ok(windows.body.command.includes('[Environment]::SetEnvironmentVariable($key, $saved[$key]'));
       assert.ok(!windows.body.command.includes('/usr/bin/env'));
       assert.ok(!windows.body.command.includes('umask'));
-      assert.ok(windows.body.command.includes(`& '${provider}'`));
+      assert.ok(windows.body.command.includes(`& '${provider === 'gemini' ? 'agy' : provider}'`));
       assert.equal((await request(`/accounts/${created.body.id}/login-command?platform=invalid`)).status, 400);
 
       assert.equal((await request(`/accounts/${created.body.id}/check`, 'POST')).body.status, 'logged-in');
@@ -302,12 +329,13 @@ test('a failed CLI logout keeps the named profile active and preserves its crede
   assert.equal(readFileSync(join(path, 'auth.json'), 'utf8'), original);
 });
 
-test('new agent terminals default to full access for Codex, Claude and Gemini', async () => {
-  const flags = { codex: ['--dangerously-bypass-approvals-and-sandbox'], claude: ['--dangerously-skip-permissions'], gemini: ['--approval-mode', 'yolo'] };
+test('new agent terminals start Codex and Claude with full access and Antigravity in sandboxed Auto mode', async () => {
+  const flags = { codex: ['--dangerously-bypass-approvals-and-sandbox'], claude: ['--dangerously-skip-permissions'], gemini: ['--mode', 'auto', '--sandbox'] };
   for (const [provider, expected] of Object.entries(flags)) {
-    const account = (await request('/accounts', 'POST', { name: `${provider} full access`, provider })).body;
+    const name = `${provider} startup mode`;
+    const account = (await request('/accounts', 'POST', { name, provider })).body;
     await login(account);
-    const result = await request('/sessions', 'POST', { name: `${provider} full access`, provider, accountId: account.id, cwd: directory });
+    const result = await request('/sessions', 'POST', { name, provider, accountId: account.id, cwd: directory });
     assert.equal(result.status, 201);
     try {
       const profile = monitor.accounts.configPath(account);
@@ -316,6 +344,7 @@ test('new agent terminals default to full access for Codex, Claude and Gemini', 
       const started = JSON.parse(readFileSync(marker, 'utf8'));
       const required = [...monitor.accounts.args(account), ...expected];
       assert.deepEqual(started.args.slice(0, required.length), required);
+      if (provider === 'gemini') assert.ok(!started.args.includes('--dangerously-skip-permissions'));
       assert.ok(monitor.store.get('terminalLifecycle')[result.body.id].activityFile);
       // Login, model discovery and team transports keep their own permission settings.
       for (const action of ['agent', 'login', 'check', 'logout']) assert.ok(!monitor.accounts.args(account, action).some(arg => expected.includes(arg)));
