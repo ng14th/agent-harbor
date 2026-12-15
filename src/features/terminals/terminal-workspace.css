@@ -81,6 +81,7 @@
 .terminal-workspace #terminal-direct{width:18px;height:18px;min-height:18px;padding:0;flex-shrink:0}
 .terminal-workspace .terminal-input-tools button[aria-pressed="true"]{background:var(--mint-bg);border-color:var(--mint)!important;color:var(--mint)}
 .terminal-workspace .terminal-input-row{position:relative;align-items:flex-end;gap:4px}
+.terminal-workspace .terminal-command-field{display:grid;flex:1;min-width:0}
 .terminal-workspace .terminal-composer-shell .image-input{margin:0;flex-shrink:0}
 .terminal-workspace .terminal-input-row textarea{flex:1;min-width:0}
 .terminal-workspace .terminal-input-row:has(.image-drafts:not(:empty)){padding-top:116px}
@@ -145,9 +146,10 @@
   .terminal-workspace .terminal-footer>span{display:none}
   .terminal-workspace .terminal-footer>div{width:100%;justify-content:space-between;gap:6px}
   .terminal-workspace .terminal-footer button{font-size:.6875rem}
-  .main[data-view="terminals"] #terminal-input{padding:4px 8px max(4px,env(safe-area-inset-bottom))}
+  .main[data-view="terminals"] #terminal-input{padding:4px 8px var(--mobile-bottom-space)}
   .terminal-workspace .terminal-composer-shell{padding:4px;border-radius:24px}
-  .main[data-view="terminals"] .terminal-input-row textarea{max-height:100px}
+  /* Render 14px text while retaining a 16px input size to avoid iPhone focus zoom. */
+  .main[data-view="terminals"] .terminal-input-row textarea{width:calc(100% / .875);max-height:100px;line-height:1.5;transform:scale(.875);transform-origin:left center}
   .terminal-workspace .terminal-input-tools{padding:0 4px;margin:0;gap:8px}
   .terminal-workspace .terminal-input-tools details{position:relative}
   .terminal-workspace .terminal-input-tools details>div{position:absolute;bottom:calc(100% + 8px);right:0;z-index:8;width:min(340px,calc(100vw - 16px));max-height:40dvh;overflow:auto;padding:8px;border:1px solid var(--chat-border);border-radius:12px;background:var(--chat-side);box-shadow:0 6px 24px #0004}

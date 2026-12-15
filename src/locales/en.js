@@ -465,7 +465,7 @@ export const english = {
   "Nhập từ dashboard hoặc lệnh usage của nhà cung cấp. Để trống nếu chưa biết; số liệu được ghi nhãn “Nhập tay”.": "Enter figures from the provider dashboard or usage command. Leave unknown values blank; measurements are marked Manual.",
   "Nhắn cho team…": "Message the team…",
   "Nhắn tin cho agent": "Message the agent",
-  "Nhắn tin cho agent hoặc nhập lệnh…": "Message the agent or enter a command…",
+  "Nhập lệnh…": "Enter a command…",
   "Nhờ trưởng nhóm thực thi": "Ask the leader to execute",
   "Nếu đã cài, cập nhật bản mới bằng git pull và npm ci. Điền đúng folder ở trên. Kết nối SSH không mở cổng web public trên máy đích.": "For an existing installation, update with git pull and npm ci. Enter its correct folder above. The SSH connection does not expose a public web port.",
   "Nội dung": "Content",

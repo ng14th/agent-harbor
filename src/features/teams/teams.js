@@ -89,7 +89,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const conversation = root.querySelector('.team-conversation');
     if (conversation?.clientHeight && currentRun?.sessionId) reading.set(currentRun.sessionId, { ...reading.get(currentRun.sessionId), scroll: conversation.scrollTop, bottom: conversation.scrollHeight - conversation.clientHeight - conversation.scrollTop < 80 });
     layout.querySelectorAll('[role="tabpanel"]').forEach(panel => { panel.hidden = panel.id !== 'team-panel-' + name; });
-    layout.querySelectorAll('[data-team-tab]').forEach(button => {
+    root.querySelectorAll('[data-team-tab]').forEach(button => {
       const active = button.dataset.teamTab === name;
       button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
     });
@@ -119,11 +119,13 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   }
   const updateTabOrientation = () => {
     closeSessionMenu();
-    root.querySelector('#team-tab-list').setAttribute('aria-orientation', mobileTabs.matches ? 'horizontal' : 'vertical');
+    root.querySelector('#team-tab-list').setAttribute('aria-orientation', 'horizontal');
     if (mobileTabs.matches) {
+      layout.prepend(tabSidebar);
       tabSidebar.append(sessionToolbar);
       sessionTab.setAttribute('aria-controls', 'team-panel-sessions team-session-actions');
     } else {
+      teamSelector.append(tabSidebar);
       root.querySelector('#team-panel-sessions').prepend(sessionToolbar);
       sessionTab.setAttribute('aria-controls', 'team-panel-sessions');
       sessionTab.removeAttribute('aria-expanded');
@@ -163,7 +165,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       if (button === sessionTab && mobileTabs.matches && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
         event.preventDefault(); openSessionMenu(); sessionToolbar.querySelector('button').focus(); return;
       }
-      const offset = { [mobileTabs.matches ? 'ArrowRight' : 'ArrowDown']: 1, [mobileTabs.matches ? 'ArrowLeft' : 'ArrowUp']: -1, Home: -index, End: tabs.length - 1 - index }[event.key];
+      const offset = { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: tabs.length - 1 - index }[event.key];
       if (offset === undefined) return;
       event.preventDefault();
       const next = tabs[(index + offset + tabs.length) % tabs.length]; next.click(); next.focus();

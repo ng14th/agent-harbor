@@ -2,9 +2,11 @@
 .team-mobile-menu{display:none}
 
 @media(max-width:720px){
+  .workspace{--mobile-bottom-space:max(16px,env(safe-area-inset-bottom));--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+  .workspace:not(.terminal-workspace):not(:has(>.main[data-view="teams"])){padding-bottom:var(--mobile-bottom-space)}
   .workspace,.terminal-workspace{display:block}
   .workspace>.sidebar,.terminal-workspace>.sidebar{display:none}
-  .main[data-view="terminals"]{height:var(--workspace-height,100dvh)}
+  .main[data-view="terminals"]{height:var(--workspace-content-height)}
   .main .topbar,.main[data-view="terminals"] .topbar{height:54px;min-height:54px;padding:0 12px}
   .topbar-right{width:100%;gap:8px}
   .topbar-right .server-controls{order:0;flex:1;min-width:0}
@@ -87,6 +89,16 @@
 .main[data-view="teams"] #teams-view>.team-selector{flex-shrink:0;margin:0;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
 .main[data-view="teams"] #teams-view>.team-selector>label,.main[data-view="teams"] #teams-view>.team-selector>.directory-help{display:none}
 .main[data-view="teams"] #teams-view>.team-selector .directory-input{max-width:640px}
+@media(min-width:721px){
+  .main[data-view="teams"] #teams-view>.team-selector{display:flex;align-items:center;gap:16px}
+  .main[data-view="teams"] #teams-view>.team-selector .directory-input{flex:1;min-width:220px}
+  .main[data-view="teams"] .team-layout{grid-template-columns:minmax(0,1fr)}
+  .main[data-view="teams"] .team-tab-sidebar{flex-shrink:1;min-width:0;padding:0;border:0}
+  .main[data-view="teams"] .team-tabs{flex-direction:row;overflow-x:auto}
+  .main[data-view="teams"] .team-tabs [role="tab"]{width:auto;padding:10px 12px;white-space:nowrap}
+  .main[data-view="teams"] .team-tabs [role="tab"] span{display:inline}
+  .main[data-view="teams"] .team-tab-sidebar :is([role="tab"],#new-team-folder)::after{display:none}
+}
 @media(max-width:720px){
   .main[data-view="teams"] #teams-view>.team-selector{padding:8px}
   .main[data-view="teams"] #team-selected-name{max-width:100%}
@@ -152,9 +164,9 @@
   .main[data-view="teams"] .team-composer-row{padding:4px;border-radius:24px}
   .main[data-view="teams"] .chat-composer textarea{padding:9px 6px;max-height:100px}
   .main[data-view="teams"] .chat-composer-hint{margin-top:4px;font-size:.625rem}
-  .main[data-view="teams"]{padding-bottom:calc(64px + env(safe-area-inset-bottom));position:relative}
+  .main[data-view="teams"]{height:var(--workspace-content-height);padding-bottom:calc(64px + var(--mobile-bottom-space));position:relative}
   .main[data-view="teams"] .team-layout{grid-template-columns:minmax(0,1fr)}
-  .main[data-view="teams"] .team-tab-sidebar{display:flex;position:absolute;top:auto;bottom:max(4px,env(safe-area-inset-bottom));left:8px;right:8px;z-index:20;height:54px;padding:4px;border:1px solid var(--line);border-radius:27px;background:var(--panel);box-shadow:0 4px 20px #0004}
+  .main[data-view="teams"] .team-tab-sidebar{display:flex;position:absolute;top:auto;bottom:var(--mobile-bottom-space);left:8px;right:8px;z-index:20;height:54px;padding:4px;border:1px solid var(--line);border-radius:27px;background:var(--panel);box-shadow:0 4px 20px #0004}
   .main[data-view="teams"] .team-tabs{flex-direction:row;gap:0;width:100%}
   .main[data-view="teams"] .team-tabs [role="tab"]{flex:1;width:auto;min-width:0;height:44px;padding:10px;border-radius:22px}
   .main[data-view="teams"] #team-tab-sessions{-webkit-touch-callout:none;user-select:none;touch-action:manipulation}
