@@ -433,16 +433,17 @@ export function createTeams(store, dataDir, accounts, terminals) {
     if (input.resume && promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
     const queue = promptQueue(sessionId);
     if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true, limit: 6000 });
-    else queue.add(input, { resume: input.resume === true, limit: 6000 });
+    else queue.add(input, { resume: input.resume === true, replaceCurrent: input.replaceCurrent === true, limit: 6000 });
     if (input.resume) rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
     return promptState(sessionId);
   }
-  function pausePrompt(sessionId, edit = false) {
+  function pausePrompt(sessionId, edit = false, cancel = false) {
     ensurePromptRunner(sessionId);
     const record = findRun(sessionId), current = state(record, true), queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', record.id);
     queue.pause(['running', 'pausing'].includes(current.status));
     writeFileSync(join(path, 'pause.json'), JSON.stringify({ requestedAt: new Date().toISOString() }), { mode: 0o600 });
     if (current.status === 'running') writeFileSync(join(path, 'interrupt.json'), '{}', { mode: 0o600 });
+    if (cancel) queue.cancelCurrent();
     const saved = queue.read(), previous = saved.active || saved.last;
     const lastTask = current.messages?.findLast(message => message.kind === 'task');
     const restore = previous || (lastTask ? { text: lastTask.text, prompt: lastTask.text, attachments: [] } : null);
@@ -460,7 +461,12 @@ export function createTeams(store, dataDir, accounts, terminals) {
   function steerPrompt(sessionId, itemId, revision) {
     ensurePromptRunner(sessionId);
     const queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', findRun(sessionId).id), marker = join(path, 'steer.json');
-    if (queue.read().paused) throw Object.assign(new Error('Tiếp tục phiên trước khi steer.'), { status: 409 });
+    if (promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
+    if (queue.read().paused) {
+      queue.resumeWith(itemId, revision);
+      rmSync(join(path, 'pause.json'), { force: true });
+      return promptState(sessionId);
+    }
     const current = state(findRun(sessionId), true);
     if (current.status !== 'running') return promptState(sessionId);
     if (existsSync(marker)) throw Object.assign(new Error('Trưởng nhóm đang nhận yêu cầu steer trước.'), { status: 409 });

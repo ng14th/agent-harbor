@@ -124,6 +124,34 @@ test('steering a terminal consumes exactly the selected queued request and keeps
   await call('/sessions/' + id, 'DELETE');
 });
 
+test('terminal Apply and paused Steer replace the interrupted request; Cancel holds the remaining queue', { skip: !supported }, async () => {
+  const id = await terminal(), endpoint = '/sessions/' + id + '/prompts';
+  const original = entry('HOLD terminal original'), waiting = entry('HOLD terminal waiting'), selected = entry('HOLD terminal selected');
+  try {
+    await call(endpoint, 'POST', original);
+    await call(endpoint, 'POST', waiting); await call(endpoint, 'POST', selected);
+    const paused = await call(endpoint + '/control', 'POST', { action: 'edit-current' });
+    assert.equal(paused.body.restore.id, original.id);
+    const revised = { ...entry('HOLD terminal revised'), resume: true, replaceCurrent: true };
+    assert.equal((await call(endpoint, 'POST', revised)).status, 202);
+    await until(async () => (await call(endpoint)).body.active?.id === revised.id);
+    await call(endpoint + '/control', 'POST', { action: 'pause' });
+    assert.equal((await call(endpoint + '/' + selected.id + '/steer', 'POST', { revision: 99 })).status, 409);
+    assert.equal((await call(endpoint)).body.paused, true);
+    assert.equal((await call(endpoint + '/' + selected.id + '/steer', 'POST', { revision: 1 })).status, 200);
+    await until(async () => (await call(endpoint)).body.active?.id === selected.id);
+    const canceled = await call(endpoint + '/control', 'POST', { action: 'cancel' });
+    assert.equal(canceled.status, 200); assert.equal(canceled.body.processing, false);
+    assert.equal(canceled.body.active, null); assert.equal(canceled.body.needsContinuation, false);
+    assert.deepEqual(canceled.body.items.map(item => item.id), [waiting.id]);
+    await delay(900);
+    assert.deepEqual((await call(endpoint)).body.items.map(item => item.id), [waiting.id]);
+    const prompts = readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).map(event => event.prompt);
+    for (const text of [original.prompt, revised.prompt, selected.prompt]) assert.equal(prompts.filter(prompt => prompt === text).length, 1);
+    assert.equal(prompts.includes(waiting.prompt), false);
+  } finally { await call('/sessions/' + id, 'DELETE'); }
+});
+
 test('team pause interrupts the native leader, restores the prompt, and drains edited requests in the same conversation', { skip: !supported }, async () => {
   const launched = await call('/team-runs', 'POST', { name: 'Queue conversation', cwd: directory, teamId: team.id, agentIds: agents.map(agent => agent.id), leaderId: agents[0].id, coordinationPrompt: 'Return a concise result.', prompt: 'HOLD team work' });
   assert.equal(launched.status, 201); const id = launched.body.session.id, endpoint = '/team-runs/' + id + '/prompts';
@@ -140,4 +168,32 @@ test('team pause interrupts the native leader, restores the prompt, and drains e
   assert.ok(!run.messages.some(message => message.kind === 'error'));
   assert.equal((await call(endpoint)).body.items.length, 0);
   await call('/sessions/' + id, 'DELETE');
+});
+
+test('team Apply and paused Steer prioritize the chosen request, and Cancel keeps waiting work held', { skip: !supported }, async () => {
+  const launched = await call('/team-runs', 'POST', { name: 'Team replacement', cwd: directory, teamId: team.id, agentIds: agents.map(agent => agent.id), leaderId: agents[0].id, coordinationPrompt: 'Return a concise result.', prompt: 'HOLD replacement original' });
+  assert.equal(launched.status, 201);
+  const id = launched.body.session.id, endpoint = '/team-runs/' + id + '/prompts';
+  const waiting = entry('HOLD replacement waiting'), selected = entry('HOLD replacement selected');
+  const running = text => until(async () => { const run = (await call('/team-runs/' + id)).body; return run.status === 'running' && run.messages?.some(message => message.kind === 'task' && message.text === text) && run.agentSessions?.some(agent => agent.status === 'running'); });
+  const pause = async () => { await call(endpoint + '/control', 'POST', { action: 'edit-current' }); await until(async () => !(await call(endpoint)).body.pausing && (await call('/team-runs/' + id)).body.status === 'paused'); };
+  try {
+    await running('HOLD replacement original');
+    await call(endpoint, 'POST', waiting); await call(endpoint, 'POST', selected);
+    await pause();
+    const revised = { ...entry('HOLD replacement revised'), resume: true, replaceCurrent: true };
+    assert.equal((await call(endpoint, 'POST', revised)).status, 202);
+    await running(revised.prompt);
+    await pause();
+    assert.equal((await call(endpoint + '/' + selected.id + '/steer', 'POST', { revision: 1 })).status, 200);
+    await running(selected.prompt);
+    assert.equal((await call(endpoint + '/control', 'POST', { action: 'cancel' })).status, 200);
+    await until(async () => !(await call(endpoint)).body.pausing && (await call('/team-runs/' + id)).body.status === 'paused');
+    const canceled = (await call(endpoint)).body;
+    assert.equal(canceled.active, null); assert.equal(canceled.needsContinuation, false);
+    assert.deepEqual(canceled.items.map(item => item.id), [waiting.id]);
+    const run = (await call('/team-runs/' + id)).body;
+    const tasks = run.messages.filter(message => message.kind === 'task').map(message => message.text);
+    assert.deepEqual(tasks, ['HOLD replacement original', revised.prompt, selected.prompt]);
+  } finally { await call('/sessions/' + id, 'DELETE'); }
 });

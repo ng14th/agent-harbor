@@ -36,12 +36,14 @@ export function createPromptQueue(store, scope) {
   }
   return {
     read,
-    add(input, { resume = false, limit } = {}) {
+    add(input, { resume = false, replaceCurrent = false, limit } = {}) {
       const entry = promptEntry(input, limit);
       return change(state => {
         if (state.active?.id === entry.id || state.items.some(item => item.id === entry.id) || state.recent.includes(entry.id)) return;
         if (state.items.length >= 32) throw failure('Hàng đợi đã có 32 yêu cầu.');
-        state.items.push(entry);
+        if (replaceCurrent && (!state.paused || state.active)) throw failure('Tạm dừng lượt hiện tại trước khi áp dụng chỉnh sửa.');
+        if (replaceCurrent) state.items.unshift(entry);
+        else state.items.push(entry);
         if (resume) { state.paused = false; state.needsContinuation = false; }
       });
     },
@@ -83,6 +85,14 @@ export function createPromptQueue(store, scope) {
     }); },
     pause(needsContinuation = false) { return change(state => { state.needsContinuation = needsContinuation || (state.paused && state.needsContinuation) || false; state.paused = true; }); },
     resume() { return change(state => { state.paused = false; state.needsContinuation = false; }); },
+    resumeWith(id, revision) { return change(state => {
+      if (!state.paused || state.active) throw failure('Tạm dừng lượt hiện tại trước khi steer.');
+      const item = find(state, id, revision);
+      if (item.editing || item.error) throw failure('Lưu chỉnh sửa trước khi steer.');
+      state.items = [item, ...state.items.filter(row => row.id !== id)];
+      state.paused = false; state.needsContinuation = false;
+    }); },
+    cancelCurrent() { return change(state => { state.active = null; state.last = null; state.needsContinuation = false; state.paused = true; }); },
     clear() { store.set(key, null); },
   };
 }

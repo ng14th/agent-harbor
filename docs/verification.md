@@ -777,3 +777,12 @@ fixture processes were closed; fixture data does not enter Git.
 - The regression failed before the fix and passed afterward. The same test verifies one delivery, return to idle after completion, and safe retries. Boundary tests cover every paste split, character-by-character packets, and Enter before/after a paste.
 - Full isolated suite: **392 passed, 0 failed, 0 skipped**. Restarted the installed backend; local frontend/authentication returned 200 and the existing native terminal process ID was preserved.
 - Removed the demo-recording description paragraph from both READMEs as requested.
+
+
+## Current edits, paused steering, cancellation, and copy — 2026-12-16
+
+- Applying a paused current edit now runs the revision before pending requests. Paused Steer drops the old continuation and starts the selected queued request first. Revision checks and retry deduplication remain enforced.
+- Added a visible current-request Cancel action for running/paused work. It interrupts the turn, discards its continuation, and holds the remaining queue. Pending rows also show an explicit Cancel label. Native conversations and processes remain available.
+- Native Copy now selects a temporary text field using a snapshot of xterm's selection, then restores focus. Safari Computer Use verified Cmd+C and Ctrl+C by pasting the exact Vietnamese sample into another field with xterm's input read-only. The isolated browser tab and loopback fixture were closed afterward.
+- Real terminal/team integration tests cover Apply ordering, paused Steer, stale revisions, cancellation, retained pending work, and no replay of the replaced task. Full isolated suite: **398 passed, 0 failed, 0 skipped**. Production build passed with the existing chunk warning.
+- Restarted the installed backend. Local frontend/authentication returned 200, the new frontend bundle was served, and the existing native terminal PID was preserved.

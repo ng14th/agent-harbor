@@ -53,3 +53,30 @@ test('invalid prompts and oversized queues are rejected before consuming valid w
   assert.throws(() => queue.add(entry('overflow')), /32/);
   assert.equal(queue.take().text, '0');
 });
+
+test('applying a paused current edit runs it before queued requests without duplicating a retry', t => {
+  const { queue } = fixture(t), waiting = entry('waiting'), revised = entry('revised current');
+  queue.add(waiting); queue.pause(true);
+  queue.add(revised, { resume: true, replaceCurrent: true });
+  queue.add(revised, { resume: true, replaceCurrent: true });
+  assert.equal(queue.take().id, revised.id);
+  queue.finish(revised.id);
+  assert.equal(queue.take().id, waiting.id);
+  assert.throws(() => queue.add(entry('invalid replacement'), { resume: true, replaceCurrent: true }), /Tạm dừng/);
+});
+
+test('paused steer selects one queued request and cancellation drops only the current continuation', t => {
+  const { queue, peer } = fixture(t), first = entry('first'), selected = entry('selected');
+  queue.add(first); queue.add(selected); queue.pause(true);
+  const before = queue.read();
+  assert.throws(() => peer.resumeWith(selected.id, 9), /đã thay đổi/);
+  assert.deepEqual(queue.read(), before);
+  queue.resumeWith(selected.id, 1);
+  assert.equal(queue.read().needsContinuation, false);
+  assert.equal(queue.take().id, selected.id);
+  queue.delivered(selected); queue.cancelCurrent();
+  assert.equal(peer.read().active, null); assert.equal(peer.read().last, null);
+  assert.equal(peer.read().needsContinuation, false); assert.equal(peer.read().paused, true);
+  assert.deepEqual(peer.read().items.map(item => item.id), [first.id]);
+  assert.equal(peer.take(), null);
+});

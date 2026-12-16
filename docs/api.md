@@ -255,11 +255,11 @@ Authenticated routes apply to both `/api/sessions/:id/prompts` (agent terminals)
 | Method | Suffix | Request / response |
 | --- | --- | --- |
 | GET | base | Queue snapshot: `supported`, `available`, `processing`, `paused`, `pausing`, `active`, `last`, `items`, `canSteer` |
-| POST | base | `{id?, text, prompt, attachments?, editingId?, revision?, resume?}` → 202; UUID id deduplicates retries |
-| POST | `/control` | `{action: "pause" | "edit-current" | "resume"}`; edit-current includes `restore` with original text/attachments |
+| POST | base | `{id?, text, prompt, attachments?, editingId?, revision?, resume?, replaceCurrent?}` → 202; UUID id deduplicates retries; a paused current replacement runs before pending work |
+| POST | `/control` | `{action: "pause" | "edit-current" | "resume" | "cancel"}`; edit-current includes `restore` with original text/attachments; cancel interrupts the current request and holds the remaining queue without a continuation |
 | POST | `/:promptId/edit` | `{revision}` holds the queued item and returns its next revision; save through base POST |
 | POST | `/:promptId/cancel-edit` | `{revision}` releases the held item |
-| POST | `/:promptId/steer` | `{revision}` consumes the selected queued item and steers the active turn |
+| POST | `/:promptId/steer` | `{revision}` steers the active turn, or replaces a paused turn by resuming with the selected queued item first; rejected while interruption is still in progress |
 | DELETE | `/:promptId?revision=N` | Removes only the pending item at that revision |
 
 Terminal prompt snapshots advertise `draftStreaming: true` when the server can safely clear live composer input before delivery. While idle and ready with no queued work, the client streams typing over the terminal socket. Submission includes optional `streamedCharacters` (integer 0–32000, normalized Unicode code points); the server clears those characters before pasting the full request. Retrying an accepted request never clears a later draft. Clients keep text local while processing, pausing, paused, or waiting for queued work, and when connected to older servers without this capability.

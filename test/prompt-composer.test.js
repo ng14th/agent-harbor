@@ -13,7 +13,7 @@ test('the composer sends a new draft while busy, pauses empty processing, and re
   assert.equal(composerAction({ state: { supported: false } }), 'send');
 });
 
-test('running and completed prompts hide their controls while paused work can still resume', async t => {
+test('running prompts offer cancellation, completed prompts hide controls, and paused work can still resume', async t => {
   const previous = globalThis.document;
   const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
   globalThis.document = { createElement: element };
@@ -24,7 +24,8 @@ test('running and completed prompts hide their controls while paused work can st
   t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
   queue.mount(root, '/sessions/one/prompts', 'one');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(root.children.length, 0);
+  assert.ok(!root.children.some(node => node.className === 'composer-queue-editing'));
+  assert.ok(root.children.some(node => node.className === 'composer-queue-actions'));
   state = { ...state, pausing: true };
   await queue.refresh(); assert.equal(root.children.length, 0);
   state = { ...state, pausing: false };
@@ -64,6 +65,34 @@ test('queue rerenders retain the team mount class and ignore a late response fro
     assert.equal(queue.state.paused, true);
     assert.equal(root.hidden, false);
   } finally { queue.dispose(); if (savedDocument === undefined) delete globalThis.document; else globalThis.document = savedDocument; }
+});
+
+test('Apply marks a current replacement and paused rows allow Steer and a visible Cancel action', async t => {
+  const previous = globalThis.document;
+  const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
+  globalThis.document = { createElement: element };
+  const root = Object.assign(element(), { isConnected: true }), requests = [];
+  const paused = { supported: true, paused: true, canSteer: true, needsContinuation: true, items: [{ id: 'queued', revision: 1, text: 'waiting', attachments: [] }] };
+  const queue = createComposerQueue({ api: async (path, options) => {
+    if (options?.method === 'POST') {
+      const body = JSON.parse(options.body); requests.push({ path, body });
+      return body.action === 'edit-current' ? { ...paused, restore: { text: 'original' } } : paused;
+    }
+    return paused;
+  } });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount(root, '/session/prompts', 'session');
+  await new Promise(resolve => setImmediate(resolve));
+  const row = root.children.find(node => node.className === 'composer-queue-list').children[0];
+  const actions = row.children.find(node => node.className === 'composer-queue-actions');
+  assert.equal(actions.children[0].disabled, false);
+  assert.equal(actions.children[2].children[0].textContent, 'Cancel');
+  await queue.control('edit-current');
+  await queue.submit({ text: 'revised', prompt: 'revised', attachments: [] });
+  assert.equal(requests.at(-1).body.replaceCurrent, true);
+  assert.equal(requests.at(-1).body.resume, true);
+  await queue.control('cancel');
+  assert.equal(requests.at(-1).body.action, 'cancel');
 });
 
 for (const action of ['pause', 'resume', 'submit']) test(`a late queue poll cannot overwrite ${action}`, async t => {

@@ -472,8 +472,8 @@ export async function createMonitor(options = {}) {
     app.post(prefix + '/:id/prompts/control', async (req, res) => {
       try {
         const { action } = req.body;
-        if (!['pause', 'edit-current', 'resume'].includes(action)) throw new Error('Thao tác prompt không hợp lệ.');
-        const state = team ? action === 'resume' ? teams.resumePrompt(req.params.id) : teams.pausePrompt(req.params.id, action === 'edit-current') : action === 'resume' ? await terminalPrompts.resume(req.params.id) : await terminalPrompts.pause(req.params.id, action === 'edit-current');
+        if (!['pause', 'edit-current', 'resume', 'cancel'].includes(action)) throw new Error('Thao tác prompt không hợp lệ.');
+        const state = team ? action === 'resume' ? teams.resumePrompt(req.params.id) : teams.pausePrompt(req.params.id, action === 'edit-current', action === 'cancel') : action === 'resume' ? await terminalPrompts.resume(req.params.id) : await terminalPrompts.pause(req.params.id, action === 'edit-current', action === 'cancel');
         res.json(state);
       } catch (error) { promptError(res, error); }
     });

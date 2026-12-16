@@ -58,7 +58,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
         if (!received) terminals.clearDraft(id, input.streamedCharacters);
       }
       if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true });
-      else queue.add(input, { resume: input.resume === true });
+      else queue.add(input, { resume: input.resume === true, replaceCurrent: input.replaceCurrent === true });
       await drain(id, row); return snapshot(row);
     },
     edit(id, itemId, revision) { session(id); return createPromptQueue(store, id).edit(itemId, revision); },
@@ -66,13 +66,19 @@ export function createTerminalPrompts(store, terminals, accounts) {
     cancelEdit(id, itemId, revision) { session(id); return createPromptQueue(store, id).cancelEdit(itemId, revision); },
     async steer(id, itemId, revision) {
       const row = session(id);
+      if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       if (!snapshot(row).canSteer) throw Object.assign(new Error('Phiên này chưa hỗ trợ steer trực tiếp.'), { status: 409 });
       await working.get(id);
-      const queue = createPromptQueue(store, id), busy = terminals.activity(id)?.busy === true, item = queue.takeSteer(itemId, revision);
+      const queue = createPromptQueue(store, id);
+      if (queue.read().paused) {
+        queue.resumeWith(itemId, revision); tracked.add(id);
+        await drain(id, row); return snapshot(row);
+      }
+      const busy = terminals.activity(id)?.busy === true, item = queue.takeSteer(itemId, revision);
       const task = deliver(row, item, busy).finally(() => working.delete(id)); working.set(id, task); await task;
       return snapshot(row);
     },
-    async pause(id, edit = false) {
+    async pause(id, edit = false, cancel = false) {
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       const row = session(id), queue = createPromptQueue(store, id); queue.pause(Boolean(queue.read().active || terminals.activity(id)?.busy === true));
       pausing.add(id);
@@ -81,6 +87,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
         const state = queue.read(), restore = state.active || state.last;
         await terminals.interruptPrompt(row);
         if (state.active) queue.finish(state.active.id);
+        if (cancel) queue.cancelCurrent();
         pausing.delete(id);
         return { ...snapshot(row), ...(edit ? { restore } : {}) };
       } finally { pausing.delete(id); }

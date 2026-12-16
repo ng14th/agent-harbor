@@ -70,7 +70,13 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       const bar = document.createElement('div'); bar.className = 'composer-queue-editing';
       const label = document.createElement('span'); label.textContent = ui('Đã tạm dừng');
       const edit = button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit');
-      bar.append(label, edit); root.append(bar);
+      bar.append(label);
+      if (state.active || state.needsContinuation) bar.append(edit);
+      root.append(bar);
+    }
+    if (!state.pausing && (state.processing || state.active || state.needsContinuation)) {
+      const controls = document.createElement('div'); controls.className = 'composer-queue-actions';
+      controls.append(button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => control('cancel'), 'close')); root.append(controls);
     }
     if (state.items?.length) {
       const heading = document.createElement('div'); heading.className = 'composer-queue-heading';
@@ -82,15 +88,17 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       const text = document.createElement('span'); text.className = 'composer-queue-text'; text.textContent = item.text || ui('Đính kèm'); text.title = item.text;
       const actions = document.createElement('div'); actions.className = 'composer-queue-actions';
       const steer = button('Steer', ui(state.steerHelp || 'Gửi ngay để đổi hướng lượt đang chạy'), async () => {
-        await api(endpoint + '/' + item.id + '/steer', { method: 'POST', body: JSON.stringify({ revision: item.revision }) }); if (current()) await refresh();
+        await api(endpoint + '/' + item.id + '/steer', { method: 'POST', body: JSON.stringify({ revision: item.revision }) });
+        if (edits.get(scope)?.current) { edits.delete(scope); if (current()) await onRestore?.(null, 'cancel'); }
+        if (current()) await refresh();
       }, 'steer');
-      steer.disabled ||= !state.processing || state.paused || !state.canSteer || item.editing || Boolean(item.error);
+      steer.disabled ||= (!state.processing && !state.paused) || state.pausing || state.available === false || !state.canSteer || item.editing || Boolean(item.error);
       actions.append(steer, button('', ui('Sửa yêu cầu'), async () => {
         const previous = edits.get(scope);
         if (previous?.id && previous.id !== item.id) await api(endpoint + '/' + previous.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: previous.revision }) });
         const edited = await api(endpoint + '/' + item.id + '/edit', { method: 'POST', body: JSON.stringify({ revision: item.revision }) });
         edits.set(scope, { id: edited.id, revision: edited.revision }); if (current()) { await onRestore?.(edited, 'queued'); await refresh(); }
-      }, 'edit'), button('', ui('Xóa yêu cầu'), async () => {
+      }, 'edit'), button(ui('Hủy'), ui('Xóa yêu cầu'), async () => {
         await api(endpoint + '/' + item.id + '?revision=' + item.revision, { method: 'DELETE' });
         if (edits.get(scope)?.id === item.id) { edits.delete(scope); if (current()) await onRestore?.(null, 'cancel'); }
         if (current()) await refresh();
@@ -144,6 +152,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
     if (disposed || current !== generation) return;
     state = result;
     if (action === 'edit-current' && result.restore) { edits.set(scope, { current: true }); await onRestore?.(result.restore, 'current'); }
+    if (action === 'cancel' && edits.get(scope)?.current) { edits.delete(scope); await onRestore?.(null, 'cancel'); }
     render(); notify();
   }
   const timer = setInterval(() => { if (!acting && mounted?.root?.isConnected && !mounted.root.closest('[hidden]') && !document.hidden) refresh(); }, 1500);
@@ -165,7 +174,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       if (submission?.fingerprint !== fingerprint) submission = { fingerprint, id: crypto.randomUUID() };
       acting = true; render(); notify();
       try {
-        const result = await api(mounted.endpoint, { method: 'POST', body: JSON.stringify({ ...input, id: submission.id, resume: state.paused, ...(editing?.id ? { editingId: editing.id, revision: editing.revision } : {}) }) });
+        const result = await api(mounted.endpoint, { method: 'POST', body: JSON.stringify({ ...input, id: submission.id, resume: state.paused, ...(editing?.current ? { replaceCurrent: true } : {}), ...(editing?.id ? { editingId: editing.id, revision: editing.revision } : {}) }) });
         edits.delete(scope);
         if (!disposed && current === generation) { state = result; submission = null; }
         return true;
