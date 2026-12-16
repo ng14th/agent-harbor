@@ -9,6 +9,7 @@ import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
 import { idleAction, processTree, terminalIdle } from './terminal-lifecycle.js';
 import { activityLaunch, readActivity, writeActivity } from './terminal-activity.js';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
@@ -267,5 +268,31 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     } catch { for (const name of imageReferences(history(id))) names.add(name); }
     return [...names].map(name => `[image](<${name}>)`).join('\n');
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, touch, history, resume, sweepIdle, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  function activity(id) { return readActivity(lifecycle[id]?.activityFile); }
+  function markBusy(id, busy) {
+    const file = lifecycle[id]?.activityFile;
+    if (file) writeActivity(file, { ...(readActivity(file) || {}), busy });
+    if (lifecycle[id]) { lifecycle[id].lastActiveAt = now(); persist(); }
+  }
+  function input(id, data) {
+    const characters = [...data];
+    for (let offset = 0; offset < characters.length; offset += 8000) run(['send-keys', '-t', id, '-l', '--', characters.slice(offset, offset + 8000).join('')]);
+    touch(id, data);
+  }
+  async function submitPrompt(session, prompt, steer = false) {
+    markBusy(session.id, true);
+    input(session.id, '\x1b[200~' + prompt + '\x1b[201~');
+    await delay(session.provider === 'codex' ? 250 : 100);
+    const api = accounts.get(session.accountId)?.connectionMode === 'api';
+    const enter = !steer || api || session.provider === 'codex' ? '\r' : session.provider === 'claude' ? '\x18\x13' : '\x1bm';
+    input(session.id, enter);
+  }
+  async function interruptPrompt(session) {
+    if (activity(session.id)?.busy === true) {
+      input(session.id, accounts.get(session.accountId)?.connectionMode === 'api' ? '\x03' : '\x1b');
+      await delay(250);
+    }
+    markBusy(session.id, false);
+  }
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

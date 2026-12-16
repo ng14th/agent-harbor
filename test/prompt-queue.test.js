@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { openStore } from '../server/infrastructure/store.js';
+import { createPromptQueue } from '../server/modules/agents/prompt-queue.js';
+
+function fixture(t) {
+  const path = mkdtempSync(join(tmpdir(), 'harbor-prompt-queue-')), store = openStore(path), other = openStore(path);
+  t.after(() => { store.db.close(); other.db.close(); rmSync(path, { recursive: true, force: true }); });
+  return { queue: createPromptQueue(store, 'one'), peer: createPromptQueue(other, 'one'), separate: createPromptQueue(store, 'two') };
+}
+const entry = text => ({ id: randomUUID(), text, prompt: text, attachments: [] });
+
+test('a durable queue claims each prompt once across connections, preserving FIFO and session isolation', t => {
+  const { queue, peer, separate } = fixture(t), first = entry('first'), second = entry('second');
+  queue.add(first); peer.add(second); queue.add(first);
+  assert.equal(peer.read().items.length, 2); assert.equal(separate.read().items.length, 0);
+  assert.equal(queue.take().id, first.id); assert.equal(peer.take(), null);
+  queue.delivered(first); queue.finish(first.id);
+  assert.equal(peer.take().id, second.id); peer.finish(second.id);
+  queue.add(first); assert.equal(queue.read().items.length, 0);
+});
+
+test('editing holds a prompt with its image references; stale edits and deletes cannot affect a claimed prompt', t => {
+  const { queue, peer } = fixture(t), first = entry('with image');
+  first.attachments = [{ source: 'harbor-image:' + randomUUID(), name: 'screen.png', path: '/private/demo/screen.png' }];
+  queue.add(first); const editing = queue.edit(first.id, 1);
+  assert.equal(peer.take(), null); assert.deepEqual(editing.attachments, first.attachments);
+  assert.throws(() => peer.remove(first.id, 1), /đã thay đổi/);
+  peer.replace(first.id, editing.revision, { ...first, text: 'revised', prompt: 'revised' });
+  assert.equal(queue.take().text, 'revised');
+  assert.throws(() => queue.remove(first.id), /đã được nhận/);
+});
+
+test('pause survives a new queue instance, resume drains held requests, and failures stay editable without replay', t => {
+  const { queue, peer } = fixture(t), first = entry('work');
+  queue.pause(); queue.add(first); assert.equal(peer.take(), null);
+  peer.resume(); assert.equal(queue.take().id, first.id);
+  queue.fail(first.id, new Error('Transport unavailable'));
+  assert.equal(peer.take(), null); assert.equal(peer.read().items[0].error, 'Transport unavailable');
+  const editing = queue.edit(first.id); queue.replace(first.id, editing.revision, first);
+  assert.equal(peer.take().id, first.id);
+});
+
+test('invalid prompts and oversized queues are rejected before consuming valid work', t => {
+  const { queue } = fixture(t);
+  assert.throws(() => queue.add(entry('bad\x1bcommand')), /không hợp lệ/);
+  assert.throws(() => queue.add(entry('a'.repeat(32001))), /quá dài/);
+  for (let i = 0; i < 32; i++) queue.add(entry(String(i)));
+  assert.throws(() => queue.add(entry('overflow')), /32/);
+  assert.equal(queue.take().text, '0');
+});

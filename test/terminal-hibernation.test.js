@@ -122,6 +122,7 @@ test('activity hooks ignore subagents, record no prompts, preserve notification 
     const send = (provider, data) => execFileSync(process.execPath, [hook, provider, launch.file, ...(provider === 'codex' ? [JSON.stringify(data)] : [])], { input: JSON.stringify(data), encoding: 'utf8' });
     send('claude', { hook_event_name: 'UserPromptSubmit', session_id: id, prompt: 'private test prompt' });
     assert.equal(readActivity(launch.file).busy, true);
+    assert.equal(readActivity(launch.file).ready, true);
     send('claude', { hook_event_name: 'Stop', session_id: id, agent_id: 'child' });
     assert.equal(readActivity(launch.file).busy, true);
     send('codex', { type: 'agent-turn-complete', 'thread-id': id });
@@ -138,7 +139,10 @@ test('Antigravity terminals wait for positive conversation activity before hiber
   const directory = mkdtempSync('/tmp/tm-agy-hooks-');
   try {
     const launch = activityLaunch(join(directory, 'runtime'), 'gemini', directory, false);
-    assert.deepEqual(launch.args, []);
+    assert.equal(launch.args[0], '--settings');
+    const settings = JSON.parse(readFileSync(launch.args[1], 'utf8'));
+    assert.equal(settings.queuedMessages, 'queue');
+    assert.ok(settings.statusLine.command.includes('terminal-statusline.js'));
     assert.equal(readActivity(launch.file).sessionId, null);
     assert.equal(readActivity(launch.file).busy, null);
   } finally { rmSync(directory, { recursive: true, force: true }); }

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, rmSync, chmodSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, linkSync, rmSync, chmodSync, existsSync } from 'node:fs';
 import { basename, join, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
@@ -13,6 +13,7 @@ import { providerEfforts } from '../agents/provider-runs.js';
 import { accessMode, teamAccessVersion } from './team-access.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { stringify as stringifyToml } from 'smol-toml';
+import { createPromptQueue } from '../agents/prompt-queue.js';
 
 const defaultPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 function text(value, label, max) {
@@ -304,7 +305,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     mkdirSync(path, { recursive: true, mode: 0o700 });
-    const job = { id, name, cwd, prompt, coordinationPrompt, fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+    const job = { id, name, cwd, prompt, coordinationPrompt, dataDir, fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
     writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
     const leader = members.find(member => member.id === input.leaderId);
     const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
@@ -381,6 +382,11 @@ export function createTeams(store, dataDir, accounts, terminals) {
   }
   function setPaused(sessionId, paused) {
     const record = findRun(sessionId), current = state(record, true);
+    if (!['running', 'idle', 'paused', 'pausing'].includes(current.status)) throw Object.assign(new Error('Phiên team đã dừng.'), { status: 409 });
+    if (current.promptControlsVersion === 1) {
+      if (paused) pausePrompt(sessionId); else resumePrompt(sessionId);
+      return { run: state(record, true) };
+    }
     const upgrade = paused && !current.pauseSupported && current.status === 'idle' && !current.pending;
     if (!current.pauseSupported && !upgrade) { const error = new Error('Đợi lượt hiện tại của runner cũ hoàn tất để sử dụng tạm dừng.'); error.status = 409; throw error; }
     if (!['running', 'idle', 'paused', 'pausing'].includes(current.status)) { const error = new Error('Phiên team đã dừng.'); error.status = 409; throw error; }
@@ -411,5 +417,61 @@ export function createTeams(store, dataDir, accounts, terminals) {
     catch (error) { rmSync(join(path, 'next-prompt.json'), { force: true }); throw error; }
     return { queued: true, sessionId };
   }
-  return { library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, setPaused, busy, folders, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  function promptQueue(sessionId) { const record = findRun(sessionId); return createPromptQueue(store, 'team:' + record.id); }
+  function promptState(sessionId) {
+    const current = state(findRun(sessionId), true), saved = promptQueue(sessionId).read();
+    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: 'Trưởng nhóm nhận hướng mới ở lượt điều phối kế tiếp.' };
+  }
+  function ensurePromptRunner(sessionId) {
+    const current = state(findRun(sessionId), true);
+    if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
+    if (current.promptControlsVersion !== 1 && !['idle', 'stopped'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
+    if (!current.hasTerminal || current.status === 'stopped' || current.promptControlsVersion !== 1) resume(sessionId, true);
+  }
+  function addPrompt(sessionId, input) {
+    ensurePromptRunner(sessionId);
+    if (input.resume && promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
+    const queue = promptQueue(sessionId);
+    if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true, limit: 6000 });
+    else queue.add(input, { resume: input.resume === true, limit: 6000 });
+    if (input.resume) rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
+    return promptState(sessionId);
+  }
+  function pausePrompt(sessionId, edit = false) {
+    ensurePromptRunner(sessionId);
+    const record = findRun(sessionId), current = state(record, true), queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', record.id);
+    queue.pause(['running', 'pausing'].includes(current.status));
+    writeFileSync(join(path, 'pause.json'), JSON.stringify({ requestedAt: new Date().toISOString() }), { mode: 0o600 });
+    if (current.status === 'running') writeFileSync(join(path, 'interrupt.json'), '{}', { mode: 0o600 });
+    const saved = queue.read(), previous = saved.active || saved.last;
+    const lastTask = current.messages?.findLast(message => message.kind === 'task');
+    const restore = previous || (lastTask ? { text: lastTask.text, prompt: lastTask.text, attachments: [] } : null);
+    return { ...promptState(sessionId), ...(edit ? { restore } : {}) };
+  }
+  function resumePrompt(sessionId) {
+    ensurePromptRunner(sessionId);
+    const current = state(findRun(sessionId), true), queue = promptQueue(sessionId), saved = queue.read();
+    if (current.status === 'pausing' || promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
+    queue.resume();
+    rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
+    if (saved.needsContinuation && !saved.items.some(item => !item.editing && !item.error)) queue.add({ text: 'Tiếp tục từ chỗ đã dừng.', prompt: 'Continue from where you stopped. Keep completed work and finish the current task.', attachments: [] }, { limit: 6000 });
+    return promptState(sessionId);
+  }
+  function steerPrompt(sessionId, itemId, revision) {
+    ensurePromptRunner(sessionId);
+    const queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', findRun(sessionId).id), marker = join(path, 'steer.json');
+    if (queue.read().paused) throw Object.assign(new Error('Tiếp tục phiên trước khi steer.'), { status: 409 });
+    const current = state(findRun(sessionId), true);
+    if (current.status !== 'running') return promptState(sessionId);
+    if (existsSync(marker)) throw Object.assign(new Error('Trưởng nhóm đang nhận yêu cầu steer trước.'), { status: 409 });
+    const pending = queue.read().items.find(item => item.id === itemId);
+    if (pending?.editing || pending?.error) throw Object.assign(new Error('Lưu chỉnh sửa trước khi steer.'), { status: 409 });
+    const item = queue.remove(itemId, revision), temporary = marker + '.' + randomUUID();
+    try {
+      writeFileSync(temporary, JSON.stringify(item), { mode: 0o600, flag: 'wx' }); linkSync(temporary, marker); queue.delivered(item);
+    } catch (error) { queue.add(item, { limit: 6000 }); throw error; }
+    finally { rmSync(temporary, { force: true }); }
+    return promptState(sessionId);
+  }
+  return { library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, setPaused, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

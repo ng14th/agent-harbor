@@ -1,0 +1,95 @@
+import { createPromptQueue } from '../agents/prompt-queue.js';
+
+export function createTerminalPrompts(store, terminals, accounts) {
+  const tracked = new Set(store.db.prepare("SELECT key FROM settings WHERE key LIKE 'prompt-queue:tm-%'").all().map(row => row.key.slice('prompt-queue:'.length)));
+  const working = new Map();
+  const pausing = new Set();
+  function session(id) {
+    const row = terminals.list().find(row => row.id === id);
+    if (!row || row.kind !== 'agent' || row.provider === 'shell') throw Object.assign(new Error('Không tìm thấy terminal agent.'), { status: 404 });
+    return row;
+  }
+  function snapshot(row) {
+    const queue = createPromptQueue(store, row.id), state = queue.read(), activity = terminals.activity(row.id);
+    const supported = Boolean(activity) && (row.provider !== 'gemini' || activity.controlSupported === true);
+    const ready = supported && (activity.ready ?? (row.provider === 'codex' || Boolean(activity.sessionId) && typeof activity.busy === 'boolean'));
+    return { ...state, recent: undefined, supported, ready, pausing: pausing.has(row.id), processing: !state.paused && Boolean(state.active || activity?.busy === true), canSteer: ready && accounts.get(row.accountId)?.connectionMode !== 'api', available: row.status === 'running' };
+  }
+  async function deliver(row, item, steer = false) {
+    const queue = createPromptQueue(store, row.id);
+    try { await terminals.submitPrompt(row, item.prompt, steer); queue.delivered(item); }
+    catch (error) { queue.fail(item.id, error); if (!steer) terminals.markBusy(row.id, false); }
+  }
+  async function drain(id, supplied) {
+    if (working.has(id)) return working.get(id);
+    const task = (async () => {
+      let row;
+      try { row = supplied || session(id); } catch { tracked.delete(id); return; }
+      if (row.status !== 'running') return;
+      const queue = createPromptQueue(store, id), state = queue.read(), activity = terminals.activity(id);
+      if (state.active && activity?.busy === false && activity.updatedAt > state.active.startedAt) queue.finish(state.active.id);
+      if (activity?.busy === true || !snapshot(row).ready) return;
+      const item = queue.take();
+      if (item) await deliver(row, item);
+    })().finally(() => working.delete(id));
+    working.set(id, task); return task;
+  }
+  const timer = setInterval(() => {
+    const waiting = [...tracked].filter(id => { const state = createPromptQueue(store, id).read(); return state.active || !state.paused && state.items.some(item => !item.editing && !item.error); });
+    if (!waiting.length) return;
+    const sessions = new Map(terminals.list().map(row => [row.id, row]));
+    for (const id of waiting) { const row = sessions.get(id); if (row?.kind === 'agent') drain(id, row).catch(() => {}); else tracked.delete(id); }
+  }, 750);
+  timer.unref();
+  return {
+    get(id) { const row = session(id); tracked.add(id); return snapshot(row); },
+    async add(id, input) {
+      const row = session(id), state = snapshot(row);
+      if (input.resume && pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
+      if (!state.available || !state.supported) throw Object.assign(new Error('Tạo terminal agent mới để dùng điều khiển prompt.'), { status: 409 });
+      const queue = createPromptQueue(store, id); tracked.add(id);
+      if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true });
+      else queue.add(input, { resume: input.resume === true });
+      await drain(id, row); return snapshot(row);
+    },
+    edit(id, itemId, revision) { session(id); return createPromptQueue(store, id).edit(itemId, revision); },
+    remove(id, itemId, revision) { session(id); return createPromptQueue(store, id).remove(itemId, revision); },
+    cancelEdit(id, itemId, revision) { session(id); return createPromptQueue(store, id).cancelEdit(itemId, revision); },
+    async steer(id, itemId, revision) {
+      const row = session(id);
+      if (!snapshot(row).canSteer) throw Object.assign(new Error('Phiên này chưa hỗ trợ steer trực tiếp.'), { status: 409 });
+      await working.get(id);
+      const queue = createPromptQueue(store, id), busy = terminals.activity(id)?.busy === true, item = queue.takeSteer(itemId, revision);
+      const task = deliver(row, item, busy).finally(() => working.delete(id)); working.set(id, task); await task;
+      return snapshot(row);
+    },
+    async pause(id, edit = false) {
+      if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
+      const row = session(id), queue = createPromptQueue(store, id); queue.pause(Boolean(queue.read().active || terminals.activity(id)?.busy === true));
+      pausing.add(id);
+      try {
+        await working.get(id);
+        const state = queue.read(), restore = state.active || state.last;
+        await terminals.interruptPrompt(row);
+        if (state.active) queue.finish(state.active.id);
+        pausing.delete(id);
+        return { ...snapshot(row), ...(edit ? { restore } : {}) };
+      } finally { pausing.delete(id); }
+    },
+    async resume(id) {
+      if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
+      const row = session(id), queue = createPromptQueue(store, id), state = queue.read();
+      if (!state.paused) return snapshot(row);
+      queue.resume();
+      if (state.needsContinuation && !state.items.some(item => !item.editing && !item.error)) queue.add({ text: 'Tiếp tục từ chỗ đã dừng.', prompt: 'Continue from where you stopped. Keep the work already completed and finish the current task.', attachments: [] });
+      tracked.add(id); await drain(id, row); return snapshot(row);
+    },
+    removeSession(id) { tracked.delete(id); createPromptQueue(store, id).clear(); },
+    input(id, data) {
+      if (!tracked.has(id) || !['\x1b', '\x03'].includes(data)) return;
+      const queue = createPromptQueue(store, id), state = queue.read();
+      if (state.active || terminals.activity(id)?.busy === true) queue.pause(true);
+    },
+    async close() { clearInterval(timer); await Promise.allSettled(working.values()); },
+  };
+}

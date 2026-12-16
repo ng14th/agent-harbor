@@ -5,7 +5,7 @@ import { createPromptDecoder } from './prompt-decoder.js';
 import { writeActivity } from './terminal-activity.js';
 
 const [provider, credentialFile, model, profile] = process.argv.slice(2), id = /^[a-f\d-]{36}$/i.test(process.env.HARBOR_API_SESSION_ID || '') ? process.env.HARBOR_API_SESSION_ID : randomUUID();
-const activity = busy => writeActivity(process.env.HARBOR_TERMINAL_ACTIVITY, { sessionId: id, busy, hasConversation: true });
+const activity = busy => writeActivity(process.env.HARBOR_TERMINAL_ACTIVITY, { sessionId: id, busy, hasConversation: true, ready: true, controlSupported: true });
 const conversation = createApiConversation({ provider, model, credentialFile, file: join(profile, 'api-sessions', id + '.json'), sessionId: id, cwd: process.cwd(), imageRoot: process.env.HARBOR_IMAGE_ROOT, imageScope: process.env.HARBOR_IMAGE_SCOPE });
 const queue = []; let running = false, ended = false;
 const write = text => process.stdout.write(text);

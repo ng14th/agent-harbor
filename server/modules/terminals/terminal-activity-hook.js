@@ -15,7 +15,7 @@ try {
     if (typeof sessionId === 'string' && /^[a-f\d-]{36}$/i.test(sessionId)) {
       const starting = name === 'SessionStart';
       const busy = ['UserPromptSubmit', 'BeforeAgent'].includes(name);
-      if (starting || busy || ['Stop', 'AfterAgent', 'agent-turn-complete'].includes(name)) writeActivity(file, { sessionId, busy, hasConversation: !starting || previous.sessionId === sessionId && previous.hasConversation === true });
+      if (starting || busy || ['Stop', 'StopFailure', 'AfterAgent', 'agent-turn-complete'].includes(name)) writeActivity(file, { ...previous, sessionId, busy, ready: true, hasConversation: !starting || previous.sessionId === sessionId && previous.hasConversation === true });
     }
   }
 } catch {}

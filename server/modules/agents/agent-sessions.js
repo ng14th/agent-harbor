@@ -161,7 +161,8 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     connection.stderr = '';
     return waitForTurn(connection, async () => {
       const result = await connection.request('turn/start', { threadId: record.sessionId, ...(connection.turnPolicy ? { approvalPolicy: 'never', sandboxPolicy: connection.turnPolicy } : {}), input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
-      turnId = result.turn?.id;
+      turnId = result.turn?.id; connection.turnId = turnId; connection.threadId = record.sessionId;
+      if (connection.interruptRequested && turnId) await connection.request('turn/interrupt', { threadId: record.sessionId, turnId });
     }, (message, finish) => {
       if (message.params?.threadId !== record.sessionId) return;
       if (turnId && message.params.turnId && message.params.turnId !== turnId) return;
@@ -174,6 +175,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
         const image = saveImage(message.params.item); if (image) generated.push(image);
       }
       if (message.method === 'turn/completed' && (!turnId || message.params.turn?.id === turnId)) {
+        connection.turnId = null;
         if (message.params.turn?.status !== 'completed') finish(connection.failure(`Codex: lượt xử lý ${message.params.turn?.status || 'thất bại'}${turnId ? ` · turn ${turnId}` : ''}.`, message.params.turn?.error || turnError));
         else finish(null, structured ? answer : [answer, ...generated].filter(Boolean).join('\n\n'));
       }
@@ -209,6 +211,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
 
 export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {}) {
   const file = join(job.path, 'agent-sessions.json'), live = new Map();
+  let interruptRevision = 0;
   let records = Object.create(null);
   if (!reset && existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -227,6 +230,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child?.pid || null : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
     }),
     async request(member, buildPrompt, cursor, structured, schema) {
+      const requestRevision = interruptRevision;
       const provider = member.provider || 'codex';
       if (job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment) member = { ...member, scope: { ...member.scope, values: { ...member.scope.values, ...job.sudoEnvironment, PATH: dirname(job.sudoEnvironment.HARBOR_SUDO_WRAPPER) + ':' + (member.scope.values.PATH || process.env.PATH || '') } } };
       if (provider === 'codex' && member.connectionMode !== 'api' && member.scope?.values?.CODEX_HOME) member = { ...member, ...codexSelection(localizeCodexCatalog(member.scope.values.CODEX_HOME), member) };
@@ -246,8 +250,9 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
         live.set(member.id, connection); runtime.onChange?.();
       }
       const prompt = buildPrompt(record);
+      if (requestRevision !== interruptRevision) throw new Error('Lượt xử lý đã tạm dừng.');
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
-      connection.busy = true; runtime.onChange?.();
+      connection.interruptRequested = false; connection.busy = true; runtime.onChange?.();
       let answer;
       try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, join(dirname(dirname(job.path)), 'images'), job.id), item => {
         if (!item.savedPath && !item.result) return null;
@@ -261,6 +266,25 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       return answer.trim();
     },
     close() { for (const connection of live.values()) connection.close(); },
+    async interrupt() {
+      interruptRevision++;
+      await Promise.allSettled([...live.entries()].filter(([, connection]) => connection.busy && !connection.closed).map(async ([id, connection]) => {
+        const record = records[id];
+        connection.interruptRequested = true;
+        if (connection.api) { connection.api.cancel(); return; }
+        if (record.provider === 'codex') {
+          if (connection.turnId) await connection.request('turn/interrupt', { threadId: record.sessionId, turnId: connection.turnId });
+        } else if (record.provider === 'claude') connection.send({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } });
+        else connection.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: record.sessionId } });
+      }));
+    },
+    async steer(id, prompt) {
+      const connection = live.get(id), record = records[id];
+      if (!connection?.busy || connection.closed || record?.provider !== 'codex' || !connection.turnId) return false;
+      const images = promptImages(prompt, join(dirname(dirname(job.path)), 'images'), job.id);
+      await connection.request('turn/steer', { threadId: record.sessionId, expectedTurnId: connection.turnId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))] });
+      return true;
+    },
   };
   function persist() {
     // Do not persist a partially initialized record as a resumable conversation.

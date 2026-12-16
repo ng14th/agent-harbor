@@ -20,19 +20,22 @@ export function activityLaunch(directory, provider, profile, api, previous = nul
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = join(directory, randomUUID() + '.json');
   const sessionId = previous?.sessionId || (api ? randomUUID() : null);
-  writeActivity(file, { busy: api || previous?.busy === false ? false : null, sessionId, hasConversation: Boolean(previous?.hasConversation) });
+  writeActivity(file, { busy: api || previous?.busy === false ? false : null, sessionId, hasConversation: Boolean(previous?.hasConversation), controlSupported: true, ready: api || provider === 'codex' });
   const env = { HARBOR_TERMINAL_ACTIVITY: file, ...(api ? { HARBOR_API_SESSION_ID: sessionId } : {}) };
   if (api) return { file, env, args: [] };
   const observer = fileURLToPath(new URL('./terminal-activity-hook.js', import.meta.url));
   const command = [process.execPath, observer, provider, file].map(quote).join(' ');
   const hooks = (events) => Object.fromEntries(events.map(event => [event, [{ hooks: [{ type: 'command', command }] }]]));
-  if (provider === 'claude') {
+  if (provider === 'claude' || provider === 'gemini') {
     const settings = file + '.settings.json';
-    writeFileSync(settings, JSON.stringify({ hooks: hooks(['SessionStart', 'UserPromptSubmit', 'Stop']) }), { mode: 0o600 });
+    const statusObserver = fileURLToPath(new URL('./terminal-statusline.js', import.meta.url));
+    let original;
+    try { original = JSON.parse(readFileSync(join(profile, provider === 'claude' ? 'settings.json' : '.gemini/antigravity-cli/settings.json'), 'utf8')).statusLine; } catch {}
+    if (original?.command) writeFileSync(file + '.statusline.json', JSON.stringify(original), { mode: 0o600 });
+    const statusLine = { type: 'command', command: [process.execPath, statusObserver, provider, file].map(quote).join(' '), ...(provider === 'gemini' ? { stack_with_default: original?.command ? original.stack_with_default === true : true } : {}) };
+    writeFileSync(settings, JSON.stringify({ statusLine, ...(provider === 'claude' ? { hooks: hooks(['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure']) } : { queuedMessages: 'queue' }) }), { mode: 0o600 });
     return { file, env, args: ['--settings', settings] };
   }
-  // Antigravity's global hooks cannot be scoped to a single terminal using CLI settings.
-  if (provider === 'gemini') return { file, env, args: [] };
   let notify;
   try { notify = codexProfile(profile).config.notify; } catch { return { file, env, args: [] }; }
   if (notify !== undefined && (!Array.isArray(notify) || !notify.every(value => typeof value === 'string'))) return { file, env, args: [] };

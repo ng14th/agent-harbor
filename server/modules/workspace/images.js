@@ -58,6 +58,19 @@ export function createImageStore(dataDir, getScope) {
     rmSync(join(root, entry), { force: true });
   }
   return {
+    attachments(scopeId, items = []) {
+      const scope = scopeFor(scopeId);
+      if (!Array.isArray(items) || items.length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
+      return items.map(item => {
+        const match = typeof item?.source === 'string' && item.source.match(/^harbor-(image|file):([a-f0-9-]{36})$/);
+        if (!match || !uuid.test(match[2])) throw new Error('Đính kèm không hợp lệ.');
+        const meta = JSON.parse(readFileSync(join(root, match[2] + '.json'), 'utf8'));
+        if (meta.scope !== scope.key || (match[1] === 'file') !== (meta.ext === 'file')) throw new Error('Đính kèm không thuộc phiên này.');
+        const path = meta.ext === 'file' ? join(root, match[2], meta.name) : join(root, match[2] + '.' + meta.ext);
+        if (realpathSync(path) !== path) throw new Error('Đường dẫn đính kèm không hợp lệ.');
+        return { source: item.source, name: meta.name, path };
+      });
+    },
     uploadFile(input) {
       const scope = scopeFor(input.scopeId);
       if (scope.active === false && !scope.canResume) { const error = new Error('Phiên đã kết thúc.'); error.status = 410; throw error; }

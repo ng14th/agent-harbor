@@ -29,6 +29,7 @@ import { readSessionDocument } from './modules/workspace/documents.js';
 import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
+import { createTerminalPrompts } from './modules/terminals/terminal-prompts.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -50,6 +51,7 @@ export async function createMonitor(options = {}) {
   const nativeHost = createNativeHost();
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals);
+  const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const sessionForTools = id => {
     const all = terminals.list(), run = teams.get(id), session = run || all.find(row => row.id === id);
     if (!session) return null;
@@ -119,7 +121,9 @@ export async function createMonitor(options = {}) {
   });
   app.use(['/api/images', '/api/files'], express.json({ limit: '2mb' }));
   app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
+  app.use('/api/team-runs/:id/prompts', express.json({ limit: '160kb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
+  app.use('/api/sessions', express.json({ limit: '320kb' }));
   app.use('/api/session-tools/:id/preview-resource', express.json({ limit: '2mb' }));
   const jsonBody = express.json({ limit: '16kb' });
   app.use((req, res, next) => req.path.startsWith('/preview/') ? next() : jsonBody(req, res, next));
@@ -443,11 +447,58 @@ export async function createMonitor(options = {}) {
     try { res.status(201).json(terminals.create(req.body || {})); }
     catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
   });
+  app.get('/api/sessions/:id/usage', async (req, res) => {
+    const row = terminals.list().find(row => row.id === req.params.id);
+    if (!row || row.kind !== 'agent' || row.provider === 'shell') return res.status(404).json({ error: 'Không tìm thấy terminal agent.' });
+    const accountId = row.accountId || `mac-${row.provider}`;
+    try {
+      const activity = terminals.activity(row.id);
+      if (activity?.usage?.windows?.length) return res.json({ accountId, provider: row.provider, ...activity.usage });
+      const refresh = row.provider === 'codex' && !accountLocks.has(accountId);
+      res.json((await usage(accountId, refresh))[0] || { windows: [] });
+    } catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  function promptError(res, error) { res.status(error.status || 400).json({ error: error.message }); }
+  for (const [prefix, team] of [['/api/sessions', false], ['/api/team-runs', true]]) {
+    app.get(prefix + '/:id/prompts', (req, res) => {
+      try { res.json(team ? teams.promptState(req.params.id) : terminalPrompts.get(req.params.id)); } catch (error) { promptError(res, error); }
+    });
+    app.post(prefix + '/:id/prompts', async (req, res) => {
+      try {
+        const input = { ...req.body, attachments: images.attachments(req.params.id, req.body.attachments) };
+        res.status(202).json(team ? teams.addPrompt(req.params.id, input) : await terminalPrompts.add(req.params.id, input));
+      } catch (error) { promptError(res, error); }
+    });
+    app.post(prefix + '/:id/prompts/control', async (req, res) => {
+      try {
+        const { action } = req.body;
+        if (!['pause', 'edit-current', 'resume'].includes(action)) throw new Error('Thao tác prompt không hợp lệ.');
+        const state = team ? action === 'resume' ? teams.resumePrompt(req.params.id) : teams.pausePrompt(req.params.id, action === 'edit-current') : action === 'resume' ? await terminalPrompts.resume(req.params.id) : await terminalPrompts.pause(req.params.id, action === 'edit-current');
+        res.json(state);
+      } catch (error) { promptError(res, error); }
+    });
+    app.post(prefix + '/:id/prompts/:promptId/:action', async (req, res) => {
+      try {
+        const { id, promptId, action } = req.params, revision = req.body.revision;
+        if (!['edit', 'cancel-edit', 'steer'].includes(action)) throw new Error('Thao tác hàng đợi không hợp lệ.');
+        if (action === 'steer') res.json(team ? teams.steerPrompt(id, promptId, revision) : await terminalPrompts.steer(id, promptId, revision));
+        else res.json(team ? teams.promptQueue(id)[action === 'edit' ? 'edit' : 'cancelEdit'](promptId, revision) : terminalPrompts[action === 'edit' ? 'edit' : 'cancelEdit'](id, promptId, revision));
+      } catch (error) { promptError(res, error); }
+    });
+    app.delete(prefix + '/:id/prompts/:promptId', (req, res) => {
+      try {
+        const revision = req.query.revision === undefined ? undefined : Number(req.query.revision);
+        res.json(team ? teams.promptQueue(req.params.id).remove(req.params.promptId, revision) : terminalPrompts.remove(req.params.id, req.params.promptId, revision));
+      } catch (error) { promptError(res, error); }
+    });
+  }
   app.delete('/api/sessions/:id', (req, res) => {
     const run = teams.get(req.params.id);
     if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
     sudoSessions.get(req.params.id)?.close(); sudoSessions.delete(req.params.id);
     images.clear(run?.id || req.params.id);
+    if (run) teams.promptQueue(run.sessionId).clear();
+    else terminalPrompts.removeSession(req.params.id);
     res.json({ ok: true, imageScopeIds: [...new Set([req.params.id, run?.sessionId, run?.terminalId].filter(Boolean))] });
   });
   app.get('/api/sessions/:id/history', (req, res) => {
@@ -683,7 +734,7 @@ export async function createMonitor(options = {}) {
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
       if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
       ws.off('message', queueInput);
-      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => terminals.touch(id, data));
+      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); terminalPrompts.input(id, data); });
     });
   }
   server.on('upgrade', handleUpgrade);
@@ -699,6 +750,7 @@ export async function createMonitor(options = {}) {
   heartbeat.unref();
   wss.on('connection', ws => { ws.alive = true; ws.on('pong', () => { ws.alive = true; }); });
   async function close() {
+    await terminalPrompts.close();
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     clearInterval(terminalCleanup);

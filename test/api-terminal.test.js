@@ -53,6 +53,8 @@ test('API terminal resume keeps the same conversation and does not replay a comp
     assert.deepEqual(requests[1].messages.slice(1).map(message => message.content), ['first prompt', 'SAVED_ANSWER', 'second prompt']);
     assert.equal(JSON.parse(readFileSync(activityFile)).busy, false);
     assert.equal(JSON.parse(readFileSync(activityFile)).sessionId, id);
+    assert.equal(JSON.parse(readFileSync(activityFile)).ready, true);
+    assert.equal(JSON.parse(readFileSync(activityFile)).controlSupported, true);
     assert.equal(JSON.parse(readFileSync(join(directory, 'api-sessions', id + '.json'))).history.length, 4);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

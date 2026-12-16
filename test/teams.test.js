@@ -416,7 +416,7 @@ test('real tmux team delegates, revises, scopes models/accounts and survives bac
   folder('planner', leader.id);
 });
 
-test('team pause holds the next turn, survives a service restart and continues the same native sessions', async () => {
+test('team pause interrupts the active task, survives a service restart and continues the same native sessions', async () => {
   assert.equal((await request('/team-runs/unknown/pause', 'POST', {})).status, 404);
   const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'PAUSE_FIXTURE' });
   assert.equal(created.status, 201);
@@ -443,7 +443,8 @@ test('team pause holds the next turn, survives a service restart and continues t
     const continued = (await request(`/team-runs/${id}`)).body;
     assert.equal(continued.runnerPid, paused.runnerPid);
     assert.equal(continued.agentSessions[0].sessionId, paused.agentSessions[0].sessionId);
-    assert.equal(continued.messages.filter(message => message.kind === 'task').length, 1);
+    assert.equal(continued.messages.filter(message => message.kind === 'task').length, 2);
+    assert.equal(continued.messages.filter(message => message.kind === 'interrupted').length, 1);
     assert.equal(continued.result, 'TEAM_FIXTURE_OK reviewed twice');
     const legacy = { ...continued }; delete legacy.pauseSupported;
     writeFileSync(join(directory, 'team-runs', created.body.run.id, 'state.json'), JSON.stringify(legacy));
@@ -452,7 +453,7 @@ test('team pause holds the next turn, survives a service restart and continues t
     const upgraded = (await request(`/team-runs/${id}`)).body;
     assert.equal(upgraded.pauseSupported, true);
     assert.equal(upgraded.agentSessions[0].sessionId, continued.agentSessions[0].sessionId);
-    assert.equal(calls().length, 5);
+    assert.equal(calls().length, count + 1);
     await request(`/sessions/${id}`, 'DELETE');
     assert.equal((await request(`/team-runs/${id}`)).body.status, 'stopped');
     assert.equal((await request(`/team-runs/${id}/continue`, 'POST', {})).status, 409);
