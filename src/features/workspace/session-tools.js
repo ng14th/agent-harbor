@@ -16,9 +16,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
     close();
     const dialog = document.createElement('dialog'); dialog.className = 'session-tool-viewer';
     const header = document.createElement('header'); header.className = 'session-tool-header';
-    const back = document.createElement('button'); back.type = 'button'; back.className = 'secondary session-tool-back'; back.setAttribute('aria-label', ui('Quay lại terminal')); back.title = ui('Quay lại terminal');
-    back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h15"/></svg>';
-    const backLabel = document.createElement('span'); backLabel.textContent = ui('Quay lại terminal'); back.append(backLabel); back.onclick = close;
+    const back = button('Quay lại terminal', 'secondary session-tool-back', 'back'); back.onclick = close;
     const heading = document.createElement('div'), name = document.createElement('strong'), directory = document.createElement('small');
     name.textContent = title + ' · ' + session.name; directory.textContent = session.cwd; heading.append(name, directory); header.append(back, heading);
     const content = document.createElement('section'); content.className = 'session-tool-content';
@@ -27,13 +25,20 @@ export function createSessionTools({ api, serverId = 'local' }) {
     dialog.showModal();
     return { dialog, header, content, current: () => viewer === dialog && dialog.isConnected };
   }
-  function button(label, className = 'secondary') {
-    const element = document.createElement('button'); element.type = 'button'; element.className = className; element.textContent = ui(label); return element;
+  function button(label, className = 'secondary', symbol) {
+    const element = document.createElement('button'); element.type = 'button'; element.className = className; element.textContent = ui(label);
+    if (symbol) {
+      const paths = { back: 'm12 5-7 7 7 7M5 12h15', open: 'M5 12h14m-6-6 6 6-6 6', refresh: 'M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1' };
+      element.classList.add('session-tool-icon-action'); element.setAttribute('aria-label', ui(label)); element.title = ui(label);
+      element.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[symbol]}"/></svg>`;
+      const text = document.createElement('span'); text.textContent = ui(label); element.append(text);
+    }
+    return element;
   }
   function showImages(session) {
     const { dialog, header, content, current } = open(ui('Ảnh trong phiên'), session);
     dialog.classList.add('session-images-viewer');
-    const reload = button('Làm mới'); header.append(reload);
+    const reload = button('Làm mới', 'secondary', 'refresh'); header.append(reload);
     async function load() {
       reload.disabled = true;
       const loading = document.createElement('p'); loading.className = 'session-tool-help'; loading.setAttribute('role', 'status'); loading.textContent = ui('Đang tải ảnh…');
@@ -67,7 +72,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
   function showChanges(session) {
     const { dialog, header, content, current } = open('Code change', session);
     dialog.classList.add('session-diff-viewer');
-    const reload = button('Làm mới'); header.append(reload);
+    const reload = button('Làm mới', 'secondary', 'refresh'); header.append(reload);
     const help = document.createElement('p'); help.className = 'session-tool-help'; help.textContent = ui('Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.');
     const status = document.createElement('p'); status.className = 'session-review-status'; status.setAttribute('role', 'status');
     const diff = document.createElement('pre'); diff.className = 'session-diff'; diff.tabIndex = 0; diff.setAttribute('aria-label', ui('Nội dung diff'));
@@ -112,8 +117,8 @@ export function createSessionTools({ api, serverId = 'local' }) {
     const key = 'web-preview:v2:' + serverId + ':' + session.id;
     const form = document.createElement('form'); form.className = 'session-preview-controls';
     const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || ''; input.autocapitalize = 'off'; input.spellcheck = false; input.enterKeyHint = 'go';
-    const submit = button('→'); submit.type = 'submit'; submit.setAttribute('aria-label', ui('Mở URL')); submit.title = ui('Mở URL');
-    const reload = button('↻'); reload.setAttribute('aria-label', ui('Làm mới')); reload.title = ui('Làm mới'); reload.disabled = true; form.append(input, submit, reload);
+    const submit = button('Mở URL', 'secondary', 'open'); submit.type = 'submit';
+    const reload = button('Làm mới', 'secondary', 'refresh'); reload.disabled = true; form.append(input, submit, reload);
     const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Chạy web trong terminal trên server đang chọn, rồi nhập URL localhost. Dùng Làm mới để xem thay đổi mới nhất.');
     const frame = document.createElement('iframe'); frame.title = 'Web preview · ' + session.name; frame.className = 'session-preview-frame'; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-downloads'); frame.referrerPolicy = 'no-referrer'; frame.hidden = true;
     content.append(form, status, frame);

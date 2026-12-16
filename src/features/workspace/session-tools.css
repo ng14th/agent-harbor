@@ -12,7 +12,9 @@
 .session-tool-header>div{min-width:0;flex:1}
 .session-tool-header strong,.session-tool-header small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .session-tool-header small{margin-top:4px;color:var(--muted);font-size:.75rem}
-.session-tool-back>span{white-space:nowrap}
+.session-tool-viewer .session-tool-icon-action{min-width:44px;min-height:44px;flex-shrink:0;gap:8px;padding:10px;border-radius:10px}
+.session-tool-viewer .session-tool-icon-action svg{display:block;width:18px;height:18px;flex:0 0 18px}
+.session-tool-icon-action>span{white-space:nowrap}
 .session-tool-content{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
 .session-tool-help,.session-review-status{padding:10px 20px;font-size:.8125rem;line-height:1.5;flex-shrink:0;overflow-wrap:anywhere}
 .session-tool-help{color:var(--muted)}
@@ -26,7 +28,8 @@
 .session-review-actions>div{display:flex;gap:10px}
 .session-preview-controls{display:flex;gap:10px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel);flex-shrink:0}
 .session-preview-controls input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
-.session-preview-controls .secondary{flex:0 0 44px;width:44px;min-height:44px;padding:0;font-size:1.25rem}
+.session-preview-controls .secondary{flex:0 0 44px;width:44px;min-height:44px;padding:0}
+.session-preview-controls .session-tool-icon-action>span{display:none}
 .session-preview-frame{display:block;width:100%;flex:1;min-height:0;border:0;background:white}
 .session-images-viewer .image-gallery{flex:1;min-height:0;max-height:none;padding:20px;border:0;background:transparent;overflow:auto}
 .session-images-viewer .image-gallery>summary{display:none}
@@ -51,8 +54,8 @@
   .session-tool-viewer{font-size:12px}
   .session-tool-header{gap:8px;padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left))}
   .session-tool-header>.secondary{font-size:12px;min-height:44px;padding:8px}
-  .session-tool-back{width:44px;min-width:44px}
-  .session-tool-back>span{display:none}
+  .session-tool-header>.session-tool-icon-action{width:44px;min-width:44px;height:44px;padding:0}
+  .session-tool-header>.session-tool-icon-action>span{display:none}
   .session-tool-header strong{font-size:12px}
   .session-tool-header small{font-size:10px}
   .session-tool-help,.session-review-status{padding:6px 10px;font-size:11px}

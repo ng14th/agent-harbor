@@ -35,7 +35,7 @@ async function imageData(file) {
   }
   throw new Error(ui('Không tối ưu được ảnh xuống 1 MB.'));
 }
-export function createImageInput(api, getScope) {
+export function createImageInput(api, getScope, onChange = () => {}) {
   const drafts = new Map(), uploading = new Set(), versions = new Map(), transfers = new Map(); let mounted, disposed = false, unbindMenu;
   const version = scope => versions.get(scope) || 0;
   const ended = event => { const scope = event.detail; versions.set(scope, version(scope) + 1); transfers.get(scope)?.abort(); transfers.delete(scope); drafts.delete(scope); render(); };
@@ -56,6 +56,7 @@ export function createImageInput(api, getScope) {
       remove.onclick = () => { drafts.set(scope, items().filter(image => image.source !== item.source)); render(); }; card.append(remove); list.append(card);
     }
     root.hidden = !scope;
+    onChange();
   }
   async function upload(files, asFiles = false) {
     const scope = getScope(); if (!scope || disposed || uploading.has(scope)) return;
@@ -102,6 +103,17 @@ export function createImageInput(api, getScope) {
     get busy() { return uploading.size > 0 || transfers.size > 0; },
     get pending() { return uploading.has(getScope()); },
     snapshot() { return [...items()]; },
+    async restoreAttachments(scope, attachments = []) {
+      if (uploading.has(scope)) throw new Error(ui('Đợi đính kèm xử lý xong trước khi gửi.'));
+      const generation = version(scope), restored = [];
+      for (const item of attachments) {
+        const file = item.source.startsWith('harbor-file:');
+        const image = file ? null : await api('/images/read?scopeId=' + encodeURIComponent(scope) + '&source=' + encodeURIComponent(item.source));
+        if (disposed || generation !== version(scope)) throw new Error(ui('Phiên đã kết thúc.'));
+        restored.push({ source: item.source, name: item.name, uploaded: item, ...(file ? { file: true } : { dataUrl: image.dataUrl }) });
+      }
+      drafts.set(scope, restored); render();
+    },
     prompt(text, images = items()) {
       const fallback = images.some(image => image.source.startsWith('harbor-file:')) ? ui('Hãy xem và phân tích tệp đính kèm.') : ui('Hãy xem và phân tích ảnh đính kèm.');
       return (text.trim() ? text : fallback) + (images.length ? '\n\n' + images.map(image => {

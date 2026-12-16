@@ -6,6 +6,27 @@ import { setLanguage } from '../src/app/i18n.js';
 
 setLanguage('vi');
 
+test('editing a prompt restores its scoped image preview and file without uploading either again', async () => {
+  const attachments = [
+    { source: 'harbor-image:original', name: 'original.png', path: '/private/original.png' },
+    { source: 'harbor-file:original', name: 'notes.txt', path: '/private/notes.txt' },
+  ];
+  const calls = [], input = createImageInput(async (path, options) => {
+    calls.push({ path, options });
+    return { dataUrl: 'data:image/png;base64,original' };
+  }, () => 'original-session');
+  try {
+    await input.restoreAttachments('original-session', attachments);
+    assert.equal(input.hasImages, true);
+    assert.equal(input.snapshot()[0].dataUrl, 'data:image/png;base64,original');
+    assert.equal(input.snapshot()[1].file, true);
+    assert.deepEqual(await input.prepare('original-session', input.snapshot()), attachments);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].path, /scopeId=original-session&source=harbor-image%3Aoriginal/);
+    assert.equal(calls[0].options, undefined);
+  } finally { input.dispose(); }
+});
+
 test('clipboard images stay in memory until send and upload only to their original session', async () => {
   const previous = globalThis.FileReader;
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };

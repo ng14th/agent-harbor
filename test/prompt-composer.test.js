@@ -1,0 +1,114 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { composerAction, createComposerQueue } from '../src/components/prompt-queue.js';
+
+test('the composer sends a new draft while busy, pauses empty processing, and resumes empty paused sessions', () => {
+  const running = { supported: true, processing: true }, paused = { supported: true, paused: true, needsContinuation: true };
+  assert.equal(composerAction({ state: running }), 'pause');
+  assert.equal(composerAction({ state: running, text: 'next request' }), 'send');
+  assert.equal(composerAction({ state: running, hasAttachments: true }), 'send');
+  assert.equal(composerAction({ state: paused }), 'resume');
+  assert.equal(composerAction({ state: paused, text: 'revised request' }), 'send');
+  assert.equal(composerAction({ state: { ...paused, pausing: true } }), 'wait');
+  assert.equal(composerAction({ state: { supported: false } }), 'send');
+});
+
+test('completed prompts hide their controls while interrupted or queued work can still resume', async t => {
+  const previous = globalThis.document;
+  const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
+  globalThis.document = { createElement: element };
+  const root = Object.assign(element(), { isConnected: true });
+  const last = { id: 'finished', text: 'completed request' };
+  let state = { supported: true, processing: true, active: last, last, items: [] };
+  const queue = createComposerQueue({ api: async () => state });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount(root, '/sessions/one/prompts', 'one');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(root.children.some(node => node.className === 'composer-queue-editing'));
+  for (const paused of [false, true]) {
+    state = { ...state, processing: false, active: null, paused, needsContinuation: false };
+    await queue.refresh();
+    assert.equal(root.children.length, 0);
+    assert.equal(composerAction({ state }), 'send');
+  }
+  state = { ...state, needsContinuation: true };
+  await queue.refresh();
+  assert.ok(root.children.some(node => node.className === 'composer-queue-editing'));
+  assert.equal(composerAction({ state }), 'resume');
+  state = { ...state, needsContinuation: false, items: [{ id: 'next', text: 'next request', attachments: [] }] };
+  await queue.refresh();
+  assert.ok(root.children.some(node => node.className === 'composer-queue-list'));
+  assert.equal(composerAction({ state }), 'resume');
+});
+
+test('queue rerenders retain the team mount class and ignore a late response from another session', async () => {
+  const savedDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+  const root = { isConnected: true, className: 'team-prompt-queue', replaceChildren() {}, append() {} };
+  root.classList = { add: name => { if (!root.className.split(' ').includes(name)) root.className += ' ' + name; } };
+  let resolveFirst;
+  const queue = createComposerQueue({ api: path => path === '/first' ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve({ supported: true, paused: true, items: [] }) });
+  try {
+    queue.mount(root, '/first', 'first');
+    queue.mount(root, '/second', 'second');
+    await new Promise(resolve => setImmediate(resolve));
+    resolveFirst({ supported: true, processing: true, items: [] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.state.paused, true);
+    assert.equal(queue.state.processing, undefined);
+    assert.equal(root.className, 'team-prompt-queue composer-queue');
+    queue.mount(root, '/second', 'second');
+    assert.equal(queue.state.paused, true);
+    assert.equal(root.hidden, false);
+  } finally { queue.dispose(); if (savedDocument === undefined) delete globalThis.document; else globalThis.document = savedDocument; }
+});
+
+for (const action of ['pause', 'resume', 'submit']) test(`a late queue poll cannot overwrite ${action}`, async t => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+  const root = { isConnected: true, replaceChildren() {}, append() {}, classList: { add() {} } };
+  const initial = { supported: true, paused: action === 'resume', items: [] };
+  let finishPoll, polling = false;
+  const queue = createComposerQueue({ api: (_path, options) => {
+    if (options?.method === 'POST') return Promise.resolve({ ...initial, paused: action === 'pause', processing: action !== 'pause' });
+    if (polling) return new Promise(resolve => { finishPoll = resolve; });
+    return Promise.resolve(initial);
+  } });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount(root, '/session/prompts', 'session');
+  await new Promise(resolve => setImmediate(resolve));
+  polling = true;
+  const poll = queue.refresh();
+  if (action === 'submit') await queue.submit({ text: 'next request', prompt: 'next request', attachments: [] });
+  else await queue.control(action);
+  const state = queue.state;
+  finishPoll(initial); await poll;
+  assert.equal(queue.state, state);
+  assert.equal(queue.state.paused, action === 'pause');
+  assert.equal(queue.busy, false);
+});
+
+for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} can use terminal input when the server lacks prompt routes`, async t => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+  const root = { isConnected: true, replaceChildren() {}, append() {}, classList: { add() {} } };
+  const queue = createComposerQueue({ api: async () => { throw Object.assign(new Error('API endpoint not found.'), { status: 404, code: 'API_NOT_FOUND' }); } });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount(root, `/sessions/${provider}/prompts`, provider);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(queue.checking, false);
+  assert.equal(queue.supported, false);
+});
+
+for (const status of [401, 404, 500]) test(`HTTP ${status} errors never silently bypass the prompt queue`, async t => {
+  const previous = globalThis.document;
+  globalThis.document = {};
+  let message;
+  const queue = createComposerQueue({ api: async () => { throw Object.assign(new Error('Request failed'), { status }); }, onError: value => { message = value; } });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount({ isConnected: false }, '/sessions/session/prompts', 'session');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(queue.checking, true);
+  assert.equal(queue.state, null);
+  assert.equal(message, 'Request failed');
+});

@@ -1,0 +1,30 @@
+.composer-queue{min-width:0;margin-bottom:6px;font-size:.75rem;color:var(--muted)}
+.composer-queue:empty{display:none}
+.composer-queue-list{display:grid;gap:4px;max-height:min(150px,20dvh);overflow-y:auto}
+.composer-queue-heading{padding:6px 8px;font-weight:600;color:var(--text)}
+.composer-queue-item{display:flex;align-items:center;gap:8px;min-width:0;min-height:48px;padding:8px 10px 8px 12px;border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:12px;background:var(--mint-bg)}
+.composer-queue-text{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;font-size:.875rem;line-height:1.5;color:var(--text)}
+.composer-queue-item.is-editing{border-color:var(--mint);opacity:.8}
+.composer-queue-item.has-error{border-color:#be7272}
+.composer-queue-actions,.composer-queue-editing{display:flex;align-items:center;gap:4px}
+.composer-queue-editing{justify-content:space-between;min-height:28px;padding:0 8px}
+.prompt-queue-action{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:30px;min-width:30px;padding:4px 6px;border-radius:8px;background:transparent;font-size:.75rem;color:var(--muted)}
+.prompt-queue-action svg,.composer-queue-attachments svg{flex-shrink:0}
+.composer-queue-attachments{display:inline-flex;align-items:center;gap:4px}
+.prompt-queue-action:hover{background:var(--mint-bg);color:var(--text)}
+.composer-queue-note{padding:4px 8px;line-height:1.5}
+@media(max-width:720px){
+  .composer-queue-item{gap:4px;padding:6px 4px 6px 8px}
+  .composer-queue-actions{gap:0}
+  .prompt-queue-action{min-height:36px;min-width:32px;font-size:.6875rem}
+  .composer-queue-editing{min-height:28px;padding-inline:4px}
+}
+@media(max-width:760px){
+  :root[data-compact-workspace] .composer-queue-list{max-height:64px}
+  :root[data-compact-workspace] .main[data-view="teams"]:has(.composer-queue) #teams-view>.team-selector,
+  :root[data-compact-workspace] .main[data-view="teams"]:has(.composer-queue) .team-chat-header p,
+  :root[data-compact-workspace] .main[data-view="teams"]:has(.composer-queue) .chat-composer-hint{display:none}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-draft img{height:48px}
+  :root[data-compact-workspace] :is(.terminal-workspace .terminal-input-row,.chat-composer .team-composer-row):has(.image-drafts:not(:empty)){padding-top:68px}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-drafts:not(:empty){max-height:68px}
+}

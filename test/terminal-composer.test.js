@@ -11,7 +11,9 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
   const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
   const modifiers = ['ctrl', 'shift', 'alt'].map(key => ({ dataset: { terminalModifier: key }, setAttribute(name, value) { this[name] = value; } }));
   const elements = { form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-input-status': status, '#terminal-direct': direct, '.voice-input-button': voiceButton, '.voice-input-status': voiceStatus };
-  const root = { querySelector: selector => elements[selector], querySelectorAll: selector => selector === '[data-terminal-modifier]' ? modifiers : controls };
+  const tools = { querySelector: selector => elements[selector], querySelectorAll: selector => selector === '[data-terminal-modifier]' ? modifiers : controls };
+  elements['.terminal-input-tools'] = tools;
+  const root = { querySelector: selector => elements[selector] };
   let id = 'one', online = true, submitting, composer;
   function session(key = id) {
     if (!sessions.has(key)) {
@@ -33,7 +35,7 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
   return {
-    composer, input, controls, modifiers, direct, directChanges, session, sessions, update, send, voiceButton, voiceStatus,
+    composer, input, controls, modifiers, direct, directChanges, session, sessions, update, send, voiceButton, voiceStatus, status,
     type(text, event = {}) { input.value = text; input.oninput(event); },
     async key(key, extra = {}) {
       let prevented = false;
@@ -174,6 +176,7 @@ test('multiline input on terminals without paste support stays unsent until Ente
   app.type('echo one'); app.type('echo one\necho two');
   assert.deepEqual(app.session().packets, ['echo one']);
   assert.deepEqual(app.session().prompts, []);
+  assert.equal(app.status.textContent, '');
   await app.key('Enter');
   assert.deepEqual(app.session().prompts, ['echo one', 'echo two']);
   app.composer.dispose();
