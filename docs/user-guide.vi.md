@@ -1,0 +1,441 @@
+# Agent Harbor — Hướng dẫn sử dụng
+
+**Không gian làm việc trên trình duyệt cho coding agent, shell và các nhóm agent.**
+
+[English](user-guide.en.md) · **Tiếng Việt**
+
+![Agent Harbor — hội thoại team minh họa](screenshots/vi/18-team-conversation.jpg)
+
+> **Về ảnh minh họa:** Ảnh được chụp từ ứng dụng với dữ liệu demo riêng. Phản hồi agent, trạng thái tài khoản, model và quota là dữ liệu mô phỏng để minh họa; không gọi dịch vụ AI thật. Ảnh trong hướng dẫn này dùng giao diện và nội dung demo tiếng Việt. Đường dẫn và cổng trong ảnh thuộc môi trường demo. Ứng dụng hiện hỗ trợ cả tiếng Anh và tiếng Việt, mặc định là tiếng Anh. Địa chỉ khởi động thông thường là **<http://localhost:4310>**.
+
+<a id="vi"></a>
+
+## Hướng dẫn sử dụng
+
+- [Yêu cầu môi trường](#vi-requirements)
+- [Clone và chạy](#vi-start)
+- [Thêm máy](#vi-servers)
+- [Thêm agent](#vi-agents)
+- [Agent và shell](#vi-sessions)
+- [Tạo team](#vi-teams)
+- [Làm việc với team](#vi-team-work)
+- [Usage](#vi-usage)
+- [Vận hành và dữ liệu](#vi-operations)
+
+### Agent Harbor làm được gì?
+
+| Tính năng | Cách dùng nhanh | Ảnh minh họa |
+| --- | --- | --- |
+| Quản lý nhiều máy | Thêm máy hiện tại hoặc máy SSH, chuyển máy trên thanh trên cùng | [Chọn máy](screenshots/vi/03-server-menu.jpg) |
+| Quản lý hồ sơ agent | Thêm hồ sơ Codex, Claude hoặc Antigravity; dùng riêng hoặc dùng hồ sơ CLI mặc định | [Tài khoản](screenshots/vi/08-agent-accounts.jpg) |
+| Terminal agent | Chọn agent, tài khoản và thư mục project để mở phiên | [Phiên agent](screenshots/vi/13-agent-session.jpg) |
+| Shell | Mở shell trên máy đang chọn để chạy lệnh trong project | [Phiên shell](screenshots/vi/12-shell-session.jpg) |
+| Team nhiều agent | Tạo team 2–10 thành viên, giao vai trò và chọn trưởng nhóm cho từng phiên | [Tạo team](screenshots/vi/14-create-team.jpg) |
+| Hội thoại team | Giao nhiệm vụ, xem kết quả Markdown và gửi yêu cầu tiếp theo | [Hội thoại](screenshots/vi/18-team-conversation.jpg) |
+| Sơ đồ điều phối | Xem trưởng nhóm giao việc, các thành viên phản hồi và trạng thái kết nối | [Luồng agent](screenshots/vi/19-team-flow.jpg) |
+| Cấu hình team | Sửa vai trò, model, effort, quyền, skills và nguồn tài nguyên dùng chung | [Cấu hình](screenshots/vi/15-team-settings.jpg) |
+| Usage | Xem quota/token theo tài khoản nguồn; hiển thị nguồn và thời điểm đo | [Usage](screenshots/vi/20-team-usage.jpg) |
+
+<a id="vi-requirements"></a>
+
+### 1. Thư viện và môi trường cần cài
+
+Cài **Git**, **Node.js ≥22.13**, **npm** và **tmux** trên máy sẽ chạy agent. Trên macOS, bộ cài tạo LaunchAgent của người dùng; trên Linux, bộ cài tạo dịch vụ systemd của người dùng. Kiểm tra:
+
+```sh
+git --version
+node --version
+npm --version
+tmux -V
+```
+
+Cài tmux theo lệnh bên dưới. Trên Linux cần dùng được `systemctl --user` trong phiên đăng nhập. Nếu muốn dịch vụ tiếp tục chạy sau khi đăng xuất, quản trị viên có thể bật linger bằng `sudo loginctl enable-linger "$USER"` ([tài liệu systemd](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)).
+
+| Thành phần | Dịch vụ trên máy gốc | Máy SSH thực thi |
+| --- | --- | --- |
+| Node.js / npm | Bắt buộc trên máy này | Bắt buộc trên máy đích |
+| tmux | Cần để chạy terminal/agent | Cần trên từng máy đích |
+| CLI Codex / Claude / Antigravity | Cài và đăng nhập trên máy này | Cài và đăng nhập trên máy đích |
+| Công cụ biên dịch native | Có thể cần cho `node-pty` khi chạy `npm ci` | Tương tự trên máy đích |
+
+Dịch vụ, terminal cục bộ, hồ sơ agent, skills và project đều dùng chính máy này và home directory của người dùng đang cài. Docker là cách triển khai riêng tùy chọn; nó không tự dùng hồ sơ CLI hay project của máy gốc.
+
+Cài tmux trên máy hiện tại và mọi máy SSH sẽ chạy agent.
+
+**macOS — cài tmux bằng Homebrew:**
+
+```sh
+brew install tmux
+tmux -V
+```
+
+Nếu chưa có Homebrew, xem [brew.sh](https://brew.sh/). Nếu build dependency native báo thiếu compiler, chạy `xcode-select --install`, hoàn tất cài đặt rồi thử lại `npm ci`.
+
+![Chọn macOS và xem lệnh cài tmux](screenshots/vi/04-local-macos.jpg)
+
+**Linux — chọn lệnh đúng với bản phân phối:**
+
+```sh
+# Ubuntu / Debian
+sudo apt update
+sudo apt install -y git tmux
+
+# Fedora
+sudo dnf install git tmux
+
+tmux -V
+```
+
+![Hướng dẫn tmux cho Ubuntu, Debian và Fedora](screenshots/vi/06-linux-tmux.jpg)
+
+**Windows — dùng Ubuntu trong WSL:**
+
+1. Mở PowerShell với quyền Administrator, chạy lệnh dưới đây.
+2. Khởi động lại nếu được yêu cầu, mở Ubuntu và hoàn tất tạo tài khoản Linux.
+3. Cài Git, Node/npm và tmux **bên trong Ubuntu**; clone và chạy repo trong môi trường đó.
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+```sh
+# Chạy trong Ubuntu / WSL
+sudo apt update
+sudo apt install -y git tmux
+node --version
+npm --version
+tmux -V
+```
+
+Xem [hướng dẫn WSL của Microsoft](https://learn.microsoft.com/windows/wsl/install). Đây là luồng Linux qua WSL, không phải hỗ trợ tmux trực tiếp trong PowerShell/cmd.
+
+![Hướng dẫn Windows qua WSL](screenshots/vi/05-windows-wsl.jpg)
+
+**Chọn thư mục:** macOS có thể dùng Finder; Linux dùng bộ duyệt thư mục trên web. Đường dẫn thuộc máy thực thi đang chọn.
+
+**Cài CLI AI cần dùng trên máy gốc.** Agent Harbor thấy các bản cài và hồ sơ CLI hiện có của tài khoản này:
+
+```sh
+# Codex
+npm install -g @openai/codex
+
+# Antigravity
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+
+# Bộ cài native Claude Code
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+Bạn cũng có thể dùng **Tài khoản agents → Thêm tài khoản → CLI · cài bằng lệnh** cho hồ sơ riêng. Với máy SSH, cài CLI trên chính máy đó.
+
+Đối chiếu tài liệu của [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup) và [Antigravity CLI](https://antigravity.google/docs/getting-started/). Cài CLI không đồng nghĩa đã đăng nhập. Hoàn tất xác thực cho hồ sơ sẽ sử dụng trước khi giao việc. Hướng dẫn cài tmux đầy đủ: [tmux Installing](https://github.com/tmux/tmux/wiki/Installing).
+
+<a id="vi-start"></a>
+
+### 2. Clone repo và cài dịch vụ tại localhost:4310
+
+```sh
+git clone https://github.com/ng14th/agent-harbor.git
+cd agent-harbor
+npm ci
+npm link
+agent-harbor install
+agent-harbor status
+```
+
+Lệnh `install` build giao diện, tạo dịch vụ người dùng và chạy tại **127.0.0.1:4310**. `npm link` đưa lệnh `agent-harbor` từ checkout vào PATH; nếu thư mục bin npm chưa nằm trong PATH, dùng `node bin/agent-harbor.js install`.
+
+Mở **<http://localhost:4310>** trên máy chạy ứng dụng. Lần đầu, tạo tài khoản quản trị với username 3–64 ký tự và mật khẩu 12–256 ký tự.
+
+![Tạo tài khoản quản trị lần đầu](screenshots/vi/01-first-run.jpg)
+
+Bản cài mới bắt đầu với danh sách máy trống. Sau khi đăng nhập, bấm **Thêm máy chủ** hoặc nút **Máy chủ** trên thanh trên cùng.
+
+![Workspace trước khi thêm máy](screenshots/vi/02-empty-workspace.jpg)
+
+Sau khi cập nhật repo:
+
+```sh
+git pull
+agent-harbor install
+```
+
+Lệnh cũ `npm run service:install` vẫn là alias. Gỡ dịch vụ không xóa dữ liệu hoặc phiên tmux. Nếu Docker đang chiếm cổng 4310, chạy `docker compose stop` trước khi cài dịch vụ native; volume Docker được giữ.
+
+<details>
+<summary>Tùy chọn: phát triển không cài dịch vụ</summary>
+
+Chạy:
+
+```sh
+npm ci
+npm run dev
+```
+
+Để chạy một lần từ bản đã build, dùng `npm run build` rồi `npm start`.
+
+</details>
+
+<a id="vi-servers"></a>
+
+### 3. Thêm máy hiện tại hoặc máy mới qua SSH
+
+![Hai lựa chọn thêm máy](screenshots/vi/03-server-menu.jpg)
+
+#### Máy hiện tại
+
+1. Mở **Máy chủ → Thêm máy hiện tại**.
+2. Chọn macOS, Windows/WSL hoặc Linux để xem hướng dẫn tmux.
+3. Kiểm tra tmux trên máy này bằng `tmux -V`.
+4. Bấm **Thêm máy hiện tại** trong hộp thoại để đăng ký và chọn máy.
+
+“Máy hiện tại” là máy macOS hoặc Linux đang chạy dịch vụ. Project và hồ sơ CLI có sẵn trong home của tài khoản này được giữ nguyên. Bước đăng ký không tự clone project hay tạo tài khoản AI.
+
+![Lưu ý trước khi thêm máy hiện tại](screenshots/vi/04-local-macos.jpg)
+
+#### Máy SSH
+
+Trên **máy đích**, chuẩn bị Node.js ≥22.13, npm, tmux, CLI AI cần dùng và SSH server. Sau đó:
+
+```sh
+git clone https://github.com/ng14th/agent-harbor.git ~/agent-harbor
+cd ~/agent-harbor
+npm ci
+```
+
+Từ **máy chủ gốc**, kết nối thử và xác minh fingerprint máy đích trước khi chấp nhận vào `~/.ssh/known_hosts`:
+
+```sh
+ssh developer@server.example.com
+```
+
+Trong **Máy chủ → Thêm máy chủ SSH**, nhập:
+
+| Trường | Ví dụ / ý nghĩa |
+| --- | --- |
+| Tên máy chủ | `Linux build server` |
+| Host / SSH alias | IP, hostname hoặc alias trong `~/.ssh/config` |
+| Username / Port | User SSH và port; để trống để dùng SSH config khi phù hợp |
+| Xác thực | SSH key/ssh-agent hoặc mật khẩu |
+| File private key | Đường dẫn tuyệt đối **trên máy chạy Agent Harbor**, ví dụ file trong `~/.ssh` |
+| Proxy | Theo SSH config, SOCKS5, HTTP CONNECT hoặc SSH Jump Host |
+| Folder Agent Harbor | Ví dụ `~/agent-harbor`, đúng repo trên máy đích |
+
+![Lưu ý môi trường và thông tin máy SSH](screenshots/vi/07a-ssh-prerequisites.jpg)
+
+![Các trường xác thực, proxy và đường dẫn repo của máy SSH](screenshots/vi/07-ssh-configuration.jpg)
+
+Kết nối SSH bắt đầu từ máy đang chạy Agent Harbor. Key và `known_hosts` cần đọc được bởi tài khoản cài dịch vụ.
+
+Bấm **Lưu cấu hình**, sau đó **Kiểm tra** và chọn máy. Ứng dụng chạy worker bằng SSH stdio; không cần `npm start`, mở cổng web public hay cài dịch vụ web riêng trên máy đích. Tự động cài Node/tmux/clone repo qua SSH hiện chưa được triển khai. Với Windows, SSH phải vào môi trường Linux/WSL.
+
+Mỗi máy giữ riêng tài khoản, team, file và terminal. Chuyển máy không sao chép dữ liệu giữa các máy. **Gỡ máy** bỏ đăng ký và thông tin SSH đã lưu; không xóa workspace hay dừng terminal. Thêm lại máy hiện tại sẽ thấy lại dữ liệu của máy đó.
+
+<a id="vi-agents"></a>
+
+### 4. Thêm tài khoản agent
+
+Sau khi chọn máy, mở **Tài khoản agents**. Các mục **Mặc định trên Mac/máy chủ** đại diện cho hồ sơ CLI có sẵn của hệ điều hành. Chúng được liệt kê tự động; không có nghĩa ứng dụng đã cài agent hoặc đăng ký thuê bao giúp bạn.
+
+![Hồ sơ agent riêng và các bản clone trong team](screenshots/vi/08-agent-accounts.jpg)
+
+1. Bấm **Thêm tài khoản**.
+2. Chọn **Codex**, **Claude** hoặc **Antigravity**.
+3. Chọn **Cá nhân · folder riêng**, đặt tên dễ nhận biết và chọn/tạo một folder hồ sơ trống.
+4. Chọn cách kết nối, lưu hồ sơ và hoàn tất xác thực.
+
+Trong **Skills và thư mục chung**, thêm thư mục skill và chọn nguồn `.codex`, `.claude` hoặc `.gemini` dùng chung. CLI nạp tài nguyên tương ứng cùng skill của hồ sơ riêng. Có thể chỉnh lại từ thẻ tài khoản. Với hồ sơ còn dùng xác thực Gemini CLI, đăng nhập Antigravity trong hồ sơ đó rồi tạo phiên mới.
+
+| Cách kết nối trong UI | Cách dùng |
+| --- | --- |
+| CLI · đăng nhập tài khoản | Tạo hồ sơ, lấy lệnh login dành cho hồ sơ đó rồi chạy trên máy thực thi; hoặc dùng nút Đăng nhập khi khả dụng |
+| CLI · nhập file cấu hình | Codex: nhập `config.toml`, `auth.json` và/hoặc file model catalog; Claude: nhập `settings.json`. Antigravity hiện không có lựa chọn nhập JSON này |
+| CLI · cài bằng lệnh | Dán lệnh cài CLI phù hợp; ứng dụng mở terminal cài đặt trong môi trường hồ sơ riêng để theo dõi kết quả |
+| Dùng chung · folder gốc trên máy chủ | Dùng mục mặc định của provider; đăng nhập/đăng xuất có thể ảnh hưởng CLI ngoài Agent Harbor dùng cùng hồ sơ |
+
+![Form thêm hồ sơ agent](screenshots/vi/09-add-agent.jpg)
+
+![Nhập cấu hình CLI vào hồ sơ riêng](screenshots/vi/10-agent-config-import.jpg)
+
+Dùng **Kiểm tra** để cập nhật trạng thái. Đăng nhập của web và đăng nhập CLI là hai thứ riêng biệt. Nếu dùng nhiều tài khoản AI, tạo các hồ sơ cá nhân khác nhau. Tránh sửa/xóa cấu hình khi hồ sơ hoặc clone của nó đang được một phiên sử dụng. Backend còn có các chế độ API trực tiếp; form thêm tài khoản hiện tại tập trung vào ba luồng CLI ở trên, không có mục tạo API trực tiếp riêng trong UI.
+
+<a id="vi-sessions"></a>
+
+### 5. Mở phiên làm việc với agent hoặc shell
+
+#### Phiên agent
+
+1. Mở **Terminals**, bấm nút **+ / Tạo terminal** ở danh sách phiên.
+2. Chọn Codex/Claude/Antigravity và tài khoản **agent gốc**.
+3. Đặt tên phiên, nhập hoặc chọn thư mục project trên **máy đang chọn**.
+4. Bấm **Tạo & mở terminal**, hoàn tất onboarding của CLI nếu có rồi nhập nhiệm vụ.
+
+![Tạo terminal và chọn tài khoản/project](screenshots/vi/11-create-session.jpg)
+
+Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc rồi đề xuất một kiểm thử nhỏ. Chưa sửa file.”
+
+![Làm việc trong một phiên agent — phản hồi demo](screenshots/vi/13-agent-session.jpg)
+
+Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
+
+Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
+
+#### Phiên shell
+
+Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn project. Shell dùng quyền của user chạy backend/SSH; không cần tài khoản AI. Có thể chạy `git status`, script của project hoặc lệnh kiểm thử tại đây.
+
+![Phiên shell trong project](screenshots/vi/12-shell-session.jpg)
+
+Đóng tab hoặc đổi máy chỉ ngắt phần xem; phiên tmux tiếp tục chạy. **Dừng phiên** kết thúc tiến trình; **Xóa phiên** xóa bản ghi terminal đã dừng. Restart/tắt máy hoặc hệ điều hành đóng các tiến trình sẽ không giữ được tiến trình sống. Danh sách tiến trình ngoài workspace chỉ để xem; không thể gắn lại PTY của một terminal desktop/SSH bất kỳ.
+
+<a id="vi-teams"></a>
+
+### 6. Tạo team và cấu hình agent
+
+Trước tiên, tạo và đăng nhập ít nhất **hai hồ sơ agent**. Team có thể dùng các tài khoản cùng provider hoặc phối hợp Codex, Claude và Antigravity.
+
+1. Mở **Agent Teams → Tạo team mới** (biểu tượng thêm team).
+2. Đặt tên team và chọn/tạo **folder trống trên máy đang chọn**.
+3. Chọn **2–10 tài khoản** rồi bấm **Tạo team**.
+4. Chọn team vừa tạo trong dropdown; mở tab **Cấu hình team & agent** để chỉnh thành viên.
+
+![Đặt tên và chọn folder cho team mới](screenshots/vi/14a-create-team-details.jpg)
+
+![Chọn tài khoản để tạo team](screenshots/vi/14-create-team.jpg)
+
+Team tạo bản sao cấu hình và xác thực file trong các hồ sơ riêng cho thành viên. Hồ sơ nguồn dùng Keychain hoặc không có xác thực file có thể cần đăng nhập riêng cho bản sao. Cấu trúc cơ bản:
+
+```text
+my-team/
+  team.json
+  agents/
+    1-planner/
+      agent.md
+      config.json
+      auth/
+    2-developer/
+      agent.md
+      config.json
+      auth/
+```
+
+Trong **Cấu hình team & agent**:
+
+- **Chỉnh sửa agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra.
+- **Skills:** thêm các thư mục skills, rồi bấm **Áp dụng skills cho tất cả agents**.
+- **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
+- **Quyền:** Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển yêu cầu phê duyệt cho trưởng nhóm. Chỉ bật quyền phù hợp với công việc.
+
+![Skills, nguồn dùng chung và thành viên team](screenshots/vi/15-team-settings.jpg)
+
+![Chỉnh model, effort, quyền và agent.md](screenshots/vi/16-edit-agent.jpg)
+
+Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Claude/Antigravity nhận tên model/alias phù hợp. Thay đổi thư viện agent/model/skills áp dụng khi tạo phiên mới; phiên đang chạy giữ cấu hình đã chụp, trừ các thay đổi được lưu qua **Cấu hình phiên**.
+
+**Thêm thành viên vào team có sẵn:** mở **Cấu hình team & agent → Thêm agents**, chọn tài khoản chưa có trong team và xác nhận. Giới hạn team được tạo là 10 thành viên. Tạo phiên mới để sử dụng thành viên vừa thêm.
+
+![Bổ sung agent vào team](screenshots/vi/21-add-team-agent.jpg)
+
+**Gỡ khỏi team** cần đọc kỹ hộp xác nhận: với clone do team tạo, thao tác hiện tại xóa vĩnh viễn folder clone; tài khoản nguồn và lịch sử được giữ. Với hồ sơ nguồn chỉ được liên kết, thao tác gỡ liên kết. **Xóa team** bỏ team khỏi danh sách và lưu trữ các clone, giữ folder/lịch sử; dừng các phiên liên quan trước khi xóa. Ảnh [cấu hình team](screenshots/vi/15-team-settings.jpg) cho thấy vị trí các thao tác này.
+
+<a id="vi-team-work"></a>
+
+### 7. Giao việc và làm việc tiếp với team
+
+1. Chọn team, mở tab **Phiên làm việc** và bấm **Tạo phiên / +**.
+2. Đặt tên phiên và chọn folder project cần làm việc.
+3. Chọn 2–10 thành viên và **Trưởng nhóm**.
+4. Điền **Prompt điều phối chung** và **Nhiệm vụ của team**.
+5. Bấm **Bắt đầu team**.
+
+![Đặt tên phiên, project và thành viên tham gia](screenshots/vi/17a-team-participants.jpg)
+
+![Cấu hình trưởng nhóm, prompt điều phối và nhiệm vụ](screenshots/vi/17-create-team-session.jpg)
+
+Ví dụ prompt điều phối: “Trưởng nhóm phân tích yêu cầu, chia việc theo vai trò, chờ phản hồi, yêu cầu sửa nếu cần và tổng hợp kết quả kèm các kiểm tra đã chạy.” Ví dụ nhiệm vụ: “Đọc app.js, đề xuất kiểm thử cho greeting và báo cáo; chưa thay đổi mã nguồn.”
+
+Trưởng nhóm có thể giao việc cho nhiều thành viên chạy song song, nhận phản hồi rồi điều phối vòng tiếp theo. Mỗi thành viên giữ phiên CLI riêng trong phiên team. Một yêu cầu có tối đa 12 vòng phân công và lượt tổng hợp cuối; không đồng nghĩa có thể chạy vô hạn.
+
+**Đọc kết quả và gửi tiếp:** chọn phiên ở cột trái; chọn câu hỏi để quay về lượt cũ. Mở phần trao đổi thu gọn để xem thông điệp giữa các agent. Kết quả hỗ trợ Markdown, bảng và khối mã. Nhập yêu cầu tiếp theo ở cuối: Enter gửi, Shift + Enter xuống dòng. Có thể soạn nháp trong lúc team làm việc; gửi sau khi lượt hiện tại kết thúc.
+
+![Hội thoại team với kết quả Markdown và ô gửi tiếp](screenshots/vi/18-team-conversation.jpg)
+
+**Tạm dừng / Tiếp tục:** tạm dừng ở ranh giới lượt agent, không bảo đảm hủy ngay lệnh đang chạy. **Cấu hình phiên:** khi phiên cho phép, sửa tên, project, thành viên, trưởng nhóm hoặc prompt; thay đổi áp dụng từ yêu cầu tiếp theo, giữ lịch sử. **Kết thúc phiên:** dừng công việc và giữ hội thoại đã lưu. **Mở terminal team:** xem tiến trình runner trực tiếp.
+
+![Sửa cấu hình một phiên team có sẵn](screenshots/vi/22-team-session-settings.jpg)
+
+Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần quyền quản trị. Mật khẩu được xác thực trên máy thực thi, giữ trong bộ nhớ và hết hiệu lực khi kết thúc/restart dịch vụ; worker chuyển việc đặc quyền lên leader. Repo có script thiết lập sudo dành cho quản trị viên; đây không phải bước bắt buộc của quickstart.
+
+**Xem luồng agent:** bấm **Luồng agent** hoặc tab **Luồng Agent · điều phối realtime**. Chọn node/thông điệp để xem agent nào nhận việc, trạng thái, PID, session/thread và nội dung trao đổi. Đây là thông điệp phối hợp được chia sẻ, không phải suy nghĩ nội bộ của model.
+
+![Sơ đồ trưởng nhóm, Team Runner và các thành viên](screenshots/vi/19-team-flow.jpg)
+
+<a id="vi-usage"></a>
+
+### 8. Usage, quota và chi phí
+
+Trong **Agent Teams → Usage**, bấm **Làm mới usage**. Dữ liệu được gắn với tài khoản nguồn của agent và có thể bao gồm hoạt động ngoài team. Các clone dùng chung tài khoản có thể dùng chung quota; **không cộng các phần trăm quota** để suy ra quota team. Không có số liệu sẽ hiển thị chưa có dữ liệu, không coi là 0.
+
+![Usage theo từng tài khoản nguồn — số liệu demo](screenshots/vi/20-team-usage.jpg)
+
+Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; quota Codex có thể được cập nhật qua nguồn hỗ trợ. Chi phí API/ngân sách nhập tay là số liệu do người dùng cung cấp, không phải hóa đơn tự động của nhà cung cấp. Nhóm tài khoản gốc và clone được minh họa ở [màn hình tài khoản](screenshots/vi/08-agent-accounts.jpg).
+
+### Review code và xem web local
+
+Trong terminal hoặc phiên team, các mục được xếp **Ảnh trong phiên → Code change → Web preview**, dùng được với mọi provider. Bấm Ảnh trong phiên, Code change hoặc Web preview để mở toàn màn hình; **Quay lại terminal** hoặc Escape trở về phiên đang chạy. Giao diện hỗ trợ desktop và mobile.
+
+Code change hiển thị thay đổi Git chưa commit trong thư mục phiên, gồm staged, unstaged và file mới. Bạn có thể **Approve** hoặc **Từ chối**, kèm ghi chú. Quyết định được lưu cho đúng nội dung diff; nếu code đổi, phải review lại. Quyết định không tự commit, hoàn tác file hoặc chặn agent thực thi.
+
+Để preview, chạy dev server trong terminal trên máy đang chọn rồi bấm Web preview. Trang tự mở URL đã lưu của phiên, hoặc `http://localhost:5173/` nếu chưa có URL; có thể đổi địa chỉ và bấm mũi tên/Enter. Trên mobile, thanh điều khiển dùng chữ nhỏ, thanh URL gọn và trang web giữ bố cục responsive theo chiều rộng điện thoại. Ứng dụng tải web qua server local hoặc SSH, không cần public port của dev server. Dùng **Làm mới** sau khi code thay đổi. Preview sandbox chưa hỗ trợ WebSocket/HMR, đăng nhập bằng cookie, browser storage/service worker hoặc mọi ứng dụng dùng origin/path đặc thù. Máy giao diện và máy SSH đều cần backend đã cập nhật.
+
+### Nhập bằng giọng nói
+
+Nút micro nằm trong ô nhập của mọi terminal agent và phiên team, ngay cạnh nút Gửi, với vùng chạm 44px trên desktop/mobile. Bấm icon micro để hiện menu Tiếng Việt/English, chọn ngôn ngữ để bắt đầu nhận dạng và cấp quyền micro khi trình duyệt yêu cầu. Bấm micro lần nữa để dừng. Voice mặc định nhận tiếng Việt (`vi-VN`), độc lập với ngôn ngữ giao diện; trình duyệt ghi nhớ lựa chọn voice cho cả terminal và team. Kết quả cuối cùng được chèn tại con trỏ; bạn có thể sửa rồi bấm **Gửi** hoặc Enter. Chỉ mở hoặc đóng menu ngôn ngữ sẽ không bắt đầu ghi âm.
+
+Chỉ dùng được qua HTTPS hoặc localhost và trình duyệt có `SpeechRecognition`/`webkitSpeechRecognition`; trình duyệt không hỗ trợ vẫn cho gõ và có thể dùng micro của bàn phím thiết bị. Đổi phiên, rời màn hình nhập, ẩn trang hoặc đăng xuất sẽ tắt micro. Team cập nhật hội thoại vẫn giữ phiên nhận dạng đang mở. Agent Harbor nhận chữ và không tải/lưu bản thu âm trên server; dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh ra ngoài và cần mạng. Xem [giới hạn của Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+
+<a id="vi-operations"></a>
+
+### 9. Vận hành, dữ liệu và khắc phục lỗi
+
+**Quản lý dịch vụ native:**
+
+```sh
+agent-harbor status
+agent-harbor stop
+agent-harbor start
+agent-harbor restart
+agent-harbor uninstall
+```
+
+Trên macOS, log ở `~/.local/share/terminal-monitor/service.log` và `service-error.log`; trên Linux dùng `journalctl --user -u agent-harbor -f`. Dịch vụ thuộc tài khoản người dùng hiện tại. Đóng trình duyệt hoặc restart web không dừng các phiên tmux đang chạy trên máy chủ.
+
+`agent-harbor uninstall` chỉ gỡ dịch vụ, giữ database, hồ sơ agent, project và các phiên tmux.
+
+**Docker tùy chọn:** `docker compose up -d --build` vẫn chạy được, nhưng container Linux có volume, hồ sơ CLI và workspace riêng. Dừng dịch vụ native trước khi dùng cùng cổng. Không chạy `docker compose down -v` trừ khi muốn xóa volume Docker.
+
+| Dữ liệu | Vị trí / hành vi |
+| --- | --- |
+| Database, đăng ký máy, phiên, log, ảnh tạm | `~/.local/share/terminal-monitor/` trên máy chủ; bản chạy thủ công có thể đổi bằng `DATA_DIR` |
+| Hồ sơ agent cá nhân / team | Các folder trên máy chủ được chọn khi tạo hồ sơ và team |
+| Hồ sơ mặc định | `~/.codex`, `~/.claude`, `~/.gemini` của người dùng cài dịch vụ |
+| Mật khẩu quản trị / token web | Lưu dưới dạng băm; đăng nhập web có thời hạn |
+| API key và mật khẩu SSH đã lưu | File riêng được giới hạn quyền; quyền file không thay thế mã hóa ổ đĩa |
+| Project làm việc | File nằm trên máy thực thi, không được sao chép về máy xem web tự động |
+
+Không commit auth file, token, private key, database hoặc dữ liệu chạy vào Git. Dịch vụ đã cài chỉ lắng nghe trên `127.0.0.1:4310`; localhost của thiết bị khác không trỏ đến máy chủ này. Truy cập từ xa cần cấu hình mạng, Host/Origin, TLS và giới hạn client. Cấu hình VPN tùy chọn trong `scripts/service.js` cần chứng chỉ hợp lệ và IP Mesh.
+
+| Triệu chứng | Kiểm tra / xử lý |
+| --- | --- |
+| Không mở được localhost:4310 | Chạy `agent-harbor status`, xem log dịch vụ và kiểm tra cổng 4310 có bị tiến trình khác chiếm không |
+| Máy hiện tại xuất hiện nhưng chưa chạy được phiên | Cài tmux và CLI cần dùng trên máy chủ, rồi đăng nhập hồ sơ |
+| Có agent mặc định ngay sau thêm máy | Đây là tham chiếu hồ sơ CLI hệ thống; thêm hồ sơ riêng nếu muốn tách tài khoản |
+| Gỡ máy bị từ chối dù có nút mới | Chạy `agent-harbor install` từ checkout mới và tải lại trang |
+| SSH không kết nối | Thử `ssh …` trên máy chủ; kiểm tra key/known_hosts, Node/tmux trên máy đích và đường dẫn repo |
+| Không thấy thay đổi giao diện | Chạy `agent-harbor install` sau khi cập nhật mã nguồn, rồi tải lại trình duyệt |
+| Hộp chọn folder không mở | Linux dùng bộ duyệt trên web; macOS có thể cần quyền Automation/Finder |
+| Quota trống hoặc CLI chưa xác định trạng thái | Kiểm tra provider/tài khoản; không suy ra có quyền dùng model chỉ từ việc tạo hồ sơ |
+
+Các màn hình để đối chiếu: [thiết lập](screenshots/vi/01-first-run.jpg), [máy SSH](screenshots/vi/07-ssh-configuration.jpg), [hồ sơ agent](screenshots/vi/08-agent-accounts.jpg), [usage](screenshots/vi/20-team-usage.jpg).
+
+Kiểm tra dành cho người phát triển: `npm test`, `npm run build`. Cấu trúc mã nguồn: [docs/project-structure.md](project-structure.md). Chi tiết API và kiểm chứng: [docs/api.md](api.md), [docs/verification.md](verification.md).
