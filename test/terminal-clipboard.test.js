@@ -5,22 +5,28 @@ import { bindTerminalClipboard } from '../src/features/terminals/terminal-clipbo
 function fixture() {
   const listeners = new Map(), data = new Map(), fallback = [], messages = [];
   let text = 'Chữ trên tablet ✓', active = true, native = true, selection = null;
-  const textarea = { tagName: 'TEXTAREA' };
+  const fields = [];
+  let clearOnFocus = false;
+  const textarea = { tagName: 'TEXTAREA', focus() { document.activeElement = this; } };
   const document = {
     activeElement: textarea,
+    body: { append(field) { fields.push(field); } },
+    createElement() { return { style: {}, focus() { document.activeElement = this; if (clearOnFocus) text = ''; }, select() { this.selected = true; }, remove() { fields.splice(fields.indexOf(this), 1); } }; },
     getSelection: () => selection,
     addEventListener: (type, listener) => listeners.set(type, listener),
     removeEventListener: type => listeners.delete(type),
     execCommand(command) {
       assert.equal(command, 'copy');
       if (!native) return false;
+      if (!document.activeElement.selected) return false;
       listeners.get('copy')(event('copy', document.activeElement, { clipboardData: { setData: (format, value) => data.set(format, value) } }));
       return true;
     },
   };
   const terminal = { textarea, element: { ownerDocument: document, contains: () => false }, getSelection: () => text };
   const binding = bindTerminalClipboard(terminal, { active: () => active, copy: value => fallback.push(value), copied: () => messages.push('copied locally') });
-  return { listeners, data, fallback, messages, document, textarea, binding,
+  return { listeners, data, fallback, messages, document, textarea, binding, fields,
+    clearSelectionOnFocus() { clearOnFocus = true; },
     select(value) { text = value; }, setActive(value) { active = value; }, setNative(value) { native = value; },
     selectPageText() { selection = { isCollapsed: false, anchorNode: {} }; },
   };
@@ -46,6 +52,16 @@ test('copy button and keyboard share the native Copy path and only use the async
   app.setNative(false); app.select('fallback text');
   app.binding.copy(); assert.deepEqual(app.fallback, ['fallback text']);
   assert.deepEqual(app.messages, ['copied locally']);
+  app.binding.dispose();
+});
+
+test('copy uses a real selected field and retains the text even if focusing it clears the xterm range', () => {
+  const app = fixture(); app.textarea.readOnly = true; app.clearSelectionOnFocus();
+  app.binding.copy();
+  assert.equal(app.data.get('text/plain'), 'Chữ trên tablet ✓');
+  assert.equal(app.document.activeElement, app.textarea);
+  assert.equal(app.fields.length, 0);
+  assert.deepEqual(app.fallback, []);
   app.binding.dispose();
 });
 
