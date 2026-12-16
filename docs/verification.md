@@ -733,3 +733,13 @@ fixture processes were closed; fixture data does not enter Git.
 - Live localhost:4310 returned HTTP 200 and served the new frontend bundle. The
   authenticated API admitted ten IDs through the capacity guard, rejected eleven,
   and validated missing accounts without creating a test team.
+
+
+## Prompt controls, UI, and network verification — 2026-12-16
+
+- Production build passed with the locally bundled regular/bold terminal fonts.
+- The complete test suite passed: 386 tests, 0 failures, 0 skipped. The test process cleared inherited `HOST`, `PORT`, `PUBLIC_ORIGIN`, `ALLOWED_CLIENT_CIDRS`, TLS paths, `LOCAL_PORT`, `VPN_ONLY`, `DATA_DIR`, and `WORKSPACE_ROOT`; production environment variables otherwise cause HTTP fixtures to start in HTTPS/VPN mode.
+- The terminal composer checks passed again after adding an assertion that unsent multiline text does not show the routine draft hint.
+- The routine draft hint is removed on desktop and mobile. Unsaved text is still retained, while connection and control-key messages remain available without the draft terminology.
+- VPN HTTPS returned 200 with a valid certificate from a separate enrolled Mesh node. A non-Mesh Docker bridge could not connect. Localhost administration returned 200. See [network access](network-access.md).
+- README demo clips now use only dark recordings, slower timing, and a Shell scene. These are re-edits of existing recordings; fresh recording remains blocked by browser capture availability. See [demo provenance](demos/README.md).

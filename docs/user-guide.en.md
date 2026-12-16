@@ -278,9 +278,11 @@ Example request: “Read README and app.js, explain the structure, and propose o
 
 ![Agent terminal with a simulated documentation response](screenshots/en/13-agent-session.jpg)
 
+The agent terminal header has a quota ring. Green means over 60% remaining, yellow over 20% through 60%, and red 20% or less. Hover or tap for individual quota windows; the ring uses the lowest current remaining percentage. Visible headers refresh once per minute; click the icon to refresh immediately. Missing or expired quota stays gray. Codex reads scoped account rate limits; supported Claude and Antigravity versions supply quota through their session status line after activity. Manual fallback values retain their source label.
+
 New Antigravity CLI terminals request **Auto mode** with the terminal sandbox enabled. Antigravity uses Default mode where Auto mode is unavailable. New Codex and Claude terminals start with **Full access**.
 
-The composer synchronizes with the terminal: **Enter** submits, **Shift + Enter** inserts a newline. **Control keys** supplies Esc, Tab, arrow keys, and Ctrl+C. Enable **Direct interaction** to operate an interactive CLI when the composer is empty. Supported agent sessions expose image/file attachment controls; inspect outputs and images within their session.
+In agent terminals, **Enter** sends an idle request or queues it while the agent is working; **Shift + Enter** inserts a newline. Queued requests appear above the composer with **Steer**, **Edit**, and **Delete**. With an empty composer, Send becomes **Pause** during processing and **Continue** while paused. Pause interrupts the current turn and retains the conversation; Continue asks the agent to continue completed work. **Edit current prompt** pauses and fills the composer with the previous text and attachments. Shell terminals retain their direct command input. **Control keys** supplies Esc, Tab, arrow keys, and Ctrl+C. Enable **Direct interaction** to operate an interactive CLI when the composer is empty. Supported agent sessions expose image/file attachment controls; inspect outputs and images within their session.
 
 #### Shell session
 
@@ -362,7 +364,7 @@ The leader can delegate to several members in parallel, collect replies, and coo
 
 ![A team conversation with Markdown results and follow-up input](screenshots/en/18-team-conversation.jpg)
 
-**Pause / Continue** pauses between agent turns; it is not guaranteed to interrupt the current command immediately. **Session configuration** lets you change a session's name, project, participants, leader, or coordination prompt when permitted; changes apply to the next request and preserve history. **End session** stops work while retaining the conversation. **Open team terminal** opens the runner's terminal.
+**Pause / Continue** interrupts the current turn in new team sessions and preserves native conversations. You can queue requests while the team works, then edit, delete, or steer them from the rows above the composer. Team steering is included in the leader’s next coordination turn; a running Codex leader also receives it directly. **Edit current prompt** restores its text and attachments. Existing active sessions with older runtimes keep their previous controls until the current turn finishes or you start a new session. Interrupting an agent does not undo file changes or completed commands. **Session configuration** lets you change a session's name, project, participants, leader, or coordination prompt when permitted; changes apply to the next request and preserve history. **End session** stops work while retaining the conversation. **Open team terminal** opens the runner's terminal.
 
 ![Editing an existing team session](screenshots/en/22-team-session-settings.jpg)
 

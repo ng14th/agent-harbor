@@ -4,33 +4,15 @@
 
 [English](README.md) · **Tiếng Việt** · [Repo GitHub](https://github.com/ng14th/agent-harbor) · [Hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
-<details name="demo-theme">
-<summary><strong>🌙 Tối</strong></summary>
+**Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
 
-**Terminal agent:** tạo phiên, gửi yêu cầu, đọc phản hồi của agent và chuyển qua lại giữa các phiên.
+![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/vi/agent-terminal-dark.gif)
 
-![Tạo terminal agent, nhận phản hồi và chuyển phiên](docs/demos/vi/agent-terminal-dark.gif)
-
-**Team agent:** chọn thành viên và trưởng nhóm, gửi nhiệm vụ, theo dõi giao việc và đọc kết quả tổng hợp.
+**Team agent:** chọn thành viên và trưởng nhóm, giao nhiệm vụ, theo dõi điều phối và đọc kết quả tổng hợp.
 
 ![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/vi/agent-team-dark.gif)
 
-</details>
-
-<details name="demo-theme" open>
-<summary><strong>☀️ Sáng (mặc định)</strong></summary>
-
-**Terminal agent:** tạo phiên, gửi yêu cầu, đọc phản hồi của agent và chuyển qua lại giữa các phiên.
-
-![Tạo terminal agent, nhận phản hồi và chuyển phiên](docs/demos/vi/agent-terminal.gif)
-
-**Team agent:** chọn thành viên và trưởng nhóm, gửi nhiệm vụ, theo dõi giao việc và đọc kết quả tổng hợp.
-
-![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/vi/agent-team.gif)
-
-</details>
-
-GIF dùng phản hồi Codex thật trong project mẫu riêng. Thời gian chờ được rút ngắn; mỗi bước có chú thích.
+Demo chỉ dùng giao diện tối, với nhịp chậm hơn để dễ theo dõi. Các cảnh lấy từ bản ghi project mẫu riêng và phản hồi Codex thật; thời gian chờ được rút ngắn.
 
 ## Tính năng nổi bật
 
@@ -112,7 +94,7 @@ agent-harbor install
 | Quyền | Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển phê duyệt cho trưởng nhóm. Terminal Codex/Claude mới dùng Full access; Antigravity yêu cầu Auto mode với terminal sandbox, dùng Default mode nếu không hỗ trợ. |
 | Thay đổi phiên | Thay đổi thư viện/model/skills áp dụng cho phiên mới; dùng **Cấu hình phiên** để sửa các mục được hỗ trợ trong phiên có sẵn. |
 | Dữ liệu | Mặc định: `~/.local/share/terminal-monitor/`; bản chạy thủ công có thể đổi bằng `DATA_DIR`. Hồ sơ cá nhân/team dùng folder đã chọn; hồ sơ mặc định ở `~/.codex`, `~/.claude`, `~/.gemini`. Project nằm trên máy thực thi. |
-| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Truy cập từ trình duyệt máy khác cần cấu hình mạng, Host/Origin, TLS và giới hạn client. VPN tùy chọn trong `scripts/service.js` cần chứng chỉ hợp lệ và IP Mesh. |
+| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Truy cập từ trình duyệt máy khác cần cấu hình mạng, Host/Origin, TLS và giới hạn client. VPN tùy chọn trong `scripts/service.js` cần chứng chỉ hợp lệ và IP Mesh. [Kiểm tra kết nối mạng →](docs/network-access.md) |
 
 [Thiết lập SSH chi tiết](docs/user-guide.vi.md#vi-servers) · [Cấu hình hồ sơ](docs/user-guide.vi.md#vi-agents) · [Cấu hình team](docs/user-guide.vi.md#vi-teams)
 

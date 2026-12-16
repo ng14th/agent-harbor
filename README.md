@@ -4,33 +4,15 @@
 
 **English** · [Tiếng Việt](README.vi.md) · [GitHub repository](https://github.com/ng14th/agent-harbor) · [Full user guide](docs/user-guide.en.md)
 
-<details name="demo-theme">
-<summary><strong>🌙 Dark</strong></summary>
+**Agent terminal, Shell, and session switching:** create an agent terminal, read its response, use a project shell, and return to a saved session.
 
-**Agent terminal:** create a session, send a request, read the agent's response, and switch between sessions.
-
-![Create an agent terminal, get a response, and switch sessions](docs/demos/en/agent-terminal-dark.gif)
+![Agent terminal, project Shell, and switching between sessions](docs/demos/en/agent-terminal-dark.gif)
 
 **Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 
-</details>
-
-<details name="demo-theme" open>
-<summary><strong>☀️ Light (default)</strong></summary>
-
-**Agent terminal:** create a session, send a request, read the agent's response, and switch between sessions.
-
-![Create an agent terminal, get a response, and switch sessions](docs/demos/en/agent-terminal.gif)
-
-**Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
-
-![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team.gif)
-
-</details>
-
-GIFs show real Codex responses in an isolated sample project. Waiting time is shortened; captions describe each step.
+Demos use one dark theme with slower pacing. They use recorded views of isolated sample projects and real Codex responses; idle waiting is shortened.
 
 ## Highlights
 
@@ -112,7 +94,7 @@ For development, use `npm ci` then `npm run dev`. For a one-off production run, 
 | Permissions | Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approvals to the leader. New Codex/Claude terminals use Full access; Antigravity requests Auto mode with terminal sandbox, falling back to Default mode when unavailable. |
 | Session changes | Model/skill/library changes apply to new sessions; use **Session configuration** for supported changes to an existing session. |
 | Data | Default: `~/.local/share/terminal-monitor/`; manual runs can override it with `DATA_DIR`. Personal/team profiles use your chosen host folders; default profiles are `~/.codex`, `~/.claude`, and `~/.gemini`. Projects stay on the execution host. |
-| Network | The installed service binds to loopback. Remote browser access requires network, Host/Origin, TLS, and client restrictions. Optional VPN settings in `scripts/service.js` require a valid certificate and Mesh IP. |
+| Network | The installed service binds to loopback. Remote browser access requires network, Host/Origin, TLS, and client restrictions. Optional VPN settings in `scripts/service.js` require a valid certificate and Mesh IP. [Network troubleshooting →](docs/network-access.md) |
 
 [Detailed SSH setup](docs/user-guide.en.md#en-servers) · [Profile configuration](docs/user-guide.en.md#en-agents) · [Team configuration](docs/user-guide.en.md#en-teams)
 
