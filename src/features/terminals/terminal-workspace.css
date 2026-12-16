@@ -1,5 +1,5 @@
 /* The terminal view keeps its output and composer inside one viewport. */
-.chat-composer{--chat-bg:#131b24;--chat-side:#0e141c;--chat-input:#202e3a;--chat-border:#435464;--chat-text:#dce3ed;--chat-muted:#9aacc0}
+.chat-composer{--chat-bg:#131b24;--chat-side:#0e141c;--chat-input:#202e3a;--chat-border:#435464;--chat-text:#dce3ed;--chat-muted:#9aacc0;max-width:none}
 :root[data-theme="light"] .chat-composer{--chat-bg:#fff;--chat-side:#eef3f8;--chat-input:#edf5f2;--chat-border:#bdd4ca;--chat-text:#243247;--chat-muted:#52647a}
 .chat-composer .team-composer-row{position:relative;gap:4px}
 .chat-composer .team-composer-row>.image-input{margin:0;flex-shrink:0}
@@ -33,7 +33,7 @@
 .main[data-view="terminals"] .tabs button{font-size:.8125rem;border-radius:18px;color:var(--chat-muted)}
 .main[data-view="terminals"] .tabs button.active{background:var(--chat-input);border-color:var(--chat-border);color:var(--chat-text)}
 .main[data-view="terminals"] .search{background:var(--chat-input);border-color:var(--chat-border);border-radius:20px;color:var(--chat-muted)}
-.main[data-view="terminals"] .terminal-layout{position:relative;flex:1;min-height:0;height:auto;grid-template-columns:240px minmax(0,1fr) auto;gap:0}
+.main[data-view="terminals"] .terminal-layout{position:relative;flex:1;min-height:0;height:auto;grid-template-columns:240px minmax(0,1fr);gap:0}
 .main[data-view="terminals"] .session-panel{min-height:0;max-height:none;border:0;border-right:1px solid var(--chat-border);border-radius:0;background:var(--chat-side)}
 .main[data-view="terminals"] .panel-heading{border:0;letter-spacing:.04em;color:var(--chat-muted)}
 .session-heading-actions{display:flex;align-items:center;gap:2px}
@@ -68,8 +68,8 @@
 .main[data-view="terminals"] .terminal-empty :is(.eyebrow,.empty-command){display:none}
 .main[data-view="terminals"] .terminal-footer{background:var(--chat-bg);border:0;padding:0 24px 8px;font-size:.6875rem;color:var(--chat-muted)}
 .main[data-view="terminals"] .terminal-footer:empty{display:none}
-.main[data-view="terminals"] #terminal-input{padding:8px clamp(14px,4%,48px) max(10px,env(safe-area-inset-bottom));background:var(--chat-bg)}
-.main[data-view="terminals"] .terminal-input-form{max-width:900px;margin:0 auto;padding:0;background:transparent;border:0}
+.main[data-view="terminals"] #terminal-input{padding:8px 24px max(10px,env(safe-area-inset-bottom));background:var(--chat-bg)}
+.main[data-view="terminals"] .terminal-input-form{max-width:none;margin:0 auto;padding:0;background:transparent;border:0}
 .terminal-workspace .terminal-input-form>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .terminal-workspace .terminal-composer-shell{padding:8px;border:1px solid var(--chat-border);border-radius:28px;background:var(--chat-input);box-shadow:0 3px 14px #0000000a}
 .terminal-workspace .terminal-composer-shell:focus-within{border-color:var(--chat-muted)}
@@ -112,7 +112,7 @@
 }
 @media(max-width:1100px){
   .main[data-view="terminals"] #toggle-terminal-sessions{display:inline-flex}
-  .main[data-view="terminals"] .terminal-layout{grid-template-columns:minmax(0,1fr) auto}
+  .main[data-view="terminals"] .terminal-layout{grid-template-columns:minmax(0,1fr)}
   .main[data-view="terminals"] .session-panel{display:none;position:absolute;inset:0 auto 0 0;width:min(280px,85%);z-index:5;box-shadow:12px 0 30px #0003}
   .main[data-view="terminals"] .sessions-open .session-panel{display:flex}
   .main[data-view="terminals"] .search input{width:120px}
