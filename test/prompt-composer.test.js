@@ -24,10 +24,13 @@ test('running prompts offer cancellation, completed prompts hide controls, and p
   t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
   queue.mount(root, '/sessions/one/prompts', 'one');
   await new Promise(resolve => setImmediate(resolve));
-  assert.ok(!root.children.some(node => node.className === 'composer-queue-editing'));
-  assert.ok(root.children.some(node => node.className === 'composer-queue-actions'));
+  assert.equal(root.children[0].children[0].dataset.state, 'processing');
+  assert.equal(root.children[0].children[0].textContent, 'Processing…');
+  assert.equal(root.children[0].children[1].children.length, 1);
   state = { ...state, pausing: true };
-  await queue.refresh(); assert.equal(root.children.length, 0);
+  await queue.refresh();
+  assert.equal(root.children[0].children[0].dataset.state, 'pausing');
+  assert.equal(root.children[0].children[1].children.length, 0);
   state = { ...state, pausing: false };
   for (const paused of [false, true]) {
     state = { ...state, processing: false, active: null, paused, needsContinuation: false };
@@ -37,7 +40,11 @@ test('running prompts offer cancellation, completed prompts hide controls, and p
   }
   state = { ...state, needsContinuation: true };
   await queue.refresh();
-  assert.ok(root.children.some(node => node.className === 'composer-queue-editing'));
+  const bar = root.children.find(node => node.className === 'composer-queue-controls');
+  assert.equal(bar.children[0].dataset.state, 'paused');
+  assert.equal(bar.children[0].textContent, 'Paused');
+  assert.equal(bar.children[1].className, 'composer-queue-current-actions');
+  assert.deepEqual(bar.children[1].children.map(button => button.children[0].textContent), ['Edit request', 'Cancel request']);
   assert.equal(composerAction({ state }), 'resume');
   state = { ...state, needsContinuation: false, items: [{ id: 'next', text: 'next request', attachments: [] }] };
   await queue.refresh();
@@ -47,7 +54,7 @@ test('running prompts offer cancellation, completed prompts hide controls, and p
 
 test('queue rerenders retain the team mount class and ignore a late response from another session', async () => {
   const savedDocument = globalThis.document;
-  globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+  globalThis.document = { createElement: () => ({ dataset: {}, setAttribute() {}, append() {} }) };
   const root = { isConnected: true, className: 'team-prompt-queue', replaceChildren() {}, append() {} };
   root.classList = { add: name => { if (!root.className.split(' ').includes(name)) root.className += ' ' + name; } };
   let resolveFirst;
@@ -97,7 +104,7 @@ test('Apply marks a current replacement and paused rows allow Steer and a visibl
 
 for (const action of ['pause', 'resume', 'submit']) test(`a late queue poll cannot overwrite ${action}`, async t => {
   const previous = globalThis.document;
-  globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+  globalThis.document = { createElement: () => ({ dataset: {}, setAttribute() {}, append() {} }) };
   const root = { isConnected: true, replaceChildren() {}, append() {}, classList: { add() {} } };
   const initial = { supported: true, paused: action === 'resume', items: [] };
   let finishPoll, polling = false;
@@ -122,7 +129,7 @@ for (const action of ['pause', 'resume', 'submit']) test(`a late queue poll cann
 
 for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} can use terminal input when the server lacks prompt routes`, async t => {
   const previous = globalThis.document;
-  globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+  globalThis.document = { createElement: () => ({ dataset: {}, setAttribute() {}, append() {} }) };
   const root = { isConnected: true, replaceChildren() {}, append() {}, classList: { add() {} } };
   const queue = createComposerQueue({ api: async () => { throw Object.assign(new Error('API endpoint not found.'), { status: 404, code: 'API_NOT_FOUND' }); } });
   t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });

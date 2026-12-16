@@ -278,7 +278,7 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
 
-Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng bộ trực tiếp lên terminal. Khi agent đang chạy, yêu cầu tiếp theo được giữ ở ô nhập và gửi vào hàng đợi bằng Enter. Thanh “Sửa yêu cầu” chỉ hiện khi có công việc tạm dừng; ô nhập không hiển thị ghi chú gửi hay trạng thái xử lý thường lệ.
+Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng bộ trực tiếp lên terminal. Khi agent đang chạy, yêu cầu tiếp theo được giữ ở ô nhập và gửi vào hàng đợi bằng Enter. Hai nút “Sửa yêu cầu” và “Hủy lệnh” nằm cạnh nhau; trạng thái tạm dừng/đang xử lý có nhãn màu nổi bật. Thanh này tự ẩn khi công việc hoàn tất và không còn yêu cầu chờ.
 
 Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
 

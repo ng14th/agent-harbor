@@ -786,3 +786,9 @@ fixture processes were closed; fixture data does not enter Git.
 - Native Copy now selects a temporary text field using a snapshot of xterm's selection, then restores focus. Safari Computer Use verified Cmd+C and Ctrl+C by pasting the exact Vietnamese sample into another field with xterm's input read-only. The isolated browser tab and loopback fixture were closed afterward.
 - Real terminal/team integration tests cover Apply ordering, paused Steer, stale revisions, cancellation, retained pending work, and no replay of the replaced task. Full isolated suite: **398 passed, 0 failed, 0 skipped**. Production build passed with the existing chunk warning.
 - Restarted the installed backend. Local frontend/authentication returned 200, the new frontend bundle was served, and the existing native terminal PID was preserved.
+
+## Grouped request controls and status badges — 2026-12-16
+
+- Current Edit/Cancel actions now share one nonwrapping button group on desktop and mobile. The status can wrap independently on narrow screens; paused/pausing badges use amber and processing uses green.
+- Completed idle work still hides the controls. Composer tests verify adjacent Edit/Cancel buttons, processing/paused/pausing labels, empty pausing actions, and unchanged submit/resume behavior.
+- Related composer, mobile-control, and localization checks: **59 passed**. Production build and whitespace checks passed; localhost serves the new assets. Native browser preview was unavailable in this run (`cgWindowNotFound`); no new visual browser verification is claimed.

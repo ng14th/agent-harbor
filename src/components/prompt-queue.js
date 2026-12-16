@@ -59,24 +59,21 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       const note = document.createElement('p'); note.className = 'composer-queue-note'; note.textContent = ui('Yêu cầu được giữ trong hàng đợi. Hoàn tất đăng nhập hoặc xác nhận thư mục trong terminal để agent sẵn sàng.'); root.append(note);
     }
     const editing = edits.get(scope);
-    if (editing) {
-      const bar = document.createElement('div'); bar.className = 'composer-queue-editing';
-      const label = document.createElement('span'); label.textContent = ui('Đang sửa yêu cầu');
-      bar.append(label, button(ui('Hủy sửa'), ui('Hủy sửa'), async () => {
+    if (editing || state.processing || state.pausing || state.paused && hasPendingWork(state)) {
+      const bar = document.createElement('div'); bar.className = 'composer-queue-controls';
+      const label = document.createElement('span'); label.className = 'composer-queue-status'; label.setAttribute('role', 'status');
+      label.dataset.state = editing ? 'editing' : state.pausing ? 'pausing' : state.paused ? 'paused' : 'processing';
+      label.textContent = ui(editing ? 'Đang sửa yêu cầu' : state.pausing ? 'Đang tạm dừng…' : state.paused ? 'Đã tạm dừng' : 'Đang xử lý…');
+      const actions = document.createElement('div'); actions.className = 'composer-queue-current-actions';
+      if (editing) actions.append(button(ui('Hủy sửa'), ui('Hủy sửa'), async () => {
         if (editing.id) await api(endpoint + '/' + editing.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: editing.revision }) });
         edits.delete(scope); if (current()) { await onRestore?.(null, 'cancel'); await refresh(); }
-      })); root.append(bar);
-    } else if (state.paused && !state.pausing && hasPendingWork(state)) {
-      const bar = document.createElement('div'); bar.className = 'composer-queue-editing';
-      const label = document.createElement('span'); label.textContent = ui('Đã tạm dừng');
-      const edit = button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit');
-      bar.append(label);
-      if (state.active || state.needsContinuation) bar.append(edit);
-      root.append(bar);
-    }
-    if (!state.pausing && (state.processing || state.active || state.needsContinuation)) {
-      const controls = document.createElement('div'); controls.className = 'composer-queue-actions';
-      controls.append(button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => control('cancel'), 'close')); root.append(controls);
+      }));
+      else if (state.paused && !state.pausing && (state.active || state.needsContinuation)) actions.append(button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit'));
+      if (!state.pausing && (state.processing || state.active || state.needsContinuation)) {
+        const cancel = button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => control('cancel'), 'close'); cancel.className += ' is-cancel'; actions.append(cancel);
+      }
+      bar.append(label, actions); root.append(bar);
     }
     if (state.items?.length) {
       const heading = document.createElement('div'); heading.className = 'composer-queue-heading';
