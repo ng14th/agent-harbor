@@ -12,8 +12,6 @@
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 
-Demos were freshly recorded in English with one dark theme: 31.6 seconds for terminal/Shell switching and 35 seconds for team creation, parallel work, and follow-up results. Scenes use an isolated sample project and real Codex responses, at 2× the initial recording playback speed, with shortened idle waiting. [Recording details](docs/demos/README.md).
-
 ## Highlights
 
 - **Mixed-provider teams:** coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills.

@@ -12,8 +12,6 @@
 
 ![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
 
-Demo được quay mới bằng tiếng Anh, chỉ dùng giao diện tối: 31,6 giây cho terminal/Shell và chuyển phiên, 35 giây cho tạo team, làm việc song song và yêu cầu tiếp theo. Các cảnh dùng project mẫu riêng và phản hồi Codex thật, phát nhanh gấp 2 lần bản quay ban đầu và rút ngắn thời gian chờ. [Chi tiết bản ghi](docs/demos/README.md).
-
 ## Tính năng nổi bật
 
 - **Team đa provider:** phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên.
