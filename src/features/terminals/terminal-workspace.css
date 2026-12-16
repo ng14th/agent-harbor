@@ -80,11 +80,11 @@
 .main[data-view="terminals"] .terminal-input-row>.primary{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;padding:0;background:var(--chat-text);border-color:var(--chat-text)!important;color:var(--chat-bg)}
 .main[data-view="terminals"] #terminal-queue{padding:0 24px;background:var(--chat-bg);flex-shrink:0}
 .main[data-view="terminals"] #terminal-queue:has(>.composer-queue:empty),.main[data-view="terminals"] #terminal-queue:has(>[hidden]){display:none}
-.terminal-workspace .terminal-footer>div{width:100%;flex-wrap:nowrap;justify-content:flex-end}
+.terminal-workspace .terminal-footer>div{width:100%;flex-wrap:nowrap;justify-content:flex-start}
 .terminal-workspace #interrupt{order:1}
 .terminal-workspace .terminal-input-tools{display:contents;color:var(--chat-muted)}
 .terminal-workspace .terminal-input-tools details{position:relative;order:2;margin-left:0}
-.terminal-workspace .terminal-input-tools details>div{position:absolute;bottom:calc(100% + 8px);right:0;z-index:8;width:min(340px,calc(100vw - 16px));max-height:40dvh;overflow:auto;padding:8px;border:1px solid var(--chat-border);border-radius:12px;background:var(--chat-side);box-shadow:0 6px 24px #0004}
+.terminal-workspace .terminal-input-tools details>div{position:absolute;bottom:calc(100% + 8px);left:0;z-index:8;width:min(340px,calc(100vw - 16px));max-height:40dvh;overflow:auto;padding:8px;border:1px solid var(--chat-border);border-radius:12px;background:var(--chat-side);box-shadow:0 6px 24px #0004}
 .terminal-workspace .terminal-input-tools button.secondary{padding:5px 10px;background:var(--chat-input)}
 .terminal-workspace .terminal-input-tools>label{color:var(--chat-muted)}
 .terminal-workspace #terminal-direct{width:18px;height:18px;min-height:18px;padding:0;flex-shrink:0}
@@ -152,7 +152,7 @@
   .main[data-view="terminals"] .terminal-directory{padding:0 8px 3px;font-size:.625rem}
   .main[data-view="terminals"] #terminal{padding:4px 4px 4px 6px}
   .main[data-view="terminals"] .terminal-footer{padding:0 8px 4px;gap:4px;flex-wrap:nowrap;min-width:0}
-  .terminal-workspace .terminal-footer>div{width:100%;min-width:0;flex-wrap:nowrap;justify-content:space-between;gap:6px;overflow-x:auto;scrollbar-width:thin}
+  .terminal-workspace .terminal-footer>div{width:100%;min-width:0;flex-wrap:nowrap;justify-content:flex-start;gap:6px;overflow-x:auto;scrollbar-width:thin}
   .terminal-workspace .terminal-footer>div>*,.terminal-workspace .terminal-input-tools>label,.terminal-workspace .terminal-input-tools details{flex-shrink:0;white-space:nowrap}
   .terminal-workspace .terminal-footer button{font-size:.6875rem}
   .main[data-view="terminals"] #terminal-input{padding:4px 8px var(--mobile-bottom-space)}
@@ -160,7 +160,7 @@
   /* Render 14px text while retaining a 16px input size to avoid iPhone focus zoom. */
   .main[data-view="terminals"] .terminal-input-row textarea{width:calc(100% / .875);max-height:100px;line-height:1.5;transform:scale(.875);transform-origin:left center}
   .main[data-view="terminals"] #terminal-queue{padding:0 8px}
-  .terminal-workspace .terminal-input-tools details>div{position:fixed;bottom:calc(var(--mobile-bottom-space) + 36px);right:8px}
+  .terminal-workspace .terminal-input-tools details>div{position:fixed;bottom:calc(var(--mobile-bottom-space) + 36px);left:8px}
   .terminal-workspace .terminal-touch-hint{display:none}
   .main[data-view="terminals"] .section-toolbar{min-height:48px}
   .main[data-view="terminals"] .section-toolbar .tabs{display:none}
