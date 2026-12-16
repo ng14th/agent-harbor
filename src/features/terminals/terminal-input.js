@@ -83,7 +83,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages, state: queue?.state, disabled: !connected || !sessionAvailable || sending || queue?.checking || queue?.busy }, action => queue.control(action));
   }
   if (promptControls && api) queue = createComposerQueue({
-    api, initialState: initialState?.queue, onState: updateSubmit, onError: message => { status.textContent = message; },
+    api, initialState: initialState?.queue, onState() { updateSubmit(); if (!sending && !composing) syncDraft(input.value); }, onError: message => { status.textContent = message; },
     async onRestore(item, kind) {
       const id = currentId;
       if (kind === 'cancel') {
@@ -110,7 +110,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     input.focus({ preventScroll: true });
   }; });
   function syncDraft(text) {
-    if (promptControls && imagesAvailable && (queue?.supported || queue?.checking)) return false;
+    if (promptControls && imagesAvailable && (queue?.checking || queue?.supported && (!queue.state.draftStreaming || queue.state.ready === false || queue.state.processing || queue.state.paused || queue.state.pausing || queue.state.items?.length))) return false;
     if (!currentId || !connected || composing) return false;
     const edit = terminalDraftEdit(streamed.get(currentId) || '', text, bracketed());
     if (!edit) return false;
@@ -136,8 +136,8 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     updateDirect();
     updateSubmit();
     if (!sending && !event?.isComposing && !composing && connected) {
-      const synced = syncDraft(input.value);
-      status.textContent = !synced && input.value.trim() && queue?.supported && queue.state.processing ? ui('Enter để thêm vào hàng đợi.') : '';
+      syncDraft(input.value);
+      status.textContent = '';
     }
   };
   input.oncompositionstart = () => { composing = true; };
@@ -195,13 +195,13 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       if (prompt.length > 32000) throw new Error(ui('Nội dung kèm đính kèm vượt 32.000 ký tự.'));
       if (disposed || currentId !== id) return;
       const live = !queue?.supported && syncDraft(prompt);
-      const sent = queue?.supported ? connected && await queue.submit({ text, prompt, attachments: prepared }) : connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
+      const sent = queue?.supported ? connected && await queue.submit({ text, prompt, attachments: prepared, streamedCharacters: [...(streamed.get(id) || '')].length }) : connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
       if (sent) { streamed.delete(id); images?.clear(id, attached); }
       if (disposed || currentId !== id) return;
       if (!sent) { status.textContent = ui('Chưa kết nối terminal. Nội dung nhập được giữ lại.'); return; }
       if (input.value === text) { input.value = ''; drafts.delete(id); }
       editBackups.delete(id);
-      status.textContent = ui(queue?.supported ? 'Đã gửi yêu cầu.' : 'Đã gửi vào terminal.'); resize(); updateDirect(); input.focus({ preventScroll: true });
+      status.textContent = ''; resize(); updateDirect(); input.focus({ preventScroll: true });
     } catch (error) {
       if (currentId === id) status.textContent = `${ui('Chưa gửi được. Nội dung nhập được giữ lại.')}${error.message ? ' ' + error.message : ''}`;
     } finally { sending = false; input.readOnly = false; updateSubmit(); }

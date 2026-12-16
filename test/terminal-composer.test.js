@@ -4,13 +4,14 @@ import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
 import { setLanguage } from '../src/app/i18n.js';
 
-function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map() } = {}) {
+function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
-  const form = {}, submit = {}, status = {}, direct = { checked: false };
+  const form = {}, submit = { dataset: {}, setAttribute() {} }, status = {}, direct = { checked: false };
   const voiceButton = { setAttribute(name, value) { this[name] = value; } }, voiceStatus = {};
   const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
   const modifiers = ['ctrl', 'shift', 'alt'].map(key => ({ dataset: { terminalModifier: key }, setAttribute(name, value) { this[name] = value; } }));
-  const elements = { form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-input-status': status, '#terminal-direct': direct, '.voice-input-button': voiceButton, '.voice-input-status': voiceStatus };
+  const hiddenRoot = () => ({ isConnected: false, replaceChildren() {}, append() {} });
+  const elements = { '.image-input': hiddenRoot(), '#terminal-prompt-queue': hiddenRoot(), form, textarea: input, '[type="submit"]': submit, '[role="status"]': status, '#terminal-input-status': status, '#terminal-direct': direct, '.voice-input-button': voiceButton, '.voice-input-status': voiceStatus };
   const tools = { querySelector: selector => elements[selector], querySelectorAll: selector => selector === '[data-terminal-modifier]' ? modifiers : controls };
   elements['.terminal-input-tools'] = tools;
   const root = { querySelector: selector => elements[selector] };
@@ -30,7 +31,7 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
     return true;
   }
   const directChanges = [];
-  composer = createTerminalInput(root, { initialState, send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  composer = createTerminalInput(root, { initialState, api, promptControls: Boolean(api), send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
@@ -45,6 +46,35 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
     },
   };
 }
+
+for (const [processing, draftStreaming] of [[false, true], [true, true], [false, false]]) test(`queue-enabled typing ${processing ? 'waits locally while busy' : draftStreaming ? 'streams live while idle' : 'waits locally on an older server'} and submits exactly once`, async t => {
+  const previous = globalThis.document;
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => ({ append() {}, setAttribute() {} }) };
+  let app, payload, state = { supported: true, ready: true, draftStreaming, processing, items: [] };
+  const api = async (_path, options) => {
+    if (options?.method === 'POST') {
+      payload = JSON.parse(options.body);
+      if (!processing) {
+        if (payload.streamedCharacters) app.send('\x7f'.repeat(payload.streamedCharacters));
+        app.send('\x1b[200~' + payload.prompt + '\x1b[201~\r');
+      }
+      state = { ...state, processing: true }; return state;
+    }
+    return state;
+  };
+  app = fixture({ api });
+  t.after(() => { app.composer.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  await new Promise(resolve => setImmediate(resolve));
+  app.type('Tiếng'); app.type('Tiếng Việt');
+  assert.equal(app.status.textContent, '');
+  assert.deepEqual(app.session().prompts, []);
+  assert.equal(app.session().packets.length > 0, !processing && draftStreaming);
+  await app.key('Enter');
+  assert.equal(payload.text, 'Tiếng Việt');
+  assert.equal(payload.streamedCharacters, !processing && draftStreaming ? [...'Tiếng Việt'].length : 0);
+  assert.deepEqual(app.session().prompts, processing ? [] : ['Tiếng Việt']);
+  assert.equal(app.input.value, ''); assert.equal(app.status.textContent, '');
+});
 
 test('voice text stays unsubmitted until Send/Enter, and switching terminals cancels recognition', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'SpeechRecognition'), recordings = [];

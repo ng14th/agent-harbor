@@ -1,4 +1,5 @@
 export const english = {
+  "Nội dung đồng bộ terminal không hợp lệ.": "Invalid streamed terminal input.",
   "Yêu cầu được giữ trong hàng đợi. Hoàn tất đăng nhập hoặc xác nhận thư mục trong terminal để agent sẵn sàng.": "Requests stay queued. Complete sign-in or confirm the workspace in the terminal before the agent is ready.",
   "Skills và thư mục chung": "Skills and shared folders",
   "Thư mục skills": "Skill directories",
@@ -721,7 +722,6 @@ export const english = {
   "Đã gỡ": "Removed",
   "Đã gỡ agent; hồ sơ và folder clone do team tạo đã được xóa.": "Agent removed; its team-owned profile and clone folder were deleted.",
   "Đã gỡ hồ sơ ·": "Removed profile ·",
-  "Đã gửi vào terminal.": "Sent to the terminal.",
   "Đã khôi phục hồ sơ. Đăng nhập để dùng lại.": "Profile restored. Sign in to use it again.",
   "Đã kết nối": "Connected",
   "Đã kết thúc phiên team.": "Team session ended.",
@@ -1041,8 +1041,6 @@ export const english = {
   "Sửa yêu cầu": "Edit request",
   "Xóa yêu cầu": "Delete request",
   "Điều khiển prompt chưa sẵn sàng.": "Prompt controls are not ready.",
-  "Enter để thêm vào hàng đợi.": "Press Enter to queue this request.",
-  "Đã gửi yêu cầu.": "Request sent.",
   "Trưởng nhóm nhận hướng mới ở lượt điều phối kế tiếp.": "The leader receives this update at the next coordination turn.",
   "Nội dung yêu cầu không hợp lệ hoặc quá dài.": "The request is invalid or too long.",
   "Đính kèm không hợp lệ.": "Invalid attachment.",

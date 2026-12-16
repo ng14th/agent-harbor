@@ -278,6 +278,8 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
 
+Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng bộ trực tiếp lên terminal. Khi agent đang chạy, yêu cầu tiếp theo được giữ ở ô nhập và gửi vào hàng đợi bằng Enter. Thanh “Sửa yêu cầu” chỉ hiện khi có công việc tạm dừng; ô nhập không hiển thị ghi chú gửi hay trạng thái xử lý thường lệ.
+
 Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
 
 #### Phiên shell
@@ -288,7 +290,7 @@ Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn projec
 
 Đóng tab hoặc đổi máy chỉ ngắt phần xem; phiên tmux tiếp tục chạy. **Dừng phiên** kết thúc tiến trình; **Xóa phiên** xóa bản ghi terminal đã dừng. Restart/tắt máy hoặc hệ điều hành đóng các tiến trình sẽ không giữ được tiến trình sống. Danh sách tiến trình ngoài workspace chỉ để xem; không thể gắn lại PTY của một terminal desktop/SSH bất kỳ.
 
-Trong terminal agent, **Enter** gửi yêu cầu khi rảnh hoặc đưa vào hàng đợi khi đang xử lý; **Shift + Enter** xuống dòng. Khi ô nhập trống, nút gửi đổi thành **Tạm dừng** lúc đang chạy và **Tiếp tục** lúc đã dừng. **Sửa prompt hiện tại** tạm dừng rồi điền lại nội dung cùng ảnh/tệp cũ để chỉnh sửa và gửi lại. Shell giữ cách nhập lệnh trực tiếp.
+Trong terminal agent, **Enter** gửi yêu cầu khi rảnh hoặc đưa vào hàng đợi khi đang xử lý; **Shift + Enter** xuống dòng. Khi ô nhập trống, nút gửi đổi thành **Tạm dừng** lúc đang chạy và **Tiếp tục** lúc đã dừng. **Sửa yêu cầu** chỉ hiện khi có công việc tạm dừng, điền lại nội dung cùng ảnh/tệp cũ để chỉnh sửa và gửi lại. Shell giữ cách nhập lệnh trực tiếp.
 
 Biểu tượng vòng quota trên thanh terminal agent hiển thị xanh khi còn trên 60%, vàng khi còn trên 20% đến 60%, đỏ khi còn tối đa 20%. Chạm hoặc rê chuột để xem từng giới hạn; màu dựa trên phần trăm thấp nhất còn hiệu lực. Thanh tự làm mới mỗi phút khi đang hiển thị; bấm biểu tượng để cập nhật ngay. Chưa có dữ liệu hoặc dữ liệu đã hết hạn thì vòng có màu xám. Codex đọc rate limit của hồ sơ; Claude và Antigravity cung cấp qua status line ở các bản hỗ trợ sau khi có hoạt động. Số liệu nhập tay được ghi rõ nguồn.
 
@@ -364,7 +366,7 @@ Trưởng nhóm có thể giao việc cho nhiều thành viên chạy song song,
 
 ![Hội thoại team với kết quả Markdown và ô gửi tiếp](screenshots/vi/18-team-conversation.jpg)
 
-**Tạm dừng / Tiếp tục:** phiên team mới ngắt lượt đang chạy và giữ hội thoại của các agent. Có thể nhập yêu cầu mới khi team đang xử lý; Enter đưa vào hàng đợi với nút **Steer**, **Sửa**, **Xóa**. Trưởng nhóm nhận Steer ở lượt điều phối kế tiếp; trưởng nhóm Codex đang chạy cũng nhận trực tiếp. **Sửa prompt hiện tại** điền lại nội dung và ảnh/tệp cũ vào ô nhập. Phiên đang chạy bằng runtime cũ giữ cơ chế cũ đến khi hết lượt hoặc bạn tạo phiên mới. Tạm dừng không hoàn tác tệp đã sửa hay lệnh đã thực hiện. **Cấu hình phiên:** khi phiên cho phép, sửa tên, project, thành viên, trưởng nhóm hoặc prompt; thay đổi áp dụng từ yêu cầu tiếp theo, giữ lịch sử. **Kết thúc phiên:** dừng công việc và giữ hội thoại đã lưu. **Mở terminal team:** xem tiến trình runner trực tiếp.
+**Tạm dừng / Tiếp tục:** phiên team mới ngắt lượt đang chạy và giữ hội thoại của các agent. Có thể nhập yêu cầu mới khi team đang xử lý; Enter đưa vào hàng đợi với nút **Steer**, **Sửa**, **Xóa**. Trưởng nhóm nhận Steer ở lượt điều phối kế tiếp; trưởng nhóm Codex đang chạy cũng nhận trực tiếp. **Sửa yêu cầu** chỉ hiện khi có công việc tạm dừng, điền lại nội dung và ảnh/tệp cũ vào ô nhập. Phiên đang chạy bằng runtime cũ giữ cơ chế cũ đến khi hết lượt hoặc bạn tạo phiên mới. Tạm dừng không hoàn tác tệp đã sửa hay lệnh đã thực hiện. **Cấu hình phiên:** khi phiên cho phép, sửa tên, project, thành viên, trưởng nhóm hoặc prompt; thay đổi áp dụng từ yêu cầu tiếp theo, giữ lịch sử. **Kết thúc phiên:** dừng công việc và giữ hội thoại đã lưu. **Mở terminal team:** xem tiến trình runner trực tiếp.
 
 ![Sửa cấu hình một phiên team có sẵn](screenshots/vi/22-team-session-settings.jpg)
 

@@ -13,7 +13,7 @@ test('the composer sends a new draft while busy, pauses empty processing, and re
   assert.equal(composerAction({ state: { supported: false } }), 'send');
 });
 
-test('completed prompts hide their controls while interrupted or queued work can still resume', async t => {
+test('running and completed prompts hide their controls while paused work can still resume', async t => {
   const previous = globalThis.document;
   const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
   globalThis.document = { createElement: element };
@@ -24,7 +24,10 @@ test('completed prompts hide their controls while interrupted or queued work can
   t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
   queue.mount(root, '/sessions/one/prompts', 'one');
   await new Promise(resolve => setImmediate(resolve));
-  assert.ok(root.children.some(node => node.className === 'composer-queue-editing'));
+  assert.equal(root.children.length, 0);
+  state = { ...state, pausing: true };
+  await queue.refresh(); assert.equal(root.children.length, 0);
+  state = { ...state, pausing: false };
   for (const paused of [false, true]) {
     state = { ...state, processing: false, active: null, paused, needsContinuation: false };
     await queue.refresh();

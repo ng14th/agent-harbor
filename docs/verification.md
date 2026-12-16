@@ -743,3 +743,12 @@ fixture processes were closed; fixture data does not enter Git.
 - The routine draft hint is removed on desktop and mobile. Unsaved text is still retained, while connection and control-key messages remain available without the draft terminology.
 - VPN HTTPS returned 200 with a valid certificate from a separate enrolled Mesh node. A non-Mesh Docker bridge could not connect. Localhost administration returned 200. See [network access](network-access.md).
 - README demo clips now use only dark recordings, slower timing, and a Shell scene. These are re-edits of existing recordings; fresh recording remains blocked by browser capture availability. See [demo provenance](demos/README.md).
+
+
+## Live composer input and paused-only controls — 2026-12-16
+
+- Removed routine queue/send hints below terminal composers and the team composer hint. Running and completed turns do not show the prompt-edit bar; it appears only for paused work that can continue, or while explicitly editing a request.
+- Restored live typing for idle, ready agent terminals with no queued work. Busy/paused terminals retain local input for queued submission. The server advertises draft-streaming support so older servers keep their existing delivery behavior.
+- Queued submission clears streamed Unicode characters on the server before pasting the full request. Tests verify actual tmux output, single delivery, retry preservation of a later input, and invalid character-count rejection.
+- Build passed. Full isolated suite: **390 passed, 0 failed, 0 skipped**.
+- Restarted the installed web service. Both existing terminal pane process IDs were preserved. Local authentication status and VPN HTTPS returned 200; TLS verification passed and private listener bindings were retained.

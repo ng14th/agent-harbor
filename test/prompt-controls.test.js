@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
+import { WebSocket } from 'ws';
+import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
 import { executable } from '../server/modules/terminals/terminals.js';
@@ -81,6 +83,31 @@ test('terminal prompts queue while busy, retain image ownership, edit/delete saf
   assert.equal((await call('/sessions/' + other + '/prompts', 'POST', { ...entry('foreign image'), attachments: [image] })).status, 400);
   const usage = await call('/sessions/' + id + '/usage'); assert.equal(usage.body.windows[0].remainingPercent, 77);
   await call('/sessions/' + id, 'DELETE'); await call('/sessions/' + other, 'DELETE');
+});
+
+test('an idle streamed draft is cleared before queued submission and retries preserve the next draft', { skip: !supported }, async () => {
+  const id = await terminal(), endpoint = '/sessions/' + id + '/prompts';
+  const ws = new WebSocket(base.replace('http:', 'ws:') + '/terminal/' + id, { headers: { Cookie: cookie, Origin: base } });
+  const screen = () => execFileSync(executable('tmux'), [...monitor.terminals.baseArgs, 'capture-pane', '-p', '-t', id], { encoding: 'utf8' });
+  const events = () => { try { return readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse); } catch { return []; } };
+  try {
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    const draft = 'Sửa yêu cầu Tiếng Việt', first = { ...entry(draft), streamedCharacters: [...draft].length };
+    ws.send(JSON.stringify({ type: 'input', data: draft }));
+    await until(() => screen().includes(draft));
+    assert.equal((await call(endpoint, 'POST', first)).status, 202);
+    await until(async () => !(await call(endpoint)).body.processing);
+    assert.equal(events().filter(event => event.prompt === draft).length, 1);
+    assert.ok(!events().some(event => event.prompt === draft + draft));
+    const next = 'next live draft';
+    ws.send(JSON.stringify({ type: 'input', data: next }));
+    await until(() => screen().includes(next));
+    assert.equal((await call(endpoint, 'POST', first)).status, 202);
+    assert.equal((await call(endpoint, 'POST', { ...entry('invalid stream'), streamedCharacters: -1 })).status, 400);
+    ws.send(JSON.stringify({ type: 'input', data: '\r' }));
+    await until(() => events().some(event => event.prompt === next));
+    assert.equal(events().filter(event => event.prompt === draft).length, 1);
+  } finally { ws.terminate(); await call('/sessions/' + id, 'DELETE'); }
 });
 
 test('steering a terminal consumes exactly the selected queued request and keeps the active CLI alive', { skip: !supported }, async () => {

@@ -66,11 +66,11 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
         if (editing.id) await api(endpoint + '/' + editing.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: editing.revision }) });
         edits.delete(scope); if (current()) { await onRestore?.(null, 'cancel'); await refresh(); }
       })); root.append(bar);
-    } else if (state.processing || state.pausing || state.active || state.paused && hasPendingWork(state)) {
+    } else if (state.paused && !state.pausing && hasPendingWork(state)) {
       const bar = document.createElement('div'); bar.className = 'composer-queue-editing';
-      const label = document.createElement('span'); label.textContent = state.pausing ? ui('Đang tạm dừng…') : state.paused ? ui('Đã tạm dừng') : state.processing ? ui('Đang xử lý…') : '';
+      const label = document.createElement('span'); label.textContent = ui('Đã tạm dừng');
       const edit = button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit');
-      edit.disabled ||= state.pausing; bar.append(label, edit); root.append(bar);
+      bar.append(label, edit); root.append(bar);
     }
     if (state.items?.length) {
       const heading = document.createElement('div'); heading.className = 'composer-queue-heading';

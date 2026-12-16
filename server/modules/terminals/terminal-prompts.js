@@ -1,4 +1,4 @@
-import { createPromptQueue } from '../agents/prompt-queue.js';
+import { createPromptQueue, promptEntry } from '../agents/prompt-queue.js';
 
 export function createTerminalPrompts(store, terminals, accounts) {
   const tracked = new Set(store.db.prepare("SELECT key FROM settings WHERE key LIKE 'prompt-queue:tm-%'").all().map(row => row.key.slice('prompt-queue:'.length)));
@@ -13,7 +13,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
     const queue = createPromptQueue(store, row.id), state = queue.read(), activity = terminals.activity(row.id);
     const supported = Boolean(activity) && (row.provider !== 'gemini' || activity.controlSupported === true);
     const ready = supported && (activity.ready ?? (row.provider === 'codex' || Boolean(activity.sessionId) && typeof activity.busy === 'boolean'));
-    return { ...state, recent: undefined, supported, ready, pausing: pausing.has(row.id), processing: !state.paused && Boolean(state.active || activity?.busy === true), canSteer: ready && accounts.get(row.accountId)?.connectionMode !== 'api', available: row.status === 'running' };
+    return { ...state, recent: undefined, supported, ready, draftStreaming: true, pausing: pausing.has(row.id), processing: !state.paused && Boolean(state.active || activity?.busy === true), canSteer: ready && accounts.get(row.accountId)?.connectionMode !== 'api', available: row.status === 'running' };
   }
   async function deliver(row, item, steer = false) {
     const queue = createPromptQueue(store, row.id);
@@ -48,6 +48,15 @@ export function createTerminalPrompts(store, terminals, accounts) {
       if (input.resume && pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       if (!state.available || !state.supported) throw Object.assign(new Error('Tạo terminal agent mới để dùng điều khiển prompt.'), { status: 409 });
       const queue = createPromptQueue(store, id); tracked.add(id);
+      if (input.streamedCharacters !== undefined && (!Number.isInteger(input.streamedCharacters) || input.streamedCharacters < 0 || input.streamedCharacters > 32000)) throw Object.assign(new Error('Nội dung đồng bộ terminal không hợp lệ.'), { status: 400 });
+      if (input.streamedCharacters) {
+        promptEntry(input);
+        await working.get(id);
+        const saved = queue.read(), received = saved.active?.id === input.id || saved.items.some(item => item.id === input.id) || saved.recent.includes(input.id);
+        // Clear the live input on the server before it pastes the queued request.
+        // Retrying an accepted request must not erase another terminal input.
+        if (!received) terminals.clearDraft(id, input.streamedCharacters);
+      }
       if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true });
       else queue.add(input, { resume: input.resume === true });
       await drain(id, row); return snapshot(row);
