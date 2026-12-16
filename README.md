@@ -6,7 +6,7 @@
 
 ![Agent Harbor — team coordination flow](docs/screenshots/en/19-team-flow.jpg)
 
-> Screenshots use isolated demo data: agent replies, account status, models, and quota are simulated; no external AI provider was called.
+> Still screenshots use isolated demo data: agent replies, account status, models, and quota are simulated; no external AI provider was called for those images.
 
 ## Highlights
 
@@ -16,6 +16,18 @@
 - **Review in context:** inspect Git changes, session images, and local/SSH web previews alongside the work.
 
 English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide →](docs/user-guide.en.md)
+
+## Demos
+
+**Agent terminal:** create a session, send a request, read the agent's response, and switch between sessions.
+
+![Create an agent terminal, get a response, and switch sessions](docs/demos/en/agent-terminal.gif)
+
+**Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
+
+![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team.gif)
+
+GIFs show real Codex responses in an isolated sample project. Waiting time is shortened; captions describe each step.
 
 ## Requirements and libraries
 

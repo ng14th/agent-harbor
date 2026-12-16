@@ -6,7 +6,7 @@
 
 ![Agent Harbor — sơ đồ điều phối team](docs/screenshots/vi/19-team-flow.jpg)
 
-> Ảnh dùng dữ liệu demo riêng: phản hồi agent, trạng thái tài khoản, model và quota đều mô phỏng; không gọi dịch vụ AI thật.
+> Ảnh tĩnh dùng dữ liệu demo riêng: phản hồi agent, trạng thái tài khoản, model và quota đều mô phỏng; không gọi dịch vụ AI thật cho các ảnh này.
 
 ## Tính năng nổi bật
 
@@ -16,6 +16,18 @@
 - **Review ngay trong phiên:** xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc.
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ →](docs/user-guide.vi.md)
+
+## Demo
+
+**Terminal agent:** tạo phiên, gửi yêu cầu, đọc phản hồi của agent và chuyển qua lại giữa các phiên.
+
+![Tạo terminal agent, nhận phản hồi và chuyển phiên](docs/demos/vi/agent-terminal.gif)
+
+**Team agent:** chọn thành viên và trưởng nhóm, gửi nhiệm vụ, theo dõi giao việc và đọc kết quả tổng hợp.
+
+![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/vi/agent-team.gif)
+
+GIF dùng phản hồi Codex thật trong project mẫu riêng. Thời gian chờ được rút ngắn; mỗi bước có chú thích.
 
 ## Môi trường và thư viện
 
