@@ -4,6 +4,14 @@
 
 **English** · [Tiếng Việt](README.vi.md) · [GitHub repository](https://github.com/ng14th/agent-harbor) · [Full user guide](docs/user-guide.en.md)
 
+## Table of contents
+
+- [Highlight Features](#highlight-features)
+- [Requirements and libraries](#requirements-and-libraries)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Operations and further reading](#operations-and-further-reading)
+
 **Agent terminal, Shell, and session switching:** create an agent terminal, read its response, use a project shell, and return to a saved session.
 
 ![Agent terminal, project Shell, and switching between sessions](docs/demos/en/agent-terminal-dark.gif)
@@ -12,12 +20,14 @@
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 
-## Highlights
+## Highlight Features
 
-- **Mixed-provider teams:** coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills.
-- **Live coordination:** follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests.
-- **Local and SSH workspaces:** switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser.
-- **Review in context:** inspect Git changes, session images, and local/SSH web previews alongside the work.
+| Feature | Description |
+| --- | --- |
+| Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
+| Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
+| Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
+| Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
 
 English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide →](docs/user-guide.en.md)
 

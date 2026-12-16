@@ -4,6 +4,14 @@
 
 [English](README.md) · **Tiếng Việt** · [Repo GitHub](https://github.com/ng14th/agent-harbor) · [Hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
+## Mục lục
+
+- [Highlight Features](#highlight-features)
+- [Môi trường và thư viện](#môi-trường-và-thư-viện)
+- [Cài đặt](#cài-đặt)
+- [Cấu hình](#cấu-hình)
+- [Vận hành và tài liệu](#vận-hành-và-tài-liệu)
+
 **Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
 
 ![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/en/agent-terminal-dark.gif)
@@ -12,12 +20,14 @@
 
 ![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
 
-## Tính năng nổi bật
+## Highlight Features
 
-- **Team đa provider:** phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên.
-- **Điều phối trực tiếp:** theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung.
-- **Workspace local và SSH:** chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt.
-- **Review ngay trong phiên:** xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc.
+| Tính năng | Mô tả |
+| --- | --- |
+| Team đa provider | Phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên. |
+| Điều phối trực tiếp | Theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung. |
+| Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
+| Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ →](docs/user-guide.vi.md)
 
