@@ -15,6 +15,29 @@ export function writeActivity(file, state) {
   renameSync(temporary, file);
 }
 
+export function createSubmissionDetector() {
+  let buffer = '', pasting = false;
+  return chunk => {
+    buffer += chunk;
+    let submitted = false;
+    while (buffer) {
+      const marker = pasting ? '\x1b[201~' : '\x1b[200~', index = buffer.indexOf(marker);
+      if (index >= 0) {
+        if (!pasting && /[\r\n]/.test(buffer.slice(0, index))) submitted = true;
+        buffer = buffer.slice(index + marker.length); pasting = !pasting;
+        continue;
+      }
+      // Keep only a possible split paste marker, never the draft's contents.
+      let retained = 0;
+      for (let size = 1; size < marker.length && size <= buffer.length; size++) if (marker.startsWith(buffer.slice(-size))) retained = size;
+      if (!pasting && /[\r\n]/.test(buffer.slice(0, buffer.length - retained))) submitted = true;
+      buffer = retained ? buffer.slice(-retained) : '';
+      break;
+    }
+    return submitted;
+  };
+}
+
 const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 export function activityLaunch(directory, provider, profile, api, previous = null) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });

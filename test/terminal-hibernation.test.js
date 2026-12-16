@@ -6,9 +6,26 @@ import { execFileSync } from 'node:child_process';
 import { openStore } from '../server/infrastructure/store.js';
 import { createTerminals } from '../server/modules/terminals/terminals.js';
 import { hibernateAfter, removeAfter } from '../server/modules/terminals/terminal-lifecycle.js';
-import { activityLaunch, readActivity, writeActivity } from '../server/modules/terminals/terminal-activity.js';
+import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from '../server/modules/terminals/terminal-activity.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+test('Codex submission tracking ignores pasted newlines across any packet boundary until Enter', () => {
+  const paste = '\x1b[200~first\r\nTiếng Việt\nlast\x1b[201~';
+  for (let split = 1; split < paste.length; split++) {
+    const submitted = createSubmissionDetector();
+    assert.equal(submitted(paste.slice(0, split)), false);
+    assert.equal(submitted(paste.slice(split)), false);
+    assert.equal(submitted('\r'), true);
+    assert.equal(submitted('next draft'), false);
+  }
+  const submitted = createSubmissionDetector();
+  for (const character of paste) assert.equal(submitted(character), false);
+  assert.equal(submitted('\rnext\n'), true);
+  assert.equal(submitted(paste + '\r'), true);
+  assert.equal(submitted('\r' + paste), true);
+  assert.equal(submitted('plain submission\n'), true);
+});
 async function until(check) {
   for (let i = 0; i < 100; i++) { if (check()) return; await wait(30); }
   assert.fail('Timed out waiting for fixture terminal');

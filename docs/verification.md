@@ -768,3 +768,12 @@ fixture processes were closed; fixture data does not enter Git.
 - Halved every frame delay in both English GIFs: terminal/Shell **31.60 seconds**, team **35.00 seconds**. Fully decoded and compared all 24 frames with the previous files; pixels, dimensions, frame counts, and looping are unchanged.
 - The terminal usage tooltip now shows a separate reset time for each quota window and manual fallback, using the selected UI language and the device timezone. Missing reset times display `—`.
 - Usage indicator tests: **8 passed**, including English/Vietnamese reset dates, independent window dates, manual fallback, and unknown reset time. Related localization/account/team/status-line checks: **20 passed**. Production build passed with the existing chunk-size warning.
+
+
+## Multiline drafts and false processing state — 2026-12-16
+
+- Reproduced the reported stuck-processing state through a real WebSocket/tmux integration test: a newline inside an unsent bracketed paste marked Codex busy even though no turn started.
+- Codex input tracking now distinguishes pasted newlines from submission, including paste markers split across packets. The detector retains only a partial marker, and resets when a terminal is removed or recreated.
+- The regression failed before the fix and passed afterward. The same test verifies one delivery, return to idle after completion, and safe retries. Boundary tests cover every paste split, character-by-character packets, and Enter before/after a paste.
+- Full isolated suite: **392 passed, 0 failed, 0 skipped**. Restarted the installed backend; local frontend/authentication returned 200 and the existing native terminal process ID was preserved.
+- Removed the demo-recording description paragraph from both READMEs as requested.

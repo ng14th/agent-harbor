@@ -92,9 +92,10 @@ test('an idle streamed draft is cleared before queued submission and retries pre
   const events = () => { try { return readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse); } catch { return []; } };
   try {
     await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
-    const draft = 'Sửa yêu cầu Tiếng Việt', first = { ...entry(draft), streamedCharacters: [...draft].length };
-    ws.send(JSON.stringify({ type: 'input', data: draft }));
-    await until(() => screen().includes(draft));
+    const draft = 'Sửa yêu cầu\nTiếng Việt', first = { ...entry(draft), streamedCharacters: [...draft].length };
+    for (const data of ['\x1b[20', '0~Sửa yêu cầu\n', 'Tiếng Việt\x1b[201', '~']) ws.send(JSON.stringify({ type: 'input', data }));
+    await until(() => screen().includes('Tiếng Việt'));
+    assert.equal((await call(endpoint)).body.processing, false, 'newlines inside a streamed paste are still an unsent draft');
     assert.equal((await call(endpoint, 'POST', first)).status, 202);
     await until(async () => !(await call(endpoint)).body.processing);
     assert.equal(events().filter(event => event.prompt === draft).length, 1);

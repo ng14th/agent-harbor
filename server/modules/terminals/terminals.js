@@ -8,7 +8,7 @@ import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
 import { idleAction, processTree, terminalIdle } from './terminal-lifecycle.js';
-import { activityLaunch, readActivity, writeActivity } from './terminal-activity.js';
+import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const providers = {
@@ -33,6 +33,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   for (const session of reviewSessions()) captureSessionReview(store, { key: session.id, cwd: session.cwd });
   markSharedSessionReviews(store, reviewSessions());
   const imageNames = new Map();
+  const submissions = new Map();
   const lifecycle = store.get('terminalLifecycle') || {};
   const persist = () => store.set('terminalLifecycle', lifecycle);
   const lifecycleDir = id => join(directory, 'terminal-lifecycle', id);
@@ -85,6 +86,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = restoring?.id || `tm-${randomUUID()}`;
+    submissions.delete(id);
     if (!restoring && (kind === 'agent' || kind === 'team')) captureSessionReview(store, { key: id, cwd });
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
@@ -132,6 +134,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (live().has(id)) run(['kill-session', '-t', id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
     imageNames.delete(id);
+    submissions.delete(id);
     delete lifecycle[id]; persist();
     rmSync(lifecycleDir(id), { recursive: true, force: true });
     return true;
@@ -142,9 +145,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     state.lastActiveAt = now();
     // Codex notify reports completion; protect submitted work until that notification.
     const row = store.db.prepare('SELECT provider FROM terminals WHERE id=?').get(id);
-    if (row?.provider === 'codex' && state.activityFile && /[\r\n]/.test(data)) {
-      const activity = readActivity(state.activityFile);
-      if (activity) writeActivity(state.activityFile, { ...activity, busy: true });
+    if (row?.provider === 'codex' && state.activityFile) {
+      if (!submissions.has(id)) submissions.set(id, createSubmissionDetector());
+      if (submissions.get(id)(data)) {
+        const activity = readActivity(state.activityFile);
+        if (activity) writeActivity(state.activityFile, { ...activity, busy: true });
+      }
     }
     persist();
   }
