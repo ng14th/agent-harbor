@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createTerminalUsage, terminalQuota } from '../src/features/terminals/terminal-usage.js';
 import { getLanguage, setLanguage, locale } from '../src/app/i18n.js';
 
-test('usage ring uses the most constrained current limit and changes color at the requested levels', () => {
+test('overall usage level follows the most constrained current limit', () => {
   const usage = remaining => ({ windows: [{ label: '5 giờ', remainingPercent: remaining }, { label: '7 ngày', remainingPercent: 96 }] });
   assert.equal(terminalQuota(usage(77)).level, 'good');
   assert.equal(terminalQuota(usage(50)).level, 'medium');
@@ -27,30 +27,113 @@ test('manual quota is a labeled fallback; a current provider measurement takes p
   assert.equal(quota.remaining, 75); assert.equal(quota.manual, null);
 });
 
-test('usage tooltip pairs each limit with its reset time in both languages, including manual and unknown resets', async t => {
+function element() {
+  return { children: [], attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, append(...children) { this.children.push(...children); }, focus() { this.focused = true; } };
+}
+
+test('ring halves independently show five-hour usage above and weekly usage below, retreating toward the left', async t => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: element, addEventListener() {}, removeEventListener() {} };
+  const root = { isConnected: true, dataset: {}, replaceChildren(...children) { this.children = children; } };
+  let data;
+  const usage = createTerminalUsage(async () => data);
+  t.after(() => { usage.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  const cases = [
+    { windows: [{ label: '7 ngày', remainingPercent: 81 }, { label: '5 giờ', remainingPercent: 53 }], expected: [['medium', 53], ['good', 81]] },
+    { windows: [{ label: '5 giờ', remainingPercent: 0 }, { label: '7 ngày', remainingPercent: 100 }], expected: [['low', 0], ['good', 100]] },
+    { windows: [{ label: '5 giờ', remainingPercent: 15 }], expected: [['low', 15], ['unknown', null]] },
+    { windows: [{ label: '5 giờ', remainingPercent: 80, expired: true }, { label: '7 ngày', remainingPercent: 101 }], manual: { remainingPercent: 60 }, expected: [['unknown', null], ['unknown', null]] },
+  ];
+  for (const [index, entry] of cases.entries()) {
+    data = entry;
+    usage.mount(root, { id: `halves-${index}`, kind: 'agent', provider: 'codex' });
+    await new Promise(resolve => setImmediate(resolve));
+    const halves = [...root.children[0].innerHTML.matchAll(/<g[^>]*data-window="([^"]+)" data-level="([^"]+)"[^>]*>(.*?)<\/g>/g)];
+    assert.deepEqual(halves.map(half => half[1]), ['five-hour', 'weekly']);
+    halves.forEach((half, halfIndex) => {
+      const [level, remaining] = entry.expected[halfIndex];
+      assert.equal(half[2], level);
+      const paths = [...half[3].matchAll(/<path d="([^"]+)"[^>]*>/g)];
+      assert.equal(paths.length, remaining > 0 ? 2 : 1, 'zero and unknown quotas have no colored foreground');
+      if (remaining > 0) assert.match(paths[1][0], new RegExp(`stroke-dasharray="${remaining} 100"`));
+      const [startX, startY, , , , , sweep, endX, endY] = paths[0][1].match(/[\d.]+/g).map(Number);
+      assert.ok(startX < 12 && endX > 12, 'each arc starts on the left so its right end retreats as quota drops');
+      assert.equal(startY, endY);
+      assert.ok(halfIndex === 0 ? startY < 12 && sweep === 1 : startY > 12 && sweep === 0, 'five-hour arc curves above the center and weekly arc below');
+    });
+  }
+});
+
+test('usage popover separates source, limit values, reset details, credits, and management in both languages', async t => {
   const previous = globalThis.document, language = getLanguage();
-  globalThis.document = { createElement: () => ({ children: [], setAttribute() {}, append(child) { this.children.push(child); } }), addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { createElement: element, addEventListener() {}, removeEventListener() {} };
   const root = { isConnected: true, dataset: {}, classList: { toggle() {} }, replaceChildren(...children) { this.children = children; } };
   let data;
   const usage = createTerminalUsage(async () => data);
   t.after(() => { usage.dispose(); setLanguage(language); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
   const resetAt = '2099-12-17T03:00:00Z', weeklyReset = '2099-12-20T09:30:00Z';
-  const format = value => `Reset · ${new Date(value).toLocaleString(locale(), { timeZoneName: 'short' })}`;
+  const format = value => new Date(value).toLocaleString(locale(), { timeZoneName: 'short' });
   for (const lang of ['en', 'vi']) {
     setLanguage(lang);
-    data = { windows: [{ label: '5 giờ', remainingPercent: 82, resetAt }, { label: '7 ngày', remainingPercent: 86, resetAt: weeklyReset }] };
+    data = { source: 'CLI status line', windows: [{ label: '5 giờ', remainingPercent: 82, resetAt }, { label: '7 ngày', remainingPercent: 86, resetAt: weeklyReset }] };
     usage.mount(root, { id: lang, kind: 'agent', provider: 'codex' });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(root.children[1].children.map(row => row.textContent), [lang === 'en' ? '5 hours · 82% remaining' : '5 giờ · 82% còn lại', format(resetAt), lang === 'en' ? '7 days · 86% remaining' : '7 ngày · 86% còn lại', format(weeklyReset)]);
+    const [source, fiveHour, weekly, credits, manage] = root.children[1].children;
+    assert.equal(root.children[1].attributes.role, 'dialog');
+    assert.equal(root.children[1].hidden, true);
+    assert.equal(source.textContent, lang === 'en' ? 'Usage source: CLI status line' : 'Nguồn usage: CLI status line');
+    assert.deepEqual(fiveHour.children.slice(0, 2).map(child => child.textContent), lang === 'en' ? ['5-hour limit', '82% left'] : ['Giới hạn 5 giờ', '82% còn lại']);
+    assert.deepEqual(weekly.children.slice(0, 2).map(child => child.textContent), lang === 'en' ? ['Weekly limit', '86% left'] : ['Giới hạn tuần', '86% còn lại']);
+    assert.equal(fiveHour.children[2].children[0].textContent, format(resetAt));
+    assert.equal(weekly.children[2].children[0].textContent, format(weeklyReset));
+    assert.deepEqual(credits.children.map(child => child.textContent), lang === 'en' ? ['Workspace credits', 'Unavailable'] : ['Credits workspace', 'Chưa khả dụng']);
+    assert.equal(manage.textContent, lang === 'en' ? 'Manage usage' : 'Quản lý usage');
   }
   data = { manual: { remainingPercent: 40, resetAt } };
   usage.mount(root, { id: 'manual', kind: 'agent', provider: 'claude' });
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(root.children[1].children.map(row => row.textContent), ['Nhập tay · 40% còn lại', format(resetAt)]);
+  const manual = root.children[1].children;
+  assert.equal(manual[0].textContent, 'Nguồn usage: Nhập tay');
+  assert.deepEqual(manual[1].children.slice(0, 2).map(child => child.textContent), ['Nhập tay', '40% còn lại']);
+  assert.equal(manual[1].children[2].children[0].textContent, format(resetAt));
+  assert.equal(manual.length, 3, 'non-Codex providers do not show workspace credits');
   data = { windows: [{ label: '5 giờ', remainingPercent: 82 }] };
   usage.mount(root, { id: 'unknown-reset', kind: 'agent', provider: 'codex' });
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(root.children[1].children.map(row => row.textContent), ['5 giờ · 82% còn lại', 'Reset · —']);
+  assert.equal(root.children[1].children[1].children[2].textContent, 'Chưa có thời gian reset');
+});
+
+test('usage popover toggles, dismisses outside or with Escape, and manages the current account', async t => {
+  const previous = globalThis.document, language = getLanguage(), listeners = new Map(), managed = [];
+  globalThis.document = { createElement: element, addEventListener: (name, callback) => listeners.set(name, callback), removeEventListener: name => listeners.delete(name) };
+  setLanguage('en');
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-16T00:00:00Z'));
+  const root = { isConnected: true, dataset: {}, classList: { toggle() {} }, replaceChildren(...children) { this.children = children; }, contains(target) { return target === this.children[0]; } };
+  const usage = createTerminalUsage(async () => ({ windows: [{ label: '5 giờ', remainingPercent: 53, resetAt: '2026-12-16T02:51:00Z' }] }), accountId => managed.push(accountId));
+  t.after(() => { usage.dispose(); setLanguage(language); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  usage.mount(root, { id: 'one', accountId: 'profile-one', kind: 'agent', provider: 'codex' });
+  await new Promise(resolve => setImmediate(resolve));
+  const trigger = root.children[0];
+  trigger.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(root.children[0], trigger);
+  assert.equal(trigger.attributes['aria-haspopup'], 'dialog');
+  assert.equal(trigger.attributes['aria-expanded'], 'true');
+  assert.equal(root.children[1].hidden, false);
+  assert.equal(root.children[1].children[1].children[2].textContent, 'Resets in 2h 51m');
+  trigger.onclick(); assert.equal(root.children[1].hidden, true);
+  trigger.onclick(); listeners.get('pointerdown')({ target: {} }); assert.equal(root.children[1].hidden, true);
+  trigger.onclick();
+  let prevented = false;
+  listeners.get('keydown')({ key: 'Escape', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true); assert.equal(root.children[1].hidden, true); assert.equal(trigger.focused, true);
+  trigger.onclick(); root.children[1].children.at(-1).onclick();
+  assert.deepEqual(managed, ['profile-one']); assert.equal(root.children[1].hidden, true);
+  usage.mount(root, { id: 'two', accountId: 'profile-two', kind: 'agent', provider: 'claude' });
+  await new Promise(resolve => setImmediate(resolve));
+  root.children[0].onclick(); root.children[1].children.at(-1).onclick();
+  assert.deepEqual(managed, ['profile-one', 'profile-two']);
+  usage.dispose(); assert.equal(listeners.size, 0);
 });
 
 test('an open terminal refreshes its usage and color, skips hidden views, and stops polling on disposal', async t => {

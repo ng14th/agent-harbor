@@ -45,7 +45,7 @@ const marks = {
   claude: claudeLogo.replace('<svg ', '<svg aria-hidden="true" '),
   gemini: `<img src="${antigravityLogoUrl}" alt="" aria-hidden="true">`,
 };
-const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${({ terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', settings: '<path d="m9 3-.6 2.4-2 .9-2.2-.7-2 3.4 1.7 1.7v2.6L2.2 15l2 3.4 2.2-.7 2 .9L9 21h4l.6-2.4 2-.9 2.2.7 2-3.4-1.7-1.7v-2.6l1.7-1.7-2-3.4-2.2.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/>', workflow: '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/>', message: '<path d="M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 0 1-1-5V5a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 7h10M7 11h7"/>', chart: '<path d="M4 4v16h17M9 15v-4m5 4V7m5 8v-6"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v2"/>', account: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-7h3m-3 4h3"/>', cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/>', server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01m5-11h5m-5 11h5"/>', plus: '<path d="M12 5v14M5 12h14"/>', logout: '<path d="M9 4H4v16h5m6-12 4 4-4 4M9 12h10"/>', refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', shield: '<path d="m12 3 8 3v5c0 5-8 10-8 10S4 16 4 11V6l8-3Z"/><path d="m8 12 3 3 5-6"/>', search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>', folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/>' })[name] || ''}</svg>`;
+const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${({ terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', settings: '<path d="m9 3-.6 2.4-2 .9-2.2-.7-2 3.4 1.7 1.7v2.6L2.2 15l2 3.4 2.2-.7 2 .9L9 21h4l.6-2.4 2-.9 2.2.7 2-3.4-1.7-1.7v-2.6l1.7-1.7-2-3.4-2.2.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/>', workflow: '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/>', message: '<path d="M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 0 1-1-5V5a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 7h10M7 11h7"/>', chart: '<path d="M4 4v16h17M9 15v-4m5 4V7m5 8v-6"/>', users: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v2"/>', account: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-7h3m-3 4h3"/>', cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/>', server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01m5-11h5m-5 11h5"/>', plus: '<path d="M12 5v14M5 12h14"/>', logout: '<path d="M9 4H4v16h5m6-12 4 4-4 4M9 12h10"/>', refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', shield: '<path d="m12 3 8 3v5c0 5-8 10-8 10S4 16 4 11V6l8-3Z"/><path d="m8 12 3 3 5-6"/>', search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>', robot: '<rect x="5" y="7" width="14" height="13" rx="3"/><path d="M12 3v4M2 11v5m20-5v5M9 16h6"/><circle cx="9" cy="11" r="1"/><circle cx="15" cy="11" r="1"/>', folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/>' })[name] || ''}</svg>`;
 let overview;
 let usage = [];
 let agentAccounts = [];
@@ -110,7 +110,6 @@ async function api(path, options = {}) {
 }
 const date = value => value ? new Date(value).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ui('Chưa có dữ liệu');
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value) : '—';
-const usd = value => value == null ? '—' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
 const badge = provider => `<span class="agent-mark ${esc(provider)}">${marks[provider] || icon('terminal', 18)}</span>`;
 
 async function changeLanguage(previous) {
@@ -161,7 +160,7 @@ function renderAuth() {
 
 function renderShell(preserveUI = false) {
   terminalUsage?.dispose();
-  terminalUsage = createTerminalUsage(api);
+  terminalUsage = createTerminalUsage(api, accountId => { viewProfileUsage(accountId).catch(error => toast(error.message)); });
   sessionTools?.dispose();
   sessionTools = createSessionTools({ api, serverId: selectedServer });
   const inputState = preserveUI ? terminalInput?.captureState() : undefined;
@@ -373,8 +372,15 @@ async function copyTerminalSelection(text = terminal?.getSelection()) {
     input.value = text; input.focus(); input.select();
   }
 }
+function updateSocketState(status) {
+  const state = document.querySelector('#socket-state');
+  if (!state) return;
+  state.dataset.state = status;
+  state.textContent = ui(({ connected: 'Đã kết nối', hibernated: 'Ngủ đông', stopped: 'Đã dừng', connecting: 'Đang kết nối…', disconnected: 'Mất kết nối' })[status]);
+}
 function renderTerminalHeader(session) {
-  document.querySelector('#terminal-heading').innerHTML = ui`<div class="terminal-heading"><span class="terminal-title">${badge(session.provider)}<strong>${esc(session.name)}</strong><span id="socket-state" class="socket-state">${socket?.readyState === WebSocket.OPEN ? ui('Đã kết nối') : session.status === 'hibernated' ? ui('Ngủ đông') : session.status === 'stopped' ? ui('Đã dừng') : ui('Đang kết nối…')}</span></span><div class="terminal-actions"><span id="terminal-usage"></span>${session.status === 'hibernated' ? `<button id="resume-terminal" class="secondary">${ui('Tiếp tục phiên')}</button>` : ''}<button id="reconnect" class="icon-button" aria-label="Kết nối lại" title="Kết nối lại">${icon('refresh', 16)}</button><button id="stop" class="danger-text">${session.status === 'running' ? ui('Dừng phiên') : ui('Xóa phiên')}</button></div></div><div class="terminal-directory">${icon('folder', 13)}${esc(session.cwd)}<span>${names[session.provider]}</span></div>`;
+  document.querySelector('#terminal-heading').innerHTML = ui`<div class="terminal-heading"><div class="terminal-title">${badge(session.provider)}<strong>${esc(session.name)}</strong><span id="terminal-usage"></span></div><div class="terminal-actions"><span id="socket-state" class="socket-state composer-queue-status" role="status"></span>${session.status === 'hibernated' ? `<button id="resume-terminal" class="secondary terminal-action">${ui('Tiếp tục phiên')}</button>` : ''}<button id="reconnect" class="secondary terminal-action" aria-label="Làm mới" title="Kết nối lại">${icon('refresh', 14)}Làm mới</button><button id="stop" class="secondary terminal-action danger-text">${session.status === 'running' ? ui('Dừng phiên') : ui('Xóa phiên')}</button></div></div><div class="terminal-directory"><strong class="terminal-detail">${icon('robot', 14)}<em><span class="sr-only">Agent: </span><span id="terminal-agent-name">${names[session.provider]}</span></em></strong><strong class="terminal-detail">${icon('folder', 14)}<em><span class="sr-only">Folder: </span><span title="${esc(session.cwd)}">${esc(session.cwd)}</span></em></strong></div>`;
+  updateSocketState(socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'hibernated' ? 'hibernated' : session.status === 'stopped' ? 'stopped' : 'connecting');
   document.querySelector('#resume-terminal')?.addEventListener('click', async event => {
     event.currentTarget.disabled = true;
     try {
@@ -386,7 +392,7 @@ function renderTerminalHeader(session) {
   if (session.status === 'hibernated') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đã ngủ đông để giảm RAM. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));
   document.querySelector('#reconnect').onclick = () => selectSession(session.id, true);
   const account = agentAccounts.find(row => row.id === session.accountId);
-  if (account) document.querySelector('.terminal-directory span').textContent = `${names[session.provider]} · ${account.name}`;
+  if (account) document.querySelector('#terminal-agent-name').textContent = `${names[session.provider]} · ${account.name}`;
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
   if (['login', 'logout', 'check'].includes(session.kind)) document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui`<div class="auth-terminal-notice">Làm theo hướng dẫn CLI: mở URL đăng nhập trên thiết bị của bạn và nhập mã khi được yêu cầu. Kiểm tra lại trạng thái trong Tài khoản agents.</div>`);
   if (session.kind === 'install') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đang chạy lệnh cài CLI trong folder hồ sơ. Xem kết quả bên dưới; Dừng phiên để hủy cài đặt.</div>'));
@@ -469,7 +475,7 @@ function selectSession(id, force = false) {
   }
   socket = createLiveSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/terminal/${id}${selectedServer === 'local' ? '' : '?serverId=' + encodeURIComponent(selectedServer)}`, {
     onOpen() { output = createTerminalOutput(light); fitTerminal(); updateTerminalInput(); refresh().catch(() => {}); },
-    onStatus(status) { updateTerminalInput(); const state = document.querySelector('#socket-state'); if (state) state.textContent = status === 'live' ? ui('Đã kết nối') : ui('Đang kết nối…'); },
+    onStatus(status) { updateTerminalInput(); updateSocketState(status === 'live' ? 'connected' : 'connecting'); },
     onMessage(_event, message) {
       if (!message) return;
       if (message.type === 'lifecycle') { socket?.dispose(); socket = null; updateTerminalInput(); refresh().catch(() => {}); return; }
@@ -478,7 +484,7 @@ function selectSession(id, force = false) {
     },
     onClose(event) {
       updateTerminalInput();
-      if (document.querySelector('#socket-state')) document.querySelector('#socket-state').textContent = ui('Mất kết nối');
+      updateSocketState('disconnected');
       if (event.code === 4001) { api('/auth').then(data => { if (!data.authenticated) { clearInterval(poll); disposeTerminal(); auth = data; renderAuth(); } }); return; }
       refresh().catch(() => {});
     },
@@ -496,20 +502,18 @@ function accountGroups() { return groupAccounts([...agentAccounts, ...archivedAc
 function usageCard(data, extra = '') {
   const p = overview.providers.find(p => p.id === data.provider);
   const manual = data.manual;
-  return ui`<article class="usage-card"><div class="usage-card-heading">${badge(data.provider)}<h2>${p.name}</h2><span class="installed">${p.installed ? ui('Đã cài') : ui('Chưa cài')}</span></div><p class="usage-account-name">${esc(data.accountName)}</p><h4>QUOTA GÓI ĐĂNG KÝ</h4>${data.windows.length ? data.windows.map(w => ui`<div class="quota-line"><span>${esc(quotaLabel(w.label))}${w.expired ? ui(' · Đã qua kỳ reset') : ''}</span><strong>${w.remainingPercent}% <small>còn lại</small></strong></div><div class="progress ${w.expired ? 'stale' : ''}"><span style="width:${w.remainingPercent}%"></span></div><p class="metric-note">Reset ${date(w.resetAt)}</p>`).join('') : ui('<div class="unknown-metric">—<span>Chưa có dữ liệu tự động</span></div>')}<p class="source-label">${data.source ? `${esc(usageSource(data.source))} · ${date(data.observedAt)}` : data.provider === 'codex' ? ui('Bấm Làm mới quota để đọc trực tiếp từ Codex; không cần log phiên.') : ui`Xem trong agent bằng ${esc(p.usageCommand)}`}</p>${data.quotaError ? `<p class="error" role="status">${esc(data.quotaError)}${data.source ? ui(' Đang hiển thị số liệu ghi nhận trước đó.') : ''}</p>` : ''}${manual?.remainingPercent != null ? ui`<div class="manual-quota"><span>Quota nhập tay</span><strong>${manual.remainingPercent}% còn lại</strong><small>Reset ${date(manual.resetAt)} · Cập nhật ${date(manual.observedAt)}</small></div>` : ''}<div class="usage-divider"></div><h4>CHI PHÍ API · NHẬP TAY</h4><div class="cost-row"><strong>${usd(manual?.apiCostUsd)}</strong><span>/ ${usd(manual?.apiBudgetUsd)} ngân sách</span></div>${manual?.apiBudgetUsd > 0 && manual?.apiCostUsd != null ? ui`<div class="progress cost"><span style="width:${Math.min(100, manual.apiCostUsd / manual.apiBudgetUsd * 100)}%"></span></div><p class="metric-note">Còn ${usd(Math.max(0, manual.apiBudgetUsd - manual.apiCostUsd))}</p>` : ui('<p class="metric-note">Nhập chi phí từ dashboard của nhà cung cấp.</p>')}<div class="token-summary">${data.accountTokens?.lifetimeTokens != null ? ui`<span>Tokens tài khoản · Codex API</span><strong>${number(data.accountTokens.lifetimeTokens)}</strong><small>${date(data.observedAt)}</small>` : data.tokens ? data.provider === 'codex' ? ui`<span>Tokens · phiên ghi nhận mới nhất</span><strong>${number(data.tokens.total_tokens)}</strong><small>${date(data.tokens.observedAt)}</small>` : ui`<span>Tokens · cache Claude</span><strong>${number(Object.values(data.tokens.models || {}).reduce((n, m) => n + (m.inputTokens || 0) + (m.outputTokens || 0) + (m.cacheReadInputTokens || 0) + (m.cacheCreationInputTokens || 0), 0))}</strong><small>${esc(data.tokens.observedAt)} · có thể cũ</small>` : ui('<span>Token thống kê</span><strong>—</strong><small>Chưa có nguồn dữ liệu</small>')}</div>${data.provider === 'codex' ? ui`<button type="button" class="secondary full" data-view-profile-usage="${data.accountId}">Làm mới quota</button>` : ''}<button type="button" class="secondary full" data-edit-usage="${data.accountId}">Cập nhật quota / chi phí</button><button type="button" class="text-button full" data-manage-accounts>Quản lý đăng nhập / tài khoản</button><button type="button" class="text-button full" data-copy="${esc(p.usageCommand)}">Sao chép ${esc(p.usageCommand)}</button>${extra}</article>`;
+  return ui`<article class="usage-card"><div class="usage-card-heading">${badge(data.provider)}<h2>${p.name}</h2><span class="installed">${p.installed ? ui('Đã cài') : ui('Chưa cài')}</span></div><p class="usage-account-name">${esc(data.accountName)}</p><h4>QUOTA GÓI ĐĂNG KÝ</h4>${data.windows.length ? data.windows.map(w => ui`<div class="quota-line"><span>${esc(quotaLabel(w.label))}${w.expired ? ui(' · Đã qua kỳ reset') : ''}</span><strong>${w.remainingPercent}% <small>còn lại</small></strong></div><div class="progress ${w.expired ? 'stale' : ''}"><span style="width:${w.remainingPercent}%"></span></div><p class="metric-note">Reset ${date(w.resetAt)}</p>`).join('') : ui('<div class="unknown-metric">—<span>Chưa có dữ liệu tự động</span></div>')}<p class="source-label">${data.source ? `${esc(usageSource(data.source))} · ${date(data.observedAt)}` : data.provider === 'codex' ? ui('Bấm Làm mới quota để đọc trực tiếp từ Codex; không cần log phiên.') : ui`Xem trong agent bằng ${esc(p.usageCommand)}`}</p>${data.quotaError ? `<p class="error" role="status">${esc(data.quotaError)}${data.source ? ui(' Đang hiển thị số liệu ghi nhận trước đó.') : ''}</p>` : ''}${manual?.remainingPercent != null ? ui`<div class="manual-quota"><span>Quota nhập tay</span><strong>${manual.remainingPercent}% còn lại</strong><small>Reset ${date(manual.resetAt)} · Cập nhật ${date(manual.observedAt)}</small></div>` : ''}<div class="token-summary">${data.accountTokens?.lifetimeTokens != null ? ui`<span>Tokens tài khoản · Codex API</span><strong>${number(data.accountTokens.lifetimeTokens)}</strong><small>${date(data.observedAt)}</small>` : data.tokens ? data.provider === 'codex' ? ui`<span>Tokens · phiên ghi nhận mới nhất</span><strong>${number(data.tokens.total_tokens)}</strong><small>${date(data.tokens.observedAt)}</small>` : ui`<span>Tokens · cache Claude</span><strong>${number(Object.values(data.tokens.models || {}).reduce((n, m) => n + (m.inputTokens || 0) + (m.outputTokens || 0) + (m.cacheReadInputTokens || 0) + (m.cacheCreationInputTokens || 0), 0))}</strong><small>${esc(data.tokens.observedAt)} · có thể cũ</small>` : ui('<span>Token thống kê</span><strong>—</strong><small>Chưa có nguồn dữ liệu</small>')}</div><div class="usage-card-actions">${data.provider === 'codex' ? ui`<button type="button" class="secondary full" data-view-profile-usage="${data.accountId}">Làm mới quota</button>` : ''}<button type="button" class="secondary full" data-manage-accounts>Quản lý đăng nhập / tài khoản</button>${extra}</div></article>`;
 }
 function renderUsage() {
   const groups = accountGroups().filter(group => group.active);
   document.querySelector('#usage-view').innerHTML = ui`<div class="notice usage-notice">${icon('chart', 20)}<div><strong>Usage theo agent gốc</strong><p>Bấm Làm mới quota để đọc trực tiếp từ Codex. Nhiều clone có thể dùng chung quota của tài khoản đăng nhập; không cộng dồn phần trăm quota.</p></div></div><div class="usage-grid">${groups.map(group => {
     const data = usage.find(row => row.accountId === group.root.id) || { provider: group.root.provider, accountId: group.root.id, accountName: group.root.name, windows: [], tokens: null, manual: null };
-    return usageCard(data, ui`<button type="button" class="text-button full" data-account-check="${group.root.id}">Kiểm tra agent gốc</button>${cloneSection(group)}`);
-  }).join('')}</div><p class="usage-footnote">Chi phí API và ngân sách do bạn báo cáo. Quota Codex đọc trực tiếp khi bạn mở usage hoặc làm mới; log phiên là nguồn dự phòng. Từng số liệu có nguồn và thời điểm ghi nhận riêng.</p>`;
+    return usageCard(data, ui`<button type="button" class="secondary full" data-account-check="${group.root.id}">Kiểm tra agent gốc</button>${cloneSection(group)}`);
+  }).join('')}</div><p class="usage-footnote">Quota Codex đọc trực tiếp khi bạn mở usage hoặc làm mới; log phiên là nguồn dự phòng. Từng số liệu có nguồn và thời điểm ghi nhận riêng.</p>`;
   bindUsageActions(); bindAccountActions();
 }
 function bindUsageActions() {
   document.querySelectorAll('[data-manage-accounts]').forEach(button => { button.onclick = () => { document.querySelector('#modal')?.close(); changeView('accounts'); }; });
-  document.querySelectorAll('[data-edit-usage]').forEach(button => { button.onclick = () => { document.querySelector('#modal')?.close(); usageDialog(button.dataset.editUsage).catch(error => toast(error.message)); }; });
-  document.querySelectorAll('[data-copy]').forEach(button => { button.onclick = async () => { try { await navigator.clipboard.writeText(button.dataset.copy); toast(ui('Đã sao chép ') + button.dataset.copy); } catch { toast(button.dataset.copy); } }; });
 }
 function renderHost() {
   document.querySelector('#host-view').innerHTML = ui`<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy trên máy chủ đang chọn bằng CLI hoặc API trực tiếp, với tài khoản và thư mục của máy đó.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>tmux · không phụ thuộc trình duyệt hay SSH</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : ui('Truy cập cục bộ')}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div></div>${renderServerMonitoring(overview.monitoring, esc)}<div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.</p></article><article>${icon('server', 24)}<h3>Máy chủ cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Web không bật chế độ bỏ qua phê duyệt của Codex, Claude hay Antigravity. Agent vẫn có thể hỏi bạn xác nhận trong terminal.</p></article></div>`;
@@ -877,7 +881,7 @@ async function viewProfileUsage(accountId) {
   const data = await api(`/accounts/${encodeURIComponent(accountId)}/usage`);
   usage = [...usage.filter(row => row.accountId !== accountId), data];
   const account = [...agentAccounts, ...archivedAccounts].find(row => row.id === accountId);
-  openDialog(`Usage · ${esc(data.accountName)}`, ui`<p class="dialog-description">${esc(account?.cloneTeam?.name || ui('Agent gốc'))} · ${accountStates()[account?.status] || ui('Chưa kiểm tra')}. Số liệu riêng của hồ sơ này.</p>${usageCard(data)}<button type="button" id="check-usage-profile" class="secondary">Kiểm tra agent</button>`, ui('Đóng'), async () => {});
+  openDialog(`Usage · ${esc(data.accountName)}`, ui`<p class="dialog-description">${esc(account?.cloneTeam?.name || ui('Agent gốc'))} · ${accountStates()[account?.status] || ui('Chưa kiểm tra')}. Số liệu riêng của hồ sơ này.</p>${usageCard(data, ui`<button type="button" id="check-usage-profile" class="secondary full">Kiểm tra agent</button>`)}`, ui('Đóng'), async () => {});
   bindUsageActions(); bindAccountActions();
   document.querySelector('#check-usage-profile').onclick = async event => {
     const button = event.currentTarget; button.disabled = true;
@@ -885,21 +889,6 @@ async function viewProfileUsage(accountId) {
     catch (error) { toast(error.message); }
     finally { if (button.isConnected) button.disabled = false; }
   };
-}
-async function usageDialog(accountId) {
-  let accountUsage = usage.find(data => data.accountId === accountId);
-  if (!accountUsage) {
-    accountUsage = await api(`/accounts/${encodeURIComponent(accountId)}/usage`);
-    usage.push(accountUsage);
-  }
-  const provider = accountUsage.provider;
-  const manual = accountUsage.manual || {};
-  const localReset = manual.resetAt ? new Date(new Date(manual.resetAt).getTime() - new Date(manual.resetAt).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '';
-  openDialog(`Usage · ${names[provider]} · ${accountUsage.accountName}`, ui`<p class="dialog-description">Nhập từ dashboard hoặc lệnh usage của nhà cung cấp. Để trống nếu chưa biết; số liệu được ghi nhãn “Nhập tay”.</p><div class="form-grid"><label>Quota còn lại (%)<input name="remainingPercent" type="number" min="0" max="100" step="0.1" value="${manual.remainingPercent ?? ''}"></label><label>Reset quota<input name="resetAt" type="datetime-local" value="${localReset}"></label><label>Chi phí API (USD)<input name="apiCostUsd" type="number" min="0" step="0.01" value="${manual.apiCostUsd ?? ''}"></label><label>Ngân sách API (USD)<input name="apiBudgetUsd" type="number" min="0" step="0.01" value="${manual.apiBudgetUsd ?? ''}"></label></div>`, ui('Lưu số liệu'), async fields => {
-    const body = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value === '' ? null : key === 'resetAt' ? new Date(value).toISOString() : Number(value)]));
-    await api(`/usage/${provider}`, { method: 'PUT', body: JSON.stringify({ ...body, accountId }) });
-    usage = await api('/usage'); renderUsage(); toast(ui('Đã cập nhật số liệu nhập tay.'));
-  });
 }
 async function refresh() {
   if (!selectedServer) return;
