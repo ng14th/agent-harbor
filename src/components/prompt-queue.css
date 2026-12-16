@@ -12,6 +12,12 @@
 .prompt-queue-action svg,.composer-queue-attachments svg{flex-shrink:0}
 .composer-queue-attachments{display:inline-flex;align-items:center;gap:4px}
 .prompt-queue-action:hover{background:var(--mint-bg);color:var(--text)}
+.composer-queue>.composer-queue-editing .prompt-queue-action,.composer-queue>.composer-queue-actions .prompt-queue-action{min-height:36px;padding:7px 12px;border:1px solid var(--line);font-weight:600;background:var(--panel)}
+.composer-queue>.composer-queue-editing .prompt-queue-action{color:var(--mint);background:var(--mint-bg);border-color:color-mix(in srgb,var(--mint) 45%,var(--line))}
+.composer-queue>.composer-queue-actions{padding:4px 8px}
+.composer-queue>.composer-queue-actions .prompt-queue-action{color:#f1a2a2;background:color-mix(in srgb,#f1a2a2 10%,var(--panel));border-color:color-mix(in srgb,#f1a2a2 45%,var(--line))}
+:root[data-theme="light"] .composer-queue>.composer-queue-actions .prompt-queue-action{color:#a12828;background:#fff0f0;border-color:#e6b8b8}
+.composer-queue>:is(.composer-queue-editing,.composer-queue-actions) .prompt-queue-action:hover:not(:disabled){border-color:currentColor}
 .composer-queue-note{padding:4px 8px;line-height:1.5}
 @media(max-width:720px){
   .composer-queue-item{gap:4px;padding:6px 4px 6px 8px}
