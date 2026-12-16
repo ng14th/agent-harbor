@@ -4,7 +4,7 @@
 
 [English](README.md) · **Tiếng Việt** · [Repo GitHub](https://github.com/ng14th/agent-harbor) · [Hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
-![Agent Harbor — hội thoại team](docs/screenshots/vi/18-team-conversation.jpg)
+![Agent Harbor — sơ đồ điều phối team](docs/screenshots/vi/19-team-flow.jpg)
 
 > Ảnh dùng dữ liệu demo riêng: phản hồi agent, trạng thái tài khoản, model và quota đều mô phỏng; không gọi dịch vụ AI thật.
 

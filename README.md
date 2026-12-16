@@ -4,7 +4,7 @@
 
 **English** · [Tiếng Việt](README.vi.md) · [GitHub repository](https://github.com/ng14th/agent-harbor) · [Full user guide](docs/user-guide.en.md)
 
-![Agent Harbor — team conversation](docs/screenshots/en/18-team-conversation.jpg)
+![Agent Harbor — team coordination flow](docs/screenshots/en/19-team-flow.jpg)
 
 > Screenshots use isolated demo data: agent replies, account status, models, and quota are simulated; no external AI provider was called.
 
