@@ -1,4 +1,4 @@
-import { ui, quotaLabel, usageSource } from '../../app/i18n.js';
+import { ui, quotaLabel, usageSource, locale } from '../../app/i18n.js';
 
 export function terminalQuota(usage, now = Date.now()) {
   const windows = (usage?.windows || []).filter(window => Number.isFinite(window.remainingPercent) && window.remainingPercent >= 0 && window.remainingPercent <= 100 && !window.expired && (!window.resetAt || Date.parse(window.resetAt) > now));
@@ -21,8 +21,9 @@ export function createTerminalUsage(api) {
     const progress = quota.remaining === null ? 0 : quota.remaining / 100 * 56.55;
     button.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" opacity=".22"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="${progress} 56.55" transform="rotate(-90 12 12)"/></svg>`;
     const tooltip = document.createElement('div'); tooltip.id = 'terminal-usage-tooltip'; tooltip.className = 'terminal-usage-tooltip'; tooltip.setAttribute('role', 'tooltip');
-    const lines = quota.windows.map(window => `${quotaLabel(window.label)} · ${Math.round(window.remainingPercent)}% ${ui('còn lại')}`);
-    if (quota.manual) lines.push(`${ui('Nhập tay')} · ${Math.round(quota.remaining)}% ${ui('còn lại')}`);
+    const reset = value => `Reset · ${value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(locale(), { timeZoneName: 'short' }) : '—'}`;
+    const lines = quota.windows.flatMap(window => [`${quotaLabel(window.label)} · ${Math.round(window.remainingPercent)}% ${ui('còn lại')}`, reset(window.resetAt)]);
+    if (quota.manual) lines.push(`${ui('Nhập tay')} · ${Math.round(quota.remaining)}% ${ui('còn lại')}`, reset(quota.manual.resetAt));
     if (!lines.length) lines.push(ui(pending.has(sessionId) ? 'Đang tải usage…' : 'Chưa có dữ liệu quota.'));
     if (data?.usage?.source && !quota.manual) lines.push(usageSource(data.usage.source));
     const observedAt = quota.manual?.observedAt || data?.usage?.observedAt;

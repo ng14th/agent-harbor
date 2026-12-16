@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTerminalUsage, terminalQuota } from '../src/features/terminals/terminal-usage.js';
+import { getLanguage, setLanguage, locale } from '../src/app/i18n.js';
 
 test('usage ring uses the most constrained current limit and changes color at the requested levels', () => {
   const usage = remaining => ({ windows: [{ label: '5 giờ', remainingPercent: remaining }, { label: '7 ngày', remainingPercent: 96 }] });
@@ -24,6 +25,32 @@ test('manual quota is a labeled fallback; a current provider measurement takes p
   assert.equal(terminalQuota({ manual }).level, 'medium');
   const quota = terminalQuota({ manual, windows: [{ remainingPercent: 75 }] });
   assert.equal(quota.remaining, 75); assert.equal(quota.manual, null);
+});
+
+test('usage tooltip pairs each limit with its reset time in both languages, including manual and unknown resets', async t => {
+  const previous = globalThis.document, language = getLanguage();
+  globalThis.document = { createElement: () => ({ children: [], setAttribute() {}, append(child) { this.children.push(child); } }), addEventListener() {}, removeEventListener() {} };
+  const root = { isConnected: true, dataset: {}, classList: { toggle() {} }, replaceChildren(...children) { this.children = children; } };
+  let data;
+  const usage = createTerminalUsage(async () => data);
+  t.after(() => { usage.dispose(); setLanguage(language); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  const resetAt = '2099-12-17T03:00:00Z', weeklyReset = '2099-12-20T09:30:00Z';
+  const format = value => `Reset · ${new Date(value).toLocaleString(locale(), { timeZoneName: 'short' })}`;
+  for (const lang of ['en', 'vi']) {
+    setLanguage(lang);
+    data = { windows: [{ label: '5 giờ', remainingPercent: 82, resetAt }, { label: '7 ngày', remainingPercent: 86, resetAt: weeklyReset }] };
+    usage.mount(root, { id: lang, kind: 'agent', provider: 'codex' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(root.children[1].children.map(row => row.textContent), [lang === 'en' ? '5 hours · 82% remaining' : '5 giờ · 82% còn lại', format(resetAt), lang === 'en' ? '7 days · 86% remaining' : '7 ngày · 86% còn lại', format(weeklyReset)]);
+  }
+  data = { manual: { remainingPercent: 40, resetAt } };
+  usage.mount(root, { id: 'manual', kind: 'agent', provider: 'claude' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(root.children[1].children.map(row => row.textContent), ['Nhập tay · 40% còn lại', format(resetAt)]);
+  data = { windows: [{ label: '5 giờ', remainingPercent: 82 }] };
+  usage.mount(root, { id: 'unknown-reset', kind: 'agent', provider: 'codex' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(root.children[1].children.map(row => row.textContent), ['5 giờ · 82% còn lại', 'Reset · —']);
 });
 
 test('an open terminal refreshes its usage and color, skips hidden views, and stops polling on disposal', async t => {
