@@ -742,7 +742,7 @@ fixture processes were closed; fixture data does not enter Git.
 - The terminal composer checks passed again after adding an assertion that unsent multiline text does not show the routine draft hint.
 - The routine draft hint is removed on desktop and mobile. Unsaved text is still retained, while connection and control-key messages remain available without the draft terminology.
 - VPN HTTPS returned 200 with a valid certificate from a separate enrolled Mesh node. A non-Mesh Docker bridge could not connect. Localhost administration returned 200. See [network access](network-access.md).
-- README demo clips now use only dark recordings, slower timing, and a Shell scene. These are re-edits of existing recordings; fresh recording remains blocked by browser capture availability. See [demo provenance](demos/README.md).
+- README demo clips were initially re-edits of existing dark recordings. Fresh native Safari captures subsequently replaced the English clips; see the fresh demo verification below and [demo provenance](demos/README.md).
 
 
 ## Live composer input and paused-only controls — 2026-12-16
@@ -752,3 +752,12 @@ fixture processes were closed; fixture data does not enter Git.
 - Queued submission clears streamed Unicode characters on the server before pasting the full request. Tests verify actual tmux output, single delivery, retry preservation of a later input, and invalid character-count rejection.
 - Build passed. Full isolated suite: **390 passed, 0 failed, 0 skipped**.
 - Restarted the installed web service. Both existing terminal pane process IDs were preserved. Local authentication status and VPN HTTPS returned 200; TLS verification passed and private listener bindings were retained.
+
+
+## Fresh English dark demos — 2026-12-16
+
+- Recorded the current UI through native Safari Computer Use in a separate loopback-only demo instance with an isolated project and database. Production sessions were not used.
+- Terminal clip: actual Codex request/response, Shell creation and command output, and repeated switching with retained session output. **13 frames, 63.20 seconds**, up from 35.00 seconds.
+- Team clip: session creation, three selected agents, coordination prompt and task, real delegation/replies, a follow-up turn, and both specialists working in the live graph. **11 frames, 70.00 seconds**, up from 29.68 seconds.
+- Both clips use English UI/captions, one dark theme, 1280 × 930 resolution, and infinite looping. All 24 source frames were reviewed; every encoded frame decoded successfully with the expected timing. Full-size decoded samples were inspected and README links checked.
+- Both READMEs now show the new English recordings. No application code changed; the existing 390-test result above remains the latest code validation.

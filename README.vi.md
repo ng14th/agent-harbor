@@ -6,13 +6,13 @@
 
 **Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
 
-![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/vi/agent-terminal-dark.gif)
+![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/en/agent-terminal-dark.gif)
 
 **Team agent:** chọn thành viên và trưởng nhóm, giao nhiệm vụ, theo dõi điều phối và đọc kết quả tổng hợp.
 
-![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/vi/agent-team-dark.gif)
+![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
 
-Demo chỉ dùng giao diện tối, với nhịp chậm hơn để dễ theo dõi. Các cảnh lấy từ bản ghi project mẫu riêng và phản hồi Codex thật; thời gian chờ được rút ngắn.
+Demo được quay mới bằng tiếng Anh, chỉ dùng giao diện tối: 63 giây cho terminal/Shell và chuyển phiên, 70 giây cho tạo team, làm việc song song và yêu cầu tiếp theo. Các cảnh dùng project mẫu riêng và phản hồi Codex thật, giữ lâu hơn để đọc và rút ngắn thời gian chờ. [Chi tiết bản ghi](docs/demos/README.md).
 
 ## Tính năng nổi bật
 

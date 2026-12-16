@@ -1,20 +1,27 @@
 # Demo clips
 
-The English and Vietnamese READMEs use only the dark-theme clips. Agent-terminal clips include agent setup, a real Codex response, a recorded Shell view, switching sessions, and returning to retained output. Team clips show participants, leader configuration, delegation, replies, and the combined result.
+Both READMEs use the fresh English, dark-theme recordings captured on 2026-12-16. Each clip keeps the same dark caption background and loops.
 
-## Timing
+| Clip | Duration | Previous duration | Frames | Size |
+| --- | --- | --- | --- | --- |
+| [Agent terminal / Shell](en/agent-terminal-dark.gif) | 63.20 s | 35.00 s | 13 | 1280 × 930 |
+| [Agent team](en/agent-team-dark.gif) | 70.00 s | 29.68 s | 11 | 1280 × 930 |
 
-The original recorded keyframes were re-encoded at 1.4 times their previous display durations. The Shell scene is held for 6.3 seconds. Captions use the same dark background throughout, and the clips loop.
+## Recorded workflows
 
-| Clip | Duration | Size |
-| --- | --- | --- |
-| English terminal / Shell | 35.00 s | 1280 × 856 |
-| Vietnamese terminal / Shell | 35.14 s | 1280 × 856 |
-| English team | 29.68 s | 1280 × 856 |
-| Vietnamese team | 29.96 s | 1280 × 856 |
+- Terminal: create a Codex terminal, type and send a request, read its real response, create a Shell in the same project, run a command, and switch between both sessions with retained output.
+- Team: create a session with Coordinator, Developer, and Reviewer; configure coordination and submit a task; inspect assignments and the combined result; send a follow-up; watch both specialists working in the live graph; and read the next combined result.
 
-## Source and verification
+The sample `greeting.js` exports a small greeting function. Agents review it without edits. The team leader delegates to both specialists and collects their replies. The follow-up compares a named greeting with an empty name.
 
-These clips reuse the real dark recordings captured on 2026-12-16. The Shell scene comes from the existing localized `docs/screenshots/*/12-shell-session.jpg` recordings; it is a separate scene, not a continuous browser take. They are not fresh recordings of the latest composer changes. Fresh capture was unavailable because the connected browser host and native window capture could not be reached.
+## Source and pacing
 
-All four GIFs were decoded after encoding to verify dimensions, frame delays, loop behavior, and total duration. Sample terminal, Shell, and team frames were inspected. The obsolete light-theme GIFs and the README theme switchers were removed.
+These are new native Safari captures of the current application, taken through Computer Use against a separate loopback-only demo instance. Its database, project, accounts, and sessions are isolated from the running workspace. Agent replies and Shell output are real; no prior GIF or screenshot is reused in these English clips.
+
+The GIFs present recorded keyframes rather than a continuous real-time take. Browser chrome is cropped, frames are resized, and English captions plus a progress line are added. Scenes hold for 2.2–10 seconds, with the longest pauses on responses. Idle waiting and form-entry navigation are condensed. Both clips are substantially longer than their predecessors.
+
+The older Vietnamese GIFs remain in `vi/` as previous recordings; the READMEs now display the new English clips.
+
+## Verification
+
+All 24 source frames were reviewed in contact sheets. Both encoded GIFs were fully decoded to check every frame, exact delays, dimensions, infinite looping, and total duration. Decoded terminal-switching and parallel-team frames were inspected at full size. README asset links were checked locally. This update changes media and documentation only.

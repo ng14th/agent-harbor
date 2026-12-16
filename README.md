@@ -12,7 +12,7 @@
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 
-Demos use one dark theme with slower pacing. They use recorded views of isolated sample projects and real Codex responses; idle waiting is shortened.
+Demos were freshly recorded in English with one dark theme: 63 seconds for terminal/Shell switching and 70 seconds for team creation, parallel work, and follow-up results. Scenes use an isolated sample project and real Codex responses, with longer reading pauses and shortened idle waiting. [Recording details](docs/demos/README.md).
 
 ## Highlights
 
