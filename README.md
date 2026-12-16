@@ -4,20 +4,21 @@
 
 **English** · [Tiếng Việt](README.vi.md) · [GitHub repository](https://github.com/ng14th/agent-harbor) · [Full user guide](docs/user-guide.en.md)
 
-![Agent Harbor — team coordination flow](docs/screenshots/en/19-team-flow.jpg)
+<details name="demo-theme">
+<summary><strong>🌙 Dark</strong></summary>
 
-> Still screenshots use isolated demo data: agent replies, account status, models, and quota are simulated; no external AI provider was called for those images.
+**Agent terminal:** create a session, send a request, read the agent's response, and switch between sessions.
 
-## Highlights
+![Create an agent terminal, get a response, and switch sessions](docs/demos/en/agent-terminal-dark.gif)
 
-- **Mixed-provider teams:** coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills.
-- **Live coordination:** follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests.
-- **Local and SSH workspaces:** switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser.
-- **Review in context:** inspect Git changes, session images, and local/SSH web previews alongside the work.
+**Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
 
-English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide →](docs/user-guide.en.md)
+![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 
-## Demos
+</details>
+
+<details name="demo-theme" open>
+<summary><strong>☀️ Light (default)</strong></summary>
 
 **Agent terminal:** create a session, send a request, read the agent's response, and switch between sessions.
 
@@ -27,7 +28,18 @@ English and Vietnamese interfaces are available; English is the default. [Explor
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team.gif)
 
+</details>
+
 GIFs show real Codex responses in an isolated sample project. Waiting time is shortened; captions describe each step.
+
+## Highlights
+
+- **Mixed-provider teams:** coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills.
+- **Live coordination:** follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests.
+- **Local and SSH workspaces:** switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser.
+- **Review in context:** inspect Git changes, session images, and local/SSH web previews alongside the work.
+
+English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide →](docs/user-guide.en.md)
 
 ## Requirements and libraries
 

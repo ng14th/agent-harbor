@@ -4,20 +4,21 @@
 
 [English](README.md) · **Tiếng Việt** · [Repo GitHub](https://github.com/ng14th/agent-harbor) · [Hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
-![Agent Harbor — sơ đồ điều phối team](docs/screenshots/vi/19-team-flow.jpg)
+<details name="demo-theme">
+<summary><strong>🌙 Tối</strong></summary>
 
-> Ảnh tĩnh dùng dữ liệu demo riêng: phản hồi agent, trạng thái tài khoản, model và quota đều mô phỏng; không gọi dịch vụ AI thật cho các ảnh này.
+**Terminal agent:** tạo phiên, gửi yêu cầu, đọc phản hồi của agent và chuyển qua lại giữa các phiên.
 
-## Tính năng nổi bật
+![Tạo terminal agent, nhận phản hồi và chuyển phiên](docs/demos/vi/agent-terminal-dark.gif)
 
-- **Team đa provider:** phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên.
-- **Điều phối trực tiếp:** theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung.
-- **Workspace local và SSH:** chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt.
-- **Review ngay trong phiên:** xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc.
+**Team agent:** chọn thành viên và trưởng nhóm, gửi nhiệm vụ, theo dõi giao việc và đọc kết quả tổng hợp.
 
-Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ →](docs/user-guide.vi.md)
+![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/vi/agent-team-dark.gif)
 
-## Demo
+</details>
+
+<details name="demo-theme" open>
+<summary><strong>☀️ Sáng (mặc định)</strong></summary>
 
 **Terminal agent:** tạo phiên, gửi yêu cầu, đọc phản hồi của agent và chuyển qua lại giữa các phiên.
 
@@ -27,7 +28,18 @@ Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh
 
 ![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/vi/agent-team.gif)
 
+</details>
+
 GIF dùng phản hồi Codex thật trong project mẫu riêng. Thời gian chờ được rút ngắn; mỗi bước có chú thích.
+
+## Tính năng nổi bật
+
+- **Team đa provider:** phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên.
+- **Điều phối trực tiếp:** theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung.
+- **Workspace local và SSH:** chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt.
+- **Review ngay trong phiên:** xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc.
+
+Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ →](docs/user-guide.vi.md)
 
 ## Môi trường và thư viện
 
