@@ -761,3 +761,10 @@ fixture processes were closed; fixture data does not enter Git.
 - Team clip: session creation, three selected agents, coordination prompt and task, real delegation/replies, a follow-up turn, and both specialists working in the live graph. **11 frames, 70.00 seconds**, up from 29.68 seconds.
 - Both clips use English UI/captions, one dark theme, 1280 × 930 resolution, and infinite looping. All 24 source frames were reviewed; every encoded frame decoded successfully with the expected timing. Full-size decoded samples were inspected and README links checked.
 - Both READMEs now show the new English recordings. No application code changed; the existing 390-test result above remains the latest code validation.
+
+
+## Faster demos and usage reset times — 2026-12-16
+
+- Halved every frame delay in both English GIFs: terminal/Shell **31.60 seconds**, team **35.00 seconds**. Fully decoded and compared all 24 frames with the previous files; pixels, dimensions, frame counts, and looping are unchanged.
+- The terminal usage tooltip now shows a separate reset time for each quota window and manual fallback, using the selected UI language and the device timezone. Missing reset times display `—`.
+- Usage indicator tests: **8 passed**, including English/Vietnamese reset dates, independent window dates, manual fallback, and unknown reset time. Related localization/account/team/status-line checks: **20 passed**. Production build passed with the existing chunk-size warning.
