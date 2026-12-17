@@ -4,6 +4,14 @@
 
 **English** · [Tiếng Việt](README.vi.md) · [GitHub repository](https://github.com/ng14th/agent-harbor) · [Full user guide](docs/user-guide.en.md)
 
+**Agent terminal, Shell, and session switching:** create an agent terminal, read its response, use a project shell, and return to a saved session.
+
+![Agent terminal, project Shell, and switching between sessions](docs/demos/en/agent-terminal-dark.gif)
+
+**Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
+
+![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
+
 ## Table of contents
 
 - [Highlight Features](#highlight-features)
@@ -12,14 +20,6 @@
 - [Versions and updates](#versions-and-updates)
 - [Configuration](#configuration)
 - [Operations and further reading](#operations-and-further-reading)
-
-**Agent terminal, Shell, and session switching:** create an agent terminal, read its response, use a project shell, and return to a saved session.
-
-![Agent terminal, project Shell, and switching between sessions](docs/demos/en/agent-terminal-dark.gif)
-
-**Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
-
-![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 
 ## Highlight Features
 

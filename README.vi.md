@@ -4,6 +4,14 @@
 
 [English](README.md) · **Tiếng Việt** · [Repo GitHub](https://github.com/ng14th/agent-harbor) · [Hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
+**Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
+
+![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/en/agent-terminal-dark.gif)
+
+**Team agent:** chọn thành viên và trưởng nhóm, giao nhiệm vụ, theo dõi điều phối và đọc kết quả tổng hợp.
+
+![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
+
 ## Mục lục
 
 - [Highlight Features](#highlight-features)
@@ -12,14 +20,6 @@
 - [Phiên bản và cập nhật](#phiên-bản-và-cập-nhật)
 - [Cấu hình](#cấu-hình)
 - [Vận hành và tài liệu](#vận-hành-và-tài-liệu)
-
-**Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
-
-![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/en/agent-terminal-dark.gif)
-
-**Team agent:** chọn thành viên và trưởng nhóm, giao nhiệm vụ, theo dõi điều phối và đọc kết quả tổng hợp.
-
-![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
 
 ## Highlight Features
 
