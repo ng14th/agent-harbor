@@ -71,13 +71,14 @@ Single administrator; all terminal operations run as the Mac user running the se
 JSON requests and responses. Errors use `{ "error": "message" }`.
 Mutating requests and WebSocket upgrades require an exact allowed Origin.
 Authentication uses an opaque, HttpOnly, SameSite=Strict cookie, expiring after 12 hours.
-Private deployment binds only the Mac's Mesh IP over HTTPS and restricts HTTP and
-WebSocket sources by their actual socket IP to 100.96.0.0/12. Spoofed proxy headers
-do not satisfy the VPN gate. Disallowed peers receive 403 before login/static/API
-handling. Development defaults to a loopback listener.
-An optional second listener on 127.0.0.1:4310 permits local owner administration;
+The default listener binds to loopback. Deployments can set `HOST`, `PORT`,
+`PUBLIC_ORIGIN`, TLS paths, and `ALLOWED_CLIENT_CIDRS` in an external service
+definition; see [network configuration](network-access.md). HTTP and WebSocket
+source restrictions use the actual socket IP, ignoring forwarded IP headers.
+Disallowed peers receive 403 before login/static/API handling.
+An optional second listener on `127.0.0.1`, enabled by `LOCAL_PORT`, permits local owner administration;
 the exception requires both loopback socket addresses and that listener's actual
-local port, not request headers. The VPN listener does not inherit this exception.
+local port, not request headers. The main listener does not inherit this exception.
 
 | Method | Path | Access | Contract |
 | --- | --- | --- | --- |
@@ -271,3 +272,48 @@ Native terminal steering uses Codex Enter, Claude Ctrl+X Ctrl+S, and Antigravity
 GET `/api/sessions/:id/usage` returns scoped native status-line quota when available, otherwise the account usage snapshot. Claude reads `rate_limits.five_hour` / `seven_day`; Antigravity reads quota `remaining_fraction` and reset time from status-line input. Existing custom status commands are preserved by a private per-session wrapper. The header uses the lowest nonexpired remaining percentage: green >60%, yellow >20–60%, red ≤20%, unknown gray. Visible terminal headers refresh once per minute and when returning to the browser tab after the cached data expires; clicking the icon forces a refresh. No model request is created to read Codex quota.
 
 Provider references: [Codex CLI controls](https://learn.chatgpt.com/docs/developer-commands?surface=cli), [Codex App Server](https://learn.chatgpt.com/docs/app-server), [Claude interactive controls](https://code.claude.com/docs/en/interactive-mode), [Claude streaming interruption](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode), [Claude status line](https://code.claude.com/docs/en/statusline), [Antigravity input controls](https://antigravity.google/docs/cli/using/), [Antigravity status line](https://antigravity.google/docs/cli/statusline/).
+
+## Completion notifications
+
+After the user enables completion notifications and grants browser permission,
+an authenticated Harbor tab can display OS notifications and open the matching
+session on click. This uses no external push provider. At least one authenticated
+Harbor tab must remain open, and the origin must be HTTPS or supported localhost.
+Notifications cover the local server: shell process exit (not each shell command),
+successful instrumented agent replies, and final Team results, not worker messages.
+
+Authenticated GET /api/notifications/completions?language=en|vi returns
+an events array of up to 100 recent {kind, id, serverId, at, tag, title, body}
+objects, with sessionTitle, agentName, provider, and a bounded response when
+available. The title combines the session title and replying agent/provider.
+The body contains the first three nonempty response lines, capped at 200
+characters with `...` when truncated; clients without reply text use a generic
+fallback. Timestamps are Unix milliseconds; the tag is stable for deduplication.
+Clients silently seed the first poll and do not show old events. User prompts,
+tool output, and internal reasoning are excluded. Unauthenticated requests return 401.
+
+### Web Push when the tab is closed
+
+On a supported browser, enabling the bell and granting permission can register
+this device for background Web Push. Harbor sends an encrypted notification
+through that browser's push provider (Apple, Google or Mozilla). The payload
+contains the same session/agent title and bounded response preview, plus an
+opaque random click code, never the raw session ID or user prompt. The service
+worker resolves the code with Harbor after the user
+signs in. Harbor must stay running and reach the push provider. Completion
+sources and local-machine scope are the same as above. Unsupported browsers
+can use the open-tab notifications instead.
+
+Authenticated API:
+
+- GET /api/push/key returns {publicKey}, the persisted public VAPID key.
+- POST /api/push/subscriptions accepts {subscription, language} and returns
+  201 with {ok:true}. Only approved browser-vendor HTTPS endpoints are accepted.
+- DELETE /api/push/subscriptions accepts {endpoint}. Explicit logout also
+  removes subscriptions registered by that login session.
+- GET /api/push/target/:handle returns {kind,id,serverId}; unknown or expired
+  codes return 404. Link codes are retained for up to seven days.
+
+This API is local to the administration server. PUSH_VAPID_SUBJECT can set the
+application's public contact URL or mailto URI. Keep the same persistent
+application data directory across restarts to preserve subscriptions and keys.

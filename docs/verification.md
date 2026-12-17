@@ -504,34 +504,23 @@ node. Five sampled production credential/team files retained their hashes.
 Listeners remain only 127.0.0.1:4310 and 100.96.0.3:8443; anonymous team API access
 still returns 401. No production team members or saved tasks were changed.
 
-## Deployment state
+## Deployment configuration
 
-Installed user LaunchAgent `vn.lab14.terminal-monitor`, with automatic restart:
+Deployment-specific service, VPN, DNS, and certificate records are maintained
+outside this public repository. See [network configuration](network-access.md)
+for the supported environment variables and default localhost service.
 
-- VPN HTTPS listener: `100.96.0.3:8443` only.
-- Owner's local administration: `127.0.0.1:4310` only.
-- No listener on `0.0.0.0` or LAN IP `172.16.90.60`.
-- Cloudflare DNS A `terminal.lab14.io.vn` → `100.96.0.3`, DNS only (reserved IP).
-- No published application route or public Cloudflare proxy for this hostname.
-- TLS certificate issued by Let's Encrypt YE2, expires 2027-03-04 05:44:39 UTC.
-- Web admin remains the existing owner-configured account; credentials preserved.
+### Deployment separation — 2026-12-17
 
-From a helper container sharing the already-enrolled `cloudflare-mesh` node's
-network namespace (Mesh IP `100.96.0.1`): HTTPS `/api/auth` returned **200**, with
-normal certificate validation; a WSS upgrade without credentials returned **401**.
-The same HTTPS URL from an ordinary Docker bridge namespace without Mesh was
-**blocked**. Direct connections to the Mac's LAN IP on 4310 and 8443 were refused.
-Local administration on `http://localhost:4310` returned **200**.
-
-Tests verify source filtering for HTTP and WebSocket, ignored forged proxy
-headers, IPv4/IPv6 parsing and invalid CIDR fail-closed behavior, HTTPS certificate
-verification, Secure login cookies, and the separate loopback-only exception.
-The Mac's own attempt to reach its Mesh IP timed out, so local owner access uses
-localhost rather than relying on a same-device Mesh loop. Remote access was
-verified using the distinct enrolled Mesh node, not the same-device request.
-
-Certificate renewal currently uses manual DNS-01 with lego; no Cloudflare DNS API
-credential is stored. Renew before expiry using the README procedure.
+- The macOS installer now creates the generic `io.agentharbor.app` localhost
+  service without consuming saved private VPN settings or certificate paths.
+  The workspace header uses the current browser host.
+- Service installation, uninstall, network access controls, HTTPS cookies, and
+  localization checks passed: 19 tests, no failures. `npm run build` passed.
+- The private service was restarted using its external controller. A separate
+  enrolled VPN node received HTTPS 200 with certificate verification enabled;
+  unauthenticated team API access returned 401. Local administration returned
+  200, and both existing tmux pane PIDs were preserved.
 
 ## Live team flow diagram — 2026-12-07
 

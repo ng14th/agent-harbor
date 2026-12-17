@@ -80,6 +80,22 @@ agent-harbor status
 
 Bộ cài build giao diện và chạy dịch vụ người dùng tại **<http://localhost:4310>** (`127.0.0.1:4310`). Nếu thư mục bin npm chưa nằm trong `PATH`, dùng `node bin/agent-harbor.js install`. `npm run service:install` vẫn là alias.
 
+Sau khi cài, dùng `start [port]` để chọn cổng localhost khác:
+
+```sh
+agent-harbor start 4333   # Chạy hoặc khởi động lại tại http://localhost:4333
+agent-harbor stop
+agent-harbor start        # Dùng lại cổng đã lưu: 4333
+agent-harbor restart      # Dùng lại cổng đã lưu: 4333
+```
+
+Cổng phải là số nguyên từ 1 đến 65535. Khi truyền cổng, lệnh lưu cả cổng dịch vụ
+và địa chỉ truy cập; dịch vụ đang chạy sẽ được khởi động lại trên cổng mới.
+Không truyền cổng thì `start` giữ cấu hình hiện có. Chạy lại `install` sẽ đưa
+dịch vụ về cổng 4310. Hỗ trợ macOS và Linux/WSL; Linux/WSL cần
+`systemctl --user` hoạt động. Nếu cần, dùng `node bin/agent-harbor.js start 4333`
+thay cho lệnh đã link.
+
 Lần đầu mở, tạo tài khoản quản trị (username 3–64 ký tự, mật khẩu 12–256 ký tự), rồi chọn **Máy chủ → Thêm máy hiện tại**. Hồ sơ CLI và project có sẵn thuộc người dùng chạy dịch vụ.
 
 Cập nhật từ checkout:
@@ -102,7 +118,7 @@ agent-harbor install
 | Quyền | Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển phê duyệt cho trưởng nhóm. Terminal Codex/Claude mới dùng Full access; Antigravity yêu cầu Auto mode với terminal sandbox, dùng Default mode nếu không hỗ trợ. |
 | Thay đổi phiên | Thay đổi thư viện/model/skills áp dụng cho phiên mới; dùng **Cấu hình phiên** để sửa các mục được hỗ trợ trong phiên có sẵn. |
 | Dữ liệu | Mặc định: `~/.local/share/terminal-monitor/`; bản chạy thủ công có thể đổi bằng `DATA_DIR`. Hồ sơ cá nhân/team dùng folder đã chọn; hồ sơ mặc định ở `~/.codex`, `~/.claude`, `~/.gemini`. Project nằm trên máy thực thi. |
-| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Truy cập từ trình duyệt máy khác cần cấu hình mạng, Host/Origin, TLS và giới hạn client. VPN tùy chọn trong `scripts/service.js` cần chứng chỉ hợp lệ và IP Mesh. [Kiểm tra kết nối mạng →](docs/network-access.md) |
+| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Cấu hình VPN, domain, TLS và dịch vụ riêng của từng máy cần đặt ngoài repo. [Cấu hình truy cập mạng →](docs/network-access.md) |
 
 [Thiết lập SSH chi tiết](docs/user-guide.vi.md#vi-servers) · [Cấu hình hồ sơ](docs/user-guide.vi.md#vi-agents) · [Cấu hình team](docs/user-guide.vi.md#vi-teams)
 

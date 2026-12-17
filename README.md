@@ -80,6 +80,22 @@ agent-harbor status
 
 The installer builds the UI and starts a user service at **<http://localhost:4310>** (`127.0.0.1:4310`). If the npm global bin directory is missing from `PATH`, use `node bin/agent-harbor.js install`. `npm run service:install` remains an alias.
 
+After installation, choose another localhost port with `start [port]`:
+
+```sh
+agent-harbor start 4333   # Start or restart at http://localhost:4333
+agent-harbor stop
+agent-harbor start        # Reuse the saved port: 4333
+agent-harbor restart      # Reuse the saved port: 4333
+```
+
+The port must be an integer from 1 to 65535. An explicit port updates the saved
+service port and browser origin; if the service is running, it restarts with the
+new port. Without a port, `start` keeps the existing configuration. Running
+`install` again resets the service to port 4310. This works on macOS and
+Linux/WSL with `systemctl --user` available on Linux/WSL. If needed, use
+`node bin/agent-harbor.js start 4333` instead of the linked command.
+
 On first launch, create an administrator account (username 3–64 characters, password 12–256 characters), then choose **Servers → Add this machine**. Existing CLI profiles and projects belong to the user running the service.
 
 Update from your checkout:
@@ -102,7 +118,7 @@ For development, use `npm ci` then `npm run dev`. For a one-off production run, 
 | Permissions | Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approvals to the leader. New Codex/Claude terminals use Full access; Antigravity requests Auto mode with terminal sandbox, falling back to Default mode when unavailable. |
 | Session changes | Model/skill/library changes apply to new sessions; use **Session configuration** for supported changes to an existing session. |
 | Data | Default: `~/.local/share/terminal-monitor/`; manual runs can override it with `DATA_DIR`. Personal/team profiles use your chosen host folders; default profiles are `~/.codex`, `~/.claude`, and `~/.gemini`. Projects stay on the execution host. |
-| Network | The installed service binds to loopback. Remote browser access requires network, Host/Origin, TLS, and client restrictions. Optional VPN settings in `scripts/service.js` require a valid certificate and Mesh IP. [Network troubleshooting →](docs/network-access.md) |
+| Network | The installed service binds to loopback. Keep deployment-specific VPN, domain, TLS, and service settings outside the repository. [Network configuration →](docs/network-access.md) |
 
 [Detailed SSH setup](docs/user-guide.en.md#en-servers) · [Profile configuration](docs/user-guide.en.md#en-agents) · [Team configuration](docs/user-guide.en.md#en-teams)
 

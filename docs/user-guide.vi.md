@@ -404,6 +404,13 @@ Chỉ dùng được qua HTTPS hoặc localhost và trình duyệt có `SpeechRe
 
 ### 9. Vận hành, dữ liệu và khắc phục lỗi
 
+**Thông báo hoàn tất:** Bấm chuông trên thanh trên cùng và cấp quyền thông báo.
+Trên iPhone/iPad (iOS/iPadOS 16.4 trở lên), mở trang HTTPS bằng Safari, chọn
+**Chia sẻ → Thêm vào Màn hình chính**, rồi mở Agent Harbor từ biểu tượng đó và
+bật chuông trong app. Nếu trước đây đã thêm dạng dấu trang mở trình duyệt, hãy
+thêm lại sau khi cập nhật app. Khi trình duyệt chưa hỗ trợ thông báo, bấm chuông
+sẽ hiện hướng dẫn thiết lập.
+
 **Quản lý dịch vụ native:**
 
 ```sh
@@ -413,6 +420,12 @@ agent-harbor start
 agent-harbor restart
 agent-harbor uninstall
 ```
+
+Để đổi cổng dịch vụ localhost đã cài, chạy `agent-harbor start 4333` rồi mở
+`http://localhost:4333`. Lệnh khởi động lại dịch vụ nếu đang chạy và lưu cả cổng
+mới lẫn địa chỉ truy cập. Những lần `start` và `restart` sau giữ cổng đã lưu;
+chạy lại `install` sẽ đưa về cổng 4310. Cổng phải là số nguyên từ 1 đến 65535.
+Linux/WSL cần `systemctl --user` hoạt động.
 
 Trên macOS, log ở `~/.local/share/terminal-monitor/service.log` và `service-error.log`; trên Linux dùng `journalctl --user -u agent-harbor -f`. Dịch vụ thuộc tài khoản người dùng hiện tại. Đóng trình duyệt hoặc restart web không dừng các phiên tmux đang chạy trên máy chủ.
 
@@ -429,7 +442,7 @@ Trên macOS, log ở `~/.local/share/terminal-monitor/service.log` và `service-
 | API key và mật khẩu SSH đã lưu | File riêng được giới hạn quyền; quyền file không thay thế mã hóa ổ đĩa |
 | Project làm việc | File nằm trên máy thực thi, không được sao chép về máy xem web tự động |
 
-Không commit auth file, token, private key, database hoặc dữ liệu chạy vào Git. Dịch vụ đã cài chỉ lắng nghe trên `127.0.0.1:4310`; localhost của thiết bị khác không trỏ đến máy chủ này. Truy cập từ xa cần cấu hình mạng, Host/Origin, TLS và giới hạn client. Cấu hình VPN tùy chọn trong `scripts/service.js` cần chứng chỉ hợp lệ và IP Mesh.
+Không commit auth file, token, private key, database hoặc dữ liệu chạy vào Git. Dịch vụ đã cài chỉ lắng nghe trên loopback, mặc định cổng 4310 hoặc cổng đã lưu bằng `start [port]`; localhost của thiết bị khác không trỏ đến máy chủ này. Đặt cấu hình VPN, domain, đường dẫn chứng chỉ và dịch vụ riêng ngoài repo. Truyền các biến môi trường của app qua cấu hình dịch vụ do bạn quản lý để truy cập từ xa; xem [cấu hình mạng](network-access.md).
 
 | Triệu chứng | Kiểm tra / xử lý |
 | --- | --- |

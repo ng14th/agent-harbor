@@ -404,6 +404,13 @@ Voice requires HTTPS or localhost and a browser exposing `SpeechRecognition`/`we
 
 ### 9. Operations, data, and troubleshooting
 
+**Completion notifications:** Use the bell in the top bar and grant notification
+permission. On iPhone/iPad (iOS/iPadOS 16.4 or later), open the HTTPS site in Safari,
+choose **Share → Add to Home Screen**, then launch Agent Harbor from that icon
+and enable the bell there. If you already added a browser bookmark, add the site
+again after updating the app. An unsupported browser shows setup guidance when
+you tap the bell.
+
 **Manage the native service:**
 
 ```sh
@@ -413,6 +420,12 @@ agent-harbor start
 agent-harbor restart
 agent-harbor uninstall
 ```
+
+To change the installed localhost service's port, run `agent-harbor start 4333`
+and open `http://localhost:4333`. This restarts an already-running service and
+saves the new port and browser origin. Later `start` and `restart` commands keep
+that port; running `install` again resets it to 4310. Ports must be integers from
+1 to 65535. Linux/WSL requires a working `systemctl --user` service manager.
 
 On macOS, logs are at `~/.local/share/terminal-monitor/service.log` and `service-error.log`; on Linux use `journalctl --user -u agent-harbor -f`. The service is installed for the current user. Browser disconnects and web-service restarts leave tmux sessions running on the host.
 
@@ -429,7 +442,7 @@ On macOS, logs are at `~/.local/share/terminal-monitor/service.log` and `service
 | Saved API keys / SSH passwords | Separate files with restricted permissions; file permissions are not disk encryption |
 | Project files | Stay on the execution host; not automatically copied to the browser's machine |
 
-Do not commit authentication files, tokens, private keys, databases, or runtime data to Git. The installed service listens on `127.0.0.1:4310`; localhost on another device is not your server. Remote access requires deliberate network, Host/Origin, TLS, and client restrictions. The optional VPN settings in `scripts/service.js` require a valid certificate and Mesh IP.
+Do not commit authentication files, tokens, private keys, databases, or runtime data to Git. The installed service listens on loopback at port 4310 by default, or the port saved with `start [port]`; localhost on another device is not your server. Keep your VPN, domain, certificate paths, and custom service configuration outside the repository. Configure remote access through the app's environment variables in your own service definition; see [network configuration](network-access.md).
 
 | Symptom | What to check |
 | --- | --- |
