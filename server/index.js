@@ -25,6 +25,7 @@ import { createWorkspaceReview } from './modules/workspace/workspace-review.js';
 import { installWebPreview, readPreviewResource } from './modules/workspace/web-preview.js';
 import { createServerMonitoring } from './modules/servers/monitoring.js';
 import { createNativeHost } from './runtime/native-runtime.js';
+import { createWindowsSessions, windowsSessionsRequested } from './runtime/windows-sessions.js';
 import { readSessionDocument } from './modules/workspace/documents.js';
 import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
@@ -49,11 +50,29 @@ export async function createMonitor(options = {}) {
   const accounts = createAccounts(store, dataDir, options.usageHome, options.apiFetch);
   const terminals = createTerminals(store, dataDir, accounts, { now: options.terminalClock });
   const nativeHost = createNativeHost();
+  // The SSH companion disallows local setup and never exposes the Windows pilot.
+  const windowsEnabled = options.allowSetup !== false && (Boolean(options.windowsSessions) || windowsSessionsRequested());
+  const windowsSessions = windowsEnabled
+    ? options.windowsSessions || await createWindowsSessions(dataDir, { enabled: true })
+    : null;
+  const windowsRow = row => ({ ...row, backend: 'windows-conpty', statusKnown: row.statusKnown ?? true });
+  let lastWindowsSessions = [];
+  async function readWindowsSessions() {
+    if (!windowsSessions?.available) return { rows: [], reachable: false };
+    try {
+      lastWindowsSessions = (await windowsSessions.list()).map(windowsRow);
+      return { rows: lastWindowsSessions, reachable: true };
+    } catch {
+      return { rows: lastWindowsSessions.map(row => ({ ...row, attachable: false, statusKnown: false })), reachable: false };
+    }
+  }
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock });
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const sessionForTools = id => {
-    const all = terminals.list(), run = teams.get(id), session = run || all.find(row => row.id === id);
+    // Tool scope depends on registered sessions, not transient pane/runner state.
+    const all = terminals.records(), run = teams.records().find(row => row.sessionId === id || row.terminalId === id);
+    const session = run || all.find(row => row.id === id);
     if (!session) return null;
     const terminalId = run?.terminalId || run?.sessionId || session.id;
     const contains = (parent, child) => { const path = relative(parent, child); return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path); };
@@ -76,8 +95,9 @@ export async function createMonitor(options = {}) {
     return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue || session.canResume), active: Boolean(run?.canContinue) || terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (['running', 'hibernated'].includes(row.status) || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
   });
   function reapImages() {
-    const active = new Set(terminals.list().filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
-    for (const run of teams.list()) if (run.canContinue || active.has(run.terminalId || run.sessionId)) active.add(run.id);
+    const sessions = terminals.list();
+    const active = new Set(sessions.filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
+    for (const run of teams.list(sessions)) if (run.canContinue || active.has(run.terminalId || run.sessionId)) active.add(run.id);
     images.reap(active);
     for (const [id, grant] of sudoSessions) if (!active.has(id)) { grant.close(); sudoSessions.delete(id); }
   }
@@ -93,8 +113,8 @@ export async function createMonitor(options = {}) {
   const loopback = address => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
   const networkAllowed = req => clientAllowed(req.socket.remoteAddress) || Boolean(localPort && req.socket.localPort === localPort && loopback(req.socket.localAddress) && loopback(req.socket.remoteAddress));
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
-  function sweepTerminals() {
-    const events = [...terminals.sweepIdle(), ...teams.sweepIdle()];
+  function sweepTerminals(prepared) {
+    const events = [...terminals.sweepIdle(prepared), ...teams.sweepIdle()];
     for (const event of events) {
       if (['hibernate', 'stop'].includes(event.action)) { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); }
       if (event.action === 'remove') { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); images.clear(event.id); }
@@ -105,7 +125,17 @@ export async function createMonitor(options = {}) {
     }
     return events;
   }
-  const terminalCleanup = setInterval(() => { try { sweepTerminals(); } catch { console.error('Không kiểm tra được terminal nhàn rỗi; sẽ thử lại.'); } }, 30_000);
+  let idleScan, closing = false;
+  function scanIdle() {
+    if (!idleScan && !closing) {
+      idleScan = terminals.prepareIdle().then(prepared => closing ? [] : sweepTerminals(prepared))
+        .finally(() => { idleScan = null; });
+    }
+    return idleScan || Promise.resolve([]);
+  }
+  const terminalCleanup = setInterval(() => {
+    scanIdle().catch(() => console.error('Không kiểm tra được terminal nhàn rỗi; sẽ thử lại.'));
+  }, 30_000);
   terminalCleanup.unref();
   const failedLogins = new Map();
   app.disable('x-powered-by');
@@ -357,14 +387,30 @@ export async function createMonitor(options = {}) {
     } catch (error) { res.status(400).json({ error: error.message }); }
     finally { for (const profile of affected) accountLocks.delete(profile.id); }
   });
-  app.get('/api/overview', async (req, res) => res.json({
-    hostname: hostname(), platform: process.platform,
-    accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
-    sessions: terminals.list().map(session => ({ ...session, ...(session.kind === 'agent' ? { paused: Boolean(store.get('prompt-queue:' + session.id)?.paused) } : {}), imageScopeId: session.kind === 'team' ? teams.get(session.id)?.sessionId || session.id : session.id })), external: terminals.discover(),
-    providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && (account.connectionMode === 'api' || Boolean(accounts.cliCommand(account)))) })),
-    defaultCwd: terminals.defaultCwd,
-    monitoring: await monitoring(),
-  }));
+  app.get('/api/overview', async (req, res) => {
+    const [{ sessions, external }, metrics, windows] = await Promise.all([terminals.overview(), monitoring(), readWindowsSessions()]);
+    const scopes = new Map();
+    for (const run of teams.records()) {
+      scopes.set(run.sessionId, run.sessionId);
+      if (run.terminalId) scopes.set(run.terminalId, run.sessionId);
+    }
+    res.json({
+      hostname: hostname(), platform: process.platform,
+      accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
+      ...(windowsEnabled ? { windowsSessions: { available: windows.reachable, shells: ['powershell', 'cmd'], ...(!windowsSessions?.available && { compatible: false }) } } : {}),
+      sessions: [...windows.rows, ...sessions].map(session => ({
+        ...session,
+        ...(session.kind === 'agent' ? { paused: Boolean(store.get('prompt-queue:' + session.id)?.paused) } : {}),
+        imageScopeId: session.kind === 'team' ? scopes.get(session.id) || session.id : session.id,
+      })),
+      external,
+      providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: windowsEnabled
+        ? id === 'shell' && windows.reachable
+        : Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && (account.connectionMode === 'api' || Boolean(accounts.cliCommand(account)))) })),
+      defaultCwd: terminals.defaultCwd,
+      monitoring: metrics,
+    });
+  });
   app.post('/api/files', (req, res) => {
     try { res.status(201).json(images.uploadFile(req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp.' : error.message }); }
@@ -391,7 +437,7 @@ export async function createMonitor(options = {}) {
   });
   app.get('/api/directories', async (req, res) => {
     const requested = req.query.path ?? homedir();
-    if (typeof requested !== 'string' || !isAbsolute(requested) || requested.includes('\0')) return res.status(400).json({ error: 'Thư mục phải là đường dẫn tuyệt đối trên Mac.' });
+    if (typeof requested !== 'string' || !isAbsolute(requested) || requested.includes('\0')) return res.status(400).json({ error: windowsEnabled ? 'Thư mục phải là đường dẫn tuyệt đối trên Windows.' : 'Thư mục phải là đường dẫn tuyệt đối trên Mac.' });
     try {
       const path = await realpath(requested);
       const entries = await readdir(path, { withFileTypes: true });
@@ -448,7 +494,18 @@ export async function createMonitor(options = {}) {
     try { res.json(await readPreviewResource(req.body || {}, blockedPreviewPorts)); }
     catch (error) { res.status(error.status || 502).json({ error: error.message }); }
   });
-  app.post('/api/sessions', (req, res) => {
+  app.post('/api/sessions', async (req, res) => {
+    if (windowsEnabled) {
+      const { provider, name, cwd, shell, accountId } = req.body || {};
+      if (provider !== 'shell' || accountId) return res.status(400).json({ error: 'Windows native chỉ hỗ trợ PowerShell hoặc CMD cục bộ.' });
+      if (!windowsSessions?.available) return res.status(503).json({ error: 'Cần binary harbor-host.exe tương thích để mở phiên Windows.' });
+      try {
+        const session = await windowsSessions.create({ name, cwd, shell });
+        const row = windowsRow(session);
+        lastWindowsSessions = [...lastWindowsSessions.filter(item => item.id !== row.id), row];
+        return res.status(201).json(row);
+      } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
+    }
     if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     const accountId = req.body?.accountId || (req.body?.provider === 'shell' ? null : `mac-${req.body?.provider}`);
     if (operationLocks().has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
@@ -500,7 +557,17 @@ export async function createMonitor(options = {}) {
       } catch (error) { promptError(res, error); }
     });
   }
-  app.delete('/api/sessions/:id', (req, res) => {
+  app.delete('/api/sessions/:id', async (req, res) => {
+    const { id } = req.params;
+    if (windowsEnabled && /^tm-[a-f0-9-]+$/.test(id) && !terminals.records().some(row => row.id === id)) {
+      if (!windowsSessions?.available) return res.status(503).json({ error: 'Cần binary harbor-host.exe tương thích để mở phiên Windows.' });
+      try {
+        if (!(await windowsSessions.remove(id))) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+        lastWindowsSessions = lastWindowsSessions.filter(row => row.id !== id);
+        for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === id) ws.close(4003, 'Session deleted');
+        return res.json({ ok: true, imageScopeIds: [id] });
+      } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
+    }
     const run = teams.get(req.params.id);
     if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
     sudoSessions.get(req.params.id)?.close(); sudoSessions.delete(req.params.id);
@@ -630,6 +697,7 @@ export async function createMonitor(options = {}) {
     }
   });
   app.post('/api/team-runs', async (req, res) => {
+    if (windowsEnabled) return res.status(409).json({ error: 'Windows native chưa hỗ trợ phiên team; chọn máy Unix hoặc WSL.' });
     const { sudoPassword, ...input } = req.body || {};
     if (req.body) delete req.body.sudoPassword;
     let grant, sessionId;
@@ -740,7 +808,16 @@ export async function createMonitor(options = {}) {
       return;
     }
     const id = req.url?.match(/^\/terminal\/(tm-[a-f0-9-]+)$/)?.[1];
-    const session = terminals.list().find(row => row.id === id);
+    if (!id) return reject('404 Not Found');
+    const windows = windowsEnabled && !terminals.records().some(row => row.id === id);
+    let session;
+    if (windows) {
+      const results = await readWindowsSessions();
+      if (socket.destroyed) return;
+      if (!loggedIn(req)) return reject('401 Unauthorized');
+      if (!results.reachable) return reject('503 Service Unavailable');
+      session = results.rows.find(row => row.id === id);
+    } else session = terminals.list().find(row => row.id === id);
     if (!session || !session.attachable) return reject('404 Not Found');
     if ([...wss.clients].filter(client => client.sessionId === id).length >= 8) return reject('429 Too Many Requests');
     wss.handleUpgrade(req, socket, head, async ws => {
@@ -753,13 +830,18 @@ export async function createMonitor(options = {}) {
       ws.on('message', queueInput);
       ws.on('error', () => ws.close());
       const attach = { cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } };
-      try { term = nativeHost.available
+      try { term = windows ? await windowsSessions.attach(id) : nativeHost.available
         ? await nativeHost.spawn(terminals.tmux, terminals.attachArgs(id), attach)
         : pty.spawn(terminals.tmux, terminals.attachArgs(id), { name: 'xterm-256color', ...attach }); }
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
-      if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
+      if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { try { term.kill(); } catch {} ws.close(); return; }
       ws.off('message', queueInput);
-      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); });
+      if (windows) {
+        // An attach replays a bounded suffix. Reset the browser first to avoid
+        // duplicating old output when its existing xterm auto-reconnects.
+        ws.send(JSON.stringify({ type: 'reset' }));
+        bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, undefined, { readyOnAttach: true });
+      } else bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); });
     });
   }
   server.on('upgrade', handleUpgrade);
@@ -775,21 +857,23 @@ export async function createMonitor(options = {}) {
   heartbeat.unref();
   wss.on('connection', ws => { ws.alive = true; ws.on('pong', () => { ws.alive = true; }); });
   async function close() {
-    await terminalPrompts.close();
+    closing = true;
+    clearInterval(terminalCleanup);
+    await Promise.allSettled([idleScan, terminalPrompts.close()]);
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
-    clearInterval(terminalCleanup);
     servers.close();
     for (const grant of sudoSessions.values()) grant.close();
     sudoSessions.clear();
     for (const ws of wss.clients) ws.terminate();
+    await windowsSessions?.close();
     nativeHost.close();
     await new Promise(resolve => server.close(resolve));
     if (localServer) await new Promise(resolve => localServer.close(resolve));
     wss.close();
     store.db.close();
   }
-  return { server, localServer, close, store, terminals, accounts, sweepTerminals };
+  return { server, localServer, close, store, terminals, accounts, sweepTerminals, scanIdle };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

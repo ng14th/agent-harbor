@@ -28,7 +28,7 @@ npm run build
 HARBOR_REQUIRE_NATIVE=1 npm start
 ```
 
-PowerShell uses `$env:HARBOR_REQUIRE_NATIVE='1'; npm start`. This builds/runs the native components on Windows; the full application's persistent-session backend still requires the remaining work below.
+PowerShell uses `$env:HARBOR_REQUIRE_NATIVE='1'; npm start`. The local Windows PowerShell/CMD subset and its verification requirements are described in the [optimization release notes](release/refactor-optimize.md). It does not provide Windows team, provider or SSH session support.
 
 `build:native` writes `native-bin/<platform>-<arch>/harbor-host[.exe]` and `harbor-transport[.exe]`. The default target matches the build machine. `HARBOR_BUILD_OS` (`darwin`, `linux`, `win32`) and `HARBOR_BUILD_ARCH` (`x64`, `arm64`) choose a different target, which also requires its Rust target, linker and SDK. Go cross-build alone is not enough to produce both binaries.
 
@@ -45,7 +45,7 @@ No credentials, data directories, transcripts, Git history, tests, Rust targets 
 
 ## IPC and lifecycle
 
-Both executables use parent-owned stdin/stdout only, with protocol/version/runtime ready handshakes. They open no public RPC listener. Stdout contains JSONL protocol, not diagnostic/credential logs. Node decodes UTF-8 across pipe chunks and rejects invalid framing/events, cleans pending requests on exit and bounds pending work to 256 requests. Native calls time out after 45 seconds.
+The original host and SSH manager modes use parent-owned stdin/stdout with protocol/version/runtime ready handshakes. The [new Windows session owner](release/refactor-optimize.md) also uses a local same-user named pipe. They open no public RPC listener. Stdout contains JSONL protocol, not diagnostic/credential logs. Node decodes UTF-8 across pipe chunks and rejects invalid framing/events, cleans pending requests on exit and bounds pending work to 256 requests. Native calls time out after 45 seconds.
 
 Go retains at most 50 SSH processes. A link has an 8 MiB input budget and at most 64 queued writes. Partial remote frames and queued writes share a 32 MiB logical byte budget across links; one remote frame is capped at 16 MiB. Exceeding a link/buffer limit closes the offending link. Logical budget is not a hard RSS cap: allocators, JSON encode/decode buffers, goroutine stacks and OS pipes also consume memory. Go queues writes independently so a server not draining stdin does not block requests to others. Child stderr is discarded to keep secrets outside protocol. Reconnection remains demand-driven in the existing Node server manager; OpenSSH keepalive settings remain intact.
 
@@ -55,7 +55,7 @@ PTY bytes use base64 only across the local Rust stdio boundary; Node's streaming
 
 On monitor close, viewers and native runtimes close their own attach/SSH children. Persistent tmux sessions remain running. On failure, pending native requests reject; new work can start a fresh runtime. No fallback starts a second backend for a live session.
 
-## Validation on this machine
+## Validation of the original native runtime migration
 
 - Go tests with race detector: passed, including 50 simultaneous helper processes and a non-reading peer; shared-budget, oversized/incomplete frame and Unicode tests passed.
 - Node's 50-worker integration passed: one Go parent, separate profiles/responses/channels, Unicode, dropped connection and reconnect.
@@ -71,10 +71,10 @@ One local release snapshot: approximately 21 MiB total, with 17 MiB runtime node
 
 ## Remaining compatibility and performance work
 
-1. Full Windows-native persistent sessions: implement a long-lived Rust session service independent of browser/gateway/SSH lifetime, with named-pipe ACLs, replay/reattach and process-tree termination. Current Rust PTY primitives compile for Windows, but `createTerminals` still creates/discovers sessions through tmux.
+1. Verify and expand the local Windows shell subset without changing tmux on Unix/WSL. Team/provider, SSH and persistence across host reboot are outside the current subset.
 2. Native Windows launchers, shell quoting, SSH askpass helper, service installation, path/ACL handling and provider-specific behavior. Current remote launcher remains POSIX `cd ... && exec node ...`. WSL2 continues to run the Linux path; Windows and WSL are separate hosts/scopes.
 3. Replace only the remote business capabilities that can leave the full Node companion; preserve team/provider resume semantics and credential boundaries.
-4. Migrate image/preview/file payloads to versioned binary streaming with cancellation/backpressure and the existing auth/loopback/sandbox policies.
+4. Measure the versioned binary preview path under WAN load before extending it to additional image/file payloads.
 5. Profile transcript persistence, synchronous tmux/process discovery and hidden-view polling before moving additional code. Do not start Python/model workers on all 50 hosts by default.
 6. Run sustained tests against actual remote Windows/WSL/Linux/macOS servers, representative WAN latency and real provider/team concurrency. Fixture concurrency is not a 50-machine production soak test.
 

@@ -79,3 +79,65 @@ test('proxy profiles validate routes, isolate passwords, retain unchanged secret
     assert.ok(command.includes('bastion.example'));
   } finally { servers.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('Go ProxyCommand preserves OpenSSH options and leaves direct and jump routes unchanged', () => {
+  const target = { host: 'localhost', appPath: '~/harbor', proxy: { type: 'http' } };
+  const helper = "/tmp/proxy folder/harbor's %.bin";
+  const file = '/tmp/ssh fixture.json';
+  const args = sshArguments(target, file, helper);
+  assert.ok(args.includes('StrictHostKeyChecking=yes'));
+  assert.ok(args.includes('ForwardAgent=no'));
+  assert.match(args.find(value => value.startsWith('ProxyCommand=')), /harbor'"'"'s %%\.bin' 'proxy' '\/tmp\/ssh fixture\.json' '%h' '%p'$/);
+  assert.match(sshArguments(target, file).find(value => value.startsWith('ProxyCommand=')), /ssh-proxy\.js/);
+  for (const proxy of [{ type: 'none' }, { type: 'jump', host: 'localhost' }]) {
+    assert.deepEqual(sshArguments({ ...target, proxy }, file, helper), sshArguments({ ...target, proxy }, file));
+  }
+});
+
+test('Go proxy defaults on only with native capability; explicit Node opts out', async () => {
+  const dir = mkdtempSync('/tmp/tm-proxy-mode-');
+  const previous = process.env.HARBOR_PROXY_HELPER;
+  delete process.env.HARBOR_PROXY_HELPER;
+  try {
+    for (const capability of [false, true]) {
+      const fixture = join(dir, 'native-' + capability);
+      const fixtureCode = `#!${process.execPath}
+const readline = require('node:readline');
+console.log(JSON.stringify({type:'ready',protocol:1,runtime:'go-transport',...${capability ? '{proxyV1:true}' : '{}'}}));
+let args;
+let connection;
+readline.createInterface({input:process.stdin}).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.type === 'ssh-open') {
+    args = msg.args; connection = msg.connection;
+    console.log(JSON.stringify({id:msg.id,result:{ok:true}}));
+    console.log(JSON.stringify({event:'ssh-message',connection,message:{type:'ready',protocol:1,hostname:'fixture',platform:process.platform,nodeVersion:process.version}}));
+  } else if (msg.type === 'ssh-send') {
+    console.log(JSON.stringify({event:'ssh-message',connection,message:{id:msg.message.id,result:args}}));
+  }
+});
+`;
+      writeFileSync(fixture, fixtureCode, { mode: 0o700 });
+      for (const mode of [undefined, '', 'go', 'node', 'invalid']) {
+        const data = new Map();
+        const servers = createServers(data, dir, { transportBinary: fixture, proxyHelper: mode });
+        try {
+          const profile = servers.save({ name: 'Proxy fixture', host: 'localhost', appPath: '~/harbor', proxy: { type: 'socks5', host: '127.0.0.1', port: 1080, username: 'user' }, proxyPassword: 'FIXTURE_PASSWORD' });
+          const args = await servers.request(profile.id, { method: 'GET', path: '/fixture' });
+          const cmd = args.find(value => value.startsWith('ProxyCommand='));
+          if (capability && [undefined, '', 'go'].includes(mode)) {
+            assert.ok(cmd.includes(fixture));
+            assert.match(cmd, / 'proxy' /);
+          } else {
+            assert.match(cmd, /ssh-proxy\.js/);
+          }
+          assert.ok(args.includes('StrictHostKeyChecking=yes'));
+          assert.ok(!cmd.includes('FIXTURE_PASSWORD'));
+        } finally { servers.close(); }
+      }
+    }
+  } finally {
+    if (previous !== undefined) process.env.HARBOR_PROXY_HELPER = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

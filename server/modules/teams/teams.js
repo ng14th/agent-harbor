@@ -378,8 +378,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } finally { removing.delete(record.id); }
   }
   function sweepIdle() {
-    const sessions = terminals.list(), events = [];
-    for (const record of records()) {
+    const runs = records(), events = [];
+    if (!runs.length) return events;
+    const sessions = terminals.list();
+    for (const record of runs) {
       if (removing.has(record.id)) continue;
       const current = state(record, true, sessions), session = sessions.find(row => row.id === current.terminalId);
       if (!current.canContinue || session?.statusKnown === false) continue;
@@ -566,5 +568,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { records, library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

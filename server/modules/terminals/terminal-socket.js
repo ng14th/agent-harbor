@@ -1,5 +1,5 @@
-export function bindTerminalSocket(ws, term, authorized, initial = [], onInput = () => {}) {
-  let ready = false, closed = false, pendingBytes = 0, dataSubscription, exitSubscription;
+export function bindTerminalSocket(ws, term, authorized, initial = [], onInput = () => {}, { readyOnAttach = false } = {}) {
+  let ready = readyOnAttach, closed = false, pendingBytes = 0, dataSubscription, exitSubscription;
   const pending = [];
   const send = message => { if (ws.readyState === 1) ws.send(JSON.stringify(message)); };
   const receive = raw => {
@@ -26,6 +26,7 @@ export function bindTerminalSocket(ws, term, authorized, initial = [], onInput =
   });
   dataSubscription = term.onData(data => {
     if (closed || ws.readyState !== 1) return;
+    if (readyOnAttach && !authorized()) { ws.close(4001, 'Session expired'); return; }
     if (ws.bufferedAmount > 2 * 1024 * 1024) { ws.close(4002, 'Slow connection; reconnect'); return; }
     send({ type: 'output', data });
     // tmux switches its client PTY to raw mode before its first screen output.

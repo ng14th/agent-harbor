@@ -40,6 +40,12 @@ jobs:
       - run: node --test --test-reporter=spec --test-reporter=./.github/native-test-reporter.mjs --test-reporter-destination=stdout --test-reporter-destination=stdout test/native-runtime.test.js
         env:
           HARBOR_REQUIRE_NATIVE: '1'
+      - name: Verify Windows ConPTY owner and reconnect
+        if: runner.os == 'Windows'
+        run: node --test test/windows-sessions.test.js
+        env:
+          HARBOR_TEST_WINDOWS_SESSIONS: '1'
+          HARBOR_REQUIRE_NATIVE: '1'
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:

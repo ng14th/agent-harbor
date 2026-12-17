@@ -1,21 +1,25 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { hostname, platform } from 'node:os';
-import { join, isAbsolute } from 'node:path';
+import { join, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync, readFileSync, chmodSync, statSync, rmSync } from 'node:fs';
+import { pullPreview } from './ssh-preview.js';
 import { NativeRuntime, nativeBinary } from '../../runtime/native-runtime.js';
 
 const quote = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
 const failure = () => Object.assign(new Error('Không kết nối được SSH. Kiểm tra proxy/Jump Host, xác thực, known_hosts, Node.js/tmux và thư mục Agent Harbor trên máy đích.'), { status: 502 });
 const validHost = value => typeof value === 'string' && value.length <= 253 && /^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*|[a-fA-F0-9:]+)$/.test(value);
-export function sshArguments(profile, secretFile) {
+export function sshArguments(profile, secretFile, proxyBinary) {
   const path = profile.appPath.startsWith('~/') ? '"$HOME"/' + quote(profile.appPath.slice(2)) : quote(profile.appPath);
   const proxy = profile.proxy;
   const safe = value => quote(value).replace(/%/g, '%%');
   let proxyCommand;
   if (proxy?.type === 'jump') proxyCommand = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no', '-o', 'ConnectTimeout=10', ...(proxy.port ? ['-p', String(proxy.port)] : []), ...(proxy.username ? ['-l', proxy.username] : []), ...(proxy.identityFile ? ['-i', proxy.identityFile] : [])].map(safe).join(' ') + " -W '[%h]:%p' " + safe(proxy.host);
-  else if (['socks5', 'http'].includes(proxy?.type)) proxyCommand = [process.execPath, fileURLToPath(new URL('./ssh-proxy.js', import.meta.url)), secretFile].map(safe).join(' ') + " '%h' '%p'";
+  else if (['socks5', 'http'].includes(proxy?.type)) {
+    const helper = proxyBinary ? [proxyBinary, 'proxy'] : [process.execPath, fileURLToPath(new URL('./ssh-proxy.js', import.meta.url))];
+    proxyCommand = [...helper, secretFile].map(safe).join(' ') + " '%h' '%p'";
+  }
   return ['-T', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
     '-o', `BatchMode=${profile.authMethod === 'password' ? 'no' : 'yes'}`, ...(profile.authMethod === 'password' ? ['-o', 'NumberOfPasswordPrompts=1', '-o', 'PreferredAuthentications=password,keyboard-interactive'] : []),
     ...(profile.port ? ['-p', String(profile.port)] : []), ...(profile.username ? ['-l', profile.username] : []), ...(profile.identityFile && profile.authMethod !== 'password' ? ['-i', profile.identityFile] : []),
@@ -23,7 +27,7 @@ export function sshArguments(profile, secretFile) {
 }
 
 class Connection {
-  constructor(profile, secretFile, sshCommand, native) {
+  constructor(profile, secretFile, sshCommand, native, proxyBinary) {
     this.pending = new Map(); this.channels = new Map(); this.status = 'connecting'; this.counter = 0;
     const env = { ...process.env };
     for (const name of Object.keys(env)) if (/^(OPENAI_|CODEX_|ANTHROPIC_|CLAUDE_|GEMINI_|HARBOR_API_)/.test(name) || name === 'GOOGLE_API_KEY') delete env[name];
@@ -34,11 +38,13 @@ class Connection {
       if (!message || typeof message !== 'object' || Array.isArray(message)) return;
       if (message.type === 'ready' && message.protocol === 1 && this.status === 'connecting') {
         if (![ ['hostname', 256], ['platform', 40], ['nodeVersion', 40] ].every(([key, limit]) => typeof message[key] === 'string' && message[key].length > 0 && message[key].length <= limit && !/[\x00-\x1f]/.test(message[key]))) { this.close(); return; }
+        this.previewV1 = message.previewV1 === true;
         this.status = 'connected'; this.info = { hostname: message.hostname, platform: message.platform, nodeVersion: message.nodeVersion };
         clearTimeout(this.timer); this.resolveReady();
       } else if (message.id && this.pending.has(message.id)) {
         const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
-        message.error ? pending.reject(failure()) : pending.resolve(message.result);
+        if (message.error || pending.binary !== Buffer.isBuffer(message.result)) pending.reject(failure());
+        else pending.resolve(message.result);
       } else if (message.type === 'socket-data') {
         if (typeof message.data !== 'string' || message.data.length > 2 * 1024 * 1024) { this.close(); return; }
         this.channels.get(message.channel)?.data(message.data);
@@ -52,7 +58,7 @@ class Connection {
       native.on('ssh-message', onMessage); native.on('ssh-close', onClose); native.on('closed', onExit);
       this.detach = () => { native.off('ssh-message', onMessage); native.off('ssh-close', onClose); native.off('closed', onExit); };
       native.ready.then(() => {
-        if (this.status !== 'closed') return native.request('ssh-open', { connection: this.nativeId, command: sshCommand, args: sshArguments(profile, secretFile), env });
+        if (this.status !== 'closed') return native.request('ssh-open', { connection: this.nativeId, previewV1: native.previewV1, command: sshCommand, args: sshArguments(profile, secretFile, native.proxyV1 ? proxyBinary : undefined), env });
       }).catch(() => this.close());
       return;
     }
@@ -81,7 +87,7 @@ class Connection {
     if (this.pending.size >= 64) throw failure();
     return new Promise((resolve, reject) => {
       const id = String(++this.counter), timer = setTimeout(() => { this.pending.delete(id); reject(failure()); }, 45_000);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, binary: type === 'preview-read-v1' });
       try { this.send({ id, type, ...fields }); } catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
     });
   }
@@ -101,8 +107,11 @@ class Connection {
   }
 }
 
-export function createServers(store, directory, { sshCommand = 'ssh', transportBinary = nativeBinary('harbor-transport') } = {}) {
+export function createServers(store, directory, { sshCommand = 'ssh', transportBinary = nativeBinary('harbor-transport'), proxyHelper = process.env.HARBOR_PROXY_HELPER } = {}) {
   const connections = new Map(), errors = new Map();
+  // Prefer Go for eligible proxy links; the manager's handshake still gates selection.
+  const preferGoProxy = proxyHelper === undefined || proxyHelper === '' || proxyHelper === 'go';
+  const proxyBinary = preferGoProxy && transportBinary ? resolve(transportBinary) : undefined;
   let transport, closed = false;
   const secrets = join(directory, 'ssh-secrets'); mkdirSync(secrets, { recursive: true, mode: 0o700 }); chmodSync(secrets, 0o700);
   const saved = () => store.get('servers') || [];
@@ -164,7 +173,7 @@ export function createServers(store, directory, { sshCommand = 'ssh', transportB
     let current = connections.get(id);
     if (!current || current.status === 'closed') {
       if (transportBinary && (!transport || transport.closed)) transport = new NativeRuntime(transportBinary, 'go-transport');
-      current = new Connection(profile, secretFile(id), sshCommand, transport); connections.set(id, current);
+      current = new Connection(profile, secretFile(id), sshCommand, transport, proxyBinary); connections.set(id, current);
     }
     try { await current.ready; errors.delete(id); return current; }
     catch (error) { errors.set(id, error.message); throw error; }
@@ -174,6 +183,7 @@ export function createServers(store, directory, { sshCommand = 'ssh', transportB
     addLocal() { store.set('localServerEnabled', true); return snapshot(local()); },
     async check(id) { const profile = get(id); if (!profile) throw Object.assign(new Error('Không tìm thấy máy chủ.'), { status: 404 }); if (id !== 'local') await connection(id); return snapshot(profile); },
     async request(id, fields) { return (await connection(id)).request('request', fields); },
+    async preview(id, sessionId, input, signal) { return pullPreview(await connection(id), sessionId, input, signal); },
     async socket(id, path, handlers) { return (await connection(id)).socket(path, handlers); },
     remove(id) { if (!get(id)) return false; if (id === 'local') { store.set('localServerEnabled', false); return true; } connections.get(id)?.close(); connections.delete(id); errors.delete(id); store.set('servers', saved().filter(row => row.id !== id)); rmSync(secretFile(id), { force: true }); return true; },
     close() { closed = true; for (const current of connections.values()) current.close(); connections.clear(); transport?.close(); },
