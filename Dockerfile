@@ -18,6 +18,7 @@ COPY scripts/prepare-pty.js ./scripts/prepare-pty.js
 RUN npm ci
 COPY index.html ./
 COPY src ./src
+COPY public ./public
 COPY shared ./shared
 COPY scripts/prune-pty.js ./scripts/prune-pty.js
 RUN npm run build && npm prune --omit=dev \
