@@ -25,13 +25,11 @@
 
 | Feature | Description |
 | --- | --- |
-| Flexible agent setup | Add Codex, Claude, and Antigravity agents through CLI account login or a custom install command; import configurations for Codex/Claude, use separate profiles, or reuse the host's default profile. |
+| Flexible agent setup | Add Codex, Claude, and Antigravity agents through CLI account login or a custom install command; import configurations for Codex/Claude, use separate profiles, or reuse the host's default profile. **Local agent support coming soon.** |
 | Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
 | Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
-
-**Local agent support coming soon.**
 
 English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
 
