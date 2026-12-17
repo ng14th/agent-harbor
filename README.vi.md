@@ -25,11 +25,13 @@
 
 | Tính năng | Mô tả |
 | --- | --- |
-| Thêm agent bằng nhiều cách | Đăng nhập tài khoản CLI, nhập cấu hình Codex/Claude hoặc chạy lệnh cài đặt tùy chọn; dùng hồ sơ riêng hoặc hồ sơ mặc định có sẵn trên máy chủ. |
+| Thêm agent bằng nhiều cách | Thêm agent Codex, Claude và Antigravity bằng đăng nhập tài khoản CLI hoặc lệnh cài đặt tùy chọn; nhập cấu hình cho Codex/Claude, dùng hồ sơ riêng hoặc hồ sơ mặc định có sẵn trên máy chủ. |
 | Team đa provider | Phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên. |
 | Điều phối trực tiếp | Theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung. |
 | Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
 | Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
+
+**Sắp hỗ trợ agent local.**
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
