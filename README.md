@@ -30,7 +30,7 @@
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
 | Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
 
-English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide →](docs/user-guide.en.md)
+English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
 
 ## Requirements and libraries
 
@@ -144,7 +144,7 @@ version checker. Maintainers bump with `npm version patch --no-git-tag-version`
 | Permissions | Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approvals to the leader. New Codex/Claude terminals use Full access; Antigravity requests Auto mode with terminal sandbox, falling back to Default mode when unavailable. |
 | Session changes | Model/skill/library changes apply to new sessions; use **Session configuration** for supported changes to an existing session. |
 | Data | Default: `~/.local/share/terminal-monitor/`; manual runs can override it with `DATA_DIR`. Personal/team profiles use your chosen host folders; default profiles are `~/.codex`, `~/.claude`, and `~/.gemini`. Projects stay on the execution host. |
-| Network | The installed service binds to loopback. Keep deployment-specific VPN, domain, TLS, and service settings outside the repository. [Network configuration →](docs/network-access.md) |
+| Network | The installed service binds to loopback. Keep deployment-specific VPN, domain, TLS, and service settings outside the repository. [Network configuration](docs/network-access.md) |
 
 [Detailed SSH setup](docs/user-guide.en.md#en-servers) · [Profile configuration](docs/user-guide.en.md#en-agents) · [Team configuration](docs/user-guide.en.md#en-teams)
 

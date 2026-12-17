@@ -30,7 +30,7 @@
 | Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
 | Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
 
-Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ →](docs/user-guide.vi.md)
+Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
 ## Môi trường và thư viện
 
@@ -144,7 +144,7 @@ và push; mỗi bản phát hành có tag `vX.Y.Z`.
 | Quyền | Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển phê duyệt cho trưởng nhóm. Terminal Codex/Claude mới dùng Full access; Antigravity yêu cầu Auto mode với terminal sandbox, dùng Default mode nếu không hỗ trợ. |
 | Thay đổi phiên | Thay đổi thư viện/model/skills áp dụng cho phiên mới; dùng **Cấu hình phiên** để sửa các mục được hỗ trợ trong phiên có sẵn. |
 | Dữ liệu | Mặc định: `~/.local/share/terminal-monitor/`; bản chạy thủ công có thể đổi bằng `DATA_DIR`. Hồ sơ cá nhân/team dùng folder đã chọn; hồ sơ mặc định ở `~/.codex`, `~/.claude`, `~/.gemini`. Project nằm trên máy thực thi. |
-| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Cấu hình VPN, domain, TLS và dịch vụ riêng của từng máy cần đặt ngoài repo. [Cấu hình truy cập mạng →](docs/network-access.md) |
+| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Cấu hình VPN, domain, TLS và dịch vụ riêng của từng máy cần đặt ngoài repo. [Cấu hình truy cập mạng](docs/network-access.md) |
 
 [Thiết lập SSH chi tiết](docs/user-guide.vi.md#vi-servers) · [Cấu hình hồ sơ](docs/user-guide.vi.md#vi-agents) · [Cấu hình team](docs/user-guide.vi.md#vi-teams)
 
