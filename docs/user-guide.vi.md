@@ -153,14 +153,19 @@ Bản cài mới bắt đầu với danh sách máy trống. Sau khi đăng nh�
 
 ![Workspace trước khi thêm máy](screenshots/vi/02-empty-workspace.jpg)
 
-Sau khi cập nhật repo:
+Cập nhật checkout Git:
 
 ```sh
-git pull
-agent-harbor install
+agent-harbor --version
+agent-harbor update
 ```
 
-Lệnh cũ `npm run service:install` vẫn là alias. Gỡ dịch vụ không xóa dữ liệu hoặc phiên tmux. Nếu Docker đang chiếm cổng 4310, chạy `docker compose stop` trước khi cài dịch vụ native; volume Docker được giữ.
+Lệnh update giữ nguyên cổng dịch vụ và dữ liệu app. Triển khai riêng cần tự
+restart dịch vụ sau khi build. App đang mở sẽ hiện banner khi trình duyệt hoặc
+máy chủ dùng bản cũ; xem [phiên bản và cập nhật](../README.vi.md#phiên-bản-và-cập-nhật)
+cho lần nâng cấp đầu từ bản cũ và cách cập nhật Docker/bản đóng gói.
+`npm run service:install` vẫn là alias cài đặt. Nếu Docker đang chiếm cổng 4310,
+chạy `docker compose stop` trước khi cài dịch vụ native; volume Docker được giữ.
 
 <details>
 <summary>Tùy chọn: phát triển không cài dịch vụ</summary>

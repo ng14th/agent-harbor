@@ -155,14 +155,20 @@ A new installation starts with no registered machines. After signing in, click *
 
 ![A new workspace before registering a machine](screenshots/en/02-empty-workspace.jpg)
 
-After pulling changes:
+Update a Git checkout:
 
 ```sh
-git pull
-agent-harbor install
+agent-harbor --version
+agent-harbor update
 ```
 
-The old `npm run service:install` command is retained as an alias. Service removal keeps data and tmux sessions. If Docker currently owns port 4310, stop it with `docker compose stop` before installing the native service; Docker's volume is kept.
+Updates keep the existing service port and app data. Custom deployments need
+their own service restart after the build. An open app shows a banner when its
+browser or server version is outdated; see [versions and updates](../README.md#versions-and-updates)
+for the first upgrade from an older checkout and Docker/package instructions.
+`npm run service:install` remains an installation alias. If Docker currently owns
+port 4310, stop it with `docker compose stop` before installing the native service;
+Docker's volume is kept.
 
 <details>
 <summary>Optional: development without installing a service</summary>

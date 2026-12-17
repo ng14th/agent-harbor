@@ -273,6 +273,24 @@ GET `/api/sessions/:id/usage` returns scoped native status-line quota when avail
 
 Provider references: [Codex CLI controls](https://learn.chatgpt.com/docs/developer-commands?surface=cli), [Codex App Server](https://learn.chatgpt.com/docs/app-server), [Claude interactive controls](https://code.claude.com/docs/en/interactive-mode), [Claude streaming interruption](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode), [Claude status line](https://code.claude.com/docs/en/statusline), [Antigravity input controls](https://antigravity.google/docs/cli/using/), [Antigravity status line](https://antigravity.google/docs/cli/statusline/).
 
+## Version status
+
+Authenticated GET `/api/version` returns `{version, latestVersion,
+updateAvailable, updateCommand, releasesUrl}`. `version` is captured from the
+running server's package metadata. The official `main` package version is checked
+through a fixed HTTPS source, with a five-minute cache and a five-second timeout;
+concurrent checks share the same request. No user credentials are forwarded.
+`latestVersion` is null if no successful check is available; outages retain the
+last valid result. Only stable `MAJOR.MINOR.PATCH` versions are compared.
+
+This endpoint belongs to the administration server, regardless of the selected
+SSH host. Browser builds embed their own version. Older open clients offer an
+explicit reload; older servers show the Git or Docker update command. Packaged
+deployments without Git link to update instructions. Existing notification
+permission and opt-in permit a version notification while the app is open,
+deduplicated per browser and version. No automatic reload or remote shell action
+is performed. Clients predating 1.0.0 must first reload to obtain this checker.
+
 ## Completion notifications
 
 After the user enables completion notifications and grants browser permission,

@@ -9,6 +9,7 @@
 - [Highlight Features](#highlight-features)
 - [Môi trường và thư viện](#môi-trường-và-thư-viện)
 - [Cài đặt](#cài-đặt)
+- [Phiên bản và cập nhật](#phiên-bản-và-cập-nhật)
 - [Cấu hình](#cấu-hình)
 - [Vận hành và tài liệu](#vận-hành-và-tài-liệu)
 
@@ -101,11 +102,36 @@ Lần đầu mở, tạo tài khoản quản trị (username 3–64 ký tự, m�
 Cập nhật từ checkout:
 
 ```sh
-git pull
-agent-harbor install
+agent-harbor --version
+agent-harbor update
 ```
 
 Để phát triển, chạy `npm ci` rồi `npm run dev`. Để chạy một lần từ bản build, dùng `npm run build` rồi `npm start`. Docker tùy chọn: `docker compose up -d --build`; dừng dịch vụ đang chiếm cổng 4310 trước. Docker có volume, hồ sơ CLI và workspace riêng.
+
+## Phiên bản và cập nhật
+
+Bắt đầu từ **1.0.0**, app dùng dạng `MAJOR.MINOR.PATCH`. Phiên bản trong
+`package.json` được dùng chung cho máy chủ, bản build trình duyệt và lệnh
+`agent-harbor --version`.
+
+App đang mở và đăng nhập kiểm tra mỗi phút và khi quay lại cửa sổ. Nếu máy chủ
+đã lên bản mới, banner có nút **Tải lại app**. Nếu máy chủ cũ hơn phiên bản trên
+nhánh `main` chính thức, banner hiển thị lệnh cập nhật; máy chủ lưu kết quả kiểm
+tra GitHub trong 5 phút. Người đã bật chuông và cấp quyền còn nhận thông báo hệ
+thống một lần cho mỗi phiên bản. App không tự tải lại hoặc tự chạy lệnh cập nhật.
+
+`agent-harbor update` yêu cầu checkout Git sạch và nhánh có upstream. Lệnh chạy
+`git pull --ff-only`, `npm ci`, `npm run build`, rồi restart dịch vụ mặc định đã
+cài, giữ nguyên cổng và dữ liệu. Triển khai riêng hoặc chạy thủ công cần tự
+restart tiến trình sau khi build. Với Docker, chạy
+`git pull --ff-only && docker compose up -d --build` tại checkout trên máy host.
+Bản đóng gói được thay bằng bản mới theo cách phân phối tương ứng.
+
+Với bản cũ chưa có lệnh update, chạy một lần `git pull --ff-only`, `npm ci` và
+`npm run build`, rồi restart dịch vụ đang dùng. Trình duyệt mở từ trước 1.0.0
+cần tải lại một lần để nhận bộ kiểm tra phiên bản. Khi phát hành, tăng bằng
+`npm version patch --no-git-tag-version` (hoặc `minor`/`major`), kiểm tra, commit
+và push; mỗi bản phát hành có tag `vX.Y.Z`.
 
 ## Cấu hình
 

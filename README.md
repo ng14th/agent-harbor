@@ -9,6 +9,7 @@
 - [Highlight Features](#highlight-features)
 - [Requirements and libraries](#requirements-and-libraries)
 - [Installation](#installation)
+- [Versions and updates](#versions-and-updates)
 - [Configuration](#configuration)
 - [Operations and further reading](#operations-and-further-reading)
 
@@ -101,11 +102,36 @@ On first launch, create an administrator account (username 3–64 characters, pa
 Update from your checkout:
 
 ```sh
-git pull
-agent-harbor install
+agent-harbor --version
+agent-harbor update
 ```
 
 For development, use `npm ci` then `npm run dev`. For a one-off production run, use `npm run build` then `npm start`. Optional Docker deployment: `docker compose up -d --build`; stop any service already using port 4310 first. Docker uses its own volume, CLI profiles, and workspaces.
+
+## Versions and updates
+
+Versioning starts at **1.0.0**, using `MAJOR.MINOR.PATCH`. `package.json` supplies
+the server, browser build, and `agent-harbor --version` version.
+
+An open, authenticated app checks for updates every minute and when focused.
+When its server has a newer version, a banner offers **Reload app**. When the
+server is behind the official GitHub `main` version, the banner shows the update
+command; release checks are cached on the server for five minutes. Existing
+notification opt-in and browser permission also enable a system notification
+once per version. The app never reloads or runs update commands automatically.
+
+`agent-harbor update` requires a clean Git checkout and a tracking branch. It
+runs `git pull --ff-only`, `npm ci`, `npm run build`, then restarts the existing
+default service without rewriting its port or deleting data. Custom deployments
+and manual runs must restart their own process after the build. For Docker, run
+`git pull --ff-only && docker compose up -d --build` from the host checkout.
+Replace packaged releases using their distribution process.
+
+For a checkout predating the update command, bootstrap once with
+`git pull --ff-only`, `npm ci`, and `npm run build`, then restart your existing
+service. Browsers opened before 1.0.0 need one manual reload to receive the
+version checker. Maintainers bump with `npm version patch --no-git-tag-version`
+(or `minor`/`major`), verify, commit, and push; each release uses a `vX.Y.Z` tag.
 
 ## Configuration
 
