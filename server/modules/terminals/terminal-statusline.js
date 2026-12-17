@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { readActivity, writeActivity } from './terminal-activity.js';
+import { readActivity, writeActivity, completedTurns } from './terminal-activity.js';
+import { lastAssistantReply } from './terminal-response.js';
 
 export function statuslineUsage(provider, event, now = Date.now()) {
   const windows = provider === 'claude' ? [['five_hour', '5 giờ'], ['seven_day', '7 ngày']].flatMap(([key, label]) => {
@@ -24,7 +25,8 @@ if (process.argv[1]?.endsWith('/terminal-statusline.js')) {
     const sessionId = event.session_id || event.conversation_id || previous.sessionId;
     const busy = provider === 'gemini' && ['idle', 'working', 'tool_use', 'reviewing', 'error'].includes(event.agent_state) ? ['working', 'tool_use', 'reviewing'].includes(event.agent_state) : previous.busy;
     const ready = provider === 'claude' || ['idle', 'working', 'tool_use', 'reviewing', 'error'].includes(event.agent_state) ? true : previous.ready;
-    writeActivity(file, { ...previous, sessionId, busy, ready, hasConversation: previous.hasConversation || Boolean(sessionId), ...(usage.windows.length ? { usage } : {}) });
+    const completed = provider === 'gemini' && previous.busy === true && event.agent_state === 'idle';
+    writeActivity(file, { ...previous, sessionId, busy, ready, completedTurns: completedTurns(previous, completed, completed ? lastAssistantReply(event) : ''), hasConversation: previous.hasConversation || Boolean(sessionId), ...(usage.windows.length ? { usage } : {}) });
     let original;
     try { original = JSON.parse(readFileSync(file + '.statusline.json', 'utf8')); } catch {}
     if (original?.command && original.enabled !== false) {

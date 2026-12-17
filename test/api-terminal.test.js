@@ -55,6 +55,7 @@ test('API terminal resume keeps the same conversation and does not replay a comp
     assert.equal(JSON.parse(readFileSync(activityFile)).sessionId, id);
     assert.equal(JSON.parse(readFileSync(activityFile)).ready, true);
     assert.equal(JSON.parse(readFileSync(activityFile)).controlSupported, true);
+    assert.deepEqual(JSON.parse(readFileSync(activityFile)).completedTurns.map(turn => turn.response), ['SAVED_ANSWER', 'SAVED_ANSWER']);
     assert.equal(JSON.parse(readFileSync(join(directory, 'api-sessions', id + '.json'))).history.length, 4);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

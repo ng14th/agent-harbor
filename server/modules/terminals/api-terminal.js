@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createApiConversation } from '../agents/api-agent.js';
 import { createPromptDecoder } from './prompt-decoder.js';
-import { writeActivity } from './terminal-activity.js';
+import { readActivity, writeActivity, completedTurns } from './terminal-activity.js';
 
 const [provider, credentialFile, model, profile] = process.argv.slice(2), id = /^[a-f\d-]{36}$/i.test(process.env.HARBOR_API_SESSION_ID || '') ? process.env.HARBOR_API_SESSION_ID : randomUUID();
-const activity = busy => writeActivity(process.env.HARBOR_TERMINAL_ACTIVITY, { sessionId: id, busy, hasConversation: true, ready: true, controlSupported: true });
+const activity = (busy, completed = false, response) => {
+  const file = process.env.HARBOR_TERMINAL_ACTIVITY;
+  writeActivity(file, { sessionId: id, busy, hasConversation: true, ready: true, controlSupported: true, completedTurns: completedTurns(readActivity(file), completed, response) });
+};
 const conversation = createApiConversation({ provider, model, credentialFile, file: join(profile, 'api-sessions', id + '.json'), sessionId: id, cwd: process.cwd(), imageRoot: process.env.HARBOR_IMAGE_ROOT, imageScope: process.env.HARBOR_IMAGE_SCOPE });
 const queue = []; let running = false, ended = false;
 const write = text => process.stdout.write(text);
@@ -18,7 +21,7 @@ async function drain() {
     const prompt = queue.shift(); if (prompt.trim() === '/exit') close();
     if (!prompt.trim()) continue;
     write('Đang xử lý…\r\n');
-    try { write('\r\n' + await conversation.request(prompt) + '\r\n\r\n'); }
+    try { const response = await conversation.request(prompt); write('\r\n' + response + '\r\n\r\n'); activity(true, true, response); }
     catch (error) { write('\r\n' + error.message + '\r\n'); }
   }
   running = false;

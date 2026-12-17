@@ -273,6 +273,19 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const lastActiveAt = Math.max(record.lastActiveAt || Date.parse(record.createdAt) || 0, statSync(join(path, 'state.json'), { throwIfNoEntry: false })?.mtimeMs || 0, statSync(jobFile, { throwIfNoEntry: false })?.mtimeMs || 0);
     return { ...record, terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
+  function completions(since) {
+    return records().flatMap(record => {
+      const path = join(dataDir, 'team-runs', record.id, 'state.json');
+      try {
+        if (statSync(path).mtimeMs < since) return [];
+        const { messages } = JSON.parse(readFileSync(path, 'utf8'));
+        return (messages || []).slice(-128).filter(message => message.kind === 'result').map(message => {
+          const agent = record.members?.find(member => member.id === message.agentId);
+          return { id: record.sessionId, at: Date.parse(message.at), sessionTitle: record.name, agentName: agent?.name, provider: agent?.provider, response: message.text };
+        });
+      } catch { return []; }
+    });
+  }
   function busy(accountId) {
     const active = new Set(terminals.list().filter(session => session.status === 'running').map(session => session.id));
     return records().some(record => record.accountIds.includes(accountId) && active.has(record.terminalId || record.sessionId) && (['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
@@ -568,5 +581,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { records, completions, library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

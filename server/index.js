@@ -14,6 +14,8 @@ import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
 import { createAccounts } from './modules/accounts/accounts.js';
 import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
+import { createCompletionReader } from './modules/notifications/completions.js';
+import { createWebPush } from './modules/notifications/web-push.js';
 import { createImageStore } from './modules/workspace/images.js';
 import { codexImages } from './modules/workspace/codex-images.js';
 import { chooseNativeFolder } from './runtime/native-folder.js';
@@ -69,6 +71,21 @@ export async function createMonitor(options = {}) {
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock });
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
+  const readCompletions = createCompletionReader({ terminalActivity: terminals.activity, teamCompletions: teams.completions });
+  const push = options.allowSetup === false ? null : createWebPush(store, { deliver: options.deliverWebPush });
+  async function completionEvents(language) {
+    const [local, windows] = await Promise.all([terminals.overview(), readWindowsSessions()]);
+    return readCompletions([...local.sessions, ...windows.rows], { language });
+  }
+  let pushScan;
+  function scanPush() {
+    if (!push?.enabled || closing) return;
+    if (!pushScan) pushScan = completionEvents()
+      .then(events => closing ? undefined : push.publish(events))
+      .catch(() => console.error('Không kiểm tra được thông báo Web Push; sẽ thử lại.'))
+      .finally(() => { pushScan = null; });
+    return pushScan;
+  }
   const sessionForTools = id => {
     // Tool scope depends on registered sessions, not transient pane/runner state.
     const all = terminals.records(), run = teams.records().find(row => row.sessionId === id || row.terminalId === id);
@@ -137,6 +154,8 @@ export async function createMonitor(options = {}) {
     scanIdle().catch(() => console.error('Không kiểm tra được terminal nhàn rỗi; sẽ thử lại.'));
   }, 30_000);
   terminalCleanup.unref();
+  const pushTimer = push ? setInterval(scanPush, 4000) : null;
+  pushTimer?.unref();
   const failedLogins = new Map();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -208,12 +227,32 @@ export async function createMonitor(options = {}) {
   });
   app.post('/api/logout', requireLogin, (req, res) => {
     const token = sessionToken(req);
+    push?.logout(token);
     store.logout(token);
     for (const client of wss.clients) if (client.token === token) client.close(4001, 'Logged out');
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
   app.use('/api', requireLogin);
+  app.get('/api/notifications/completions', async (req, res) => {
+    res.json({ events: await completionEvents(req.query.language) });
+  });
+  if (push) {
+    app.get('/api/push/key', (_req, res) => res.json(push.key()));
+    app.post('/api/push/subscriptions', (req, res, next) => {
+      try { push.subscribe(req.body, sessionToken(req)); res.status(201).json({ ok: true }); void scanPush(); }
+      catch (error) { next(error); }
+    });
+    app.delete('/api/push/subscriptions', (req, res) => {
+      push.remove(req.body?.endpoint);
+      res.json({ ok: true });
+    });
+    app.get('/api/push/target/:handle', (req, res) => {
+      const destination = push.resolve(req.params.handle);
+      if (!destination) return res.status(404).json({ error: 'Phiên trong thông báo không còn khả dụng.' });
+      res.json(destination);
+    });
+  }
   app.get('/api/servers', (_req, res) => res.json(servers.list()));
   app.post('/api/servers/identity-file/select', async (req, res) => {
     try { res.json(await (options.chooseFile || chooseNativeFile)(req.body?.path)); }
@@ -859,7 +898,8 @@ export async function createMonitor(options = {}) {
   async function close() {
     closing = true;
     clearInterval(terminalCleanup);
-    await Promise.allSettled([idleScan, terminalPrompts.close()]);
+    clearInterval(pushTimer);
+    await Promise.allSettled([idleScan, pushScan, terminalPrompts.close()]);
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();

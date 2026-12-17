@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { teamSessionTitle } from '../shared/team-session-title.js';
+import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
 import { ui, setLanguage } from '../src/app/i18n.js';
 
 const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
@@ -159,17 +160,36 @@ test('mobile session list opens the saved conversation directly and closes navig
   assert.match(list.innerHTML, /data-mobile-run="one"[^>]*><svg data-icon="message"/);
   assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
   remove.onclick(); assert.deepEqual(deleted, ['one']); assert.equal(closed, 2); assert.deepEqual(opened, ['one']);
+  context.selected = 'paused-terminal';
+  for (const view of ['terminals', 'accounts', 'host', 'teams', 'terminals']) {
+    context.view = view;
+    vm.runInContext('renderMobileNavigation();', context);
+    const terminalButton = list.innerHTML.match(/<button[^>]*data-mobile-terminal="paused-terminal"[^>]*>/)[0];
+    const teamButton = list.innerHTML.match(/<button[^>]*data-mobile-run="one"[^>]*>/)[0];
+    assert.equal(/class="mobile-nav-session active"/.test(terminalButton), view === 'terminals');
+    assert.equal(/class="mobile-nav-session active"/.test(teamButton), view === 'teams');
+    assert.ok(teamButton.includes(`aria-current="${view === 'teams'}"`));
+    assert.equal(context.mobileSelectedRun, 'one');
+  }
 });
 
 test('delete confirms, forgets the selected session and prevents late responses from restoring its history', async () => {
   setLanguage('en');
-  const id = 'team/original', run = { sessionId: id, firstQuestion: '<first>' };
-  let confirm, refreshed = false, stopped = false;
+  const id = 'team/original', run = { sessionId: id, firstQuestion: '<first>\r\nHàng hai' };
+  let confirm, canSubmit, refreshed = false, stopped = false;
   const calls = [], cleared = [], forgotten = [], previewKeys = [], detail = {};
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
+    ui, esc, teamSessionTitle, sessionEndConfirmation, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
     drafts: new Map([[id, 'Draft']]), reading: new Map([[id, {}]]), editBackups: new Map([[id, {}]]), sending: new Set([id]),
-    openDialog: (_title, body, _submit, action) => { assert.match(body, /cannot be resumed/); assert.match(body, /&lt;first&gt;/); confirm = action; },
+    openDialog: (_title, body, _submit, action, options) => {
+      assert.match(body, /cannot be resumed/); assert.match(body, /&lt;first&gt;/);
+      assert.match(body, /To confirm, type "&lt;first&gt;\nHàng hai" in the box below\./);
+      assert.match(body, /<label for="session-end-confirmation">/);
+      assert.match(body, /<textarea[^>]*name="sessionConfirmation"[^>]*required/);
+      assert.equal(options.destructive, true);
+      confirm = fields => options.canSubmit(fields) ? action(fields) : undefined;
+      canSubmit = options.canSubmit;
+    },
     api: async (path, options) => { calls.push([path, options.method]); return { imageScopeIds: ['run-id', id, 'runtime'] }; },
     promptQueue: { forget: scope => forgotten.push(scope) }, clearImageScope: scope => cleared.push(scope),
     localStorage: { removeItem: key => previewKeys.push(key) }, voice: { stop() {} }, closeInfo() {}, memberUsage: { close() {} }, sessionTools: { close() {} },
@@ -177,7 +197,12 @@ test('delete confirms, forgets the selected session and prevents late responses 
     refreshWorkspace: async () => { refreshed = true; }, toast() {},
   });
   vm.runInContext(section('  function deleteRun(', '  function renderRunList(') + '\ndeleteRun("team/original");', context);
-  assert.deepEqual(calls, []); await confirm();
+  for (const sessionConfirmation of ['', '<first>', '<First>\nHàng hai', '<first>\nHàng hai ']) {
+    assert.equal(canSubmit({ sessionConfirmation }), false);
+    await confirm({ sessionConfirmation });
+  }
+  assert.deepEqual(calls, []);
+  await confirm({ sessionConfirmation: '<first>\nHàng hai' });
   assert.deepEqual(calls, [['/team-runs/team%2Foriginal', 'DELETE']]);
   assert.deepEqual(cleared, ['run-id', id, 'runtime']); assert.deepEqual(forgotten, [id]);
   assert.equal(previewKeys.length, 3); assert.equal(stopped, true); assert.equal(refreshed, true);

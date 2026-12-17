@@ -31,6 +31,11 @@
 :root[data-theme="light"] :is(.chat-markdown th,.chat-markdown td){border-color:#c5d1df}
 :root[data-theme="light"] .chat-markdown th{background:#eaf0f7;color:#243247}
 :root[data-theme="light"] :is(.danger-text,.error,.team-folder-error){color:#b42338}
+:root[data-theme="light"] #session-end-confirmation{background:#fff;border-color:#b42338;color:#243247}
+:root[data-theme="light"] #session-end-confirmation:focus-visible{outline-color:#b42338}
+:root[data-theme="light"] .dialog-danger-submit{background:#fff1f2;border-color:#e6a5ae;color:#a51d32}
+:root[data-theme="light"] .dialog-danger-submit:hover:not(:disabled){background:#a51d32;border-color:#a51d32;color:#fff}
+:root[data-theme="light"] .dialog-danger-submit:disabled{background:#eef2f6;border-color:#d5deea;color:#76505a}
 :root[data-theme="light"] .team-settings-actions .team-delete-button{background:#fff0f1;border-color:#d9a1aa!important;color:#a51f33}
 :root[data-theme="light"] .team-settings-actions .team-delete-button:hover{background:#ffe0e5}
 :root[data-theme="light"] :is(.login-story,.host-visual){background:linear-gradient(145deg,#e1f3eb,#edf3fa);border-color:var(--line);color:#087858}

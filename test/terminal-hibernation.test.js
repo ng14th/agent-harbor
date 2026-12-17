@@ -142,9 +142,16 @@ test('activity hooks ignore subagents, record no prompts, preserve notification 
     assert.equal(readActivity(launch.file).ready, true);
     send('claude', { hook_event_name: 'Stop', session_id: id, agent_id: 'child' });
     assert.equal(readActivity(launch.file).busy, true);
-    send('codex', { type: 'agent-turn-complete', 'thread-id': id });
+    send('codex', { type: 'agent-turn-complete', 'thread-id': id, 'last-assistant-message': 'First\nSecond\nThird\nNot in preview' });
     assert.equal(readActivity(launch.file).busy, false);
     assert.equal(readActivity(launch.file).sessionId, id);
+    assert.equal(readActivity(launch.file).completedTurns.at(-1).response, 'First\nSecond\nThird...');
+    send('claude', { hook_event_name: 'Stop', session_id: id, last_assistant_message: 'Claude reply' });
+    assert.equal(readActivity(launch.file).completedTurns.at(-1).response, 'Claude reply');
+    const count = readActivity(launch.file).completedTurns.length;
+    send('claude', { hook_event_name: 'Stop', session_id: id, agent_id: 'child', last_assistant_message: 'Subagent output' });
+    assert.equal(readActivity(launch.file).completedTurns.length, count);
+    assert.ok(!readFileSync(launch.file, 'utf8').includes('Not in preview'));
     assert.ok(!readFileSync(launch.file, 'utf8').includes('private test prompt'));
     const api = activityLaunch(join(directory, 'api'), 'claude', directory, true, readActivity(launch.file));
     assert.equal(api.env.HARBOR_API_SESSION_ID, id);

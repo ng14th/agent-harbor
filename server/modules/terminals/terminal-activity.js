@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { codexProfile } from '../accounts/codex-profile.js';
+import { notificationPreview } from '../notifications/content.js';
 
 export function readActivity(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
@@ -13,6 +14,11 @@ export function writeActivity(file, state) {
   const temporary = file + '.' + randomUUID();
   writeFileSync(temporary, JSON.stringify({ ...state, updatedAt: Date.now() }), { mode: 0o600 });
   renameSync(temporary, file);
+}
+
+export function completedTurns(state, completed, response) {
+  const prior = Array.isArray(state?.completedTurns) ? state.completedTurns.slice(-15) : [];
+  return completed ? [...prior, { at: Date.now(), response: notificationPreview(response) }] : prior;
 }
 
 export function createSubmissionDetector() {

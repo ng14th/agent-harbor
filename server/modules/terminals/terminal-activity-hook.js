@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readActivity, writeActivity } from './terminal-activity.js';
+import { readActivity, writeActivity, completedTurns } from './terminal-activity.js';
+import { lastAssistantReply } from './terminal-response.js';
 
 const [provider, file, argument] = process.argv.slice(2);
 let raw = argument || '';
@@ -15,7 +16,8 @@ try {
     if (typeof sessionId === 'string' && /^[a-f\d-]{36}$/i.test(sessionId)) {
       const starting = name === 'SessionStart';
       const busy = ['UserPromptSubmit', 'BeforeAgent'].includes(name);
-      if (starting || busy || ['Stop', 'StopFailure', 'AfterAgent', 'agent-turn-complete'].includes(name)) writeActivity(file, { ...previous, sessionId, busy, ready: true, hasConversation: !starting || previous.sessionId === sessionId && previous.hasConversation === true });
+      const completed = (name === 'Stop' || name === 'agent-turn-complete') && event.stop_hook_active !== true;
+      if (starting || busy || ['Stop', 'StopFailure', 'AfterAgent', 'agent-turn-complete'].includes(name)) writeActivity(file, { ...previous, sessionId, busy, ready: true, completedTurns: completedTurns(previous, completed, completed ? lastAssistantReply(event) : ''), hasConversation: !starting || previous.sessionId === sessionId && previous.hasConversation === true });
     }
   }
 } catch {}

@@ -33,8 +33,20 @@ test('scoped status observer preserves an existing status command and updates ac
     assert.equal(readActivity(launch.file).busy, true); assert.equal(readActivity(launch.file).usage.windows[0].remainingPercent, 10);
     assert.equal(readActivity(launch.file).ready, true);
     assert.ok(!readFileSync(launch.file, 'utf8').includes(event.prompt));
-    execFileSync(process.execPath, ['server/modules/terminals/terminal-statusline.js', 'gemini', launch.file], { input: JSON.stringify({ ...event, agent_state: 'idle' }) });
+    const transcript = join(directory, 'transcript.jsonl');
+    writeFileSync(transcript, [
+      { type: 'user', message: { content: event.prompt } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Private reasoning' }, { type: 'text', text: 'Antigravity reply\nSecond line\nThird line\nNot in preview' }] } },
+      { type: 'tool_result', content: 'Tool output must not become a reply' },
+    ].map(row => JSON.stringify(row)).join('\n'));
+    execFileSync(process.execPath, ['server/modules/terminals/terminal-statusline.js', 'gemini', launch.file], { input: JSON.stringify({ ...event, agent_state: 'idle', transcript_path: transcript }) });
     assert.equal(readActivity(launch.file).busy, false);
+    assert.equal(readActivity(launch.file).completedTurns.at(-1).response, 'Antigravity reply\nSecond line\nThird line...');
+    assert.ok(!/Private reasoning|Tool output|Not in preview/.test(readFileSync(launch.file, 'utf8')));
+    writeFileSync(transcript, readFileSync(transcript, 'utf8') + '\n' + JSON.stringify({ type: 'user', message: { content: 'Unanswered new prompt' } }));
+    writeActivity(launch.file, { ...readActivity(launch.file), busy: true });
+    execFileSync(process.execPath, ['server/modules/terminals/terminal-statusline.js', 'gemini', launch.file], { input: JSON.stringify({ ...event, agent_state: 'idle', transcript_path: transcript }) });
+    assert.equal(readActivity(launch.file).completedTurns.at(-1).response, '');
     writeActivity(launch.file, { ...readActivity(launch.file), busy: true });
     execFileSync(process.execPath, ['server/modules/terminals/terminal-statusline.js', 'claude', launch.file], { input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 50 } } }) });
     assert.equal(readActivity(launch.file).busy, true);

@@ -2,6 +2,7 @@ import { bindTeamSessionResize } from './team-session-resize.js';
 import { ui } from '../../app/i18n.js';
 import { createImageInput, hydrateImages, clearImageScope } from '../workspace/images.js';
 import { bindFolderPicker } from '../../components/folders.js';
+import { sessionEndConfirmation } from '../../components/session-end-confirmation.js';
 import { renderTeamFlow, mountFlowEdges } from './team-flow.js';
 import { watchTeamRun } from './team-live.js';
 import { conversationTurns, renderMarkdown } from '../../components/chat-content.js';
@@ -639,7 +640,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   function deleteRun(id) {
     const run = allRuns.find(row => row.sessionId === id);
     if (!run) return;
-    openDialog(ui('Kết thúc phiên team?'), ui`<p class="dialog-description">Xóa phiên, lịch sử hội thoại, bộ nhớ, hàng đợi và đính kèm do ứng dụng quản lý. Không thể tiếp tục lại phiên sau khi xóa.</p><p><strong>${esc(teamSessionTitle(run))}</strong></p>`, ui('Kết thúc phiên'), async () => {
+    const confirmation = sessionEndConfirmation(teamSessionTitle(run) || id, esc);
+    openDialog(ui('Kết thúc phiên team?'), ui`<p class="dialog-description">Xóa phiên, lịch sử hội thoại, bộ nhớ, hàng đợi và đính kèm do ứng dụng quản lý. Không thể tiếp tục lại phiên sau khi xóa.</p>${confirmation.markup}`, ui('Kết thúc phiên'), async () => {
       const result = await api(`/team-runs/${encodeURIComponent(id)}`, { method: 'DELETE' });
       deletedRuns.add(id);
       drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id);
@@ -656,7 +658,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
         root.querySelector('#team-run-detail').innerHTML = ui('<p class="subtle">Chọn một phiên để xem hội thoại và gửi tiếp yêu cầu.</p>');
       }
       await refreshWorkspace(); toast(ui('Đã xóa phiên và bộ nhớ hội thoại.'));
-    });
+    }, confirmation.options);
   }
   function listRunGroups(query = '') {
     return teamFolders.map(team => {
