@@ -72,6 +72,7 @@ test('authenticated completion endpoint observes a real fixture shell exit; anon
     const origin = 'http://127.0.0.1:' + port;
     const page = await (await fetch(origin, { headers: { Connection: 'close' } })).text();
     assert.match(page, /rel="manifest" href="\/manifest.webmanifest"/);
+    assert.match(page, /rel="apple-touch-icon" sizes="180x180" href="\/icons\/agent-harbor-180.png"/);
     const manifestResponse = await fetch(origin + '/manifest.webmanifest', { headers: { Connection: 'close' } });
     assert.equal(manifestResponse.status, 200);
     assert.match(manifestResponse.headers.get('content-type'), /application\/manifest\+json/);
@@ -79,6 +80,17 @@ test('authenticated completion endpoint observes a real fixture shell exit; anon
     assert.equal(manifest.display, 'standalone');
     assert.equal(new URL(manifest.start_url, origin).href, origin + '/');
     assert.equal(new URL(manifest.scope, origin).href, origin + '/');
+    assert.deepEqual(manifest.icons.map(icon => icon.sizes), ['192x192', '512x512']);
+    assert.ok(manifest.icons.some(icon => icon.purpose.includes('maskable')));
+    for (const size of [32, 180, 192, 512]) {
+      const icon = await fetch(origin + `/icons/agent-harbor-${size}.png`, { headers: { Connection: 'close' } });
+      assert.equal(icon.status, 200);
+      assert.match(icon.headers.get('content-type'), /image\/png/);
+      const png = Buffer.from(await icon.arrayBuffer());
+      assert.equal(png.subarray(1, 4).toString(), 'PNG');
+      assert.equal(png.readUInt32BE(16), size);
+      assert.equal(png.readUInt32BE(20), size);
+    }
     const session = monitor.terminals.create({ name: 'Test shell', provider: 'shell', cwd: directory });
     assert.deepEqual(await (await endpoint()).json(), { events: [] });
     execFileSync(monitor.terminals.tmux, [...monitor.terminals.baseArgs, 'send-keys', '-t', session.id, 'exit', 'Enter']);

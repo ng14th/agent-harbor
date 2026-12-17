@@ -25,6 +25,7 @@ self.addEventListener('push', event => {
   if (!validHandle(data?.handle)) return;
   event.waitUntil(self.registration.showNotification(String(data.title || 'Agent Harbor').slice(0, 100), {
     body: String(data.body || '').slice(0, 200),
+    icon: '/icons/agent-harbor-192.png',
     tag: String(data.tag || data.handle).slice(0, 220),
     data: { handle: data.handle },
   }));

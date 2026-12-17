@@ -57,6 +57,7 @@ function eventNotification(event) {
   if (!event || !validId(event.id) || !validId(event.serverId) || !['terminal', 'agent', 'team'].includes(event.kind) || typeof event.tag !== 'string' || !event.tag || event.tag.length > 220) return null;
   return { title: String(event.title || 'Agent Harbor').slice(0, 100), options: {
     body: String(event.body || '').slice(0, 200),
+    icon: '/icons/agent-harbor-192.png',
     tag: event.tag,
     data: { id: event.id, kind: event.kind, serverId: event.serverId },
   } };
@@ -202,6 +203,8 @@ export function createCompletionPushToggle(api, toast) {
     Promise.resolve(Notification.permission === 'granted' ? existingPushSubscription() : null).then(async subscription => {
       if (mode !== 'push' || !button.isConnected) return;
       if (!subscription || Notification.permission !== 'granted') { fallback(); return; }
+      await workerRegistration();
+      if (mode !== 'push' || !button.isConnected) return;
       await api('/push/subscriptions', {
         method: 'POST', signal: AbortSignal.timeout(4000),
         body: JSON.stringify({ subscription: subscription.toJSON(), language: getLanguage() }),

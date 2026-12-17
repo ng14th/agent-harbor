@@ -115,6 +115,7 @@ test('local notifications require opt-in, skip backlog, deduplicate and stop pol
   await tick();
   assert.equal(notices.length, 1);
   assert.equal(notices[0].options.tag, 'new');
+  assert.equal(notices[0].options.icon, '/icons/agent-harbor-192.png');
   assert.equal(notices[0].options.data.prompt, undefined);
   await button.onclick();
   assert.equal(headers.get('aria-pressed'), 'false');
@@ -128,6 +129,7 @@ test('Web Push only retains the opaque handle and resolves it through the authen
     id: 'private-session', kind: 'team', url: 'https://external.example/' }) } });
   assert.equal(shown.length, 1);
   assert.equal(shown[0].options.body, 'Work completed');
+  assert.equal(shown[0].options.icon, '/icons/agent-harbor-192.png');
   assert.deepEqual(Object.keys(shown[0].options.data), ['handle']);
   await fire('notificationclick', { notification: { data: shown[0].options.data, close() {} } });
   assert.deepEqual(opened, [origin + '/?harborNotice=' + handle]);
@@ -208,7 +210,7 @@ for (const scenario of ['restore', 'server unavailable', 'subscription missing',
   const headers = new Map(), calls = [];
   const setting = 'harbor-completion-notifications';
   const saved = new Map([[setting, 'push']]);
-  let permissions = 0, subscribed = 0, unsubscribed = 0, ticks = 0;
+  let permissions = 0, subscribed = 0, unsubscribed = 0, ticks = 0, registrations = 0;
   const button = { isConnected: true, setAttribute(name, value) { headers.set(name, value); } };
   const subscription = {
     toJSON: () => ({ endpoint: 'https://push.example/existing' }),
@@ -223,7 +225,7 @@ for (const scenario of ['restore', 'server unavailable', 'subscription missing',
     document: { createElement: () => button }, PushManager: {},
     Notification: { permission: scenario === 'permission revoked' ? 'denied' : 'granted', requestPermission: async () => { permissions++; return 'granted'; } },
     localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) },
-    navigator: { serviceWorker: { register: async () => {}, getRegistration: async () => worker, ready: Promise.resolve(worker) } },
+    navigator: { serviceWorker: { register: async () => { registrations++; }, getRegistration: async () => worker, ready: Promise.resolve(worker) } },
     setInterval: () => { ticks++; return 1; }, clearInterval() {}, addEventListener() {},
     api: async (path, options) => {
       calls.push([path, options?.method, options?.body && JSON.parse(options.body)]);
@@ -254,6 +256,7 @@ for (const scenario of ['restore', 'server unavailable', 'subscription missing',
     assert.equal(saved.get(setting), local ? 'local' : 'push');
     assert.equal(ticks, local ? 1 : 0);
     assert.equal(button.title, local ? 'Thông báo đang bật (cần giữ tab mở)' : 'Thông báo nền đang bật');
+    if (!local) assert.ok(registrations > 0, 'reload checks the service worker for updated notification assets');
   }
   assert.equal(Boolean(button.disabled), false);
 });
