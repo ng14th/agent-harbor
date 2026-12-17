@@ -14,6 +14,12 @@ import { accessMode, teamAccessVersion } from './team-access.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { stringify as stringifyToml } from 'smol-toml';
 import { createPromptQueue } from '../agents/prompt-queue.js';
+import { teamAgentName } from '../../../shared/agent-names.js';
+import { clearSessionReviews } from '../workspace/workspace-review.js';
+import { teamFirstQuestion } from '../../../shared/team-session-title.js';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export const teamIdlePauseAfter = 60 * 60 * 1000;
 
 const defaultPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 function text(value, label, max) {
@@ -69,7 +75,7 @@ function replaceFiles(updates) {
   }
 }
 
-export function createTeams(store, dataDir, accounts, terminals) {
+export function createTeams(store, dataDir, accounts, terminals, { now = Date.now } = {}) {
   const modelCatalog = createModelCatalog(accounts);
   const folders = createTeamFolders(store, accounts, (id, includeArchived) => library(id, includeArchived));
   function library(teamId, includeArchived = false) {
@@ -128,7 +134,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
         const sharedSource = { [sharedField]: config[sharedField] ? directory(config[sharedField]) : '' };
         const effort = parseEffort(selection.effort);
         if (account.provider !== 'codex' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
-        result.agents.push({ id: entry.name, name: config.name === undefined ? entry.name : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), skillsPath, skillsPaths, ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || ''), instructions) });
+        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), skillsPath, skillsPaths, ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || ''), instructions) });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
       }
@@ -241,16 +247,31 @@ export function createTeams(store, dataDir, accounts, terminals) {
     return getAgent(id, teamId);
   }
   const records = () => store.get('teamRuns') || [];
+  const removing = new Set();
   function state(record, includeMessages = false, sessions = terminals.list()) {
     let saved;
     try { saved = JSON.parse(readFileSync(join(dataDir, 'team-runs', record.id, 'state.json'), 'utf8')); }
     catch { saved = { status: 'running', messages: [] }; }
     const terminalId = record.terminalId || record.sessionId;
     const session = sessions.find(row => row.id === terminalId);
-    if (['running', 'idle', 'paused'].includes(saved.status) && session?.status !== 'running') saved.status = 'stopped';
+    if (['running', 'idle', 'paused', 'pausing'].includes(saved.status) && session?.status !== 'running' && session?.statusKnown !== false) saved.status = 'stopped';
     const pauseRequested = existsSync(join(dataDir, 'team-runs', record.id, 'pause.json'));
-    const status = pauseRequested && ['running', 'idle'].includes(saved.status) ? 'pausing' : saved.status;
-    return { ...record, terminalId, hasTerminal: Boolean(session), canContinue: existsSync(join(dataDir, 'team-runs', record.id, 'job.json')), pending: existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json')), ...(includeMessages ? saved : {}), status, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
+    let status = pauseRequested && ['running', 'idle'].includes(saved.status) ? 'pausing' : saved.status;
+    if (session?.status !== 'running' && ['stopped', 'hibernated'].includes(record.phase)) status = record.phase;
+    // Old hibernated records use the same resumable pause as a manual stop.
+    if (status === 'hibernated') status = 'stopped';
+    if (status === 'completed') status = session?.status === 'running' ? 'idle' : 'stopped';
+    const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
+    let prompt;
+    if (!record.firstQuestion && !saved.messages?.some(message => message.kind === 'task')) {
+      try { prompt = JSON.parse(readFileSync(jobFile, 'utf8')).prompt; } catch {}
+    }
+    const firstQuestion = teamFirstQuestion({ ...record, messages: saved.messages, prompt });
+    const pending = existsSync(join(path, 'next-prompt.json'));
+    const awaitingInput = status === 'paused' && !promptQueue(record.sessionId).read().active;
+    const configurationLocked = !['stopped', 'hibernated'].includes(status) && !awaitingInput && (['running', 'paused', 'pausing'].includes(status) || pending || pauseRequested);
+    const lastActiveAt = Math.max(record.lastActiveAt || Date.parse(record.createdAt) || 0, statSync(join(path, 'state.json'), { throwIfNoEntry: false })?.mtimeMs || 0, statSync(jobFile, { throwIfNoEntry: false })?.mtimeMs || 0);
+    return { ...record, terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
   function busy(accountId) {
     const active = new Set(terminals.list().filter(session => session.status === 'running').map(session => session.id));
@@ -309,7 +330,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
     const leader = members.find(member => member.id === input.leaderId);
     const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-    const run = { id, sessionId: session.id, name, cwd, fullServerAccess: job.fullServerAccess, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
+    const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
     store.set('teamRuns', [run, ...records()]);
     if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
     return { session, run: { ...run, status: 'running' } };
@@ -317,7 +338,58 @@ export function createTeams(store, dataDir, accounts, terminals) {
   function findRun(sessionId) {
     const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId);
     if (!record) { const error = new Error('Không tìm thấy phiên team.'); error.status = 404; throw error; }
+    if (removing.has(record.id)) throw Object.assign(new Error('Phiên team đang được xóa.'), { status: 409 });
     return record;
+  }
+  function touch(sessionId) {
+    if (records().some(record => (record.sessionId === sessionId || record.terminalId === sessionId) && removing.has(record.id))) return;
+    const record = findRun(sessionId);
+    store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, lastActiveAt: now() } : row));
+  }
+  function stop(sessionId, phase = 'stopped') {
+    const record = findRun(sessionId), current = state(record, true);
+    terminals.remove(record.terminalId || record.sessionId);
+    if (phase === 'stopped') promptQueue(sessionId).pause(['running', 'pausing'].includes(current.status));
+    const updated = { ...record, phase, phaseChangedAt: now(), lastActiveAt: now() };
+    store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
+    return { run: state(updated, true) };
+  }
+  async function remove(sessionId) {
+    const record = findRun(sessionId), current = state(record, true);
+    removing.add(record.id);
+    try {
+      terminals.remove(current.terminalId);
+      // Let the runner finish saving and updating its queue before deleting either.
+      if (current.hasTerminal && Number.isInteger(current.runnerPid) && current.runnerPid > 0) {
+        let exited = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          try { process.kill(current.runnerPid, 0); }
+          catch (error) { if (error.code !== 'ESRCH') throw error; exited = true; break; }
+          await delay(20);
+        }
+        if (!exited) throw Object.assign(new Error('Agent chưa dừng hoàn toàn. Thử xóa phiên lại.'), { status: 409 });
+      }
+      rmSync(join(dataDir, 'team-runs', record.id), { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+      const imageScopeIds = [...new Set([record.id, record.sessionId, current.terminalId])];
+      store.db.prepare('DELETE FROM settings WHERE key=?').run('prompt-queue:team:' + record.id);
+      clearSessionReviews(store, imageScopeIds);
+      store.set('teamRuns', records().filter(row => row.id !== record.id));
+      return { imageScopeIds };
+    } finally { removing.delete(record.id); }
+  }
+  function sweepIdle() {
+    const sessions = terminals.list(), events = [];
+    for (const record of records()) {
+      if (removing.has(record.id)) continue;
+      const current = state(record, true, sessions), session = sessions.find(row => row.id === current.terminalId);
+      if (!current.canContinue || session?.statusKnown === false) continue;
+      if (current.status !== 'idle') continue;
+      const queue = promptQueue(record.sessionId).read();
+      if (queue.active || !queue.waiting && (current.pending || !queue.paused && queue.items.some(item => !item.editing && !item.error))) continue;
+      if (now() - current.lastActiveAt < teamIdlePauseAfter) continue;
+      stop(record.sessionId); events.push({ id: current.terminalId, action: 'stop' });
+    }
+    return events;
   }
   function configuration(sessionId) {
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
@@ -327,7 +399,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
   }
   function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);
-    if (['running', 'paused', 'pausing'].includes(current.status) || current.pending || current.pauseRequested) {
+    if (current.configurationLocked) {
       const error = new Error('Đợi phiên xử lý xong lượt hiện tại trước khi đổi cấu hình.'); error.status = 409; throw error;
     }
     const previous = configuration(sessionId);
@@ -359,7 +431,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
     const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
-    if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) return { session: existing };
+    if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     const job = JSON.parse(readFileSync(jobFile, 'utf8'));
@@ -374,11 +446,25 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const launch = { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), jobFile] };
     const leader = job.members.find(member => member.id === job.leaderId);
     const session = existing ? terminals.restart(existing.id, launch) : terminals.create({ name: `Team · ${record.name}`.slice(0, 80), provider: leader.provider || accounts.get(leader.accountId).provider, cwd: job.cwd, accountId: leader.accountId }, 'team', launch);
-    if (!existing) {
-      try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, terminalId: session.id } : row)); }
-      catch (error) { terminals.remove(session.id); throw error; }
-    }
+    try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, terminalId: session.id, phase: 'running', lastActiveAt: now() } : row)); }
+    catch (error) { if (!existing) terminals.remove(session.id); throw error; }
     return { session };
+  }
+  function reopen(sessionId) {
+    const record = findRun(sessionId), current = state(record, true);
+    if (['stopped', 'hibernated', 'failed', 'completed', 'paused'].includes(current.status)) {
+      const path = join(dataDir, 'team-runs', record.id), queue = promptQueue(sessionId);
+      for (const name of ['next-prompt.json', 'steer.json']) {
+        const file = join(path, name);
+        if (!existsSync(file)) continue;
+        const item = JSON.parse(readFileSync(file, 'utf8'));
+        queue.add({ ...item, id: undefined, text: item.text || item.prompt }, { limit: 6000 });
+        rmSync(file);
+      }
+      queue.wait();
+      for (const name of ['pause.json', 'interrupt.json']) rmSync(join(path, name), { force: true });
+    }
+    return resume(sessionId, current.status === 'paused');
   }
   function setPaused(sessionId, paused) {
     const record = findRun(sessionId), current = state(record, true);
@@ -413,6 +499,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     const path = join(dataDir, 'team-runs', record.id);
     if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
+    if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
     try { resume(sessionId); }
     catch (error) { rmSync(join(path, 'next-prompt.json'), { force: true }); throw error; }
     return { queued: true, sessionId };
@@ -420,13 +507,13 @@ export function createTeams(store, dataDir, accounts, terminals) {
   function promptQueue(sessionId) { const record = findRun(sessionId); return createPromptQueue(store, 'team:' + record.id); }
   function promptState(sessionId) {
     const current = state(findRun(sessionId), true), saved = promptQueue(sessionId).read();
-    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: 'Trưởng nhóm nhận hướng mới ở lượt điều phối kế tiếp.' };
+    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: 'Trưởng nhóm nhận hướng mới ở lượt điều phối kế tiếp.' };
   }
   function ensurePromptRunner(sessionId) {
     const current = state(findRun(sessionId), true);
     if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
-    if (current.promptControlsVersion !== 1 && !['idle', 'stopped'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
-    if (!current.hasTerminal || current.status === 'stopped' || current.promptControlsVersion !== 1) resume(sessionId, true);
+    if (current.promptControlsVersion !== 1 && !['idle', 'stopped', 'hibernated'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     ensurePromptRunner(sessionId);
@@ -462,7 +549,7 @@ export function createTeams(store, dataDir, accounts, terminals) {
     ensurePromptRunner(sessionId);
     const queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', findRun(sessionId).id), marker = join(path, 'steer.json');
     if (promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
-    if (queue.read().paused) {
+    if (queue.read().paused || queue.read().waiting) {
       queue.resumeWith(itemId, revision);
       rmSync(join(path, 'pause.json'), { force: true });
       return promptState(sessionId);
@@ -479,5 +566,5 @@ export function createTeams(store, dataDir, accounts, terminals) {
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, setPaused, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: () => { const sessions = terminals.list(); return records().map(record => state(record, false, sessions)); }, get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

@@ -17,7 +17,7 @@ function hasPendingWork(state) {
 export function composerAction({ text = '', hasAttachments = false, state }) {
   if (text.trim() || hasAttachments || !state?.supported) return 'send';
   if (state.pausing) return 'wait';
-  if (state.paused && hasPendingWork(state)) return 'resume';
+  if ((state.paused || state.waiting) && hasPendingWork(state)) return 'resume';
   return state.processing ? 'pause' : 'send';
 }
 
@@ -33,9 +33,9 @@ export function renderComposerAction(button, options, onControl) {
 
 export function createComposerQueue({ api, onState, onRestore, onError, initialState }) {
   const edits = new Map(initialState?.edits);
-  let mounted, state = null, disposed = false, generation = 0, loading = false, again = false, acting = false, controller, submission;
+  let mounted, state = null, networkError = false, disposed = false, generation = 0, loading = false, again = false, acting = false, controller, submission;
   const notify = () => onState?.(state);
-  const error = value => onError?.(value.message);
+  const error = value => { networkError = value.code === 'NETWORK_ERROR'; onError?.(value.message); };
   function invalidateRefresh() {
     controller?.abort(); generation++; loading = false; again = false;
   }
@@ -89,7 +89,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
         if (edits.get(scope)?.current) { edits.delete(scope); if (current()) await onRestore?.(null, 'cancel'); }
         if (current()) await refresh();
       }, 'steer');
-      steer.disabled ||= (!state.processing && !state.paused) || state.pausing || state.available === false || !state.canSteer || item.editing || Boolean(item.error);
+      steer.disabled ||= (!state.processing && !state.paused && !state.waiting) || state.pausing || state.available === false || !state.canSteer || item.editing || Boolean(item.error);
       actions.append(steer, button('', ui('Sửa yêu cầu'), async () => {
         const previous = edits.get(scope);
         if (previous?.id && previous.id !== item.id) await api(endpoint + '/' + previous.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: previous.revision }) });
@@ -130,6 +130,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
         again = false;
         const result = await api(endpoint, { signal: request.signal });
         if (disposed || current !== generation) return;
+        if (networkError) { networkError = false; onError?.(''); }
         state = result; render(); notify();
       } while (again);
     } catch (value) {
@@ -178,6 +179,10 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       } finally { acting = false; render(); notify(); }
     },
     refresh,
+    forget(scope) {
+      edits.delete(scope);
+      if (mounted?.scope === scope) { invalidateRefresh(); mounted = null; state = null; submission = null; }
+    },
     captureState() { return { edits: [...edits] }; },
     dispose() { disposed = true; generation++; clearInterval(timer); controller?.abort(); mounted = null; },
   };

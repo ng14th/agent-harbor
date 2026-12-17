@@ -3,6 +3,7 @@ import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { removeServiceData } from './uninstall-data.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const unitName = 'agent-harbor.service';
@@ -24,7 +25,8 @@ if (command === 'install') {
   console.log('Agent Harbor: http://localhost:4310');
 } else if (command === 'uninstall') {
   if (existsSync(unit)) { systemctl('disable', '--now', unitName); unlinkSync(unit); systemctl('daemon-reload'); }
-  console.log('Removed Agent Harbor service. Workspace data remains in ' + data);
+  removeServiceData(data);
+  console.log('Removed Agent Harbor service and data in ' + data + '. Tmux sessions were not stopped; web session records were deleted.');
 } else if (['start', 'stop', 'restart', 'status'].includes(command)) {
   if (!existsSync(unit)) throw new Error('Run agent-harbor install first.');
   systemctl(command, unitName);

@@ -116,7 +116,7 @@ agent-harbor restart
 agent-harbor uninstall
 ```
 
-Uninstalling removes only the service and keeps data, profiles, projects, and tmux sessions. Browser disconnects and web-service restarts leave tmux processes running; a host reboot does not preserve live processes. Removing a team-owned member can permanently delete its cloned profile; see the [team guide](docs/user-guide.en.md#en-teams).
+Uninstalling stops and removes the web service and permanently deletes `~/.local/share/terminal-monitor/`, including images, messages, the database and profiles stored inside it. Projects and profiles outside that directory are kept. Tmux sessions are not stopped; their socket is moved to a private sibling directory and its path is printed for manual `tmux -S <path> attach`. Deleted web session records are not restored on reinstall. Running agents that depend on deleted files may fail or recreate data. Browser disconnects and web-service restarts leave tmux processes running; a host reboot does not preserve live processes. Removing a team-owned member can permanently delete its cloned profile; see the [team guide](docs/user-guide.en.md#en-teams).
 
 Logs: macOS `~/.local/share/terminal-monitor/service.log` and `service-error.log`; Linux `journalctl --user -u agent-harbor -f`. Do not commit credentials or runtime data. `docker compose down -v` deletes the Docker volume.
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createWorkspaceReview, captureSessionReview, markSharedSessionReviews } from '../server/modules/workspace/workspace-review.js';
+import { createWorkspaceReview, captureSessionReview, markSharedSessionReviews, clearSessionReviews } from '../server/modules/workspace/workspace-review.js';
 import { previewTarget, rewritePreview } from '../server/modules/workspace/web-preview.js';
 import { createMonitor } from '../server/index.js';
 
@@ -15,6 +15,24 @@ function repository(cwd) {
   mkdirSync(cwd, { recursive: true }); git(cwd, 'init', '-q'); git(cwd, 'config', 'user.email', 'fixture@example.test'); git(cwd, 'config', 'user.name', 'Fixture');
   writeFileSync(join(cwd, 'file.txt'), 'before\n'); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'Initial');
 }
+
+test('deleting session memory removes only its review references and metadata without changing project files or index', () => {
+  const root = mkdtempSync('/tmp/tm-review-clear-');
+  try {
+    const cwd = join(root, 'repo'); repository(cwd);
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value), db: { prepare: () => ({ run: key => saved.delete(key) }) } };
+    for (const key of ['deleted', 'kept']) { captureSessionReview(store, { key, cwd }); store.set('workspaceReview:' + key, { note: key }); }
+    const index = readFileSync(join(cwd, '.git', 'index')), references = git(cwd, 'for-each-ref', '--format=%(refname)', 'refs/harbor/reviews').trim().split('\n');
+    assert.equal(references.length, 2);
+    clearSessionReviews(store, ['deleted']);
+    assert.equal(store.get('workspaceReviewBaseline:deleted'), undefined); assert.equal(store.get('workspaceReview:deleted'), undefined);
+    assert.ok(store.get('workspaceReviewBaseline:kept')); assert.ok(store.get('workspaceReview:kept'));
+    assert.equal(git(cwd, 'for-each-ref', '--format=%(refname)', 'refs/harbor/reviews').trim().split('\n').length, 1);
+    assert.equal(readFileSync(join(cwd, 'file.txt'), 'utf8'), 'before\n'); assert.deepEqual(readFileSync(join(cwd, '.git', 'index')), index);
+    rmSync(cwd, { recursive: true, force: true });
+    clearSessionReviews(store, ['kept']); assert.equal(store.get('workspaceReviewBaseline:kept'), undefined);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('review includes staged, unstaged, new and binary files; decisions bind to the exact diff and shared team scope', async () => {
   const root = mkdtempSync(join(tmpdir(), 'harbor-review-'));

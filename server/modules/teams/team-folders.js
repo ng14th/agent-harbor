@@ -3,6 +3,7 @@ import { join, dirname, basename, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
+import { defaultAgentName } from '../../../shared/agent-names.js';
 
 export function createTeamFolders(store, accounts, legacyLibrary) {
   const records = () => store.get('teamFolders') || [];
@@ -54,12 +55,13 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     return { ok: true };
   }
   function copyMember(source, team, agentsPath, position, inherited, createdFolders) {
-    const slug = source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
+    const name = defaultAgentName(source);
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
     let memberId = `${position}-${slug}`, folder = join(agentsPath, memberId);
     while (existsSync(folder) || (team.excludedMemberIds || []).includes(memberId)) { memberId = `${++position}-${slug}`; folder = join(agentsPath, memberId); }
     mkdirSync(folder, { mode: 0o700 });
     createdFolders?.push(folder);
-    const account = accounts.copyProfile(source, `${team.name} · ${source.name}`.slice(0, 80), join(folder, 'auth'));
+    const account = accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), join(folder, 'auth'));
     accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name });
     let role = inherited.find(agent => agent.accountId === source.id);
     for (const sourceFolder of [accounts.configPath(source), dirname(accounts.configPath(source))]) {
@@ -69,9 +71,9 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       }
     }
     const selection = source.provider === 'codex' && source.connectionMode !== 'api' ? codexSelection(codexProfile(accounts.configPath(account)), role) : { model: source.connectionMode === 'api' ? source.model : role?.model || 'default', effort: role?.effort || null };
-    writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${source.name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-    return { id: memberId, name: source.name, accountId: account.id, sourceAccountId: source.id };
+    writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ ...(source.system ? { name } : {}), provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    return { id: memberId, name, accountId: account.id, sourceAccountId: source.id };
   }
   function create(input) {
     if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Tên team cần từ 1 đến 80 ký tự.');

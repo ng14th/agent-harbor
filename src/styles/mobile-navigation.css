@@ -49,6 +49,26 @@
   #mobile-nav-sessions button>span:nth-child(2){display:grid;gap:3px;flex:1;min-width:0}
   #mobile-nav-sessions button strong{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #mobile-nav-sessions button small{font-size:.75rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mobile-team-group{margin-top:8px}
+  .mobile-team-group>summary,.mobile-team-folder>summary{cursor:pointer;list-style:none;border-radius:5px;min-height:44px}
+  .mobile-team-group>summary::-webkit-details-marker,.mobile-team-folder>summary::-webkit-details-marker{display:none}
+  .mobile-team-group>summary::before,.mobile-team-folder>summary::before{content:'›';width:10px;flex-shrink:0;text-align:center}
+  .mobile-team-group[open]>summary::before,.mobile-team-folder[open]>summary::before{transform:rotate(90deg)}
+  .mobile-team-group>summary:focus-visible,.mobile-team-folder>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+  .mobile-team-group>summary{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:.875rem;color:var(--text)}
+  .mobile-team-group>summary>svg{flex-shrink:0;color:var(--mint)}
+  .mobile-team-group>summary>span{min-width:0;overflow-wrap:anywhere}
+  .mobile-team-sessions,.mobile-team-folder-runs{margin-left:12px;padding-left:8px;border-left:1px solid var(--line)}
+  .mobile-team-folder{min-width:0;margin-bottom:8px}
+  .mobile-team-folder>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 4px;font-size:.8125rem;font-weight:500;color:var(--muted)}
+  .mobile-team-folder>summary>svg{flex-shrink:0}
+  .mobile-team-folder>summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mobile-team-sessions>p{padding:8px 12px;font-size:.8125rem;color:var(--muted)}
+  .mobile-nav-run{display:flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:9px;min-width:0}
+  #mobile-nav-sessions .mobile-nav-run>.mobile-nav-session{flex:1;min-width:0;width:auto;border:0;box-shadow:none;background:transparent;color:inherit}
+  #mobile-nav-sessions>.mobile-nav-session{border:1px solid transparent}
+  #mobile-nav-sessions .mobile-team-run-delete{flex-shrink:0;justify-content:center;width:44px;padding:8px;color:#f1a2a2}
+  :root[data-theme="light"] #mobile-nav-sessions .mobile-team-run-delete{color:#a12828}
   .mobile-nav-questions{margin:0 0 5px 35px;padding-left:8px;border-left:1px solid var(--line)}
   #mobile-nav-sessions .mobile-nav-questions button{align-items:flex-start;min-height:38px;color:#a9b9ca;font-size:.8125rem;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
   #mobile-nav-logout{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 12px;background:transparent;border-top:1px solid var(--line);color:var(--muted);text-align:left}

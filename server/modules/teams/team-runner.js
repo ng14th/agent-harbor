@@ -190,6 +190,7 @@ export async function runConversation(job) {
       console.log('\nTeam sẵn sàng. Yêu cầu tiếp theo được giữ trong hàng đợi.\n');
       await new Promise(resolve => {
         const check = () => {
+          if (!stopped && queue.read().waiting) return;
           // Controls can arrive just after the last native turn completes.
           if (existsSync(join(job.path, 'interrupt.json'))) rmSync(join(job.path, 'interrupt.json'), { force: true });
           const steerFile = join(job.path, 'steer.json');

@@ -3,6 +3,7 @@
 .session-tool-buttons .secondary{font-size:.75rem;min-width:0;min-height:44px;padding:7px 10px;border-radius:14px}
 .session-tool-buttons .secondary>span{overflow-wrap:anywhere}
 .image-gallery-empty{font-size:.8125rem;color:var(--muted);line-height:1.5}
+.team-session-tools{background:transparent;border:0}
 .team-session-tools .session-tool-buttons{padding-inline:0}
 .main[data-view="terminals"] .session-tools{border-top:0;background:var(--chat-bg)}
 .main[data-view="terminals"] .session-tool-buttons{padding:8px 24px 0}

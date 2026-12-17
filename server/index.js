@@ -50,7 +50,7 @@ export async function createMonitor(options = {}) {
   const terminals = createTerminals(store, dataDir, accounts, { now: options.terminalClock });
   const nativeHost = createNativeHost();
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
-  const teams = createTeams(store, dataDir, accounts, terminals);
+  const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock });
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const sessionForTools = id => {
     const all = terminals.list(), run = teams.get(id), session = run || all.find(row => row.id === id);
@@ -73,11 +73,11 @@ export async function createMonitor(options = {}) {
     const session = run || terminals.list().find(row => row.id === id);
     const account = session?.provider === 'codex' && accounts.get(session.accountId || 'mac-codex');
     const output = () => terminals.imageOutput(run?.terminalId || run?.sessionId || session.id);
-    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue || session.canResume), active: terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (['running', 'hibernated'].includes(row.status) || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
+    return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue || session.canResume), active: Boolean(run?.canContinue) || terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (['running', 'hibernated'].includes(row.status) || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
   });
   function reapImages() {
     const active = new Set(terminals.list().filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
-    for (const run of store.get('teamRuns') || []) if (active.has(run.terminalId || run.sessionId)) active.add(run.id);
+    for (const run of teams.list()) if (run.canContinue || active.has(run.terminalId || run.sessionId)) active.add(run.id);
     images.reap(active);
     for (const [id, grant] of sudoSessions) if (!active.has(id)) { grant.close(); sudoSessions.delete(id); }
   }
@@ -94,12 +94,13 @@ export async function createMonitor(options = {}) {
   const networkAllowed = req => clientAllowed(req.socket.remoteAddress) || Boolean(localPort && req.socket.localPort === localPort && loopback(req.socket.localAddress) && loopback(req.socket.remoteAddress));
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   function sweepTerminals() {
-    const events = terminals.sweepIdle();
+    const events = [...terminals.sweepIdle(), ...teams.sweepIdle()];
     for (const event of events) {
+      if (['hibernate', 'stop'].includes(event.action)) { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); }
       if (event.action === 'remove') { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); images.clear(event.id); }
       for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === event.id) {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'lifecycle', action: event.action }));
-        ws.close(4003, event.action === 'hibernate' ? 'Terminal hibernated' : 'Session removed');
+        ws.close(4003, event.action === 'hibernate' ? 'Terminal hibernated' : event.action === 'stop' ? 'Session stopped' : 'Session removed');
       }
     }
     return events;
@@ -235,6 +236,13 @@ export async function createMonitor(options = {}) {
       if ((store.get('completedAccountRemovals') || {})[account.id] !== account.archivedAt) finishRemoval(account);
     }
   }
+  app.use('/api/team-runs/:id', (req, res, next) => {
+    const id = req.params.id;
+    if (['POST', 'PUT', 'DELETE'].includes(req.method)) res.on('finish', () => {
+      if (res.statusCode < 400 && teams.get(id)) teams.touch(id);
+    });
+    next();
+  });
   app.get('/api/accounts', async (req, res) => {
     await finishPendingRemovals();
     const authenticating = new Set(accountLocks);
@@ -352,7 +360,7 @@ export async function createMonitor(options = {}) {
   app.get('/api/overview', async (req, res) => res.json({
     hostname: hostname(), platform: process.platform,
     accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
-    sessions: terminals.list().map(session => ({ ...session, imageScopeId: session.kind === 'team' ? teams.get(session.id)?.sessionId || session.id : session.id })), external: terminals.discover(),
+    sessions: terminals.list().map(session => ({ ...session, ...(session.kind === 'agent' ? { paused: Boolean(store.get('prompt-queue:' + session.id)?.paused) } : {}), imageScopeId: session.kind === 'team' ? teams.get(session.id)?.sessionId || session.id : session.id })), external: terminals.discover(),
     providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: Boolean(executable(data.command)) || accounts.list().some(account => account.provider === id && (account.connectionMode === 'api' || Boolean(accounts.cliCommand(account)))) })),
     defaultCwd: terminals.defaultCwd,
     monitoring: await monitoring(),
@@ -567,6 +575,23 @@ export async function createMonitor(options = {}) {
     catch (error) { res.status(400).json({ error: error.message }); }
   });
   app.get('/api/team-runs', (req, res) => res.json(teams.list()));
+  app.delete('/api/team-runs/:id', async (req, res) => {
+    try {
+      const result = await teams.remove(req.params.id);
+      for (const id of result.imageScopeIds) {
+        images.clear(id); sudoSessions.get(id)?.close(); sudoSessions.delete(id);
+        for (const ws of wss.clients) if (!ws.serverId && (ws.teamRunId === id || ws.sessionId === id)) ws.close(4003, 'Session deleted');
+      }
+      res.json(result);
+    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không xóa được phiên team.' : error.message }); }
+  });
+  app.post('/api/team-runs/:id/stop', (req, res) => {
+    try {
+      const result = teams.stop(req.params.id), id = result.run.terminalId;
+      sudoSessions.get(id)?.close(); sudoSessions.delete(id);
+      res.json(result);
+    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không dừng được phiên team.' : error.message }); }
+  });
   app.get('/api/team-runs/:id', (req, res) => {
     const run = teams.get(req.params.id);
     if (!run) return res.status(404).json({ error: 'Không tìm thấy phiên team.' });
@@ -583,7 +608,7 @@ export async function createMonitor(options = {}) {
     try {
       const run = teams.get(req.params.id), configuration = teams.configuration(req.params.id);
       key = run.terminalId || run.sessionId;
-      if (['running', 'paused', 'pausing'].includes(run.status) || run.pending || run.pauseRequested) { const error = new Error('Đợi phiên xử lý xong trước khi đổi cấu hình.'); error.status = 409; throw error; }
+      if (run.configurationLocked) { const error = new Error('Đợi phiên xử lý xong trước khi đổi cấu hình.'); error.status = 409; throw error; }
       if (input.revision !== configuration.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
       const fullAccess = input.fullServerAccess ?? configuration.fullServerAccess;
       if (typeof fullAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
@@ -593,8 +618,8 @@ export async function createMonitor(options = {}) {
       if (fullAccess && (sudoPassword || !previousGrant || !running)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
       const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null));
       saved = true;
-      // Reopen stopped teams idle without replaying their previous user request.
-      if (fullAccess && !terminals.list().some(session => session.id === key && session.status === 'running')) boundSession = teams.resume(req.params.id).session.id;
+      // Reauthorization returns saved or paused teams to waiting for a new request.
+      if (fullAccess && (run.status === 'paused' || !terminals.list().some(session => session.id === key && session.status === 'running'))) boundSession = teams.reopen(req.params.id).session.id;
       if (grant || !fullAccess) { previousGrant?.close(); sudoSessions.delete(key); }
       if (grant) sudoSessions.set(boundSession, grant);
       res.json({ ...result, sudoAuthorized: fullAccess && sudoSessions.has(boundSession) });
@@ -625,7 +650,7 @@ export async function createMonitor(options = {}) {
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.post('/api/team-runs/:id/resume', (req, res) => {
-    try { requireSessionSudo(req.params.id); res.json(teams.resume(req.params.id)); }
+    try { requireSessionSudo(req.params.id); res.json(teams.reopen(req.params.id)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   for (const action of ['pause', 'continue']) app.post(`/api/team-runs/:id/${action}`, (req, res) => {
@@ -734,7 +759,7 @@ export async function createMonitor(options = {}) {
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
       if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { term.kill(); ws.close(); return; }
       ws.off('message', queueInput);
-      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); terminalPrompts.input(id, data); });
+      bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); });
     });
   }
   server.on('upgrade', handleUpgrade);

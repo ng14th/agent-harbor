@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createSecureContext } from 'node:tls';
 import { createClientGate } from '../server/infrastructure/network.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { removeServiceData } from './uninstall-data.js';
 
 if (process.platform !== 'darwin') throw new Error('Dịch vụ launchd chỉ hỗ trợ macOS.');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,7 +16,16 @@ const agents = join(homedir(), 'Library/LaunchAgents');
 const data = join(homedir(), '.local/share/terminal-monitor');
 const plist = join(agents, `${label}.plist`);
 const xml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
-function unload() { try { execFileSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'pipe' }); } catch {} }
+function unload(strict = false) {
+  try { execFileSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'pipe' }); }
+  catch (error) {
+    if (strict) {
+      try { execFileSync('launchctl', ['print', `${domain}/${label}`], { stdio: 'pipe' }); }
+      catch { return; }
+      throw error;
+    }
+  }
+}
 async function load() {
   for (let attempt = 0; ; attempt++) {
     try { execFileSync('launchctl', ['bootstrap', domain, plist], { stdio: 'pipe' }); break; }
@@ -24,9 +34,10 @@ async function load() {
 }
 
 if (process.argv[2] === 'uninstall') {
-  unload();
+  unload(true);
   if (existsSync(plist)) unlinkSync(plist);
-  console.log('Đã gỡ dịch vụ web. Các phiên tmux đang chạy vẫn được giữ.');
+  removeServiceData(data);
+  console.log('Đã gỡ dịch vụ web và xóa dữ liệu tại ' + data + '. Các phiên tmux không bị dừng; dữ liệu phiên trên web đã bị xóa.');
 } else if (process.argv[2] === 'install') {
   if (!existsSync(join(root, 'dist/index.html'))) throw new Error('Chạy npm run build trước.');
   mkdirSync(agents, { recursive: true });

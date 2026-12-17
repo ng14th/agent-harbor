@@ -1,7 +1,7 @@
 # Ngủ đông Terminal Agent và Shell
 
 Chỉ các terminal có `kind=agent` được quản lý theo thời gian nhàn rỗi.
-Team Agent và các phiên đăng nhập, đăng xuất, kiểm tra, cài đặt giữ nguyên.
+Các phiên đăng nhập, đăng xuất, kiểm tra, cài đặt giữ nguyên. Team dùng vòng đời riêng bên dưới.
 
 | Thời gian không hoạt động | Xử lý |
 | --- | --- |
@@ -61,3 +61,24 @@ truy cập giới hạn. Khởi động lại server không tự đánh thức p
 Kiểm thử dùng tmux thật và đồng hồ điều khiển để đi qua mốc 15 phút/24 giờ,
 kiểm tra PID đã thoát, khôi phục cwd, công việc im lặng, output không có viewer,
 ID hội thoại, lịch sử API, ảnh/tệp, xác thực và việc loại trừ Team.
+
+## Phiên Team
+
+- Mỗi phiên có một mục trong danh sách web/mobile, dùng tên phiên hiện tại.
+- **Tạm dừng phiên** dừng runtime và các agent của phiên, giữ cấu hình, lịch sử,
+  hàng đợi và ảnh/tệp để **Tiếp tục phiên**. Không xóa phiên hoặc chạy lại câu hỏi đầu.
+- Xử lý xong chuyển về **Chờ lệnh**; sau 1 giờ không hoạt động, phiên chuyển
+  thẳng sang **Tạm dừng**, đóng runtime nhưng giữ lịch sử. Team không còn bước
+  ngủ đông riêng; phiên ngủ đông cũ cũng hiển thị là **Tạm dừng**.
+  Server kiểm tra mỗi 30 giây; đang xử lý, có yêu cầu chờ chạy hoặc trạng thái
+  tiến trình không xác định thì không tự tạm dừng.
+- Hoạt động thay đổi cấu hình/hàng đợi, nhập liệu và cập nhật của runner tính lại
+  thời gian nhàn rỗi; xem lịch sử và poll không tính. Team không bị xóa sau 24 giờ.
+- `POST /api/team-runs/:id/stop` dừng tạm; `POST /api/team-runs/:id/resume`
+  mở runtime với cùng lịch sử và mã phiên. Phiên mở lại ở trạng thái chờ yêu cầu mới. Hàng đợi cũ được giữ và chỉ chạy
+  khi bạn gửi lệnh mới hoặc chọn tiếp tục/Steer ở ô soạn tin. Quyền sudo cần cấp lại sau khi đóng runtime.
+
+Nút **Xóa phiên** chỉ nằm trong danh sách phiên team trên web/mobile. Sau xác nhận,
+`DELETE /api/team-runs/:id` dừng agent, xóa thư mục riêng của phiên (cấu hình,
+lịch sử, bộ nhớ API và mã hội thoại), hàng đợi, metadata review và đính kèm do app
+quản lý. Không thể resume lại phiên đã xóa; hồ sơ agent và file project được giữ.

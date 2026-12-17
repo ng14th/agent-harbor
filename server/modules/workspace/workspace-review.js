@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, realpathSync, mkdtempSync, rmSync } from 'node:fs';
+import { lstatSync, realpathSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 
@@ -53,6 +53,17 @@ export function markSharedSessionReviews(store, sessions) {
     if (!sessions.some(other => other.id !== session.id && (contains(session.cwd, other.cwd) || contains(other.cwd, session.cwd)))) continue;
     const key = 'workspaceReviewBaseline:' + session.id, baseline = store.get(key);
     if (baseline && !baseline.shared) store.set(key, { ...baseline, shared: true });
+  }
+}
+
+export function clearSessionReviews(store, ids) {
+  for (const id of ids) {
+    const key = 'workspaceReviewBaseline:' + id, baseline = store.get(key);
+    if (baseline?.repository && baseline.tree && existsSync(join(baseline.repository, '.git'))) {
+      const reference = 'refs/harbor/reviews/' + createHash('sha256').update(key).update('\0').update(baseline.cwd).digest('hex');
+      git(baseline.repository, ['update-ref', '-d', reference, baseline.tree]);
+    }
+    for (const entry of [key, 'workspaceReview:' + id]) store.db.prepare('DELETE FROM settings WHERE key=?').run(entry);
   }
 }
 

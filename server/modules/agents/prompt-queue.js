@@ -42,6 +42,7 @@ export function createPromptQueue(store, scope) {
         if (state.active?.id === entry.id || state.items.some(item => item.id === entry.id) || state.recent.includes(entry.id)) return;
         if (state.items.length >= 32) throw failure('Hàng đợi đã có 32 yêu cầu.');
         if (replaceCurrent && (!state.paused || state.active)) throw failure('Tạm dừng lượt hiện tại trước khi áp dụng chỉnh sửa.');
+        state.waiting = false;
         if (replaceCurrent) state.items.unshift(entry);
         else state.items.push(entry);
         if (resume) { state.paused = false; state.needsContinuation = false; }
@@ -53,6 +54,7 @@ export function createPromptQueue(store, scope) {
       return change(state => {
         const item = find(state, id, revision);
         if (!item.editing) throw failure('Mở yêu cầu để chỉnh sửa trước khi lưu.');
+        state.waiting = false;
         Object.assign(item, replacement, { createdAt: item.createdAt, revision: item.revision + 1, editing: false, error: null });
         if (resume) { state.paused = false; state.needsContinuation = false; }
       });
@@ -61,9 +63,9 @@ export function createPromptQueue(store, scope) {
     cancelEdit(id, revision) { return change(state => { const item = find(state, id, revision); item.editing = false; item.error = null; item.revision++; }); },
     take() {
       const current = read();
-      if (current.paused || current.active || !current.items.some(item => !item.editing && !item.error)) return null;
+      if (current.paused || current.waiting || current.active || !current.items.some(item => !item.editing && !item.error)) return null;
       return change(state => {
-        if (state.paused || state.active) return null;
+        if (state.paused || state.waiting || state.active) return null;
         const item = state.items.find(item => !item.editing && !item.error);
         if (!item) return null;
         state.items = state.items.filter(row => row.id !== item.id);
@@ -83,16 +85,17 @@ export function createPromptQueue(store, scope) {
       if (state.active?.id !== id) return;
       state.items.unshift({ ...state.active, error: error.message, revision: state.active.revision + 1 }); state.active = null;
     }); },
-    pause(needsContinuation = false) { return change(state => { state.needsContinuation = needsContinuation || (state.paused && state.needsContinuation) || false; state.paused = true; }); },
-    resume() { return change(state => { state.paused = false; state.needsContinuation = false; }); },
+    pause(needsContinuation = false) { return change(state => { state.needsContinuation = needsContinuation || (state.paused && state.needsContinuation) || false; state.paused = true; state.waiting = false; }); },
+    resume() { return change(state => { state.paused = false; state.needsContinuation = false; state.waiting = false; }); },
+    wait() { return change(state => { state.active = null; state.paused = false; state.needsContinuation = false; state.waiting = true; }); },
     resumeWith(id, revision) { return change(state => {
-      if (!state.paused || state.active) throw failure('Tạm dừng lượt hiện tại trước khi steer.');
+      if ((!state.paused && !state.waiting) || state.active) throw failure('Tạm dừng lượt hiện tại trước khi steer.');
       const item = find(state, id, revision);
       if (item.editing || item.error) throw failure('Lưu chỉnh sửa trước khi steer.');
       state.items = [item, ...state.items.filter(row => row.id !== id)];
-      state.paused = false; state.needsContinuation = false;
+      state.paused = false; state.needsContinuation = false; state.waiting = false;
     }); },
-    cancelCurrent() { return change(state => { state.active = null; state.last = null; state.needsContinuation = false; state.paused = true; }); },
+    cancelCurrent() { return change(state => { state.active = null; state.last = null; state.needsContinuation = false; state.paused = true; state.waiting = false; }); },
     clear() { store.set(key, null); },
   };
 }

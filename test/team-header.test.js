@@ -1,0 +1,331 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { teamSessionTitle } from '../shared/team-session-title.js';
+import { ui, setLanguage } from '../src/app/i18n.js';
+
+const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+
+test('team title dropdown contains agent actions while status and resume remain on the right', () => {
+  for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
+    setLanguage(language);
+    const run = { sessionId: 'team', name: 'Review <repo>', cwd: '/work/Project & docs', status, configurationLocked: ['running', 'paused'].includes(status), pending: true, pauseRequested: true, hasTerminal: status !== 'stopped', canContinue: true, leaderId: 'one', members: [{ id: 'one', name: 'Default on Mac', provider: 'codex' }, { id: 'two', name: 'Tên tự đặt', provider: 'claude' }] };
+    const context = vm.createContext({ ui, esc, run, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
+    const declarations = source.match(/^  const states = .*$/m)[0] + '\n' + source.match(/^    const resumable = .*$/m)[0];
+    const html = vm.runInContext(declarations + '\n' + section('    const agentList = ui`', '    const markup = ui`') + '\nheader', context);
+    if (status === 'idle') assert.ok(html.includes(ui('Chờ lệnh')));
+    if (status === 'stopped') assert.match(html, new RegExp(`data-state="stopped" role="status">${ui('Tạm dừng')}</span>`));
+    if (status === 'hibernated') assert.match(html, new RegExp(`data-state="hibernated" role="status">${ui('Tạm dừng')}</span>`));
+    if (status === 'paused') assert.match(html, new RegExp(`id="chat-end-session"[^>]*>${ui('Tiếp tục phiên')}</button>`));
+    if (['running', 'idle'].includes(status)) assert.match(html, new RegExp(`id="chat-end-session"[^>]*>${ui('Tạm dừng phiên')}</button>`));
+    assert.match(html, /<h2 class="team-header-title"><button[^>]*id="team-info-trigger"[^>]*>[\s\S]*data-icon="users"[\s\S]*<span>Review &lt;repo&gt;<\/span><\/button><\/h2>/);
+    assert.match(html, /id="team-header-agents-trigger".*aria-expanded="false"/);
+    assert.match(html, /id="team-header-agent-list"[^>]* hidden>/);
+    assert.match(html, /data-provider="codex"/); assert.match(html, /data-provider="claude"/); assert.match(html, /Tên tự đặt/);
+    assert.match(html, /class="team-header-member-info">[\s\S]*?<\/small><\/span><\/div><div class="terminal-usage team-member-usage"><button[^>]*class="icon-button team-member-usage-trigger"[^>]*aria-haspopup="dialog"/);
+    assert.doesNotMatch(html, /team-header-member-trigger|team-header-member-usage/);
+    assert.match(html, /class="team-header-folder"><svg data-icon="folder"><\/svg><strong><em title="\/work\/Project &amp; docs"/);
+    assert.match(html, /class="chat-run-state composer-queue-status"/);
+    for (const id of ['team-header-agents-trigger', 'team-edit-session', 'chat-show-flow', 'chat-end-session', 'chat-delete-session']) {
+      const button = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))[0];
+      assert.match(button, /class="secondary team-action/);
+    }
+    const options = html.slice(html.indexOf('<div id="team-info-options"'), html.indexOf('<div class="team-header-folder"'));
+    for (const id of ['team-header-agents-trigger', 'chat-show-flow', 'team-edit-session']) assert.ok(options.includes(`id="${id}"`));
+    assert.ok(html.indexOf('id="team-info-trigger"') < html.indexOf('id="team-info-options"'));
+    assert.match(html, /id="team-info-trigger" class="team-title-trigger" aria-expanded="false" aria-controls="team-info-options"/);
+    const mainActions = html.slice(html.indexOf('<div class="team-header-actions">'));
+    assert.equal((mainActions.match(/<button\b/g) || []).length, 2, 'Pause or Resume and End session remain beside the status on web and mobile');
+    assert.match(mainActions, /role="status"/);
+    assert.doesNotMatch(mainActions, /team-info-trigger|team-header-agents-trigger|chat-show-flow|team-edit-session/);
+    assert.ok(mainActions.indexOf('role="status"') < mainActions.indexOf('id="chat-end-session"'));
+    assert.ok(mainActions.indexOf('id="chat-end-session"') < mainActions.indexOf('id="chat-delete-session"'));
+    assert.match(mainActions, new RegExp(`id="chat-delete-session">${ui('Kết thúc phiên')}</button>`));
+    assert.doesNotMatch(html, /team-open-terminal|team-pause|data-delete-team-run|data-mobile-delete-run/);
+    assert.doesNotMatch(html.match(/<button[^>]*id="chat-end-session"[^>]*>/)[0], /disabled/, 'saved sessions can be resumed');
+    const configurationButton = html.match(/<button[^>]*id="team-edit-session"[^>]*>/)[0];
+    assert.equal(configurationButton.includes('disabled'), run.configurationLocked, 'stopped and sleeping sessions can configure sudo despite retained control markers');
+    assert.doesNotMatch(html, /<p title=/, 'the member names are no longer permanently exposed as a subtitle');
+  }
+});
+
+test('agent roster opens on hover, pins on click, and dismisses outside or with Escape', () => {
+  const panel = { hidden: true }, trigger = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, focus() { this.focused = true; } };
+  const popover = { contains: node => node === trigger || node === panel };
+  const info = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, focus() { this.focused = true; } };
+  const menu = { dataset: {}, contains: node => node === info || popover.contains(node) };
+  const nodes = { '#team-header-agent-list': panel, '#team-header-agents-trigger': trigger, '.team-header-agents': popover, '#team-info-trigger': info, '.team-header-more': menu };
+  const root = { querySelector: selector => nodes[selector] };
+  const context = vm.createContext({ root, detail: root, document: { activeElement: null }, agentsOpen: false, infoOpen: false, availableAccounts: [], run: { members: [], sessionId: 'team' }, memberUsage: { close() {}, setOpen() {}, contains: () => false, bind() {} }, tabSidebar: { contains: () => true, classList: { contains: () => false } }, closeSessionMenu() {} });
+  vm.runInContext('let agentsPinned = false;\n' + section('  function setAgentsOpen(', '  function openSessionMenu(') + section('    const agentPopover =', "    detail.querySelector('#team-edit-session')") + section('  const dismissSessionMenu =', "  document.addEventListener('pointerdown', dismissSessionMenu)"), context);
+  info.onclick(); assert.equal(menu.dataset.open, 'true'); assert.equal(info.attributes['aria-expanded'], 'true');
+  popover.onpointerenter(); assert.equal(panel.hidden, false); assert.equal(trigger.attributes['aria-expanded'], 'true');
+  popover.onpointerleave(); assert.equal(panel.hidden, true);
+  popover.onpointerenter(); trigger.onclick(); popover.onpointerleave(); assert.equal(panel.hidden, false, 'click keeps the roster open after the pointer leaves');
+  vm.runInContext('dismissSessionMenu({ target: {} })', context); assert.equal(panel.hidden, true);
+  assert.equal(menu.dataset.open, 'false');
+  info.onclick(); trigger.onclick(); vm.runInContext("escapeSessionMenu({ key: 'Escape' })", context);
+  assert.equal(panel.hidden, true); assert.equal(trigger.focused, true);
+  assert.equal(menu.dataset.open, 'true', 'Escape closes the agent submenu first');
+  vm.runInContext("escapeSessionMenu({ key: 'Escape' })", context);
+  assert.equal(menu.dataset.open, 'false'); assert.equal(info.focused, true);
+  trigger.onclick(); trigger.onclick(); assert.equal(panel.hidden, true);
+  popover.onpointerenter();
+  context.memberUsage.opened = true; context.memberUsage.contains = () => true;
+  popover.onpointerleave(); assert.equal(panel.hidden, false, 'an open usage popup keeps the roster available');
+  popover.onfocusout({ relatedTarget: {} }); assert.equal(panel.hidden, false);
+  vm.runInContext('dismissSessionMenu({ target: {} })', context); assert.equal(panel.hidden, false, 'popup controls remain clickable outside the scrolling roster');
+  vm.runInContext("escapeSessionMenu({ key: 'Escape', defaultPrevented: true })", context); assert.equal(panel.hidden, false, 'Escape consumed by usage does not close the roster too');
+  context.memberUsage.opened = false; context.memberUsage.contains = () => false;
+  trigger.onclick(); popover.onfocusout({ relatedTarget: {} }); assert.equal(panel.hidden, true);
+});
+
+test('Pause session stops temporarily and saved sessions resume without clearing local state', async () => {
+  setLanguage('en');
+  for (const resumable of [false, true]) {
+    let confirm, refreshed = false;
+    const button = {}, calls = [], run = { sessionId: 'team/original' };
+    const context = vm.createContext({
+      ui, run, resumable, detail: { querySelector: () => button },
+      openDialog: (_title, body, _submit, action) => { assert.match(body, /History is kept/); confirm = action; },
+      api: async (path, options) => { calls.push([path, options.method]); },
+      refreshWorkspace: async () => { refreshed = true; }, toast() {},
+    });
+    vm.runInContext(section("    detail.querySelector('#chat-end-session').onclick =", "    detail.querySelectorAll('[data-flow-message]')"), context);
+    await button.onclick();
+    if (!resumable) { assert.deepEqual(calls, []); await confirm(); }
+    assert.deepEqual(calls, [[`/team-runs/team%2Foriginal/${resumable ? 'resume' : 'stop'}`, 'POST']]);
+    assert.equal(refreshed, true);
+  }
+});
+
+test('desktop session list searches current names and opens one session without question submenus', () => {
+  setLanguage('vi');
+  const run = { sessionId: 'one', name: 'rrr <title>', teamId: 'alpha', cwd: '/work/Project & docs', firstQuestion: 'ggg <question>', status: 'hibernated', members: [] };
+  const list = {}, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { deleteTeamRun: 'one' } }, opened = [], deleted = [];
+  const context = vm.createContext({
+    ui, esc, teamSessionTitle, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }], activeRun: 'one', states: { hibernated: 'Tạm dừng' },
+    matchesAgentName: (name, query) => name.includes(query), openRun: id => opened.push(id), create() {},
+    root: { querySelector: selector => selector === '#team-session-search' ? search : selector === '#team-run-list' ? list : null, querySelectorAll: selector => selector === '[data-team-run]' ? [button] : selector === '[data-delete-team-run]' ? [remove] : [] },
+  });
+  vm.runInContext(section('  function listRunGroups(', '  async function refresh(') + '\nrenderRunList();', context);
+  assert.equal((list.innerHTML.match(/data-team-run=/g) || []).length, 1);
+  assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
+  assert.match(list.innerHTML, /team-session-group-heading.*data-icon="users".*Team &lt;Alpha&gt;.*team-session-group-runs.*data-team-run="one"/);
+  assert.match(list.innerHTML, /team-session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span>Project &amp; docs<\/span><\/summary><div class="team-folder-runs">.*data-team-run="one"/);
+  assert.doesNotMatch(list.innerHTML, /team-question|aria-expanded|ggg &lt;question&gt;/);
+  button.onclick(); button.onclick(); assert.deepEqual(opened, ['one', 'one']);
+  assert.match(list.innerHTML, /data-delete-team-run="one"[^>]*><svg data-icon="close"/);
+  assert.match(list.innerHTML, /class="team-run-row" data-session-state="hibernated">[\s\S]*data-team-run="one"[\s\S]*data-delete-team-run="one"/);
+  assert.match(list.innerHTML, /<strong><svg data-icon="message"/);
+  assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
+  assert.doesNotMatch(list.innerHTML, /<button[^>]*data-team-run[^>]*>(?:(?!<\/button>)[\s\S])*<button/);
+  remove.onclick(); assert.deepEqual(deleted, ['one']); assert.deepEqual(opened, ['one', 'one']);
+});
+
+test('mobile session list opens the saved conversation directly and closes navigation', async () => {
+  setLanguage('vi');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const navigation = main.slice(main.indexOf('function renderMobileNavigation()'), main.indexOf('function changeView('));
+  const run = { sessionId: 'one', name: 'rrr <title>', firstQuestion: 'ggg <question>', status: 'hibernated', stateLabel: 'Tạm dừng' };
+  const list = {}, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileDeleteRun: 'one' } }, opened = [], deleted = [];
+  let closed = 0;
+  const context = vm.createContext({
+    ui, esc, teamSessionTitle, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
+    teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), deleteRun: id => deleted.push(id) },
+    changeView: value => assert.equal(value, 'teams'), closeMobileNavigation: () => closed++,
+    document: {
+      querySelector: selector => selector === '#mobile-nav-apps' ? apps : selector === '#mobile-nav-sessions' ? list : {},
+      querySelectorAll: selector => selector === '[data-mobile-run]' ? [button] : selector === '[data-mobile-delete-run]' ? [remove] : [],
+    },
+  });
+  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + navigation + '\nrenderMobileNavigation();', context);
+  assert.equal((list.innerHTML.match(/data-mobile-run=/g) || []).length, 1);
+  assert.match(list.innerHTML, /data-mobile-terminal="paused-terminal" data-session-state="paused"/);
+  assert.match(list.innerHTML, /data-mobile-terminal="sleeping-terminal" data-session-state="hibernated"/);
+  assert.match(list.innerHTML, /data-mobile-terminal="stopped-terminal" data-session-state="stopped"/);
+  assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
+  assert.match(list.innerHTML, /mobile-team-group[^>]*aria-label="Team &lt;Alpha&gt;".*mobile-team-sessions.*data-mobile-run="one"/);
+  assert.match(list.innerHTML, /mobile-team-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span>Project &amp; docs<\/span><\/summary><div class="mobile-team-folder-runs">.*data-mobile-run="one"/);
+  assert.match(list.innerHTML, /Empty team/);
+  assert.doesNotMatch(list.innerHTML, /mobile-question|mobile-nav-questions|aria-expanded|ggg &lt;question&gt;/);
+  await button.onclick(); assert.deepEqual(opened, ['one']); assert.equal(closed, 1);
+  assert.match(list.innerHTML, /data-mobile-delete-run="one"[^>]*><svg data-icon="close"/);
+  assert.match(list.innerHTML, /class="mobile-nav-run" data-session-state="hibernated">[\s\S]*data-mobile-run="one"[\s\S]*data-mobile-delete-run="one"/);
+  assert.match(list.innerHTML, /<summary><svg data-icon="users"/);
+  assert.match(list.innerHTML, /data-mobile-run="one"[^>]*><svg data-icon="message"/);
+  assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
+  remove.onclick(); assert.deepEqual(deleted, ['one']); assert.equal(closed, 2); assert.deepEqual(opened, ['one']);
+});
+
+test('delete confirms, forgets the selected session and prevents late responses from restoring its history', async () => {
+  setLanguage('en');
+  const id = 'team/original', run = { sessionId: id, firstQuestion: '<first>' };
+  let confirm, refreshed = false, stopped = false;
+  const calls = [], cleared = [], forgotten = [], previewKeys = [], detail = {};
+  const context = vm.createContext({
+    ui, esc, teamSessionTitle, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
+    drafts: new Map([[id, 'Draft']]), reading: new Map([[id, {}]]), editBackups: new Map([[id, {}]]), sending: new Set([id]),
+    openDialog: (_title, body, _submit, action) => { assert.match(body, /cannot be resumed/); assert.match(body, /&lt;first&gt;/); confirm = action; },
+    api: async (path, options) => { calls.push([path, options.method]); return { imageScopeIds: ['run-id', id, 'runtime'] }; },
+    promptQueue: { forget: scope => forgotten.push(scope) }, clearImageScope: scope => cleared.push(scope),
+    localStorage: { removeItem: key => previewKeys.push(key) }, voice: { stop() {} }, closeInfo() {}, memberUsage: { close() {} }, sessionTools: { close() {} },
+    stopLive: () => { stopped = true; }, watchedRun: id, stopEdges: null, root: { querySelector: () => detail },
+    refreshWorkspace: async () => { refreshed = true; }, toast() {},
+  });
+  vm.runInContext(section('  function deleteRun(', '  function renderRunList(') + '\ndeleteRun("team/original");', context);
+  assert.deepEqual(calls, []); await confirm();
+  assert.deepEqual(calls, [['/team-runs/team%2Foriginal', 'DELETE']]);
+  assert.deepEqual(cleared, ['run-id', id, 'runtime']); assert.deepEqual(forgotten, [id]);
+  assert.equal(previewKeys.length, 3); assert.equal(stopped, true); assert.equal(refreshed, true);
+  assert.equal(context.drafts.size, 0); assert.equal(context.reading.size, 0); assert.equal(context.editBackups.size, 0);
+  assert.equal(context.activeRun, null); assert.equal(context.currentRun, null); assert.equal(context.allRuns.length, 0);
+  vm.runInContext(section('  function renderRun(', '  function deleteRun(') + '\nrenderRun({ sessionId: "team/original" });', context);
+  assert.equal(context.currentRun, null, 'a late watcher reply cannot restore the deleted session');
+});
+
+test('session groups use team identity, include empty teams and legacy runs, and search team names or first questions', () => {
+  const context = vm.createContext({
+    ui, teamSessionTitle, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
+    teamFolders: [{ id: 'alpha', name: 'Shared name' }, { id: 'beta', name: 'Shared name' }, { id: 'legacy', name: 'Legacy' }, { id: 'empty', name: 'Empty' }],
+    allRuns: [{ sessionId: 'one', teamId: 'alpha', firstQuestion: 'First Alpha', status: 'idle' }, { sessionId: 'two', teamId: 'beta', firstQuestion: 'First Beta' }, { sessionId: 'old', firstQuestion: 'Old request' }, { sessionId: 'gone', teamId: 'removed', firstQuestion: 'Hidden' }],
+  });
+  vm.runInContext(section('  function listRunGroups(', '  function renderRunList('), context);
+  const groups = vm.runInContext('listRunGroups()', context);
+  assert.deepEqual(JSON.parse(JSON.stringify(groups.map(group => [group.id, group.folders.flatMap(folder => folder.runs.map(run => run.sessionId))]))), [['alpha', ['one']], ['beta', ['two']], ['legacy', ['old']], ['empty', []]]);
+  assert.equal(groups[0].folders[0].runs[0].stateLabel, 'Ready');
+  assert.equal(vm.runInContext('listRunGroups("First Beta")[0].id', context), 'beta');
+  assert.equal(vm.runInContext('listRunGroups("Shared name").length', context), 2);
+  assert.equal(vm.runInContext('listRunGroups("Empty")[0].folders.length', context), 0);
+  assert.equal(vm.runInContext('listRunGroups("Hidden").length', context), 0);
+});
+
+test('folders group by full working path within each team and remain searchable', () => {
+  const context = vm.createContext({
+    ui, teamSessionTitle, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
+    teamFolders: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
+    allRuns: [
+      { sessionId: 'one', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'First request', status: 'idle' },
+      { sessionId: 'two', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'Follow-up session', status: 'idle' },
+      { sessionId: 'three', teamId: 'alpha', cwd: '/other/Project', firstQuestion: 'Other project' },
+      { sessionId: 'root', teamId: 'alpha', cwd: '/', firstQuestion: 'Root request' },
+      { sessionId: 'missing', teamId: 'alpha', firstQuestion: 'Legacy request' },
+      { sessionId: 'four', teamId: 'beta', cwd: '/work/Project', firstQuestion: 'Beta request' },
+    ],
+  });
+  vm.runInContext(section('  function listRunGroups(', '  function renderRunList('), context);
+  const groups = JSON.parse(vm.runInContext('JSON.stringify(listRunGroups())', context));
+  assert.deepEqual(groups[0].folders.map(folder => [folder.path, folder.name, folder.runs.map(run => run.sessionId)]), [
+    ['/work/Project', 'Project', ['one', 'two']], ['/other/Project', 'Project', ['three']], ['/', '/', ['root']], ['', ui('Chưa xác định'), ['missing']],
+  ]);
+  assert.deepEqual(groups[1].folders[0].runs.map(run => run.sessionId), ['four']);
+  const byFolder = JSON.parse(vm.runInContext('JSON.stringify(listRunGroups("/work/Project"))', context));
+  assert.deepEqual(byFolder.map(team => team.folders.flatMap(folder => folder.runs.map(run => run.sessionId))), [['one', 'two'], ['four']]);
+  const byQuestion = JSON.parse(vm.runInContext('JSON.stringify(listRunGroups("Follow-up"))', context));
+  assert.equal(byQuestion.length, 1); assert.equal(byQuestion[0].folders.length, 1);
+  assert.deepEqual(byQuestion[0].folders[0].runs.map(run => run.sessionId), ['two']);
+  assert.equal(vm.runInContext('listRunGroups("Alpha")[0].folders.length', context), 4);
+});
+
+test('desktop and mobile group toggles retain independent team and folder expansion across refreshes', () => {
+  const collapsedRunGroups = new Set();
+  const teamKey = JSON.stringify(['alpha']), folderKey = JSON.stringify(['alpha', '/work/Project']);
+  const desktop = [{ dataset: { teamRunGroup: teamKey }, open: true }, { dataset: { teamRunGroup: folderKey }, open: true }];
+  const mobile = [{ dataset: { mobileTeamGroup: folderKey }, open: false }];
+  const context = vm.createContext({
+    ui, teamSessionTitle, collapsedRunGroups, matchesAgentName: (name, query) => name.includes(query), states: {},
+    teamFolders: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
+    allRuns: [{ sessionId: 'one', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'First request' }, { sessionId: 'two', teamId: 'beta', cwd: '/work/Project', firstQuestion: 'Other request' }],
+    root: { querySelectorAll: selector => { assert.equal(selector, 'details[data-team-run-group]'); return desktop; } },
+    document: { querySelectorAll: selector => { assert.equal(selector, 'details[data-mobile-team-group]'); return mobile; } },
+  });
+  vm.runInContext(section('  function listRunGroups(', '  function renderRunList('), context);
+  const groups = () => JSON.parse(vm.runInContext('JSON.stringify(listRunGroups())', context));
+  vm.runInContext(section("    root.querySelectorAll('details[data-team-run-group]')", "    root.querySelectorAll('[data-team-run]')"), context);
+  assert.equal(groups()[0].collapsed, false); assert.equal(groups()[0].folders[0].collapsed, false);
+  desktop[1].open = false; desktop[1].ontoggle();
+  desktop[0].open = false; desktop[0].ontoggle();
+  assert.equal(groups()[0].collapsed, true); assert.equal(groups()[0].folders[0].collapsed, true);
+  desktop[0].open = true; desktop[0].ontoggle();
+  assert.equal(groups()[0].collapsed, false); assert.equal(groups()[0].folders[0].collapsed, true);
+  assert.equal(groups()[1].folders[0].collapsed, false, 'the same path in another team stays independent');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf("  document.querySelectorAll('details[data-mobile-team-group]')");
+  const end = main.indexOf("  document.querySelectorAll('[data-mobile-terminal]')", start);
+  context.teamsView = { setRunGroupExpanded: context.setRunGroupExpanded };
+  vm.runInContext(main.slice(start, end), context);
+  mobile[0].open = true; mobile[0].ontoggle();
+  assert.equal(groups()[0].folders[0].collapsed, false);
+  mobile[0].open = false; mobile[0].ontoggle();
+  context.allRuns.push({ sessionId: 'new', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'New request' });
+  assert.equal(groups()[0].folders[0].collapsed, true);
+  assert.equal(groups()[0].folders[0].runs.length, 2, 'refreshing session data preserves the collapsed folder');
+  assert.equal(vm.runInContext('listRunGroups("First request")[0].folders[0].collapsed', context), true);
+});
+
+function runSelectionContext() {
+  const storage = new Map(), opened = [], loaded = [];
+  const selector = { value: 'alpha' };
+  const context = vm.createContext({
+    allRuns: [{ sessionId: 'one', teamId: 'alpha' }, { sessionId: 'two', teamId: 'beta' }, { sessionId: 'three', teamId: 'gamma' }, { sessionId: 'old' }],
+    teamFolders: [{ id: 'alpha' }, { id: 'beta' }, { id: 'gamma' }, { id: 'legacy' }], selectedTeamId: 'alpha', deletedRuns: new Set(), openingRun: 0,
+    root: { querySelector: () => selector }, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
+    selected: new Set(['old-agent']), skillsDirty: true, sharedDirty: new Set(['codex']), libraryVersion: 'old', voice: { stop() {} },
+    activeRun: 'one', currentRun: {}, updateLive() {}, usageRequest: 0, usageLoading: true, usageErrors: new Map(), library: { agents: ['old-agent'] }, renderUsage() {}, renderSharedProvider() {}, usagePanel: { hidden: true },
+    refresh: async () => { loaded.push(context.selectedTeamId); }, toast: message => assert.fail(message),
+    selectTab: tab => assert.equal(tab, 'sessions'), showRun: async id => { opened.push([id, context.selectedTeamId, selector.value, loaded.at(-1)]); return { sessionId: id }; },
+  });
+  vm.runInContext(section("  root.querySelector('#team-selector').onchange =", "  root.querySelector('#new-team-folder')") + section('  async function openRun(', '  function updateLive('), context);
+  return { context, storage, selector, opened, loaded };
+}
+
+test('opening any session changes and persists its owning team before displaying the conversation', async () => {
+  const { context, storage, selector, opened, loaded } = runSelectionContext();
+  const run = await vm.runInContext('openRun("two")', context);
+  assert.equal(run.sessionId, 'two'); assert.equal(selector.value, 'beta'); assert.equal(storage.get('selected-team:remote'), 'beta');
+  assert.deepEqual(opened, [['two', 'beta', 'beta', 'beta']]); assert.deepEqual(loaded, ['beta']);
+  assert.equal(context.selected.size, 0); assert.equal(context.skillsDirty, false);
+  await vm.runInContext('openRun("two")', context); assert.deepEqual(loaded, ['beta'], 'same-team navigation keeps existing agent configuration loaded');
+  await vm.runInContext('openRun("old")', context); assert.equal(selector.value, 'legacy');
+  await vm.runInContext('openRun("unknown")', context); assert.equal(opened.length, 3);
+});
+
+test('rapid session picks cannot restore an earlier team after a later selection finishes', async () => {
+  const { context, selector, opened } = runSelectionContext(), pending = new Map();
+  context.refresh = () => new Promise(resolve => pending.set(context.selectedTeamId, resolve));
+  const first = vm.runInContext('openRun("two")', context), second = vm.runInContext('openRun("three")', context);
+  pending.get('gamma')(); await second;
+  pending.get('beta')(); await first;
+  assert.equal(selector.value, 'gamma'); assert.equal(context.selectedTeamId, 'gamma');
+  assert.equal(opened.length, 1); assert.equal(opened[0][0], 'three');
+});
+
+test('manually changing the team cancels an outstanding cross-team session selection', async () => {
+  const { context, selector, opened } = runSelectionContext(), pending = new Map();
+  context.refresh = () => new Promise(resolve => pending.set(context.selectedTeamId, resolve));
+  const selecting = vm.runInContext('openRun("two")', context);
+  selector.value = 'alpha'; const manual = selector.onchange({ target: selector });
+  pending.get('alpha')(); await manual;
+  pending.get('beta')(); await selecting;
+  assert.equal(selector.value, 'alpha'); assert.deepEqual(opened, []);
+});
+
+test('an expired sudo grant exposes an enabled required password field when session configuration opens', () => {
+  setLanguage('en');
+  for (const sudoAuthorized of [false, true]) {
+    const password = { disabled: true, focus() { this.focused = true; } }, fields = { hidden: true }, fullAccess = { checked: true }, leader = {};
+    const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
+    let body;
+    const context = vm.createContext({
+      ui, esc, icon: () => '', library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'codex' }] }, providerNames: { codex: 'Codex' },
+      openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
+      document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: () => [] },
+    });
+    vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ name: 'Saved team', cwd: '/project', agentIds: ['leader', 'worker'], leaderId: 'leader', fullServerAccess: true, sudoAuthorized: ${sudoAuthorized}, coordinationPrompt: 'Coordinate' }, 'saved-session');`, context);
+    assert.match(body, /type="password" name="sudoPassword"/);
+    assert.equal(fields.hidden, false); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized); assert.equal(Boolean(password.focused), !sudoAuthorized);
+  }
+});

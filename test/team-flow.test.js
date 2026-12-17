@@ -38,6 +38,13 @@ test('flow displays observed commands, native IDs and exact selected exchange wi
   assert.ok(preview.includes('Chưa phân vai')); assert.ok(preview.includes('disabled'));
 });
 
+test('hibernated team flow keeps native thread IDs without claiming live processes', () => {
+  const asleep = { ...run, status: 'hibernated', runnerPid: 103 };
+  const html = renderTeamFlow(asleep, [asleep], { node: 'agent:worker' }, esc);
+  assert.match(html, /Tạm dừng/); assert.match(html, /thread-b/);
+  assert.doesNotMatch(html, /PID 10[123]/); assert.doesNotMatch(html, /class="flow-node working/);
+});
+
 class FakeSocket {
   static instances = [];
   constructor(url) { this.url = url; this.readyState = 0; FakeSocket.instances.push(this); }

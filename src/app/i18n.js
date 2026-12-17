@@ -1,4 +1,5 @@
 import { english } from '../locales/en.js';
+import { defaultAgentName } from '../../shared/agent-names.js';
 
 let language = 'en';
 try { const saved = globalThis.localStorage?.getItem('language'); if (saved === 'vi') language = saved; } catch {}
@@ -58,7 +59,7 @@ export function quotaLabel(value) {
 export function localizeMetadata(value) {
   if (Array.isArray(value)) return value.map(localizeMetadata);
   if (!value || typeof value !== 'object') return value;
-  if (value.system && /^mac-(codex|claude|gemini)$/.test(value.id)) value.name = ui(value.name === 'Mặc định trên Mac' ? 'Mặc định trên Mac' : 'Mặc định trên máy chủ');
+  if (value.system) value.name = defaultAgentName(value);
   if (value.id === 'local' && value.type === 'local') value.name = value.name.replace(/ - gốc$/, ui(' - gốc'));
   return value;
 }

@@ -116,7 +116,7 @@ agent-harbor restart
 agent-harbor uninstall
 ```
 
-Gỡ cài đặt chỉ xóa dịch vụ, giữ dữ liệu, hồ sơ, project và phiên tmux. Đóng trình duyệt hoặc restart dịch vụ web vẫn giữ tiến trình tmux; khởi động lại máy không giữ tiến trình sống. Gỡ thành viên do team tạo có thể xóa vĩnh viễn folder clone; xem [hướng dẫn team](docs/user-guide.vi.md#vi-teams).
+Gỡ cài đặt dừng và xóa dịch vụ web, đồng thời xóa vĩnh viễn `~/.local/share/terminal-monitor/`, gồm ảnh, message, database và hồ sơ nằm bên trong. Project và hồ sơ ngoài thư mục này được giữ. Các phiên tmux không bị dừng; socket được chuyển sang thư mục riêng bên cạnh và lệnh in đường dẫn để attach thủ công bằng `tmux -S <path> attach`. Cài lại không khôi phục danh sách phiên trên web. Agent đang chạy phụ thuộc file đã xóa có thể lỗi hoặc tạo lại dữ liệu. Đóng trình duyệt hoặc restart dịch vụ web vẫn giữ tiến trình tmux; khởi động lại máy không giữ tiến trình sống. Gỡ thành viên do team tạo có thể xóa vĩnh viễn folder clone; xem [hướng dẫn team](docs/user-guide.vi.md#vi-teams).
 
 Log: macOS `~/.local/share/terminal-monitor/service.log` và `service-error.log`; Linux `journalctl --user -u agent-harbor -f`. Không commit thông tin xác thực hoặc dữ liệu chạy. `docker compose down -v` xóa volume Docker.
 

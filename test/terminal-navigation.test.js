@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { ui, setLanguage } from '../src/app/i18n.js';
+
+const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+const row = (id, kind, provider = 'codex') => ({ id, kind, provider, name: id, cwd: '/work', status: 'running' });
+function fixture(sessions, selected = null) {
+  setLanguage('en');
+  const nodes = new Map(), removed = [], headers = [];
+  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { hidden: false, addEventListener() {} }); return nodes.get(selector); };
+  const context = vm.createContext({
+    ui, overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
+    names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
+    document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
+    sessionTools: { bind() {} }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
+    disposeTerminal() { context.mountedId = null; },
+  });
+  vm.runInContext(section('const terminalSessions =', 'const marks =') + section('function renderStats()', 'function sendTerminalInput('), context);
+  return { context, node, removed, headers };
+}
+
+test('Terminal navigation and counters exclude team runtimes while retaining agent, shell and login sessions', () => {
+  const sessions = [row('agent', 'agent'), row('shell', 'agent', 'shell'), row('login', 'login'), row('team-runtime', 'team')];
+  const f = fixture(sessions, 'team-runtime');
+  vm.runInContext('renderStats(); renderSessions();', f.context);
+  for (const id of ['agent', 'shell', 'login']) assert.ok(f.node('#sessions').innerHTML.includes(`data-session="${id}"`));
+  assert.doesNotMatch(f.node('#sessions').innerHTML, /team-runtime/);
+  assert.equal(f.node('#total-count').textContent, 3); assert.equal(f.node('#nav-count').textContent, 3); assert.equal(f.node('#count-codex').textContent, 2);
+  assert.equal(f.context.selected, null); assert.equal(f.context.mountedId, null); assert.deepEqual(f.removed, ['selected-terminal']);
+  assert.equal(f.node('#terminal-session-tools').hidden, true); assert.deepEqual(f.headers, []);
+  assert.equal(f.context.overview.sessions.length, 4, 'account locks retain the complete backend session list');
+});
+
+test('only team runtimes produce the regular empty Terminal workspace and a team-name search cannot expose them', () => {
+  const f = fixture([row('team-runtime', 'team')]);
+  vm.runInContext('renderStats(); renderSessions();', f.context);
+  assert.match(f.node('#sessions').innerHTML, /Workspace ready/); assert.equal(f.node('#total-count').textContent, 0);
+  f.context.overview.sessions.push(row('agent', 'agent')); f.context.query = 'team-runtime';
+  vm.runInContext('renderSessions();', f.context);
+  assert.doesNotMatch(f.node('#sessions').innerHTML, /data-session=/);
+});
+
+test('a regular selected terminal remains available when teams are running alongside it', () => {
+  const f = fixture([row('agent', 'agent'), row('team-runtime', 'team')], 'agent');
+  vm.runInContext('renderSessions();', f.context);
+  assert.equal(f.context.selected, 'agent'); assert.equal(f.context.mountedId, 'agent'); assert.deepEqual(f.headers, ['agent']); assert.deepEqual(f.removed, []);
+});
+
+test('direct or restored selection cannot mount a team runtime in the Terminal tab', () => {
+  const f = fixture([row('agent', 'agent'), row('team-runtime', 'team')], 'agent');
+  vm.runInContext(section('function selectSession(', 'function renderExternal(') + '\nselectSession("team-runtime");', f.context);
+  assert.equal(f.context.selected, 'agent'); assert.equal(f.context.mountedId, 'agent'); assert.deepEqual(f.removed, []);
+});

@@ -26,6 +26,16 @@ test('local host name follows the selected language without renaming SSH profile
   assert.equal(localizeMetadata({ ...local, name: 'macOS - gốc' }).name, 'macOS - gốc');
 });
 
+test('default agent account names stay English in both interfaces while custom names stay unchanged', () => {
+  for (const language of ['en', 'vi']) {
+    setLanguage(language);
+    assert.equal(localizeMetadata({ id: 'mac-codex', provider: 'codex', system: true, name: 'Mặc định trên Mac' }).name, 'Default on Mac');
+    assert.equal(localizeMetadata({ id: 'mac-claude', provider: 'claude', system: true, name: 'Mặc định trên máy chủ' }).name, 'Default on host');
+    assert.equal(localizeMetadata({ id: 'mac-gemini', provider: 'gemini', system: true, name: 'Default on Mac' }).name, 'Default on Mac');
+    assert.equal(localizeMetadata({ id: 'custom', system: false, name: 'Mặc định trên Mac' }).name, 'Mặc định trên Mac');
+  }
+});
+
 test('source HTML is translated while interpolated names, prompts, code and paths stay literal', () => {
   const name = 'Tài khoản agents', prompt = 'Hủy: Đang chạy', path = '/tmp/Máy hiện tại/Hủy';
   const code = 'console.log("Đang chạy");';

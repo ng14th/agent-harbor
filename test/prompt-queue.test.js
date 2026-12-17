@@ -80,3 +80,18 @@ test('paused steer selects one queued request and cancellation drops only the cu
   assert.deepEqual(peer.read().items.map(item => item.id), [first.id]);
   assert.equal(peer.take(), null);
 });
+
+
+test('reopening waits for a new command without losing queued work or retaining pause state', t => {
+  const { queue, peer } = fixture(t), held = entry('held'), next = entry('new command');
+  queue.add(held); queue.pause(true); queue.wait();
+  assert.equal(peer.read().paused, false); assert.equal(peer.read().needsContinuation, false); assert.equal(peer.read().waiting, true); assert.equal(peer.take(), null);
+  peer.add(next); assert.equal(queue.read().waiting, false); assert.equal(queue.take().id, held.id); queue.finish(held.id); assert.equal(peer.take().id, next.id);
+});
+
+test('an explicit Resume or Steer releases a reopened waiting queue', t => {
+  const { queue, peer } = fixture(t), first = entry('first'), second = entry('second');
+  queue.add(first); queue.add(second); queue.wait();
+  queue.resumeWith(second.id, 1); assert.equal(peer.take().id, second.id); peer.finish(second.id);
+  queue.wait(); queue.resume(); assert.equal(peer.take().id, first.id);
+});

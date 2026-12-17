@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync, statSync, chmodSync, readdirSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync, statSync, chmodSync, readdirSync, symlinkSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse as parseToml } from 'smol-toml';
 import { createMonitor } from '../server/index.js';
+import { createPromptQueue } from '../server/modules/agents/prompt-queue.js';
 
 const directory = mkdtempSync('/tmp/tm-teams-');
 const library = join(directory, 'agents');
@@ -434,7 +435,6 @@ test('team pause interrupts the active task, survives a service restart and cont
     assert.equal((await request('/accounts')).body.find(account => account.id === leader.id).busy, true);
     assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'must wait' })).status, 409);
     assert.equal((await request(`/team-runs/${id}/pause`, 'POST', {})).status, 202);
-    assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).body.session.id, id);
     await monitor.close(); await start();
     assert.equal((await request(`/team-runs/${id}`)).body.status, 'paused');
     assert.equal((await request(`/team-runs/${id}/continue`, 'POST', {}, true)).status, 401);
@@ -470,6 +470,131 @@ test('stopping a team kills its current Codex process and retains a stopped tran
   await request(`/sessions/${created.body.session.id}`, 'DELETE');
   await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
   assert.equal((await request(`/team-runs/${created.body.session.id}`)).body.status, 'stopped');
+});
+
+test('ending a team run retains history, queue and attachments and resumes after restart', async () => {
+  await request('/agent-library', 'PUT', { path: library });
+  rmSync(join(directory, 'held-pid'), { force: true });
+  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'HOLD_FIXTURE' });
+  assert.equal(created.status, 201);
+  const id = created.body.session.id, recordId = created.body.run.id, runPath = join(directory, 'team-runs', recordId);
+  await until(() => existsSync(join(directory, 'held-pid')));
+  const pid = Number(readFileSync(join(directory, 'held-pid'), 'utf8'));
+  const queue = createPromptQueue(monitor.store, 'team:' + recordId);
+  queue.add({ text: 'Pending work', prompt: 'Pending work' });
+  const queuedId = queue.read().items[0].id;
+  const attachment = await request('/files', 'POST', { scopeId: id, name: 'kept.txt', dataUrl: 'data:text/plain;base64,' + Buffer.from('kept').toString('base64') });
+  assert.equal(attachment.status, 201);
+  const endpoint = `/team-runs/${id}`;
+  assert.equal((await request(endpoint + '/stop', 'POST', {}, true)).status, 401);
+  const foreign = await fetch(`${base}/api${endpoint}/stop`, { method: 'POST', headers: { Origin: 'https://foreign.test', Cookie: cookie } });
+  assert.equal(foreign.status, 403);
+  const stopped = await request(endpoint + '/stop', 'POST', {});
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+  await until(() => JSON.parse(readFileSync(join(runPath, 'state.json'), 'utf8')).status === 'stopped');
+  assert.equal(existsSync(join(runPath, 'job.json')), true);
+  assert.ok(queue.read().items.some(item => item.id === queuedId));
+  const saved = (await request(endpoint)).body;
+  assert.equal(saved.status, 'stopped'); assert.equal(saved.canContinue, true);
+  assert.equal(saved.firstQuestion, 'HOLD_FIXTURE');
+  assert.ok(saved.messages.some(message => message.kind === 'task' && message.text === 'HOLD_FIXTURE'));
+  assert.ok((await request('/team-runs')).body.some(run => run.sessionId === id && run.firstQuestion === 'HOLD_FIXTURE'));
+  const callsBefore = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').length;
+  await monitor.close(); await start();
+  assert.equal((await request(endpoint)).body.status, 'stopped');
+  assert.ok(existsSync(attachment.body.path));
+  assert.equal(readFileSync(attachment.body.path, 'utf8'), 'kept');
+  const resumed = await request(endpoint + '/resume', 'POST', {});
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+  assert.notEqual(resumed.body.session.id, id);
+  await until(async () => (await request(endpoint)).body.status === 'idle');
+  assert.equal(readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').length, callsBefore, 'resume does not replay the initial question');
+  assert.equal((await request(endpoint)).body.firstQuestion, 'HOLD_FIXTURE');
+  const waiting = (await request(endpoint + '/prompts')).body;
+  assert.equal(waiting.waiting, true); assert.equal(waiting.paused, false);
+  assert.equal((await request(endpoint + '/stop', 'POST', {})).status, 200);
+  assert.equal((await request(endpoint)).body.status, 'stopped');
+  for (const account of [leader, worker]) assert.ok(existsSync(monitor.accounts.configPath(account)));
+});
+
+test('idle team sessions hibernate without deletion and resume the same conversation and first-question list entry', async () => {
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/team-runs', 'POST', payload());
+  assert.equal(created.status, 201);
+  const id = created.body.session.id, recordId = created.body.run.id, endpoint = `/team-runs/${id}`;
+  await until(async () => (await request(endpoint)).body.status === 'idle');
+  const path = join(directory, 'team-runs', recordId), idleAt = Date.now() - 60 * 60_000 - 1000;
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
+  const attachment = await request('/images', 'POST', { scopeId: id, dataUrl: 'data:image/png;base64,' + png });
+  assert.equal(attachment.status, 201);
+  monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(run => run.id === recordId ? { ...run, lastActiveAt: idleAt } : run));
+  for (const file of ['job.json', 'state.json']) utimesSync(join(path, file), idleAt / 1000, idleAt / 1000);
+  assert.ok(monitor.sweepTerminals().some(event => event.id === id && event.action === 'hibernate'));
+  const asleep = (await request(endpoint)).body;
+  assert.equal(asleep.status, 'hibernated'); assert.equal(asleep.canContinue, true);
+  await until(() => JSON.parse(readFileSync(join(path, 'state.json'), 'utf8')).status === 'stopped');
+  const nativePids = asleep.agentSessions.map(agent => agent.pid).filter(Boolean);
+  await until(() => nativePids.every(pid => { try { process.kill(pid, 0); return false; } catch { return true; } }));
+  assert.ok((await request(`/images?scopeId=${id}`)).body.images.some(image => image.source === attachment.body.source));
+  monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(run => run.id === recordId ? { ...run, phaseChangedAt: Date.now() - 30 * 60_000 - 1000 } : run));
+  assert.ok(monitor.sweepTerminals().some(event => event.id === id && event.action === 'stop'));
+  assert.equal((await request(endpoint)).body.status, 'stopped');
+  assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 200);
+  await until(async () => (await request(endpoint)).body.status === 'idle');
+  const response = await request(endpoint + '/messages', 'POST', { prompt: 'Second question' });
+  assert.equal(response.status, 202, JSON.stringify(response.body));
+  await until(async () => { const run = (await request(endpoint)).body; return run.status === 'idle' && run.messages.filter(message => message.kind === 'task').length === 2; });
+  const listed = (await request('/team-runs')).body.filter(run => run.sessionId === id);
+  assert.equal(listed.length, 1); assert.equal(listed[0].firstQuestion, payload().prompt);
+  assert.equal((await request(endpoint + '/stop', 'POST', {})).status, 200);
+});
+
+test('deleting a team session stops agents and permanently clears app memory, queue and attachments, including resumed aliases', async () => {
+  await request('/agent-library', 'PUT', { path: library });
+  for (const resumed of [false, true]) {
+    rmSync(join(directory, 'held-pid'), { force: true });
+    const created = await request('/team-runs', 'POST', { ...payload(), prompt: resumed ? payload().prompt : 'HOLD_FIXTURE' });
+    assert.equal(created.status, 201);
+    const id = created.body.session.id, recordId = created.body.run.id, endpoint = `/team-runs/${id}`, runPath = join(directory, 'team-runs', recordId);
+    let runtimeId = id;
+    if (resumed) {
+      await until(async () => (await request(endpoint)).body.status === 'idle');
+      assert.equal((await request(endpoint + '/stop', 'POST', {})).status, 200);
+      await until(() => JSON.parse(readFileSync(join(runPath, 'state.json'), 'utf8')).status === 'stopped');
+      const reopened = await request(endpoint + '/resume', 'POST', {}); assert.equal(reopened.status, 200);
+      runtimeId = reopened.body.session.id; assert.notEqual(runtimeId, id);
+      await until(async () => (await request(endpoint)).body.status === 'idle');
+      const queued = await request(endpoint + '/prompts', 'POST', { text: 'HOLD_FIXTURE', prompt: 'HOLD_FIXTURE', resume: true });
+      assert.equal(queued.status, 202, JSON.stringify(queued.body));
+    }
+    await until(() => existsSync(join(directory, 'held-pid')));
+    const pid = Number(readFileSync(join(directory, 'held-pid'), 'utf8'));
+    const queue = createPromptQueue(monitor.store, 'team:' + recordId); queue.add({ text: 'Private queued memory', prompt: 'Private queued memory' });
+    const file = await request('/files', 'POST', { scopeId: id, name: 'private.txt', dataUrl: 'data:text/plain;base64,' + Buffer.from('private').toString('base64') });
+    assert.equal(file.status, 201);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
+    const image = await request('/images', 'POST', { scopeId: id, dataUrl: 'data:image/png;base64,' + png }); assert.equal(image.status, 201);
+    writeFileSync(join(runPath, 'api-private.json'), JSON.stringify({ history: 'Private API memory' }));
+    assert.equal((await request(endpoint, 'DELETE', undefined, true)).status, 401);
+    const foreign = await fetch(`${base}/api${endpoint}`, { method: 'DELETE', headers: { Origin: 'https://foreign.test', Cookie: cookie } });
+    assert.equal(foreign.status, 403);
+    const removed = await request(`/team-runs/${runtimeId}`, 'DELETE');
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    assert.ok(removed.body.imageScopeIds.includes(recordId)); assert.ok(removed.body.imageScopeIds.includes(id));
+    await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    assert.equal(existsSync(runPath), false); assert.equal(existsSync(file.body.path), false); assert.equal(existsSync(image.body.path), false);
+    assert.equal(monitor.store.get('prompt-queue:team:' + recordId), null);
+    assert.equal((await request(endpoint)).status, 404); assert.equal((await request(`/team-runs/${runtimeId}`)).status, 404);
+    assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 404);
+    assert.equal((await request(endpoint, 'DELETE')).status, 404);
+    assert.ok(!(await request('/team-runs')).body.some(run => run.sessionId === id));
+    for (const account of [leader, worker]) assert.ok(existsSync(monitor.accounts.configPath(account)));
+    assert.ok(existsSync(join(library, 'planner', 'agent.md'))); assert.ok(existsSync(skills));
+    await monitor.close(); await start();
+    assert.equal((await request(endpoint)).status, 404); assert.equal(monitor.store.get('prompt-queue:team:' + recordId), null);
+    assert.equal(existsSync(runPath), false);
+  }
 });
 
 test('real team folders copy authentication into independent profiles and retain source model/role settings', async () => {
@@ -1090,6 +1215,88 @@ test('session configuration grants, renews and revokes sudo without replaying hi
     if (id) { const run = (await request(`/team-runs/${id}`)).body; await request(`/sessions/${run.terminalId || id}`, 'DELETE'); }
     sudoFactory = undefined;
   }
+});
+
+test('paused and hibernated sessions renew expired sudo into waiting for a new request', async () => {
+  sudoFactory = async password => {
+    if (password !== 'fixture-password') throw new Error('Invalid password');
+    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() {} };
+  };
+  let id;
+  try {
+    await monitor.close(); await start();
+    folder('builder', worker.id); folder('planner', leader.id); await request('/agent-library', 'PUT', { path: library });
+    const created = await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'fixture-password' });
+    assert.equal(created.status, 201); id = created.body.session.id;
+    const endpoint = `/team-runs/${id}`, path = join(directory, 'team-runs', created.body.run.id);
+    await until(async () => (await request(endpoint)).body.status === 'idle');
+    const history = (await request(endpoint)).body.messages;
+    assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
+    await until(async () => (await request(endpoint)).body.status === 'paused');
+    await monitor.close(); await start();
+    assert.equal((await request(endpoint)).body.configurationLocked, false);
+    const expired = (await request(endpoint + '/configuration')).body;
+    assert.equal(expired.sudoAuthorized, false);
+    const reauthorized = await request(endpoint + '/configuration', 'PUT', { ...expired, sudoPassword: 'fixture-password' });
+    assert.equal(reauthorized.status, 200, JSON.stringify(reauthorized.body));
+    assert.equal(reauthorized.body.sudoAuthorized, true);
+    await until(async () => (await request(endpoint)).body.status === 'idle');
+    assert.deepEqual((await request(endpoint)).body.messages, history);
+    const waiting = (await request(endpoint + '/prompts')).body;
+    assert.equal(waiting.paused, false); assert.equal(waiting.waiting, true);
+    assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
+    await until(async () => (await request(endpoint)).body.status === 'paused');
+    assert.equal((await request(endpoint + '/stop', 'POST', {})).status, 200);
+    await until(() => JSON.parse(readFileSync(join(path, 'state.json'), 'utf8')).status === 'stopped');
+    writeFileSync(join(path, 'next-prompt.json'), JSON.stringify({ prompt: 'Held pending request' }));
+    const inactiveAt = Date.now() - 60 * 60_000 - 1000;
+    monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(run => run.id === created.body.run.id ? { ...run, phase: 'hibernated', phaseChangedAt: Date.now(), lastActiveAt: inactiveAt } : run));
+    for (const file of ['job.json', 'state.json']) utimesSync(join(path, file), inactiveAt / 1000, inactiveAt / 1000);
+    monitor.sweepTerminals();
+    const asleep = (await request(endpoint)).body;
+    assert.equal(asleep.status, 'hibernated'); assert.equal(asleep.pending, true); assert.equal(asleep.pauseRequested, true); assert.equal(asleep.configurationLocked, false);
+    assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 409);
+    const configuration = (await request(endpoint + '/configuration')).body;
+    assert.equal(configuration.sudoAuthorized, false);
+    const job = readFileSync(join(path, 'job.json'), 'utf8');
+    const denied = await request(endpoint + '/configuration', 'PUT', { ...configuration, sudoPassword: 'wrong-password' });
+    assert.equal(denied.status, 400); assert.equal(readFileSync(join(path, 'job.json'), 'utf8'), job);
+    const renewed = await request(endpoint + '/configuration', 'PUT', { ...configuration, sudoPassword: 'fixture-password' });
+    assert.equal(renewed.status, 200, JSON.stringify(renewed.body)); assert.equal(renewed.body.sudoAuthorized, true);
+    await until(async () => (await request(endpoint)).body.status === 'idle');
+    assert.deepEqual((await request(endpoint)).body.messages, history);
+    assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 200);
+    assert.equal(readFileSync(join(path, 'job.json'), 'utf8').includes('fixture-password'), false);
+    assert.equal(readFileSync(join(path, 'state.json'), 'utf8').includes('fixture-password'), false);
+  } finally {
+    if (id) await request(`/team-runs/${id}/stop`, 'POST', {});
+    sudoFactory = undefined;
+  }
+});
+
+test('resuming an already paused session waits for a new request and retains queued work', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/team-runs', 'POST', payload());
+  assert.equal(created.status, 201);
+  const id = created.body.session.id, endpoint = `/team-runs/${id}`;
+  try {
+    await until(async () => (await request(endpoint)).body.status === 'idle');
+    const history = (await request(endpoint)).body.messages;
+    assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
+    await until(async () => (await request(endpoint)).body.status === 'paused');
+    const queue = createPromptQueue(monitor.store, 'team:' + created.body.run.id);
+    queue.add({ text: 'Retained request', prompt: 'Retained request' });
+    assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 200);
+    await until(async () => (await request(endpoint)).body.status === 'idle');
+    await delay(600);
+    assert.deepEqual((await request(endpoint)).body.messages, history);
+    const waiting = (await request(endpoint + '/prompts')).body;
+    assert.equal(waiting.paused, false); assert.equal(waiting.waiting, true);
+    assert.equal(waiting.items[0].text, 'Retained request');
+    assert.equal((await request(endpoint + '/messages', 'POST', { prompt: 'New request' })).status, 202);
+    await until(async () => { const run = (await request(endpoint)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 3; });
+  } finally { await request(endpoint + '/stop', 'POST', {}); }
 });
 
 test('workers send privileged work to the leader and resume with results without receiving sudo credentials', async () => {

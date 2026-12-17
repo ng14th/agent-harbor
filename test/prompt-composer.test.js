@@ -151,3 +151,43 @@ for (const status of [401, 404, 500]) test(`HTTP ${status} errors never silently
   assert.equal(queue.state, null);
   assert.equal(message, 'Request failed');
 });
+
+
+test('deleting a queue scope drops its edit memory and ignores an outstanding poll without clearing another session', async () => {
+  let respond;
+  const root = { isConnected: true, classList: { add() {} }, replaceChildren() {}, append() {} };
+  const queue = createComposerQueue({ api: () => new Promise(resolve => { respond = resolve; }), initialState: { edits: [['deleted', { id: 'draft' }], ['kept', { id: 'other' }]] } });
+  try {
+    queue.mount(root, '/deleted/prompts', 'deleted');
+    queue.forget('deleted');
+    respond({ supported: true, processing: true, items: [] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.state, null); assert.deepEqual(queue.captureState().edits, [['kept', { id: 'other' }]]);
+  } finally { queue.dispose(); }
+});
+
+
+test('reopened waiting sessions offer Resume for retained requests while a new draft still sends', () => {
+  const state = { supported: true, waiting: true, paused: false, items: [{ id: 'held' }] };
+  assert.equal(composerAction({ state }), 'resume'); assert.equal(composerAction({ state, text: 'next request' }), 'send');
+  assert.equal(composerAction({ state: { ...state, items: [] } }), 'send');
+});
+
+test('reconnected queue polls clear a stale network error without hiding an action error', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ dataset: {}, setAttribute() {}, append() {} }) };
+  let offline = true;
+  const errors = [], root = { isConnected: true, replaceChildren() {}, append() {}, classList: { add() {} } };
+  const queue = createComposerQueue({ onError: message => errors.push(message), api: async (path, options) => {
+    if (options?.method) throw new Error('Action denied');
+    if (offline) throw Object.assign(new TypeError('Network unavailable'), { code: 'NETWORK_ERROR' });
+    return { supported: true, items: [] };
+  } });
+  try {
+    queue.mount(root, '/team/prompts', 'team'); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(errors.at(-1), 'Network unavailable');
+    offline = false; await queue.refresh(); assert.equal(errors.at(-1), '');
+    await queue.control('resume'); assert.equal(errors.at(-1), 'Action denied');
+    await queue.refresh(); assert.equal(errors.at(-1), 'Action denied');
+  } finally { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
+});

@@ -73,7 +73,10 @@ test('terminal prompts queue while busy, retain image ownership, edit/delete saf
   const paused = await call(endpoint + '/control', 'POST', { action: 'edit-current' });
   assert.equal(paused.body.paused, true); assert.equal(paused.body.restore.text, held.text);
   assert.equal(paused.body.items.length, 1);
+  const pausedSession = (await call('/overview')).body.sessions.find(session => session.id === id);
+  assert.equal(pausedSession.status, 'running'); assert.equal(pausedSession.paused, true);
   assert.equal((await call(endpoint + '/control', 'POST', { action: 'resume' })).status, 200);
+  assert.equal((await call('/overview')).body.sessions.find(session => session.id === id).paused, false);
   await until(async () => { const state = (await call(endpoint)).body; return !state.processing && !state.items.length; });
   const events = readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(events.filter(event => event.prompt === held.prompt).length, 1);
