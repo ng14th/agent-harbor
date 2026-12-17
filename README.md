@@ -25,6 +25,7 @@
 
 | Feature | Description |
 | --- | --- |
+| Flexible agent setup | Add agents through CLI account login, Codex/Claude configuration import, or a custom install command; use separate profiles or reuse the host's default profile. |
 | Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
