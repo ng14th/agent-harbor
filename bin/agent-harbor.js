@@ -3,12 +3,13 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serviceArgs } from '../scripts/service-args.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const command = process.argv[2];
-const allowed = ['install', 'uninstall', 'start', 'stop', 'restart', 'status'];
-if (!allowed.includes(command)) {
-  console.error('Usage: agent-harbor install|uninstall|start|stop|restart|status');
+let command, port;
+try { ({ command, port } = serviceArgs()); }
+catch (error) {
+  console.error(error.message);
   process.exit(1);
 }
 if (!['darwin', 'linux'].includes(process.platform)) {
@@ -24,4 +25,4 @@ if (command === 'install') {
   if (!existsSync(resolve(root, 'node_modules/express'))) run('npm', ['ci']);
   run('npm', ['run', 'build']);
 }
-run(process.execPath, [resolve(root, process.platform === 'darwin' ? 'scripts/service.js' : 'scripts/service-linux.js'), command]);
+run(process.execPath, [resolve(root, process.platform === 'darwin' ? 'scripts/service.js' : 'scripts/service-linux.js'), command, ...(port === undefined ? [] : [String(port)])]);

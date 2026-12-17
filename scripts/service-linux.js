@@ -1,9 +1,10 @@
-import { mkdirSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, unlinkSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { removeServiceData } from './uninstall-data.js';
+import { serviceArgs } from './service-args.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const unitName = 'agent-harbor.service';
@@ -13,7 +14,7 @@ const data = join(homedir(), '.local/share/terminal-monitor');
 const systemctl = (...args) => execFileSync('systemctl', ['--user', ...args], { stdio: 'inherit' });
 const serviceValue = value => String(value).replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 const unitPath = value => `"${serviceValue(value)}"`;
-const command = process.argv[2];
+const { command, port } = serviceArgs();
 
 if (command === 'install') {
   mkdirSync(units, { recursive: true });
@@ -29,5 +30,13 @@ if (command === 'install') {
   console.log('Removed Agent Harbor service and data in ' + data + '. Tmux sessions were not stopped; web session records were deleted.');
 } else if (['start', 'stop', 'restart', 'status'].includes(command)) {
   if (!existsSync(unit)) throw new Error('Run agent-harbor install first.');
-  systemctl(command, unitName);
+  if (port !== undefined) {
+    const config = readFileSync(unit, 'utf8')
+      .replace(/^Environment="PORT=[^"]*"$/m, `Environment="PORT=${port}"`)
+      .replace(/^Environment="PUBLIC_ORIGIN=[^"]*"$/m, `Environment="PUBLIC_ORIGIN=http://localhost:${port}"`);
+    writeFileSync(unit, config, { mode: 0o600 });
+    systemctl('daemon-reload');
+    systemctl('restart', unitName);
+    console.log(`Agent Harbor: http://localhost:${port}`);
+  } else systemctl(command, unitName);
 }

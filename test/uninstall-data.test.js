@@ -53,7 +53,7 @@ for (const stopFails of [false, true]) test(`macOS uninstall ${stopFails ? 'pres
     writeFileSync(fake, stopFails ? '#!/bin/sh\n[ "$1" = print ]\n' : '#!/bin/sh\n[ "$1" = bootout ] && [ -f "$HOME/.local/share/terminal-monitor/monitor.sqlite" ]\n');
     chmodSync(fake, 0o755);
     const agents = join(root, 'Library/LaunchAgents'); mkdirSync(agents, { recursive: true });
-    const plist = join(agents, 'vn.lab14.terminal-monitor.plist'); writeFileSync(plist, 'service');
+    const plist = join(agents, 'io.agentharbor.app.plist'); writeFileSync(plist, 'service');
     const data = join(root, '.local/share/terminal-monitor'); mkdirSync(data, { recursive: true });
     writeFileSync(join(data, 'monitor.sqlite'), 'database');
     const profile = join(root, '.codex'); mkdirSync(profile); writeFileSync(join(profile, 'auth.json'), 'keep');
