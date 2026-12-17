@@ -518,7 +518,7 @@ test('ending a team run retains history, queue and attachments and resumes after
   for (const account of [leader, worker]) assert.ok(existsSync(monitor.accounts.configPath(account)));
 });
 
-test('idle team sessions hibernate without deletion and resume the same conversation and first-question list entry', async () => {
+test('idle team sessions pause without deletion and resume the same conversation and first-question list entry', async () => {
   await request('/agent-library', 'PUT', { path: library });
   const created = await request('/team-runs', 'POST', payload());
   assert.equal(created.status, 201);
@@ -530,15 +530,15 @@ test('idle team sessions hibernate without deletion and resume the same conversa
   assert.equal(attachment.status, 201);
   monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(run => run.id === recordId ? { ...run, lastActiveAt: idleAt } : run));
   for (const file of ['job.json', 'state.json']) utimesSync(join(path, file), idleAt / 1000, idleAt / 1000);
-  assert.ok(monitor.sweepTerminals().some(event => event.id === id && event.action === 'hibernate'));
+  assert.ok(monitor.sweepTerminals().some(event => event.id === id && event.action === 'stop'));
   const asleep = (await request(endpoint)).body;
-  assert.equal(asleep.status, 'hibernated'); assert.equal(asleep.canContinue, true);
+  assert.equal(asleep.status, 'stopped'); assert.equal(asleep.canContinue, true);
   await until(() => JSON.parse(readFileSync(join(path, 'state.json'), 'utf8')).status === 'stopped');
   const nativePids = asleep.agentSessions.map(agent => agent.pid).filter(Boolean);
   await until(() => nativePids.every(pid => { try { process.kill(pid, 0); return false; } catch { return true; } }));
   assert.ok((await request(`/images?scopeId=${id}`)).body.images.some(image => image.source === attachment.body.source));
   monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(run => run.id === recordId ? { ...run, phaseChangedAt: Date.now() - 30 * 60_000 - 1000 } : run));
-  assert.ok(monitor.sweepTerminals().some(event => event.id === id && event.action === 'stop'));
+  assert.equal(monitor.sweepTerminals().some(event => event.id === id), false);
   assert.equal((await request(endpoint)).body.status, 'stopped');
   assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 200);
   await until(async () => (await request(endpoint)).body.status === 'idle');
@@ -1217,7 +1217,7 @@ test('session configuration grants, renews and revokes sudo without replaying hi
   }
 });
 
-test('paused and hibernated sessions renew expired sudo into waiting for a new request', async () => {
+test('paused and legacy hibernated sessions renew expired sudo into waiting for a new request', async () => {
   sudoFactory = async password => {
     if (password !== 'fixture-password') throw new Error('Invalid password');
     return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() {} };
@@ -1254,7 +1254,7 @@ test('paused and hibernated sessions renew expired sudo into waiting for a new r
     for (const file of ['job.json', 'state.json']) utimesSync(join(path, file), inactiveAt / 1000, inactiveAt / 1000);
     monitor.sweepTerminals();
     const asleep = (await request(endpoint)).body;
-    assert.equal(asleep.status, 'hibernated'); assert.equal(asleep.pending, true); assert.equal(asleep.pauseRequested, true); assert.equal(asleep.configurationLocked, false);
+    assert.equal(asleep.status, 'stopped'); assert.equal(asleep.pending, true); assert.equal(asleep.pauseRequested, true); assert.equal(asleep.configurationLocked, false);
     assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 409);
     const configuration = (await request(endpoint + '/configuration')).body;
     assert.equal(configuration.sudoAuthorized, false);
