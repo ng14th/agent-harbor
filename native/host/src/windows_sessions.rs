@@ -22,8 +22,8 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        LocalFree, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE,
-        INVALID_HANDLE_VALUE,
+        LocalFree, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY,
+        ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
     },
     Security::{
         Authorization::{
@@ -32,11 +32,13 @@ use windows_sys::Win32::{
         },
         GetTokenInformation, TokenUser, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     },
-    Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION},
+    Storage::FileSystem::{
+        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
+    },
     System::{
         JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject, TerminateJobObject,
-            JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         },
         Pipes::{
@@ -82,7 +84,16 @@ fn sid(process: HANDLE) -> io::Result<String> {
     }
     // usize alignment is sufficient for TOKEN_USER (pointer plus attributes).
     let mut storage = vec![0_usize; (needed as usize).div_ceil(size_of::<usize>())];
-    if unsafe { GetTokenInformation(token.as_raw_handle(), TokenUser, storage.as_mut_ptr().cast(), needed, &mut needed) } == 0 {
+    if unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            storage.as_mut_ptr().cast(),
+            needed,
+            &mut needed,
+        )
+    } == 0
+    {
         return Err(io::Error::last_os_error());
     }
     let user = unsafe { &*storage.as_ptr().cast::<TOKEN_USER>() };
@@ -92,7 +103,8 @@ fn sid(process: HANDLE) -> io::Result<String> {
     }
     // Windows SIDs are shorter than 256 UTF-16 code units.
     let units = (0..256).find(|n| unsafe { *raw.add(*n) } == 0);
-    let result = units.map(|n| String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(raw, n) }));
+    let result =
+        units.map(|n| String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(raw, n) }));
     unsafe { LocalFree(raw.cast()) };
     result.ok_or_else(|| io::Error::other("Invalid Windows SID"))
 }
@@ -108,7 +120,15 @@ fn listener(path: &str, user: &str) -> io::Result<File> {
     // Protected DACL grants access solely to the actual current user; no inherited ACEs.
     let sddl = wide(&format!("D:P(A;;GA;;;{user})"));
     let mut descriptor = null_mut();
-    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut()) } == 0 {
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        )
+    } == 0
+    {
         return Err(io::Error::last_os_error());
     }
     let attributes = SECURITY_ATTRIBUTES {
@@ -119,8 +139,14 @@ fn listener(path: &str, user: &str) -> io::Result<File> {
     let path = wide(path);
     let raw = unsafe {
         CreateNamedPipeW(
-            path.as_ptr(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-            PIPE_REJECT_REMOTE_CLIENTS, 1, 32 * 1024, 32 * 1024, 100, &attributes,
+            path.as_ptr(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            32 * 1024,
+            32 * 1024,
+            100,
+            &attributes,
         )
     };
     let pipe = checked_handle(raw);
@@ -131,7 +157,13 @@ fn listener(path: &str, user: &str) -> io::Result<File> {
 fn connect(path: &str, user: &str) -> Result<File, String> {
     let mut retries = 4;
     let pipe = loop {
-        match OpenOptions::new().read(true).write(true).share_mode(0).security_qos_flags(SECURITY_IDENTIFICATION).open(path) {
+        match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(path)
+        {
             Ok(pipe) => break pipe,
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && retries > 0 => {
                 retries -= 1;
@@ -158,14 +190,18 @@ fn connect(path: &str, user: &str) -> Result<File, String> {
 
 fn frame(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut bytes = Vec::new();
-    let length = reader.take((FRAME_BYTES + 1) as u64).read_until(b'\n', &mut bytes)?;
+    let length = reader
+        .take((FRAME_BYTES + 1) as u64)
+        .read_until(b'\n', &mut bytes)?;
     if length == 0 {
         return Ok(None);
     }
     if length > FRAME_BYTES || !bytes.ends_with(b"\n") {
         return Err(io::Error::other("Invalid Windows session frame"));
     }
-    serde_json::from_slice(&bytes).map(Some).map_err(io::Error::other)
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(io::Error::other)
 }
 
 fn reply(writer: &mut impl Write, value: &Value) -> io::Result<()> {
@@ -182,7 +218,10 @@ fn system_shell(shell: &str) -> Result<(PathBuf, &'static [&'static str]), Strin
     }
     let base = PathBuf::from(String::from_utf16_lossy(&dir[..units]));
     match shell {
-        "powershell" => Ok((base.join(r"WindowsPowerShell\v1.0\powershell.exe"), &["-NoLogo", "-NoProfile"])),
+        "powershell" => Ok((
+            base.join(r"WindowsPowerShell\v1.0\powershell.exe"),
+            &["-NoLogo", "-NoProfile"],
+        )),
         "cmd" => Ok((base.join("cmd.exe"), &["/D"])),
         _ => Err("Unsupported Windows shell".into()),
     }
@@ -195,7 +234,8 @@ fn job() -> Result<OwnedHandle, String> {
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     let ok = unsafe {
         SetInformationJobObject(
-            job.as_raw_handle(), JobObjectExtendedLimitInformation,
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
             (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
             size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         )
@@ -207,8 +247,9 @@ fn job() -> Result<OwnedHandle, String> {
 }
 
 fn join_job(job: &OwnedHandle, pid: u32) -> Result<(), String> {
-    let process = checked_handle(unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) })
-        .map_err(|_| "Cannot open Windows shell process")?;
+    let process =
+        checked_handle(unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) })
+            .map_err(|_| "Cannot open Windows shell process")?;
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()) } == 0 {
         return Err("Cannot contain Windows shell in a Job Object".into());
     }
@@ -235,10 +276,19 @@ impl Replay {
         let end = self.start + self.bytes.len() as u64;
         let reset = requested < self.start || requested > end;
         let offset = if reset { self.start } else { requested };
-        let chunk: Vec<_> = self.bytes.iter().skip((offset - self.start) as usize)
-            .take(OUTPUT_PER_READ).copied().collect();
+        let chunk: Vec<_> = self
+            .bytes
+            .iter()
+            .skip((offset - self.start) as usize)
+            .take(OUTPUT_PER_READ)
+            .copied()
+            .collect();
         let cursor = offset + chunk.len() as u64;
-        let exit_code = if self.eof && cursor == end { self.exit_code } else { None };
+        let exit_code = if self.eof && cursor == end {
+            self.exit_code
+        } else {
+            None
+        };
         json!({"data": STANDARD.encode(&chunk), "cursor": cursor, "reset": reset, "exitCode": exit_code})
     }
 }
@@ -252,7 +302,9 @@ struct Session {
 }
 
 fn field<'a>(request: &'a Value, key: &str) -> Result<&'a str, String> {
-    request[key].as_str().ok_or_else(|| format!("Missing {key}"))
+    request[key]
+        .as_str()
+        .ok_or_else(|| format!("Missing {key}"))
 }
 
 fn launch(request: &Value) -> Result<Session, String> {
@@ -265,42 +317,77 @@ fn launch(request: &Value) -> Result<Session, String> {
     let drive = matches!(cwd_path.components().next(), Some(Component::Prefix(prefix))
         if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)));
     let rest = id.strip_prefix("tm-").ok_or("Invalid Windows session ID")?;
-    if rest.len() != 36 || !rest.bytes().enumerate().all(|(i, b)| match i { 8 | 13 | 18 | 23 => b == b'-', _ => b.is_ascii_hexdigit() })
-        || name.is_empty() || name.chars().count() > 80 || cwd.len() > 32768 || !drive || !cwd_path.is_absolute() || !cwd_path.is_dir() {
+    if rest.len() != 36
+        || !rest.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+        || name.is_empty()
+        || name.chars().count() > 80
+        || cwd.len() > 32768
+        || !drive
+        || !cwd_path.is_absolute()
+        || !cwd_path.is_dir()
+    {
         return Err("Invalid Windows terminal metadata".into());
     }
     let (program, args) = system_shell(shell)?;
     let mut command = CommandBuilder::new(program);
-    for arg in args { command.arg(arg); }
+    for arg in args {
+        command.arg(arg);
+    }
     command.cwd(cwd);
     // Do not propagate gateway/provider tokens to the persistent shell process.
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
-        if ["OPENAI_", "CODEX_", "ANTHROPIC_", "CLAUDE_", "GEMINI_", "HARBOR_"]
-            .iter().any(|prefix| name.starts_with(prefix)) || name == "GOOGLE_API_KEY"
+        if [
+            "OPENAI_",
+            "CODEX_",
+            "ANTHROPIC_",
+            "CLAUDE_",
+            "GEMINI_",
+            "HARBOR_",
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+            || name == "GOOGLE_API_KEY"
         {
             command.env_remove(key);
         }
     }
-    let pair = native_pty_system().openpty(size(&json!({"cols":120,"rows":35}))?)
+    let pair = native_pty_system()
+        .openpty(size(&json!({"cols":120,"rows":35}))?)
         .map_err(|_| "Cannot open Windows ConPTY")?;
-    let mut reader = pair.master.try_clone_reader().map_err(|_| "Cannot read Windows ConPTY")?;
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|_| "Cannot read Windows ConPTY")?;
     let mut writer = pty_writer(pair.master.as_ref())?;
     let job = Arc::new(job()?);
-    let mut child = pair.slave.spawn_command(command).map_err(|_| "Cannot launch Windows shell")?;
+    let mut child = pair
+        .slave
+        .spawn_command(command)
+        .map_err(|_| "Cannot launch Windows shell")?;
     // Use the fixed shell variants with startup profiles disabled; fail closed if
     // job assignment is forbidden by the gateway's Windows execution environment.
-    let assigned = child.process_id().ok_or_else(|| "Missing Windows shell PID".to_string())
+    let assigned = child
+        .process_id()
+        .ok_or_else(|| "Missing Windows shell PID".to_string())
         .and_then(|pid| join_job(&job, pid).map(|()| pid));
     let pid = match assigned {
         Ok(pid) => pid,
-        Err(error) => { let _ = child.kill(); return Err(error); }
+        Err(error) => {
+            let _ = child.kill();
+            return Err(error);
+        }
     };
     drop(pair.slave);
     let (input, writes) = sync_channel::<Vec<u8>>(16);
     thread::spawn(move || {
         for data in writes {
-            if writer.write_all(&data).is_err() { break; }
+            if writer.write_all(&data).is_err() {
+                break;
+            }
         }
     });
     let replay = Arc::new(Mutex::new(Replay::default()));
@@ -331,7 +418,10 @@ fn launch(request: &Value) -> Result<Session, String> {
     });
     let created = request["createdAt"].as_str().unwrap_or("");
     Ok(Session {
-        master, job, input, replay,
+        master,
+        job,
+        input,
+        replay,
         meta: json!({"id":id, "name":name, "provider":"shell", "kind":"agent", "accountId":null,
             "backend":"windows-conpty", "cwd":cwd, "shell":shell, "pid":pid, "createdAt":created}),
     })
@@ -353,7 +443,7 @@ fn operation(request: &Value, sessions: &mut HashMap<String, Session>) -> Result
         "ping" => return Ok(json!({"protocol":1})),
         "list" => {
             let mut rows: Vec<_> = sessions.values().map(Session::info).collect();
-            rows.sort_by(|a,b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
+            rows.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
             return Ok(json!(rows));
         }
         "create" => {
@@ -388,19 +478,28 @@ fn operation(request: &Value, sessions: &mut HashMap<String, Session>) -> Result
     let session = sessions.get_mut(id).ok_or("Windows terminal not found")?;
     match field(request, "type")? {
         "read" => {
-            let cursor = request["cursor"].as_u64().ok_or("Invalid Windows output cursor")?;
+            let cursor = request["cursor"]
+                .as_u64()
+                .ok_or("Invalid Windows output cursor")?;
             Ok(session.replay.lock().unwrap().at(cursor))
         }
         "write" => {
             let data = field(request, "data")?;
-            if data.len() > 128 * 1024 || session.input.try_send(data.as_bytes().to_vec()).is_err() {
+            if data.len() > 128 * 1024 || session.input.try_send(data.as_bytes().to_vec()).is_err()
+            {
                 return Err("Windows terminal input unavailable or full".into());
             }
             Ok(json!(true))
         }
         "resize" => {
-            session.master.lock().unwrap().as_ref().ok_or("Windows terminal stopped")?
-                .resize(size(request)?).map_err(|_| "Cannot resize Windows terminal")?;
+            session
+                .master
+                .lock()
+                .unwrap()
+                .as_ref()
+                .ok_or("Windows terminal stopped")?
+                .resize(size(request)?)
+                .map_err(|_| "Cannot resize Windows terminal")?;
             Ok(json!(true))
         }
         _ => Err("Unknown Windows terminal operation".into()),
@@ -414,7 +513,7 @@ fn owner(mut pipe: File) -> io::Result<()> {
         if !connected {
             let error = io::Error::last_os_error();
             match error.raw_os_error().map(|code| code as u32) {
-                Some(ERROR_PIPE_CONNECTED) => {},
+                Some(ERROR_PIPE_CONNECTED) => {}
                 Some(ERROR_NO_DATA) | Some(ERROR_BROKEN_PIPE) => {
                     unsafe { DisconnectNamedPipe(pipe.as_raw_handle()) };
                     continue;
@@ -445,10 +544,13 @@ fn client(path: &str, user: &str) -> io::Result<()> {
         let request_id = request["requestId"].take();
         let result = (|| {
             let mut pipe = connect(path, user)?;
-            reply(&mut BufWriter::new(&mut pipe), &request).map_err(|_| "Windows owner pipe write failed")?;
-            let value = frame(&mut BufReader::new(&mut pipe)).map_err(|_| "Windows owner pipe response failed")?
+            reply(&mut BufWriter::new(&mut pipe), &request)
+                .map_err(|_| "Windows owner pipe write failed")?;
+            let value = frame(&mut BufReader::new(&mut pipe))
+                .map_err(|_| "Windows owner pipe response failed")?
                 .ok_or("Windows owner closed its pipe")?;
-            pipe.write_all(&[1]).map_err(|_| "Windows owner acknowledgement failed")?;
+            pipe.write_all(&[1])
+                .map_err(|_| "Windows owner acknowledgement failed")?;
             Ok::<_, String>(value)
         })();
         let mut message = result.unwrap_or_else(|error| json!({"error":error}));

@@ -251,7 +251,10 @@ fn main() {
                 );
                 return;
             }
-            if !matches!(mode.as_str(), "--windows-session-owner" | "--windows-session-client") {
+            if !matches!(
+                mode.as_str(),
+                "--windows-session-owner" | "--windows-session-client"
+            ) {
                 std::process::exit(2);
             }
             let Some(key) = args.next() else {
