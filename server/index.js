@@ -440,11 +440,14 @@ export async function createMonitor(options = {}) {
       hostname: hostname(), platform: process.platform,
       accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
       ...(windowsEnabled ? { windowsSessions: { available: windows.reachable, shells: ['powershell', 'cmd'], ...(!windowsSessions?.available && { compatible: false }) } } : {}),
-      sessions: [...windows.rows, ...sessions].map(session => ({
-        ...session,
-        ...(session.kind === 'agent' ? { paused: Boolean(store.get('prompt-queue:' + session.id)?.paused) } : {}),
-        imageScopeId: session.kind === 'team' ? scopes.get(session.id) || session.id : session.id,
-      })),
+      sessions: [...windows.rows, ...sessions].map(session => {
+        const queue = session.kind === 'agent' ? store.get('prompt-queue:' + session.id) : null;
+        return {
+          ...session,
+          ...(session.kind === 'agent' ? { paused: Boolean(queue?.paused && (queue.active || queue.needsContinuation || queue.items?.length)) } : {}),
+          imageScopeId: session.kind === 'team' ? scopes.get(session.id) || session.id : session.id,
+        };
+      }),
       external,
       providers: Object.entries(providers).map(([id, data]) => ({ id, ...data, installed: windowsEnabled
         ? id === 'shell' && windows.reachable
