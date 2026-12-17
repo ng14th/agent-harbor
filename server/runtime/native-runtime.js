@@ -1,3 +1,4 @@
+import { previewFrameDecoder } from './preview-frames.js';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -23,26 +24,37 @@ export class NativeRuntime extends EventEmitter {
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
     this.ready.catch(() => {});
     this.timer = setTimeout(() => this.close(), 10_000);
-    let buffer = '';
-    this.child.stdout.setEncoding('utf8');
-    this.child.stdout.on('data', chunk => {
-      buffer += chunk;
-      if (Buffer.byteLength(buffer) > 32 * 1024 * 1024) { this.close(); return; }
-      let index;
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
-        let message; try { message = JSON.parse(line); } catch { this.close(); return; }
-        if (!message || typeof message !== 'object' || Array.isArray(message)) { this.close(); return; }
-        if (message.type === 'ready') {
-          if (message.protocol !== 1 || message.runtime !== runtime) { this.close(); return; }
-          clearTimeout(this.timer); this.resolveReady();
-        } else if (message.id && this.pending.has(message.id)) {
-          const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
-          message.error ? pending.reject(new Error(message.error)) : pending.resolve(message.result);
-        } else if (['ssh-message', 'ssh-close', 'pty-data', 'pty-exit'].includes(message.event)) this.emit(message.event, message);
-        else { this.close(); return; }
-      }
-    });
+    const pilot = runtime === 'go-transport' && process.env.HARBOR_PREVIEW_STREAM !== '0';
+    const receive = message => {
+      if (!message || typeof message !== 'object' || Array.isArray(message)) { this.close(); return; }
+      if (message.type === 'ready') {
+        if (message.protocol !== 1 || message.runtime !== runtime) { this.close(); return; }
+        this.previewV1 = pilot && message.previewV1 === true;
+        this.previewWindowV1 = this.previewV1 && message.previewWindowV1 === true;
+        this.proxyV1 = runtime === 'go-transport' && message.proxyV1 === true;
+        clearTimeout(this.timer); this.resolveReady();
+      } else if (message.id && this.pending.has(message.id)) {
+        const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
+        message.error ? pending.reject(new Error(message.error)) : pending.resolve(message.result);
+      } else if (['ssh-message', 'ssh-close', 'pty-data', 'pty-exit'].includes(message.event)) this.emit(message.event, message);
+      else { this.close(); return; }
+    };
+    if (pilot) {
+      this.child.stdout.on('data', previewFrameDecoder(receive, () => this.close(), () => this.previewWindowV1));
+    } else {
+      let buffer = '';
+      this.child.stdout.setEncoding('utf8');
+      this.child.stdout.on('data', chunk => {
+        buffer += chunk;
+        if (Buffer.byteLength(buffer) > 32 * 1024 * 1024) { this.close(); return; }
+        let index;
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
+          let message; try { message = JSON.parse(line); } catch { this.close(); return; }
+          receive(message);
+        }
+      });
+    }
     this.child.stderr.resume();
     this.child.stdout.on('end', () => this.close()); this.child.stdout.on('error', () => this.close());
     this.child.stdin.on('error', () => this.close()); this.child.on('error', () => this.close()); this.child.on('exit', () => this.close());

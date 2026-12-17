@@ -1,0 +1,23 @@
+# Agent Harbor · Terminal, preview, Windows và proxy
+
+Bản cập nhật `refactor/optimize` từ `0edb19b`. Bốn thay đổi được bật mặc định trong phạm vi có hỗ trợ; không thay toàn bộ gateway, không đổi session Unix/WSL và không chuyển đường SSH qua proxy thành SSH trực tiếp.
+
+| Tính năng | Mặc định và tương thích | Quay lại |
+| --- | --- | --- |
+| Terminal và Git diff | Giữ Node. Gộp các request overview cùng lúc, đọc trạng thái pane/process bất đồng bộ và giới hạn quét idle ở 4 tác vụ. Git diff dùng tối đa 2 worker mỗi gateway, 1 mỗi workspace và 16 lượt chờ; giữ kiểm tra revision, baseline và quyền trước khi thay đổi trạng thái. | Không đổi schema. Quay lại binary/source phát hành trước để bỏ P0; tránh thay gateway giữa thao tác đang ghi. |
+| Binary preview | Bật trên asset đủ điều kiện. Remote chỉ gửi binary khi cả Go transport và companion báo hỗ trợ; peer cũ dùng JSON/Base64. GET 200 biết kích thước, không nén, ≤6 MiB và đúng nhóm media/font/octet-stream; HTML/CSS/JS/SVG giữ đường xử lý/rewrite cũ. Bắt đầu nhận nhanh với chunk đầu ≤64 KiB; bản mới hai đầu có thể gộp các lượt tiếp theo đến 256 KiB. Không thử lại một fetch đã bắt đầu. | Đặt `HARBOR_PREVIEW_STREAM=0` ở gateway rồi khởi động lại instance cần đổi; phiên preview vẫn dùng đường tương thích. |
+| Phiên Windows native | Chỉ Windows native với `harbor-host.exe` tương thích: owner ConPTY độc lập giữ PowerShell/CMD cục bộ khi đóng tab hoặc khởi động lại gateway. Giữ API/xác thực Node, named pipe cục bộ giới hạn user, Job Object cho cây tiến trình, tối đa 8 phiên và 512 KiB output còn giữ mỗi phiên. Không có agent, team, sudo, SSH Windows, reboot persistence hay snapshot TUI đầy đủ. Unix/WSL giữ tmux. | Đặt `HARBOR_WINDOWS_SESSIONS=0`. Kết thúc các phiên muốn dừng trước khi tắt tính năng; chỉ đổi cờ không dừng owner/phiên đang chạy. |
+| Go proxy cho OpenSSH | Chỉ profile HTTP CONNECT/SOCKS5 và binary Go có `proxyV1`. Nếu thiếu capability, chọn Node **trước** kết nối. Không đổi OpenSSH, strict host-key checking, direct/jump, askpass hoặc định dạng hồ sơ; không thử đường direct khi proxy từ chối. File cấu hình xác thực vẫn giữ riêng; mật khẩu không nằm trên command line hoặc log. | Đặt `HARBOR_PROXY_HELPER=node` rồi mở kết nối mới. Không thay helper giữa phiên. |
+
+## Hiệu năng và giới hạn
+
+- Đối chứng HTTP overview với 6 team giả trên Mac, 5 lượt sau warm-up: 1 request dùng **8 tmux + 1 ps → 1 + 1** (trung vị 35,8 → 8,2 ms); 4 request đồng thời **32 + 4 → 1 + 1** (144,5 → 7,5 ms). Chạy lại bằng `node scripts/bench-overview.mjs [checkout-path]`. Đây không phải tích hợp sản xuất hay p95 độ trễ gõ.
+- Diff fixture 80 file: event loop nhận lượt đầu **57,5 → 0,3 ms** nhưng thời gian hoàn tất snapshot **57,5 → 75,4 ms**. Vẫn giữ một số I/O đồng bộ ở checkpoint/quyết định cần kiểm tra cuối.
+- Preview dùng streaming có backpressure và hủy, giữ đăng nhập, scope, loopback và giới hạn port. Fixture đủ credit 6 MiB giảm từ 96 lượt xuống 25 khi cả hai phía có cửa sổ mới; không phải benchmark WAN. Mạng RTT cao vẫn tốn mỗi lượt kéo. Proxy chỉ mới thử loopback, chưa có số liệu fleet về RAM, p95 SSH hoặc p95 echo.
+
+## Xác minh và điều kiện phát hành
+
+- Trên DEV05 Safari, đã mở shell tmux thật, gõ và reload vẫn giữ PID/biến; xem Git diff và Web Preview từ bản build riêng. Tạo Agent Codex thật và hỏi lại sau reload, giữ nội dung hội thoại. Tạo Team thật gồm leader và hai worker, thấy 2 phân công/2 trả lời cùng kết quả sau follow-up. Agent CLI thật chạy với guard **chỉ trong QA** (read-only/standard approvals, không dùng cờ bỏ bảo vệ mặc định); kết quả không chứng nhận cấu hình CLI hiện tại an toàn. Cổng 4310 để nguyên.
+- Fixture loopback kiểm tra shell/Agent API/Team độc lập; Agent API giữ ID/hội thoại qua hibernate→resume, Team giữ 3 conversation ID qua stop→resume. Go race suite và HTTP CONNECT/SOCKS5 subprocess fixture giữ byte/half-close. Dùng dữ liệu và khóa giả.
+- Bộ Node đầy đủ với ba cờ không đặt và Go binary mới: **482 đạt, 2 lỗi, 1 bỏ qua** (485 test). Hai lỗi lifecycle ở `test/teams.test.js:533,1257` tái hiện trên bản sao main `0edb19b`: kỳ vọng `hibernated` nhưng lifecycle hiện tại trả `stopped`. Case bỏ qua là ConPTY Windows thật. Vite build đạt (còn cảnh báo bundle >500 kB); Go cross-build Windows amd64 đạt, không thay cho Rust build.
+- Windows build và ConPTY trên máy thật cần qua [workflow Native runtimes](../../.github/workflows/native.yml) trước khi phát hành. Không suy diễn Windows pass từ mock/bridge test trên Mac. Sau khi build trên Windows, chạy `$env:HARBOR_TEST_WINDOWS_SESSIONS='1'; node --test test/windows-sessions.test.js`; smoke thực cả PowerShell và CMD, resize, Ctrl+C và nối lại sau khi gateway khởi động lại. Bản CLI cài dịch vụ và remote launcher Windows chưa thuộc phạm vi.

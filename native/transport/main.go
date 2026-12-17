@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 
 const maxServers = 50
 const maxFrame = 16 * 1024 * 1024
+const maxPreviewWindow = 256 * 1024
 const maxQueued = 8 * 1024 * 1024
 const maxBuffered = 32 * 1024 * 1024
 
@@ -27,6 +29,7 @@ type request struct {
 	Command    string            `json:"command"`
 	Args       []string          `json:"args"`
 	Env        map[string]string `json:"env"`
+	PreviewV1  bool              `json:"previewV1"`
 	Message    json.RawMessage   `json:"message"`
 }
 
@@ -44,6 +47,7 @@ type peer struct {
 type manager struct {
 	ctx      context.Context
 	output   *json.Encoder
+	raw      io.Writer
 	writeMu  sync.Mutex
 	mu       sync.Mutex
 	peers    map[string]*peer
@@ -72,6 +76,12 @@ func (m *manager) releaseInput(p *peer, count int) {
 
 // Reserve partial frames before allocating them; 50 unterminated frames cannot grow unchecked.
 func (m *manager) readPeer(reader io.Reader, consume func([]byte)) {
+	m.readFrames(reader, consume, nil)
+}
+
+// The optional prefix is NUL + decimal request ID + ":" + decimal size + LF.
+// Only negotiated links may send raw payloads, which share the JSON frame budget.
+func (m *manager) readFrames(reader io.Reader, consume func([]byte), binary func(string, []byte)) {
 	input := bufio.NewReaderSize(reader, 4096)
 	var frame []byte
 	reserved := 0
@@ -89,7 +99,27 @@ func (m *manager) readPeer(reader io.Reader, consume func([]byte)) {
 		if err != nil {
 			return
 		}
-		consume(frame)
+		if binary != nil && frame[0] == 0 {
+			if len(frame) > 32 {
+				return
+			}
+			id, size, ok := strings.Cut(string(frame[1:len(frame)-1]), ":")
+			if _, err := strconv.ParseUint(id, 10, 64); !ok || err != nil || len(id) > 16 {
+				return
+			}
+			length, err := strconv.ParseUint(size, 10, 32)
+			if err != nil || length == 0 || length > maxPreviewWindow || !m.reserve(int(length)) {
+				return
+			}
+			reserved += int(length)
+			payload := make([]byte, length)
+			if _, err := io.ReadFull(input, payload); err != nil {
+				return
+			}
+			binary(id, payload)
+		} else {
+			consume(frame)
+		}
 		m.buffered.Add(-int64(reserved))
 		reserved = 0
 		frame = nil
@@ -195,13 +225,23 @@ func (m *manager) open(r request) bool {
 	}()
 	go func() {
 		defer m.wg.Done()
-		m.readPeer(output, func(line []byte) {
+		var binary func(string, []byte)
+		if r.PreviewV1 && m.raw != nil {
+			binary = func(id string, payload []byte) {
+				m.writeMu.Lock()
+				defer m.writeMu.Unlock()
+				// Keep the small header and the exact bytes contiguous across peers.
+				_ = m.output.Encode(map[string]any{"event": "ssh-preview-bytes", "connection": r.Connection, "id": id, "length": len(payload)})
+				_, _ = m.raw.Write(payload)
+			}
+		}
+		m.readFrames(output, func(line []byte) {
 			var object map[string]json.RawMessage
 			if json.Unmarshal(line, &object) != nil || object == nil {
 				return
 			}
 			m.emit(map[string]any{"event": "ssh-message", "connection": r.Connection, "message": json.RawMessage(line)})
-		})
+		}, binary)
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		m.closePeer(r.Connection, p)
@@ -257,8 +297,8 @@ func run(ctx context.Context, input io.Reader, output io.Writer) {
 	encoder := json.NewEncoder(output)
 	// This is stdio, not HTML. Escaping '<' could inflate a remote frame sixfold.
 	encoder.SetEscapeHTML(false)
-	m := &manager{ctx: ctx, output: encoder, peers: make(map[string]*peer)}
-	m.emit(map[string]any{"type": "ready", "protocol": 1, "runtime": "go-transport", "maxServers": maxServers})
+	m := &manager{ctx: ctx, output: encoder, raw: output, peers: make(map[string]*peer)}
+	m.emit(map[string]any{"type": "ready", "protocol": 1, "runtime": "go-transport", "maxServers": maxServers, "previewV1": true, "previewWindowV1": true, "proxyV1": true})
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 3*1024*1024)
 	for scanner.Scan() {
@@ -282,6 +322,13 @@ func run(ctx context.Context, input io.Reader, output io.Writer) {
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if len(os.Args) > 1 && os.Args[1] == "proxy" {
+		if runProxyCommand(ctx, os.Args[2:], os.Stdin, os.Stdout) != nil {
+			_, _ = io.WriteString(os.Stderr, "Không kết nối được proxy.\n")
+			os.Exit(1)
+		}
+		return
+	}
 	go func() { <-ctx.Done(); _ = os.Stdin.Close() }()
 	run(ctx, os.Stdin, os.Stdout)
 }

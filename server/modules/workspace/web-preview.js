@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 
 const maxResource = 6 * 1024 * 1024;
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -10,7 +11,7 @@ export function previewTarget(value, blockedPorts = []) {
   return { port, path: url.pathname + url.search + url.hash };
 }
 
-export async function readPreviewResource(input, blockedPorts = []) {
+export async function openPreviewResource(input, blockedPorts = [], signal) {
   const { port } = previewTarget(`http://127.0.0.1:${input.port}/`, blockedPorts);
   if (typeof input.path !== 'string' || !input.path.startsWith('/') || input.path.startsWith('//') || /[\0\r\n\\]/.test(input.path) || input.path.length > 8192 || !['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(input.method)) throw fail('Yêu cầu preview không hợp lệ.');
   const target = new URL(input.path, `http://127.0.0.1:${port}`);
@@ -18,18 +19,39 @@ export async function readPreviewResource(input, blockedPorts = []) {
   const body = input.body ? Buffer.from(input.body, 'base64') : undefined;
   if (body?.length > 1024 * 1024) throw fail('Yêu cầu preview vượt 1 MB.');
   try {
-    const response = await fetch(target, { method: input.method, headers: { Accept: input.accept || '*/*', ...(input.userAgent ? { 'User-Agent': input.userAgent } : {}), ...(input.contentType ? { 'Content-Type': input.contentType } : {}) }, ...(body && !['GET', 'HEAD'].includes(input.method) ? { body } : {}), redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(target, { method: input.method, headers: { Accept: input.accept || '*/*', ...(input.userAgent ? { 'User-Agent': input.userAgent } : {}), ...(input.contentType ? { 'Content-Type': input.contentType } : {}) }, ...(body && !['GET', 'HEAD'].includes(input.method) ? { body } : {}), redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) });
+    const contentType = response.headers.get('content-type') || 'application/octet-stream';
+    const location = response.headers.get('location');
+    const length = Number(response.headers.get('content-length'));
+    const metadata = { status: response.status, contentType, location };
+    // Unknown/decompressed lengths and content that needs rewriting stay buffered,
+    // so we can reject oversized responses *before* sending any preview bytes.
+    if (signal && input.method === 'GET' && response.status === 200 && !location &&
+        !response.headers.get('content-encoding') && Number.isSafeInteger(length) && length > 0 &&
+        length <= maxResource && binaryPreviewType(contentType)) {
+      return { ...metadata, length, stream: response.body };
+    }
     const chunks = []; let size = 0;
     for await (const chunk of response.body || []) {
       size += chunk.length;
       if (size > maxResource) throw fail('Tài nguyên preview vượt 6 MB.', 413);
       chunks.push(chunk);
     }
-    return { status: response.status, contentType: response.headers.get('content-type') || 'application/octet-stream', location: response.headers.get('location'), body: Buffer.concat(chunks).toString('base64') };
+    return { ...metadata, bytes: Buffer.concat(chunks, size) };
   } catch (error) {
     if (error.status) throw error;
     throw fail('Không kết nối được web local. Khởi động dev server trong terminal rồi kiểm tra port.', 502);
   }
+}
+
+export function binaryPreviewType(type) {
+  return typeof type === 'string' && /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon)|font\/(?:woff2?|ttf|otf)|application\/octet-stream)(?:;|$)/i.test(type);
+}
+
+// Keep the legacy companion endpoint and its JSON contract unchanged.
+export async function readPreviewResource(input, blockedPorts = []) {
+  const { bytes, ...metadata } = await openPreviewResource(input, blockedPorts);
+  return { ...metadata, body: bytes.toString('base64') };
 }
 
 export function rewritePreview(content, type, prefix, port) {
@@ -70,6 +92,8 @@ export function installWebPreview(app, { requireLogin, loggedInToken, authorized
     res.removeHeader('X-Frame-Options');
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Security-Policy': "sandbox allow-scripts allow-forms allow-modals allow-downloads; frame-ancestors 'self'; base-uri 'self'", 'Referrer-Policy': 'no-referrer' });
     if (req.method === 'OPTIONS') return res.sendStatus(204);
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableFinished) controller.abort(); });
     try {
       const chunks = []; let size = 0;
       for await (const chunk of req) { size += chunk.length; if (size > 1024 * 1024) throw fail('Yêu cầu preview vượt 1 MB.', 413); chunks.push(chunk); }
@@ -77,18 +101,35 @@ export function installWebPreview(app, { requireLogin, loggedInToken, authorized
       let result;
       if (grant.serverId === 'local') {
         if (!sessionFor(grant.sessionId)) throw fail('Không tìm thấy phiên.', 404);
-        result = await readPreviewResource(input, blockedPorts);
+        result = await openPreviewResource(input, blockedPorts, process.env.HARBOR_PREVIEW_STREAM !== '0' ? controller.signal : undefined);
       } else {
-        const response = await servers.request(grant.serverId, { path: '/api/session-tools/' + encodeURIComponent(grant.sessionId) + '/preview-resource', method: 'POST', body: input });
-        if (response.status !== 200) throw fail(response.body.error || 'Không kết nối được preview.', response.status);
-        result = response.body;
+        if (process.env.HARBOR_PREVIEW_STREAM !== '0' && input.method === 'GET') {
+          result = await servers.preview(grant.serverId, grant.sessionId, input, controller.signal);
+        }
+        // Only a missing capability may fall back. Never repeat a started fetch.
+        if (!result) {
+          const response = await servers.request(grant.serverId, { path: '/api/session-tools/' + encodeURIComponent(grant.sessionId) + '/preview-resource', method: 'POST', body: input });
+          if (response.status !== 200) throw fail(response.body.error || 'Không kết nối được preview.', response.status);
+          result = response.body;
+        }
       }
       if (result.location) {
         const target = new URL(result.location, `http://127.0.0.1:${grant.port}${req.url}`);
         if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) || target.protocol !== 'http:' || Number(target.port) !== grant.port) throw fail('Preview không chuyển hướng ra ngoài web local.');
         res.setHeader('Location', prefix + target.pathname.slice(1) + target.search + target.hash);
       }
-      res.status(result.status).type(result.contentType).send(rewritePreview(Buffer.from(result.body, 'base64'), result.contentType, prefix, grant.port));
-    } catch (error) { res.status(error.status || 502).type('text/plain').send(error.message); }
+      res.status(result.status).type(result.contentType);
+      if (result.stream) {
+        res.setHeader('Content-Length', result.length);
+        await pipeline(result.stream, res, { signal: controller.signal });
+      } else {
+        res.send(rewritePreview(result.bytes ?? Buffer.from(result.body, 'base64'), result.contentType, prefix, grant.port));
+      }
+    } catch (error) {
+      controller.abort();
+      if (res.headersSent || res.destroyed) return res.destroy();
+      res.removeHeader('Content-Length');
+      res.status(error.status || 502).type('text/plain').send(error.message);
+    }
   });
 }

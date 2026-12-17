@@ -324,11 +324,12 @@ function renderStats() {
     [ui('Phiên đang chạy'), active, ui`${sessions.length} phiên được quản lý`, 'terminal', 'mint'],
     [ui('Agents khả dụng'), `${installed}<span class="stat-denominator">/ 3</span>`, 'Codex · Claude · Antigravity', 'grid', 'blue'],
     [ui('Tiến trình bên ngoài'), overview.external.length, ui('Được phát hiện trên máy chủ'), 'server', 'amber'],
-    [ui('Lưu phiên'), ui('<span class="stat-text">Đang bật</span>'), ui('tmux · độc lập với trình duyệt'), 'shield', 'mint'],
+    [ui('Lưu phiên'), ui('<span class="stat-text">Đang bật</span>'), overview.windowsSessions ? 'ConPTY · Windows' : ui('tmux · độc lập với trình duyệt'), 'shield', 'mint'],
   ].map(([label, value, subtitle, glyph, color]) => `<article class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon ${color}">${icon(glyph, 18)}</span></div><strong class="stat-number">${value}</strong><small>${subtitle}</small></article>`).join('');
   document.querySelector('#nav-count').textContent = active;
   document.querySelector('#total-count').textContent = sessions.length;
   document.querySelector('#host-name').textContent = overview.hostname;
+  if (overview.windowsSessions) document.querySelector('.session-footer').textContent = ui('Shell Windows tiếp tục chạy khi đóng tab, cho tới khi kết thúc phiên hoặc chủ phiên dừng.');
   document.querySelector('.domain').textContent = overview.accessUrl?.replace(/^https?:\/\//, '') || '';
   for (const id of Object.keys(names)) {
     const count = sessions.filter(s => s.provider === id && s.status === 'running').length;
@@ -349,8 +350,8 @@ function renderSessions() {
   document.querySelector('#empty-create')?.addEventListener('click', createDialog);
   const selectedSession = sessions.find(s => s.id === selected);
   const toolsRoot = document.querySelector('#terminal-session-tools');
-  toolsRoot.hidden = !selectedSession;
-  sessionTools.bind(toolsRoot, selectedSession);
+  toolsRoot.hidden = !selectedSession || selectedSession.backend === 'windows-conpty';
+  sessionTools.bind(toolsRoot, toolsRoot.hidden ? null : selectedSession);
   if (selectedSession) { renderTerminalHeader(selectedSession); }
   else {
     if (mountedId) disposeTerminal();
@@ -401,6 +402,7 @@ function renderTerminalHeader(session) {
   if (session.status === 'hibernated') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đã tạm dừng để giảm RAM. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));
   const account = agentAccounts.find(row => row.id === session.accountId);
   if (account) document.querySelector('#terminal-agent-name').textContent = `${names[session.provider]} · ${account.name}`;
+  if (session.backend === 'windows-conpty') document.querySelector('#terminal-agent-name').textContent = session.shell === 'cmd' ? 'CMD · Windows' : 'PowerShell · Windows';
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
   if (['login', 'logout', 'check'].includes(session.kind)) document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui`<div class="auth-terminal-notice">Làm theo hướng dẫn CLI: mở URL đăng nhập trên thiết bị của bạn và nhập mã khi được yêu cầu. Kiểm tra lại trạng thái trong Tài khoản agents.</div>`);
   if (session.kind === 'install') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đang chạy lệnh cài CLI trong folder hồ sơ. Xem kết quả bên dưới; Kết thúc phiên để hủy cài đặt.</div>'));
@@ -477,7 +479,9 @@ function selectSession(id, force = false) {
     if (session.status === 'hibernated') {
       const target = terminal;
       api(`/sessions/${id}/history`).then(result => { if (terminal === target) { target.write(result.output.replace(/\r?\n/g, '\r\n')); fitTerminal(); } }).catch(error => toast(error.message));
-    } else terminal.writeln(ui('\r\nPhiên này đã dừng và không còn terminal để mở lại.'));
+    } else terminal.writeln(session.backend === 'windows-conpty' && session.statusKnown === false
+      ? ui('\r\nChưa kết nối được bộ giữ phiên Windows. Hãy thử làm mới.')
+      : ui('\r\nPhiên này đã dừng và không còn terminal để mở lại.'));
     updateTerminalInput();
     return;
   }
@@ -487,6 +491,7 @@ function selectSession(id, force = false) {
     onMessage(_event, message) {
       if (!message) return;
       if (message.type === 'lifecycle') { socket?.dispose(); socket = null; updateTerminalInput(); refresh().catch(() => {}); return; }
+      if (message.type === 'reset' && session.backend === 'windows-conpty') { terminal?.reset(); output = createTerminalOutput(light); }
       if (message.type === 'output') terminal?.write(output(message.data));
       if (message.type === 'exit') { terminal?.writeln(ui('\r\n[Kết nối terminal đã kết thúc]')); refresh().catch(() => {}); }
     },
@@ -524,7 +529,7 @@ function bindUsageActions() {
   document.querySelectorAll('[data-manage-accounts]').forEach(button => { button.onclick = () => { document.querySelector('#modal')?.close(); changeView('accounts'); }; });
 }
 function renderHost() {
-  document.querySelector('#host-view').innerHTML = ui`<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy trên máy chủ đang chọn bằng CLI hoặc API trực tiếp, với tài khoản và thư mục của máy đó.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>tmux · không phụ thuộc trình duyệt hay SSH</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : ui('Truy cập cục bộ')}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div></div>${renderServerMonitoring(overview.monitoring, esc)}<div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.</p></article><article>${icon('server', 24)}<h3>Máy chủ cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Web không bật chế độ bỏ qua phê duyệt của Codex, Claude hay Antigravity. Agent vẫn có thể hỏi bạn xác nhận trong terminal.</p></article></div>`;
+  document.querySelector('#host-view').innerHTML = ui`<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy trên máy chủ đang chọn bằng CLI hoặc API trực tiếp, với tài khoản và thư mục của máy đó.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>${overview.windowsSessions ? 'ConPTY · Windows' : ui('tmux · không phụ thuộc trình duyệt hay SSH')}</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : ui('Truy cập cục bộ')}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div></div>${renderServerMonitoring(overview.monitoring, esc)}<div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>${overview.windowsSessions ? ui('Shell Windows chạy độc lập với tab và tiến trình web. Chế độ thử nghiệm chưa hỗ trợ agent, team hoặc SSH từ xa.') : ui('Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.')}</p></article><article>${icon('server', 24)}<h3>Máy chủ cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Web không bật chế độ bỏ qua phê duyệt của Codex, Claude hay Antigravity. Agent vẫn có thể hỏi bạn xác nhận trong terminal.</p></article></div>`;
 }
 const accountStates = () => ({ 'logged-in': ui('Đã lưu đăng nhập'), 'logged-out': ui('Chưa đăng nhập'), unknown: ui('Chưa xác định'), unchecked: ui('Chưa kiểm tra') });
 function accountLogoutButton(account) {
@@ -860,6 +865,17 @@ function createDialog() {
     await refresh(); changeView('terminals'); filter = 'all'; statusFilter = 'all'; query = ''; document.querySelector('#search').value = ''; document.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('active', b.dataset.status === 'all')); selectSession(session.id); toast(ui('Đã tạo terminal ') + session.name);
   });
   const input = document.querySelector('#cwd');
+  if (overview.windowsSessions) {
+    const select = document.querySelector('#dialog-form [name="provider"]');
+    select.value = 'shell';
+    select.closest('label').insertAdjacentHTML('afterend', '<label>Shell Windows<select name="shell"><option value="powershell">PowerShell</option><option value="cmd">CMD</option></select></label>');
+    if (!overview.windowsSessions.available) {
+      document.querySelector('#submit-dialog').disabled = true;
+      document.querySelector('#dialog-error').textContent = overview.windowsSessions.compatible === false
+        ? ui('Cần binary harbor-host.exe tương thích để mở phiên Windows.')
+        : ui('Chưa kết nối được bộ giữ phiên Windows. Hãy thử làm mới.');
+    }
+  }
   const agentSelect = document.querySelector('#dialog-form [name="provider"]');
   const accountField = document.createElement('label');
   accountField.innerHTML = ui('Tài khoản<select name="accountId" aria-label="Tài khoản agent"></select><small>Chọn agent gốc để tạo terminal; agent clone được dùng trong team.</small>');
@@ -906,7 +922,10 @@ async function refresh() {
     const previousSessions = overview?.sessions || [];
     [overview, usage, agentAccounts, archivedAccounts] = await Promise.all([api('/overview'), api('/usage'), api('/accounts'), api('/accounts/archived')]);
     for (const session of previousSessions) if (session.status === 'running' && !overview.sessions.some(current => current.id === session.id && (['running', 'hibernated'].includes(current.status) || current.statusKnown === false))) clearImageScope(session.imageScopeId || session.id);
-    const changedTerminal = mountedId && overview.sessions.find(row => row.id === selected)?.kind === 'agent' && previousSessions.find(row => row.id === selected)?.status !== overview.sessions.find(row => row.id === selected)?.status;
+    const activeSession = overview.sessions.find(row => row.id === selected);
+    const previousSession = previousSessions.find(row => row.id === selected);
+    const changedTerminal = mountedId && activeSession?.kind === 'agent' && (previousSession?.status !== activeSession.status
+      || activeSession.backend === 'windows-conpty' && previousSession?.attachable !== activeSession.attachable);
     renderStats(); renderSessions(); renderUsage(); renderHost(); renderAccounts();
     if (changedTerminal && overview.sessions.some(row => row.id === selected)) { terminalInput?.resetStream(selected); selectSession(selected, true); }
     await teamsView.refresh(agentAccounts, usage);

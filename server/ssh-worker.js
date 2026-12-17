@@ -1,4 +1,5 @@
 import { createMonitor } from './index.js';
+import { createPreviewWorker } from './modules/servers/ssh-preview.js';
 import { hostname } from 'node:os';
 import { createServer } from 'node:net';
 import { WebSocket } from 'ws';
@@ -16,10 +17,21 @@ function credentials() {
   if (!login || login.expires - Date.now() < 60_000) { login = monitor.store.login(); tokens.push(login.token); }
   return { Origin: base, Cookie: 'tm_session=' + login.token };
 }
-const send = message => { if (process.stdout.writableLength > 16 * 1024 * 1024) process.exit(1); process.stdout.write(JSON.stringify(message) + '\n'); };
+const write = frame => { if (process.stdout.writableLength > 16 * 1024 * 1024) process.exit(1); process.stdout.write(frame); };
+const send = message => write(JSON.stringify(message) + '\n');
+const previews = createPreviewWorker({
+  blockedPorts: [port], send, write,
+  async checkSession(sessionId, signal) {
+    const response = await fetch(base + '/api/session-tools/' + encodeURIComponent(sessionId) + '/context', { headers: credentials(), signal, redirect: 'error' });
+    await response.body?.cancel();
+    if (response.status !== 200) throw Object.assign(new Error('Không tìm thấy phiên.'), { status: response.status });
+  },
+});
 async function receive(message) {
   try {
-    if (message.type === 'request') {
+    if (['preview-open-v1', 'preview-read-v1', 'preview-cancel-v1'].includes(message.type)) {
+      await previews.receive(message);
+    } else if (message.type === 'request') {
       if (typeof message.path !== 'string' || !message.path.startsWith('/api/') || /^\/api\/(auth|login|logout|setup|servers)(?:[/?]|$)/.test(message.path) || !['GET', 'POST', 'PUT', 'DELETE'].includes(message.method)) throw new Error();
       const response = await fetch(base + message.path, { method: message.method, headers: { ...credentials(), 'Content-Type': 'application/json' }, ...(message.body === undefined ? {} : { body: JSON.stringify(message.body) }), signal: AbortSignal.timeout(40_000) });
       send({ id: message.id, result: { status: response.status, body: await response.json() } });
@@ -45,9 +57,10 @@ process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => {
 let closing = false;
 async function close() {
   if (closing) return; closing = true;
+  previews.close();
   for (const socket of sockets.values()) socket.terminate();
   for (const token of tokens) monitor.store.logout(token);
   await monitor.close(); process.exit(0);
 }
 process.stdin.on('end', close); process.once('SIGTERM', close); process.once('SIGINT', close);
-send({ type: 'ready', protocol: 1, hostname: hostname(), platform: process.platform, nodeVersion: process.version });
+send({ type: 'ready', protocol: 1, previewV1: true, hostname: hostname(), platform: process.platform, nodeVersion: process.version });

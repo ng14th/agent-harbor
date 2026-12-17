@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -7,9 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
-import { idleAction, processTree, terminalIdle } from './terminal-lifecycle.js';
+import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
 import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { setTimeout as delay } from 'node:timers/promises';
+
+const execute = promisify(execFile);
 
 export const providers = {
   codex: { name: 'Codex', command: 'codex', usageCommand: '/status' },
@@ -57,20 +60,50 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const command = executable('tmux');
     if (!command) throw new Error('Máy này chưa có tmux. Cài bằng brew install tmux (macOS) hoặc sudo apt install tmux (Ubuntu/Debian).');
     return execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+  const paneArgs = ['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}\t#{window_activity}\t#{pane_current_path}\t#{pane_program_state}'];
+  const options = { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 };
+  const noServer = error => (error.status ?? error.code) === 1 && /no server running|No such file or directory/.test(String(error.stderr || ''));
+  function parsePanes(output) {
+    return new Map(output
+      .split('\n').map(line => { const [id, pid, command, dead, viewers, activity, path, programState] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers), activity: Number(activity) * 1000, path, programState }]; }));
+  }
   let discoveryHealthy = true;
   function live() {
-    try {
-      discoveryHealthy = true;
-      return new Map(run(['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}\t#{window_activity}\t#{pane_current_path}\t#{pane_program_state}'])
-        .split('\n').map(line => { const [id, pid, command, dead, viewers, activity, path, programState] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers), activity: Number(activity) * 1000, path, programState }]; }));
-    } catch (error) { discoveryHealthy = error.status === 1 && /no server running|No such file or directory/.test(String(error.stderr || '')); return new Map(); }
+    try { discoveryHealthy = true; return parsePanes(run(paneArgs)); }
+    catch (error) { discoveryHealthy = noServer(error); return new Map(); }
+  }
+  async function readPanes() {
+    try { return { active: parsePanes((await execute('tmux', [...baseArgs, ...paneArgs], options)).stdout.trim()), healthy: true }; }
+    catch (error) { return { active: new Map(), healthy: noServer(error) }; }
+  }
+  const records = () => store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all();
+  function describe(rows, active, healthy) {
+    return rows.map(row => {
+      const sleeping = row.kind === 'agent' && lifecycle[row.id]?.phase === 'hibernated' && !active.has(row.id);
+      return { ...row, accountId: row.accountId || (row.provider === 'shell' ? null : `mac-${row.provider}`), ...active.get(row.id), attachable: active.has(row.id), statusKnown: active.has(row.id) || healthy, status: active.get(row.id)?.running ? 'running' : sleeping ? 'hibernated' : 'stopped', ...(row.kind === 'agent' ? { lastActiveAt: lifecycle[row.id]?.lastActiveAt, canResume: sleeping } : {}) };
+    });
   }
   function list() {
     const active = live();
-    return store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all().map(row => {
-      const sleeping = row.kind === 'agent' && lifecycle[row.id]?.phase === 'hibernated' && !active.has(row.id);
-      return { ...row, accountId: row.accountId || (row.provider === 'shell' ? null : `mac-${row.provider}`), ...active.get(row.id), attachable: active.has(row.id), statusKnown: active.has(row.id) || discoveryHealthy, status: active.get(row.id)?.running ? 'running' : sleeping ? 'hibernated' : 'stopped', ...(row.kind === 'agent' ? { lastActiveAt: lifecycle[row.id]?.lastActiveAt, canResume: sleeping } : {}) };
-    });
+    return describe(records(), active, discoveryHealthy);
+  }
+  // Only share live reads that overlap, never reuse an overview to decide a lifecycle action.
+  const discoveryArgs = ['-axo', 'pid=,ppid=,tty=,args='];
+  const discoveryOptions = { encoding: 'utf8', timeout: 3000 };
+  let pendingOverview;
+  function overview() {
+    if (!pendingOverview) {
+      const rows = records();
+      const pending = Promise.all([
+        readPanes(),
+        execute('ps', discoveryArgs, discoveryOptions).catch(() => null),
+      ]).then(([{ active, healthy }, ps]) => ({
+        sessions: describe(rows, active, healthy),
+        external: ps ? discover(active, ps.stdout) : [],
+      })).finally(() => { if (pendingOverview === pending) pendingOverview = null; });
+      pendingOverview = pending;
+    }
+    return pendingOverview;
   }
   function create({ name, provider, cwd, accountId }, kind = 'agent', launch = null, restoring = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
@@ -126,6 +159,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
       else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
       if (kind === 'agent') { lifecycle[id] = { phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
+      pendingOverview = null;
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
   }
@@ -133,6 +167,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return false;
     if (live().has(id)) run(['kill-session', '-t', id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
+    pendingOverview = null;
     imageNames.delete(id);
     submissions.delete(id);
     delete lifecycle[id]; persist();
@@ -170,10 +205,45 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint });
   }
-  function sweepIdle() {
-    const active = live(), processes = processTree(), events = [];
-    if (!discoveryHealthy) return events;
+  // Read the expensive first pass without blocking input. Retain only the verdict,
+  // not the captured scrollback. Mutations and the last destructive check stay atomic.
+  async function prepareIdle() {
+    const sessions = store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all();
+    const observations = new Map(sessions.map(({ id }) => {
+      const state = lifecycle[id];
+      return [id, { state, updated: state?.lastActiveAt, phase: state?.phase }];
+    }));
+    if (!sessions.length) return { healthy: true, active: new Map(), observations };
+    const [{ active, healthy }, processes] = await Promise.all([readPanes(), processTreeAsync()]);
+    if (!healthy) return { healthy: false };
+    const remaining = sessions.values();
+    async function sample() {
+      for (const session of remaining) {
+        const pane = active.get(session.id);
+        if (!pane?.running) continue;
+        const observation = observations.get(session.id);
+        let output = '';
+        if (session.provider !== 'shell') {
+          const args = [...baseArgs, 'capture-pane', '-p', '-J', '-S', '-80', '-t', session.id];
+          try { output = (await execute('tmux', args, options)).stdout; }
+          catch { observations.delete(session.id); continue; }
+        }
+        const activity = observation.state?.activityFile ? readActivity(observation.state.activityFile) : null;
+        observation.hook = activity?.updatedAt;
+        observation.idle = terminalIdle(session, pane, processes, output, activity);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, sessions.length) }, sample));
+    return { healthy, active, observations };
+  }
+  function sweepIdle(prepared) {
+    const active = prepared ? prepared.active : live(), events = [];
+    if (!(prepared ? prepared.healthy : discoveryHealthy)) return events;
+    const processes = prepared ? null : processTree();
     for (const session of store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all()) {
+      const observed = prepared?.observations.get(session.id);
+      if (prepared && (!observed || observed.state !== lifecycle[session.id] ||
+        observed.phase !== lifecycle[session.id]?.phase || observed.updated !== lifecycle[session.id]?.lastActiveAt)) continue;
       const state = lifecycle[session.id] ||= { phase: 'running', lastActiveAt: now() };
       const pane = active.get(session.id);
       if (pane && state.phase === 'hibernated') { state.phase = 'running'; state.lastActiveAt = now(); }
@@ -181,13 +251,17 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       if (pane?.running && state.phase === 'running') {
         const activity = state.activityFile ? readActivity(state.activityFile) : null;
         let output = '';
-        try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
+        if (observed) {
+          if (observed.hook !== activity?.updatedAt) { state.lastActiveAt = now(); continue; }
+        } else {
+          try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
+        }
         // window_activity is updated by tmux even when no browser is attached.
         const changed = state.observedActivity !== undefined && pane.activity !== state.observedActivity;
         state.observedActivity = pane.activity;
         const hookChanged = activity?.updatedAt && state.observedHook !== activity.updatedAt;
         state.observedHook = activity?.updatedAt;
-        idle = terminalIdle(session, pane, processes, output, activity);
+        idle = observed ? observed.idle : terminalIdle(session, pane, processes, output, activity);
         if (!idle || changed || hookChanged) state.lastActiveAt = now();
         // Only hibernate a native CLI when its own hook identified the conversation.
         if (session.provider !== 'shell' && (!activity || !/^[a-f\d-]{36}$/i.test(activity.sessionId || ''))) idle = false;
@@ -201,6 +275,11 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
         let output = '';
         try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
         if (!discoveryHealthy || !latest || latest.pid !== pane.pid || latest.activity !== pane.activity || activity?.updatedAt !== state.observedHook || !terminalIdle(session, latest, processTree(), output, activity)) { state.lastActiveAt = now(); continue; }
+      }
+      if (prepared && !pane?.running) {
+        // A missing/stopped pane may have resumed during the asynchronous read.
+        const latest = live().get(session.id);
+        if (!discoveryHealthy || latest?.running || latest?.pid !== pane?.pid) continue;
       }
       if (action === 'remove') { remove(session.id); events.push({ id: session.id, action }); continue; }
       if (session.provider !== 'shell' && !state.checkpoint?.sessionId) {
@@ -216,6 +295,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
         // Persist the checkpoint first, so a server crash cannot turn a sleeping session into a stopped one.
         state.phase = 'hibernated'; persist();
         try { run(['kill-session', '-t', session.id]); } catch (error) { state.phase = 'running'; persist(); throw error; }
+        pendingOverview = null;
         events.push({ id: session.id, action });
       } catch { /* Retain the running terminal if saving or stopping failed. */ }
     }
@@ -232,15 +312,17 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       run(['set-option', '-t', id, 'status', 'off']);
       run(['respawn-pane', '-k', '-t', id, '-c', session.cwd, '--', launch.command, ...launch.args]);
     }
+    pendingOverview = null;
     return { ...session, status: 'running', attachable: true };
   }
-  function discover() {
-    const managed = new Set([...live().values()].map(p => p.pid));
-    let rows;
-    try {
-      rows = execFileSync('ps', ['-axo', 'pid=,ppid=,tty=,args='], { encoding: 'utf8', timeout: 3000 }).trim().split('\n')
-        .map(line => { const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/); return match && { pid: +match[1], ppid: +match[2], tty: match[3], command: match[4] }; }).filter(Boolean);
-    } catch { return []; }
+  // Preserve direct callers of terminals.discover(); HTTP uses the shared async snapshot.
+  function discover(active = live(), stdout) {
+    if (stdout === undefined) {
+      try { stdout = execFileSync('ps', discoveryArgs, discoveryOptions); } catch { return []; }
+    }
+    const managed = new Set([...active.values()].map(p => p.pid));
+    const rows = stdout.trim().split('\n')
+      .map(line => { const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/); return match && { pid: +match[1], ppid: +match[2], tty: match[3], command: match[4] }; }).filter(Boolean);
     const parents = new Map(rows.map(row => [row.pid, row.ppid]));
     const candidates = rows.flatMap(row => {
       const words = row.command.split(/\s+/);
@@ -300,5 +382,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, list, create, remove, restart, discover, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, remove, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

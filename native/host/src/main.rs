@@ -14,6 +14,8 @@ use std::{
 use sysinfo::System;
 
 mod memory;
+#[cfg(windows)]
+mod windows_sessions;
 
 type Sessions = Arc<Mutex<HashMap<String, Session>>>;
 type Output = SyncSender<Value>;
@@ -238,6 +240,29 @@ fn reply(output: &Output, id: &Value, result: Result<Value, String>) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    {
+        let mut args = std::env::args().skip(1);
+        if let Some(mode) = args.next() {
+            if mode == "--windows-session-capabilities" && args.next().is_none() {
+                println!(
+                    "{}",
+                    json!({"runtime": "windows-conpty", "protocol": 1, "windowsSessionsV1": true})
+                );
+                return;
+            }
+            if !matches!(mode.as_str(), "--windows-session-owner" | "--windows-session-client") {
+                std::process::exit(2);
+            }
+            let Some(key) = args.next() else {
+                std::process::exit(2);
+            };
+            if args.next().is_some() || windows_sessions::run(&mode, &key).is_err() {
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
     let (output, messages) = sync_channel::<Value>(64);
     thread::spawn(move || {
         let mut stdout = io::BufWriter::new(io::stdout().lock());
