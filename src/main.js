@@ -40,6 +40,7 @@ import { isDocumentLink } from '../shared/document-links.js';
 import { bindTerminalDocuments } from './features/terminals/terminal-documents.js';
 import { createLiveSocket } from './app/live-socket.js';
 import { createCompletionPushToggle, resolveNotificationDestination, clearNotificationDestination, stopCompletionNotifications, logoutCompletionPush } from './app/completion-push.js';
+import { watchVersionUpdates } from './app/version-updates.js';
 
 const root = document.querySelector('#app');
 trackWorkspaceViewport(window);
@@ -88,6 +89,7 @@ let poll;
 let teamsView;
 let sessionTools;
 let mobileSelectedRun = null;
+let stopVersionUpdates;
 let themeToggle = createThemeToggle(() => { if (terminal) selectSession(selected, true); });
 
 function toast(message) {
@@ -98,7 +100,7 @@ function toast(message) {
   toast.timer = setTimeout(() => target.classList.remove('visible'), 5000);
 }
 async function api(path, options = {}) {
-  const scoped = !/^\/(auth|login|logout|setup|servers|notifications|push)(?:[/?]|$)/.test(path), epoch = serverEpoch;
+  const scoped = !/^\/(auth|login|logout|setup|servers|notifications|push|version)(?:[/?]|$)/.test(path), epoch = serverEpoch;
   const controller = !options.signal && (!options.method || options.method === 'GET') ? new AbortController() : null;
   const timeout = controller ? setTimeout(() => controller.abort(), 20_000) : null;
   try {
@@ -151,6 +153,7 @@ async function changeLanguage(previous) {
 }
 
 function renderAuth() {
+  stopVersionUpdates?.();
   stopCompletionNotifications();
   terminalUsage?.dispose();
   sessionTools?.dispose();
@@ -186,6 +189,8 @@ function renderShell(preserveUI = false) {
   teamsView?.dispose();
   root.innerHTML = ui`<div class="workspace"><aside class="sidebar"><a class="brand" href="/">${icon('terminal', 25)}<span>agent<span class="brand-light">harbor</span><small>TERMINAL WORKSPACE</small></span></a><span class="nav-caption">WORKSPACE</span><nav><button data-view="terminals">${icon('terminal')}<span>Terminals</span><span id="nav-count" class="nav-count"></span></button><button data-view="host">${icon('cpu')}<span>Máy chủ</span></button></nav><div class="sidebar-divider"></div><span class="nav-caption">AGENTS</span><div class="provider-nav">${Object.entries(names).map(([id, name]) => `<button data-filter="${id}">${badge(id)}<span>${name}</span><span id="count-${id}" class="provider-count">0</span></button>`).join('')}</div><div class="sidebar-bottom"><div class="host-mini">${icon('server')}<div><strong id="host-name">Mac</strong><span id="host-status">Đã kết nối</span></div><span class="online-dot"></span></div><button id="logout" class="user-button"><span class="avatar">${esc(auth.username?.slice(0, 1).toUpperCase())}</span><span>${esc(auth.username)}<small>Quản trị viên</small></span>${icon('logout', 17)}</button></div></aside><main class="main"><header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><strong id="page-breadcrumb">Terminals</strong></div><div class="topbar-right"><span class="connection-tag"><span class="online-dot"></span>Mac connected</span><span class="domain">${esc(location.host)}</span></div></header><div class="page-content"><div class="page-title"><div><span class="eyebrow">YOUR LOCAL AGENT WORKSPACE</span><h1 id="page-title">Terminal agents<span class="title-dot">.</span></h1><p id="page-description">Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.</p></div><button id="create" class="primary">${icon('plus', 18)}Tạo terminal</button></div><section id="stats" class="stats"></section><div id="terminals-view"><div class="section-toolbar"><button id="toggle-terminal-sessions" class="secondary" aria-expanded="false" aria-controls="sessions">${icon('grid', 17)}Phiên</button><div class="tabs"><button data-status="all" class="active">Tất cả phiên <span id="total-count">0</span></button><button data-status="running">Đang chạy</button><button data-status="hibernated">Tạm dừng</button><button data-status="stopped">Đã dừng</button></div></div><div class="terminal-layout"><section class="session-panel"><div class="panel-heading"><span>PHIÊN LÀM VIỆC</span><div class="session-heading-actions"><button id="create-terminal" class="icon-button" aria-label="Tạo terminal" title="Tạo terminal">${icon('plus', 18)}</button><button id="refresh" class="icon-button" aria-label="Làm mới">${icon('refresh', 16)}</button></div></div><div class="search">${icon('search', 17)}<input id="search" aria-label="Tìm terminal" placeholder="Tìm terminal…"></div><div id="sessions" class="session-list"></div><div class="session-footer">${icon('shield', 14)} Terminal/Shell: tạm dừng sau 15 phút nhàn rỗi, xóa phiên sau 24 giờ không hoạt động.</div></section><section class="terminal-panel"><div id="terminal-heading"></div><div id="terminal-placeholder"></div><div id="terminal" aria-label="Nội dung terminal"></div><div id="terminal-queue"></div><aside id="terminal-session-tools" class="session-tools" hidden></aside><div id="terminal-input"></div><div id="terminal-footer" class="terminal-footer"></div></section></div><section id="external" class="external-section"></section></div><section id="usage-view" hidden></section><section id="host-view" hidden></section></div></main></div><dialog id="modal"></dialog>`;
   document.querySelector('.topbar-right').prepend(createLanguageSelect(changeLanguage), themeToggle, createCompletionPushToggle(api, toast));
+  stopVersionUpdates?.();
+  stopVersionUpdates = watchVersionUpdates({ api, anchor: document.querySelector('.topbar') });
   document.querySelectorAll('.provider-count').forEach(count => { count.hidden = true; });
   document.querySelector('.topbar>div:first-child').insertAdjacentHTML('afterbegin', '<span class="topbar-brand">agent<span>harbor</span></span>');
   document.querySelector('[data-view="host"]').insertAdjacentHTML('beforebegin', ui`<button data-view="accounts">${icon('account')}<span>Tài khoản agents</span></button>`);

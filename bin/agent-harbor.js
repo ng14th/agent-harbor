@@ -4,10 +4,18 @@ import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serviceArgs } from '../scripts/service-args.js';
+import { appVersion } from '../shared/app-version.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+if (process.argv.length === 3 && ['--version', '-v'].includes(process.argv[2])) {
+  console.log(`Agent Harbor ${appVersion}`);
+  process.exit(0);
+}
 let command, port;
-try { ({ command, port } = serviceArgs()); }
+try {
+  if (process.argv[2] === 'update' && process.argv.length === 3) command = 'update';
+  else ({ command, port } = serviceArgs());
+}
 catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -20,6 +28,10 @@ function run(program, args) {
   const result = spawnSync(program, args, { cwd: root, stdio: 'inherit', env: process.env });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
+}
+if (command === 'update') {
+  run(process.execPath, [resolve(root, 'scripts/update.js')]);
+  process.exit(0);
 }
 if (command === 'install') {
   if (!existsSync(resolve(root, 'node_modules/express'))) run('npm', ['ci']);

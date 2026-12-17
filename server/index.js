@@ -16,6 +16,7 @@ import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
 import { createCompletionReader } from './modules/notifications/completions.js';
 import { createWebPush } from './modules/notifications/web-push.js';
+import { createVersionStatus } from './modules/releases/versions.js';
 import { createImageStore } from './modules/workspace/images.js';
 import { codexImages } from './modules/workspace/codex-images.js';
 import { chooseNativeFolder } from './runtime/native-folder.js';
@@ -73,6 +74,7 @@ export async function createMonitor(options = {}) {
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const readCompletions = createCompletionReader({ terminalActivity: terminals.activity, teamCompletions: teams.completions });
   const push = options.allowSetup === false ? null : createWebPush(store, { deliver: options.deliverWebPush });
+  const readVersion = createVersionStatus({ fetchRelease: options.releaseFetch });
   async function completionEvents(language) {
     const [local, windows] = await Promise.all([terminals.overview(), readWindowsSessions()]);
     return readCompletions([...local.sessions, ...windows.rows], { language });
@@ -234,6 +236,7 @@ export async function createMonitor(options = {}) {
     res.json({ ok: true });
   });
   app.use('/api', requireLogin);
+  app.get('/api/version', async (_req, res) => res.json(await readVersion()));
   app.get('/api/notifications/completions', async (req, res) => {
     res.json({ events: await completionEvents(req.query.language) });
   });

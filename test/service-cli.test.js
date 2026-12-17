@@ -24,8 +24,9 @@ for (const platform of ['darwin', 'linux']) test(`${platform} start saves the re
   const home = mkdtempSync(join(tmpdir(), 'harbor-service-port-'));
   try {
     const app = join(home, 'app');
-    for (const directory of ['scripts', 'bin', 'dist']) mkdirSync(join(app, directory), { recursive: true });
-    writeFileSync(join(app, 'package.json'), '{"type":"module"}');
+    for (const directory of ['scripts', 'bin', 'dist', 'shared']) mkdirSync(join(app, directory), { recursive: true });
+    writeFileSync(join(app, 'package.json'), '{"type":"module","version":"1.0.0"}');
+    copyFileSync(resolve('shared/app-version.js'), join(app, 'shared/app-version.js'));
     writeFileSync(join(app, 'dist/index.html'), 'fixture');
     for (const name of ['service.js', 'service-linux.js', 'service-args.js', 'uninstall-data.js']) copyFileSync(resolve('scripts', name), join(app, 'scripts', name));
     copyFileSync(resolve('bin/agent-harbor.js'), join(app, 'bin/agent-harbor.js'));

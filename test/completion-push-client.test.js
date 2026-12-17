@@ -59,6 +59,12 @@ test('invalid notification data and URLs do not open windows', async () => {
   assert.equal(notificationDestination(origin + '/preview/?harborSession=x&harborKind=team&harborServer=local'), null);
 });
 
+test('an update notification opens the app root and ignores supplied external URLs', async () => {
+  const { fire, opened } = fixture();
+  await fire('notificationclick', { notification: { data: { kind: 'update', url: 'https://external.example/' }, close() {} } });
+  assert.deepEqual(opened, [origin + '/']);
+});
+
 test('a browser without notification support shows a bell with Home Screen guidance', async () => {
   const messages = [], headers = new Map();
   const button = { setAttribute(name, value) { headers.set(name, value); } };

@@ -3,6 +3,7 @@ const validId = value => typeof value === 'string' && /^[^\x00-\x1f\x7f]{1,160}$
 const validHandle = value => typeof value === 'string' && /^[A-Za-z0-9_-]{32}$/.test(value);
 
 function destination(data) {
+  if (data?.kind === 'update') return new URL('/', self.location.origin);
   if (validHandle(data?.handle)) {
     const target = new URL('/', self.location.origin);
     target.searchParams.set('harborNotice', data.handle);
