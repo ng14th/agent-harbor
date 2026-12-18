@@ -83,9 +83,9 @@
 .terminal-detail{display:flex;align-items:center;gap:7px;max-width:100%;min-width:0}
 .terminal-detail>em{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .main[data-view="terminals"] #terminal{padding:16px 20px 12px;min-height:0}
-.main[data-view="terminals"] #terminal-placeholder{flex:1;min-height:0;overflow:auto}
+.main[data-view="terminals"] #terminal-placeholder{display:flex;flex:1;flex-direction:column;justify-content:flex-start;min-height:0;overflow:auto}
 .main[data-view="terminals"] #terminal-placeholder[hidden]{display:none}
-.main[data-view="terminals"] .terminal-empty{min-height:100%;padding:30px 20px}
+.main[data-view="terminals"] .terminal-empty{flex:none;width:100%;margin-block:auto;padding:30px 20px}
 .main[data-view="terminals"] .terminal-empty h2{font-size:clamp(1.4rem,3vw,2rem);font-weight:500;color:var(--chat-text)}
 .main[data-view="terminals"] .terminal-empty :is(.eyebrow,.empty-command){display:none}
 .main[data-view="terminals"] .terminal-footer{background:var(--chat-bg);border:0;padding:0 24px 8px;font-size:.6875rem;color:var(--chat-muted)}

@@ -104,6 +104,6 @@
 /* Keep the no-session view aligned with the Terminal workspace. */
 .team-empty-state{display:flex;flex:1;min-height:0;flex-direction:column;overflow:auto}
 .team-empty-state .terminal-heading{flex-shrink:0}
-.team-empty-state .terminal-empty{width:100%;padding:30px 20px}
+.team-empty-state .terminal-empty{flex:none;width:100%;margin-block:auto;padding:30px 20px}
 .team-empty-state .terminal-empty h2{font-size:clamp(1.4rem,3vw,2rem);font-weight:500;color:var(--text)}
 .team-empty-state .terminal-empty p{color:var(--muted)}
