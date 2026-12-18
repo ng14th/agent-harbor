@@ -112,7 +112,7 @@ For development, use `npm ci` then `npm run dev`. For a one-off production run, 
 
 ## Versions and updates
 
-Current release: [v1.1.0 — Team Session Harness](https://github.com/ng14th/agent-harbor/releases/tag/v1.1.0). [Release notes](docs/release/v1.1.0.md).
+Current release: [v1.1.0 — Team Session Harness](https://github.com/ng14th/agent-harbor/releases/tag/v1.1.0). [Release notes](docs/release/harness-team.md).
 
 Versioning starts at **1.0.0**, using `MAJOR.MINOR.PATCH`. `package.json` supplies
 the server, browser build, and `agent-harbor --version` version.
