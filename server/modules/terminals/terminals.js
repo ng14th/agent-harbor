@@ -11,6 +11,7 @@ import { captureSessionReview, markSharedSessionReviews } from '../workspace/wor
 import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
 import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
+import { terminalSudoBridge, writeTerminalSudoGrant } from './terminal-sudo.js';
 import { subagentSettings } from '../../../shared/leader-subagent-settings.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -45,6 +46,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   const historyFile = id => join(lifecycleDir(id), 'history.txt');
   for (const row of store.db.prepare("SELECT id FROM terminals WHERE kind='agent'").all()) {
     lifecycle[row.id] ||= { phase: 'running', lastActiveAt: now() };
+    writeTerminalSudoGrant(lifecycleDir(row.id), null);
   }
   persist();
   let attachFeatures;
@@ -107,7 +109,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     return pendingOverview;
   }
-  function create({ name, provider, cwd, accountId, subagentsEnabled = false, subagentSettings: helperSettings }, kind = 'agent', launch = null, restoring = null) {
+  function create({ name, provider, cwd, accountId, subagentsEnabled = false, subagentSettings: helperSettings, fullServerAccess = false }, kind = 'agent', launch = null, restoring = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên phiên cần từ 1 đến 80 ký tự.');
     const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
@@ -120,6 +122,8 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (kind !== 'agent' && !account) throw new Error('Không tìm thấy tài khoản đăng nhập.');
     if (typeof subagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
     const settings = subagentSettings(helperSettings);
+    if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+    if (fullServerAccess && (kind !== 'agent' || !account || account.connectionMode === 'api' || provider === 'shell')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
     if (subagentsEnabled && (kind !== 'agent' || !nativeSubagentsSupported(account))) throw new Error('CLI này chưa hỗ trợ cấu hình subagents trong terminal. Dùng phiên team để chọn model, effort và giới hạn.');
     const policy = restoring?.subagents || { enabled: subagentsEnabled, settings, revision: randomUUID() };
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
@@ -128,6 +132,8 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     submissions.delete(id);
     if (!restoring && (kind === 'agent' || kind === 'team')) captureSessionReview(store, { key: id, cwd });
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
+    const sudoBridge = !launch && kind === 'agent' && account && account.connectionMode !== 'api';
+    if (sudoBridge) Object.assign(scope.values, terminalSudoBridge(lifecycleDir(id), scope.values.PATH || process.env.PATH || '/usr/bin:/bin', scope.values.SUDO_ASKPASS || process.env.SUDO_ASKPASS || ''));
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
     if (!launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api') {
       args = [...args, ...(accounts?.prepareResources?.(account)?.args || []), ...{
@@ -168,7 +174,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
       if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
       else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
-      if (kind === 'agent') { lifecycle[id] = { subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
+      if (kind === 'agent') { lifecycle[id] = { fullServerAccess: restoring?.fullServerAccess ?? fullServerAccess, sudoBridge: Boolean(sudoBridge), subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
       pendingOverview = null;
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
@@ -179,18 +185,44 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const value = lifecycle[id]?.subagents;
     return { enabled: value?.enabled === true, settings: subagentSettings(value?.settings), revision: value?.revision || 'initial', appliedRevision: value?.appliedRevision || 'initial', supported: nativeSubagentsSupported(accounts.get(session.accountId || `mac-${session.provider}`)) };
   }
-  function setSubagents(id, input) {
-    if (!input || Object.keys(input).some(key => !['enabled', 'settings', 'revision'].includes(key)) || typeof input.enabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
-    const current = subagentConfiguration(id);
+  function configuration(id) {
+    const current = subagentConfiguration(id), row = records().find(row => row.id === id), account = accounts.get(row.accountId || `mac-${row.provider}`);
+    return { ...current, fullServerAccess: lifecycle[id]?.fullServerAccess === true, sudoSupported: account?.connectionMode !== 'api' && ['darwin', 'linux'].includes(process.platform), sudoBridge: lifecycle[id]?.sudoBridge === true };
+  }
+  function setConfiguration(id, input) {
+    if (!input || Object.keys(input).some(key => !['enabled', 'settings', 'revision', 'fullServerAccess'].includes(key)) || typeof input.enabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
+    const current = configuration(id);
     if (input.revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
     if (input.enabled && !current.supported) throw new Error('CLI này chưa hỗ trợ cấu hình subagents trong terminal. Dùng phiên team để chọn model, effort và giới hạn.');
+    const fullServerAccess = input.fullServerAccess ?? current.fullServerAccess;
+    if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+    if (fullServerAccess && !current.sudoSupported) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
     const value = { enabled: input.enabled, settings: subagentSettings(input.settings, current.settings), revision: randomUUID(), appliedRevision: current.appliedRevision };
-    lifecycle[id] ||= { phase: 'running', lastActiveAt: now() };
-    const previous = lifecycle[id].subagents;
-    lifecycle[id].subagents = value;
-    try { persist(); } catch (error) { lifecycle[id].subagents = previous; throw error; }
-    return { ...value, supported: current.supported, deferred: true };
+    const previous = lifecycle[id];
+    lifecycle[id] = { ...(previous || { phase: 'running', lastActiveAt: now() }), subagents: value, fullServerAccess };
+    try { persist(); } catch (error) { lifecycle[id] = previous; throw error; }
+    return { ...value, supported: current.supported, fullServerAccess, deferred: true };
   }
+  function setSubagents(id, input) {
+    if (!input || Object.keys(input).some(key => !['enabled', 'settings', 'revision'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    const { fullServerAccess, ...result } = setConfiguration(id, input);
+    return result;
+  }
+  function ensureSudoBridge(id) {
+    const current = configuration(id), session = list().find(row => row.id === id);
+    if (!current.sudoSupported) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
+    if (session.status === 'hibernated') return resume(id);
+    if (current.sudoBridge && session.status === 'running') return session;
+    const activity = readActivity(lifecycle[id]?.activityFile), pane = live().get(id);
+    let output = '';
+    if (pane?.running) output = run(['capture-pane', '-p', '-e', '-J', '-S', '-20000', '-t', id]);
+    if (!discoveryHealthy || !pane?.running || activity?.busy !== false || !activity.hasConversation || !/^[a-f\d-]{36}$/i.test(activity.sessionId || '') || !terminalIdle(session, pane, processTree(), output, activity)) throw Object.assign(new Error('Đợi terminal hoàn tất lượt hiện tại trước khi cấp sudo cho phiên cũ.'), { status: 409 });
+    writeFileSync(historyFile(id), output.slice(-8 * 1024 * 1024), { mode: 0o600 });
+    lifecycle[id] = { ...lifecycle[id], phase: 'hibernated', checkpoint: activity }; persist();
+    try { run(['kill-session', '-t', id]); } catch (error) { lifecycle[id].phase = 'running'; persist(); throw error; }
+    return resume(id);
+  }
+  function setSudoGrant(id, environment) { writeTerminalSudoGrant(lifecycleDir(id), environment); }
   function remove(id) {
     if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return false;
     if (live().has(id)) run(['kill-session', '-t', id]);
@@ -231,7 +263,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       if (!account || state.binding.mode !== (account.connectionMode || 'cli') || state.binding.profile !== accounts.configPath(account) || state.binding.mode === 'api' && state.binding.model !== account.model) throw new Error('Cấu hình hồ sơ đã thay đổi. Khôi phục chế độ kết nối, model và folder cũ trước khi tiếp tục hội thoại.');
     }
-    return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint, subagents: state.subagents });
+    return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint, subagents: state.subagents, fullServerAccess: state.fullServerAccess });
   }
   // Read the expensive first pass without blocking input. Retain only the verdict,
   // not the captured scrollback. Mutations and the last destructive check stay atomic.
@@ -396,6 +428,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     touch(id, data);
   }
   async function submitPrompt(session, prompt, steer = false) {
+    if (lifecycle[session.id]?.fullServerAccess) prompt = 'SESSION SUDO: Use "$HARBOR_SUDO_WRAPPER" followed by the command, or sudo -A, only for privileged actions required by the user task. The session grant may expire; if unavailable ask the user to renew it in Session details. Never print authentication environment variables or askpass output.\n\n' + prompt;
     markBusy(session.id, true);
     input(session.id, '\x1b[200~' + prompt + '\x1b[201~');
     await delay(session.provider === 'codex' ? 250 : 100);
@@ -410,5 +443,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, remove, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

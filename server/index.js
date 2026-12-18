@@ -104,6 +104,7 @@ export async function createMonitor(options = {}) {
   const reviews = createWorkspaceReview(store, sessionForTools);
   const codexDocumentLink = createCodexDocumentLinks();
   const sudoSessions = new Map();
+  function revokeSudo(id) { sudoSessions.get(id)?.close(); sudoSessions.delete(id); terminals.setSudoGrant(id, null); }
   function requireSessionSudo(id) {
     const run = teams.get(id);
     if (run?.fullServerAccess && !sudoSessions.has(run.terminalId || run.sessionId)) { const error = new Error('Quyền sudo của phiên đã hết hiệu lực. Mở Cấu hình phiên và nhập lại mật khẩu.'); error.status = 409; throw error; }
@@ -121,7 +122,7 @@ export async function createMonitor(options = {}) {
     const active = new Set(sessions.filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
     for (const run of teams.list(sessions)) if (run.canContinue || active.has(run.terminalId || run.sessionId)) active.add(run.id);
     images.reap(active);
-    for (const [id, grant] of sudoSessions) if (!active.has(id)) { grant.close(); sudoSessions.delete(id); }
+    for (const [id] of sudoSessions) if (!active.has(id)) revokeSudo(id);
   }
   const imageCleanup = setInterval(() => { try { reapImages(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
   imageCleanup.unref();
@@ -138,8 +139,8 @@ export async function createMonitor(options = {}) {
   function sweepTerminals(prepared) {
     const events = [...terminals.sweepIdle(prepared), ...teams.sweepIdle()];
     for (const event of events) {
-      if (['hibernate', 'stop'].includes(event.action)) { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); }
-      if (event.action === 'remove') { sudoSessions.get(event.id)?.close(); sudoSessions.delete(event.id); images.clear(event.id); }
+      if (['hibernate', 'stop'].includes(event.action)) { revokeSudo(event.id); }
+      if (event.action === 'remove') { revokeSudo(event.id); images.clear(event.id); }
       for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === event.id) {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'lifecycle', action: event.action }));
         ws.close(4003, event.action === 'hibernate' ? 'Terminal hibernated' : event.action === 'stop' ? 'Session stopped' : 'Session removed');
@@ -545,6 +546,7 @@ export async function createMonitor(options = {}) {
   app.post('/api/sessions', async (req, res) => {
     if (windowsEnabled) {
       const { provider, name, cwd, shell, accountId } = req.body || {};
+      if (req.body?.fullServerAccess) return res.status(400).json({ error: 'Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.' });
       if (provider !== 'shell' || accountId) return res.status(400).json({ error: 'Windows native chỉ hỗ trợ PowerShell hoặc CMD cục bộ.' });
       if (!windowsSessions?.available) return res.status(503).json({ error: 'Cần binary harbor-host.exe tương thích để mở phiên Windows.' });
       try {
@@ -557,18 +559,63 @@ export async function createMonitor(options = {}) {
     if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     const accountId = req.body?.accountId || (req.body?.provider === 'shell' ? null : `mac-${req.body?.provider}`);
     if (operationLocks().has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
+    const { sudoPassword, ...input } = req.body || {};
+    if (req.body) delete req.body.sudoPassword;
+    let grant, created;
     try {
-      const input = req.body || {};
+      if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+      if (input.fullServerAccess && (!accountId || accounts.get(accountId)?.connectionMode === 'api')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
       if (input.subagentsEnabled !== undefined || input.subagentSettings !== undefined) {
         input.subagentSettings = await validateTerminalSubagents({ enabled: input.subagentsEnabled ?? false, settings: input.subagentSettings }, input.subagentsEnabled ? await terminalSubagentOptions(accountId) : {});
       }
-      res.status(201).json(terminals.create(input));
+      if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !created || terminals.list().some(row => row.id === created.id && row.status === 'running') });
+      created = terminals.create(input);
+      if (grant) { terminals.setSudoGrant(created.id, grant.environment); sudoSessions.set(created.id, grant); }
+      res.status(201).json(created);
     }
-    catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
+    catch (error) { grant?.close(); if (created) terminals.remove(created.id); res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
   });
   app.get('/api/accounts/:id/subagent-models', async (req, res) => {
     try { res.json(await terminalSubagentOptions(req.params.id, subagentSettings({ model: req.query.model || null }).model)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.get('/api/sessions/:id/configuration', (req, res) => {
+    try { res.json({ ...terminals.configuration(req.params.id), sudoAuthorized: sudoSessions.has(req.params.id) }); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.put('/api/sessions/:id/configuration', async (req, res) => {
+    const { sudoPassword, ...input } = req.body || {};
+    if (req.body) delete req.body.sudoPassword;
+    let grant, previousGrant, installed = false, saved = false;
+    try {
+      const current = terminals.configuration(req.params.id);
+      if (input.revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
+      if (Object.keys(input).some(key => !['enabled', 'settings', 'revision', 'fullServerAccess'].includes(key))) throw new Error('Cấu hình phiên không hợp lệ.');
+      const access = input.fullServerAccess ?? current.fullServerAccess;
+      if (typeof access !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+      if (access && !current.sudoSupported) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
+      const session = terminals.records().find(row => row.id === req.params.id);
+      const settings = subagentSettings(input.settings, current.settings);
+      await validateTerminalSubagents({ enabled: input.enabled, settings }, input.enabled ? await terminalSubagentOptions(session.accountId || `mac-${session.provider}`) : {});
+      if (access && (sudoPassword || !sudoSessions.has(req.params.id))) {
+        grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(row => row.id === req.params.id && row.status === 'running') });
+      }
+      // The revision is rechecked after asynchronous authentication/catalog work.
+      if (terminals.configuration(req.params.id).revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
+      if (access) terminals.ensureSudoBridge(req.params.id);
+      previousGrant = sudoSessions.get(req.params.id);
+      if (grant) { terminals.setSudoGrant(req.params.id, grant.environment); installed = true; }
+      const result = terminals.setConfiguration(req.params.id, { ...input, settings, fullServerAccess: access }); saved = true;
+      if (grant) { previousGrant?.close(); sudoSessions.set(req.params.id, grant); }
+      else if (!access) revokeSudo(req.params.id);
+      res.json({ ...result, sudoAuthorized: access && sudoSessions.has(req.params.id) });
+    } catch (error) {
+      grant?.close();
+      if (installed && !saved) {
+        try { terminals.setSudoGrant(req.params.id, previousGrant?.environment); } catch { revokeSudo(req.params.id); }
+      }
+      res.status(error.status || 400).json({ error: error.code === 'SUDO_SETUP_REQUIRED' ? error.message : error.code ? 'Không lưu được cấu hình phiên.' : error.message });
+    }
   });
   app.get('/api/sessions/:id/subagents', (req, res) => {
     try { res.json(terminals.subagentConfiguration(req.params.id)); }
@@ -642,7 +689,7 @@ export async function createMonitor(options = {}) {
     }
     const run = teams.get(req.params.id);
     if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
-    sudoSessions.get(req.params.id)?.close(); sudoSessions.delete(req.params.id);
+    revokeSudo(req.params.id);
     images.clear(run?.id || req.params.id);
     if (run) teams.promptQueue(run.sessionId).clear();
     else terminalPrompts.removeSession(req.params.id);
@@ -658,8 +705,11 @@ export async function createMonitor(options = {}) {
     if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
     if (all.filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     if (operationLocks().has(session.accountId) || all.some(row => row.accountId === session.accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.' });
-    try { res.json(terminals.resume(session.id)); }
-    catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khôi phục được terminal. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
+    try {
+      if (session.provider !== 'shell' && terminals.configuration(session.id).fullServerAccess && !sudoSessions.has(session.id)) throw Object.assign(new Error('Quyền sudo của phiên đã hết hiệu lực. Mở Thông tin phiên và nhập lại mật khẩu.'), { status: 409 });
+      res.json(terminals.resume(session.id));
+    }
+    catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không khôi phục được terminal. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
   });
   app.get('/api/teams', (req, res) => res.json(teams.folders.list()));
   app.post('/api/teams', (req, res) => {
@@ -964,8 +1014,7 @@ export async function createMonitor(options = {}) {
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();
-    for (const grant of sudoSessions.values()) grant.close();
-    sudoSessions.clear();
+    for (const [id] of sudoSessions) revokeSudo(id);
     for (const ws of wss.clients) ws.terminate();
     await windowsSessions?.close();
     nativeHost.close();

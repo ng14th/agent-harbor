@@ -890,9 +890,10 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const members = library.agents;
     if (members.length < 2) { selectTab('settings'); toast(ui('Team cần ít nhất 2 agent. Thêm agents vào team trước khi tạo phiên.')); return; }
     const initial = new Set(configuration ? configuration.agentIds : (selected.size ? members.filter(agent => selected.has(agent.id)) : members).slice(0, 10).map(agent => agent.id));
+    const initialLeader = initial.has(configuration?.leaderId) ? configuration.leaderId : members.find(member => initial.has(member.id))?.id || '';
     const sudoAuthorized = configuration?.sudoAuthorized === true;
     const sudoFields = ui`<label class="agent-pick"><input type="checkbox" name="fullServerAccess" id="team-full-server-access" ${configuration?.fullServerAccess ? 'checked' : ''}>Leader chạy thao tác cần full access + sudo trên máy chủ</label><div id="team-sudo-fields" hidden><label>Mật khẩu sudo của tài khoản trên máy chủ đang thực thi<input type="password" name="sudoPassword" autocomplete="off" maxlength="1024" placeholder="${sudoAuthorized ? ui('Để trống để giữ quyền sudo hiện tại') : ui('Nhập mật khẩu để cấp quyền sudo')}" disabled></label><p class="directory-help">Xác thực trên máy chủ đang chọn khi bấm ${configuration ? ui('Lưu cấu hình') : ui('Bắt đầu team')}. Với máy chủ SSH, dùng mật khẩu tài khoản SSH chạy agent. Chỉ leader giữ quyền sudo; worker gửi yêu cầu lên leader. Mật khẩu chỉ giữ trong bộ nhớ, hết hiệu lực khi kết thúc phiên hoặc restart dịch vụ.${sudoAuthorized ? ui(' Nhập mật khẩu mới để cấp lại quyền; bỏ tick để thu hồi.') : ''}</p></div>`;
-    openDialog(configuration ? ui('Cấu hình phiên team') : ui('Tạo phiên team'), ui`<p class="dialog-description">Chọn 2–10 agents, đặt tên phiên và chọn folder project. Trưởng nhóm giao việc cho một hoặc nhiều thành viên chạy song song, nhận đủ phản hồi rồi điều phối tiếp; tối đa 12 vòng phân công. Phiên tiếp tục chạy khi đóng web.</p><section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" maxlength="80" value="${esc(configuration?.name || '')}" required></label><label for="team-cwd">Folder project</label><div class="directory-input"><input id="team-cwd" name="cwd" value="${esc(configuration?.cwd || defaultCwd())}" readonly><button type="button" id="browse-team-cwd" class="secondary" aria-expanded="false" aria-controls="team-cwd-picker">${icon('folder', 16)}Chọn folder project</button></div><section id="team-cwd-picker" class="folder-picker" aria-label="Chọn thư mục làm việc của team trên máy chủ" hidden></section>${sudoFields}<label>Prompt điều phối chung<textarea name="coordinationPrompt" rows="4" maxlength="6000" required>${esc(configuration?.coordinationPrompt || library.coordinationPrompt)}</textarea></label>${configuration ? ui('<p class="directory-help">Cấu hình áp dụng từ yêu cầu tiếp theo. Lịch sử được giữ lại; các agent mở kết nối mới theo cấu hình đã lưu.</p>') : ui`<label>Nhiệm vụ của team<textarea name="prompt" rows="4" maxlength="6000" placeholder="Mô tả kết quả bạn muốn nhận…" required></textarea></label>`}<p class="directory-help">Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và tài khoản lấy từ cấu hình từng agent.</p></section><section class="session-config-section"><h3>Thành viên và Leader</h3><fieldset class="team-session-agents"><legend>Agents tham gia phiên · chọn 2–10</legend>${members.map(member => `<label class="agent-pick"><input type="checkbox" name="sessionAgent" value="${esc(member.id)}" ${initial.has(member.id) ? 'checked' : ''}><span><strong>${esc(member.name)}</strong><small>${esc(providerNames[member.provider] || member.provider)} · ${esc(member.model || ui('Mặc định'))}</small></span></label>`).join('')}</fieldset><label>Trưởng nhóm<select id="team-session-leader" name="leaderId" required>${members.filter(member => initial.has(member.id)).map(member => `<option value="${esc(member.id)}">${esc(member.name)} · ${esc(member.model)}${member.effort ? ` · ${esc(member.effort)}` : ''}</option>`).join('')}</select></label></section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, configuration ? ui('Lưu cấu hình') : ui('Bắt đầu team'), async fields => {
+    openDialog(configuration ? ui('Cấu hình phiên team') : ui('Tạo phiên team'), ui`<p class="dialog-description">Chọn 2–10 agents, đặt tên phiên và chọn folder project. Trưởng nhóm giao việc cho một hoặc nhiều thành viên chạy song song, nhận đủ phản hồi rồi điều phối tiếp; tối đa 12 vòng phân công. Phiên tiếp tục chạy khi đóng web.</p><section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" maxlength="80" value="${esc(configuration?.name || '')}" required></label><label for="team-cwd">Folder project</label><div class="directory-input"><input id="team-cwd" name="cwd" value="${esc(configuration?.cwd || defaultCwd())}" readonly><button type="button" id="browse-team-cwd" class="secondary" aria-expanded="false" aria-controls="team-cwd-picker">${icon('folder', 16)}Chọn folder project</button></div><section id="team-cwd-picker" class="folder-picker" aria-label="Chọn thư mục làm việc của team trên máy chủ" hidden></section>${sudoFields}<label>Prompt điều phối chung<textarea name="coordinationPrompt" rows="4" maxlength="6000" required>${esc(configuration?.coordinationPrompt || library.coordinationPrompt)}</textarea></label>${configuration ? ui('<p class="directory-help">Cấu hình áp dụng từ yêu cầu tiếp theo. Lịch sử được giữ lại; các agent mở kết nối mới theo cấu hình đã lưu.</p>') : ui`<label>Nhiệm vụ của team<textarea name="prompt" rows="4" maxlength="6000" placeholder="Mô tả kết quả bạn muốn nhận…" required></textarea></label>`}<p class="directory-help">Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và tài khoản lấy từ cấu hình từng agent.</p></section><section class="session-config-section"><h3>Thành viên và Leader</h3><fieldset class="team-session-agents"><legend>Agents tham gia phiên · chọn 2–10</legend><input type="hidden" id="team-session-leader" name="leaderId" value="${esc(initialLeader)}">${members.map(member => `<div class="session-agent-row"><label class="agent-pick"><input type="checkbox" name="sessionAgent" value="${esc(member.id)}" ${initial.has(member.id) ? 'checked' : ''}><span><strong>${esc(member.name)}</strong><small>${esc(providerNames[member.provider] || member.provider)} · ${esc(member.model || ui('Mặc định'))}</small></span></label><button type="button" class="session-leader-toggle" role="switch" data-session-leader="${esc(member.id)}" aria-label="Leader: ${esc(member.name)}" aria-checked="${member.id === initialLeader}" ${initial.has(member.id) ? '' : 'disabled'}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button></div>`).join('')}</fieldset></section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, configuration ? ui('Lưu cấu hình') : ui('Bắt đầu team'), async fields => {
       const agentIds = [...document.querySelectorAll('#dialog-form [name="sessionAgent"]:checked')].map(input => input.value);
       if (agentIds.length < 2 || agentIds.length > 10) throw new Error(ui('Chọn từ 2 đến 10 agents cho phiên.'));
       if (!agentIds.includes(fields.leaderId)) throw new Error(ui('Chọn trưởng nhóm trong các agents tham gia phiên.'));
@@ -917,7 +918,6 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     fullAccess?.onchange();
     if (configuration?.fullServerAccess && !sudoAuthorized) document.querySelector('#dialog-form [name="sudoPassword"]').focus();
     const leader = document.querySelector('#team-session-leader');
-    if (configuration) leader.value = configuration.leaderId;
     subagents = bindSubagentSettings(document.querySelector('#dialog-form .subagent-settings'), { api, esc, catalogPath: model => {
       if (configuration && leader.value === configuration.leaderId) return savedCatalogPath(model);
       if (!leader.value) return null;
@@ -925,16 +925,28 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       if (model) query.set('model', model);
       return `/agents/${encodeURIComponent(leader.value)}/subagent-models?${query}`;
     } });
-    leader.onchange = () => subagents.refreshLeader();
+    const leaderButtons = [...document.querySelectorAll('#dialog-form [data-session-leader]')];
+    function syncLeader() {
+      const ids = new Set([...document.querySelectorAll('#dialog-form [name="sessionAgent"]:checked')].map(row => row.value));
+      if (!ids.has(leader.value)) leader.value = members.find(member => ids.has(member.id))?.id || '';
+      leaderButtons.forEach(button => {
+        button.disabled = !ids.has(button.dataset.sessionLeader);
+        button.setAttribute('aria-checked', String(button.dataset.sessionLeader === leader.value));
+      });
+    }
+    leaderButtons.forEach(button => {
+      button.onclick = () => {
+        if (button.disabled || button.dataset.sessionLeader === leader.value) return;
+        leader.value = button.dataset.sessionLeader; syncLeader(); subagents.refreshLeader();
+      };
+    });
     document.querySelectorAll('#dialog-form [name="sessionAgent"]').forEach(input => {
       input.onchange = () => {
-        const previous = leader.value;
-        const ids = new Set([...document.querySelectorAll('#dialog-form [name="sessionAgent"]:checked')].map(row => row.value));
-        leader.innerHTML = members.filter(member => ids.has(member.id)).map(member => `<option value="${esc(member.id)}">${esc(member.name)} · ${esc(member.model || ui('Mặc định'))}${member.effort ? ` · ${esc(member.effort)}` : ''}</option>`).join('');
-        if (ids.has(previous)) leader.value = previous;
+        const previous = leader.value; syncLeader();
         if (leader.value !== previous) subagents.refreshLeader();
       };
     });
+    syncLeader();
     bindFolderPicker({ api, esc, icon, input: document.querySelector('#team-cwd'),
       button: document.querySelector('#browse-team-cwd'), picker: document.querySelector('#team-cwd-picker'),
     });

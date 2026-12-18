@@ -12,7 +12,7 @@ test('full-access passwords are checked by the selected SSH server rather than t
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const message = JSON.parse(line);
       if (message.type !== 'request') return;
-      const accepted = message.path === '/api/team-runs' && message.body.fullServerAccess && message.body.sudoPassword === 'REMOTE_FIXTURE_PASSWORD';
+      const accepted = ['/api/team-runs', '/api/sessions'].includes(message.path) && message.body.fullServerAccess && message.body.sudoPassword === 'REMOTE_FIXTURE_PASSWORD';
       console.log(JSON.stringify({ id: message.id, result: { status: accepted ? 201 : 400, body: { checkedBy: 'remote-linux', accepted } } }));
     });
   `, { mode: 0o700 });
@@ -31,6 +31,8 @@ test('full-access passwords are checked by the selected SSH server rather than t
     assert.equal(created.status, 201);
     const accepted = await request('/team-runs', { fullServerAccess: true, sudoPassword: 'REMOTE_FIXTURE_PASSWORD' }, created.body.id);
     assert.equal(accepted.status, 201); assert.equal(accepted.body.checkedBy, 'remote-linux'); assert.equal(localChecks, 0);
+    const native = await request('/sessions', { fullServerAccess: true, sudoPassword: 'REMOTE_FIXTURE_PASSWORD' }, created.body.id);
+    assert.equal(native.status, 201); assert.equal(native.body.checkedBy, 'remote-linux'); assert.equal(localChecks, 0);
     const rejected = await request('/team-runs', { fullServerAccess: true, sudoPassword: 'WRONG_PASSWORD' }, created.body.id);
     assert.equal(rejected.status, 400); assert.equal(localChecks, 0);
     assert.ok(!JSON.stringify(accepted.body).includes('REMOTE_FIXTURE_PASSWORD'));

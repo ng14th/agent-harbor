@@ -156,3 +156,12 @@
 .subagent-settings [data-subagent-default] { justify-self: start; }
 #dialog-form .subagent-settings .directory-help { margin: 0; }
 .subagent-settings [data-subagent-catalog]:empty { display: none; }
+
+.session-agent-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.session-agent-row>.agent-pick { flex: 1; min-width: 0; }
+.session-leader-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-height: 44px; padding: 4px 0 4px 6px; border: 0; background: transparent; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.session-leader-toggle[aria-checked="true"] { color: var(--mint); font-weight: 600; }
+.session-leader-switch { display: inline-block; position: relative; width: 34px; height: 20px; border-radius: 12px; background: var(--line); }
+.session-leader-switch::after { content: ''; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: transform .15s; }
+.session-leader-toggle[aria-checked="true"] .session-leader-switch { background: var(--mint); }
+.session-leader-toggle[aria-checked="true"] .session-leader-switch::after { transform: translateX(14px); }

@@ -1,7 +1,7 @@
 # Terminal subagents
 
-Create a terminal and open its **Subagents** tab, or click **Subagents** on an
-existing agent terminal. Settings are stored per terminal, separately from the
+Create a terminal and open its **Subagents** tab, or click **Session details** on an
+existing agent terminal. The session-details tab also contains optional sudo authorization. Settings are stored per terminal, separately from the
 account profile. The checkbox enables session overrides; leaving it unchecked
 keeps the original CLI configuration.
 
@@ -31,13 +31,38 @@ No project `AGENTS.md`, account model or shared profile is rewritten.
 The creation dialog has tabs for session details, agent/account, and subagents.
 Existing terminal settings show session details and subagents. Team settings have
 three tabs: session details (including task/coordination and sudo), members/leader, and subagents;
-busy sessions show details and the editable subagent policy. Required-field
+busy sessions show details and the editable subagent policy. Team members select their single Leader with an inline switch; changing the Leader turns all other switches off and refreshes the model catalog. Required-field
 validation opens the tab containing the first missing field. Panels scroll
 independently, with the tabs and save actions fixed.
+
+## Session sudo
+
+In **Session details**, enable **Allow this terminal agent to use sudo** and enter
+the password for the execution account on the selected macOS/Linux server.
+Credentials are checked on that server, including for SSH connections. Shell-only
+and direct API terminals do not expose this option.
+
+The existing authenticated askpass broker keeps the password only in memory.
+Per-terminal files contain a revocable socket capability rather than the password.
+A terminal-local `sudo` wrapper and `SUDO_ASKPASS` helper route authorized commands
+to the broker; agents can also use `$HARBOR_SUDO_WRAPPER` or `sudo -A`. The CLI's
+own command permissions and sandbox rules still apply.
+
+Native terminals created with the bridge can enable, renew and revoke sudo without
+restarting their CLI. Older terminals are restored to their exact conversation
+only while positively idle; busy/unknown sessions reject the upgrade. Saving sudo
+for a paused terminal restores it and authorizes the resumed session. Disabling,
+pausing, ending, or restarting the service revokes the grant. A saved enabled flag
+does not restore credentials: re-enter the password in Session details.
+
+The UI never fills an existing password back into the field, clears it after a
+save attempt, and allows a blank field to keep a still-valid grant.
 
 Endpoints:
 
 - `GET /api/accounts/:id/subagent-models` returns native support and model/effort choices.
+- `GET /api/sessions/:id/configuration` includes sudo support/authorization and saved subagent settings.
+- `PUT /api/sessions/:id/configuration` validates settings and sudo credentials together with revision checking.
 - `GET /api/sessions/:id/subagents` returns the saved policy and applied revision.
 - `PUT /api/sessions/:id/subagents` accepts `{enabled, settings, revision}` and rejects stale writes.
 

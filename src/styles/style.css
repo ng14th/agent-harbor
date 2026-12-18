@@ -385,3 +385,5 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .session-config-summary { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 12px; margin: 0; font-size: .875rem; }
 .session-config-summary dt { color: var(--muted); }
 .session-config-summary dd { margin: 0; overflow-wrap: anywhere; }
+
+.terminal-sudo-settings, [data-terminal-sudo-password] { display: grid; gap: 12px; }
