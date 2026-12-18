@@ -396,12 +396,11 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .terminal-sudo-settings, [data-terminal-sudo-password] { display: grid; gap: 12px; }
 
 /* Keep new-terminal identity and account fields together in a compact panel. */
-dialog:has(.terminal-create-details){height:auto;max-height:calc(100dvh - 32px)}
-#dialog-form:has(.terminal-create-details){height:auto;gap:12px}
-.session-config-panels:has(.terminal-create-details){flex:0 1 auto;max-height:calc(100dvh - 220px)}
-#dialog-form .terminal-create-details{gap:8px}
+#modal:has(.terminal-create-details){height:fit-content;min-height:0;max-height:calc(100dvh - 32px);padding:20px}
+#dialog-form.session-config-form:has(.terminal-create-details){height:auto;min-height:0;gap:12px}
+.session-config-panels:has(.terminal-create-details){flex:none;height:auto;max-height:calc(100dvh - 190px)}
+#dialog-form .terminal-create-details{gap:8px;align-content:start;grid-auto-rows:min-content}
 #dialog-form .terminal-create-details .terminal-sudo-settings{margin-top:2px}
-#dialog-form .terminal-create-details [data-terminal-sudo-password][aria-disabled="true"]{display:none}
 #dialog-form .terminal-create-details .directory-input{gap:8px}
 @media(min-width:721px){
   #dialog-form .terminal-create-details{grid-template-columns:repeat(2,minmax(0,1fr))}
