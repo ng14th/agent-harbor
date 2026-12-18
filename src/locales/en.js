@@ -7,6 +7,8 @@ export const english = {
   "Chọn một thư mục skills chung để bỏ.": "Select one team skills directory to remove.",
   "Bỏ thư mục đã áp dụng sẽ gỡ khỏi team ngay. Skills riêng không đổi.": "Removing an applied directory immediately removes it from the team. Personal skills stay unchanged.",
   "Skills riêng": "Personal skills",
+  "Thông tin agent": "Agent information",
+  "Danh sách skills": "Skill list",
   "Nội dung đồng bộ terminal không hợp lệ.": "Invalid streamed terminal input.",
   "Yêu cầu được giữ trong hàng đợi. Hoàn tất đăng nhập hoặc xác nhận thư mục trong terminal để agent sẵn sàng.": "Requests stay queued. Complete sign-in or confirm the workspace in the terminal before the agent is ready.",
   "Skills và thư mục chung": "Skills and shared folders",
