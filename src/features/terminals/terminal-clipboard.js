@@ -5,14 +5,14 @@ export function bindTerminalClipboard(terminal, { copy, copied, active }) {
   let nativeCopied = false, copying = false, copyText = '';
   function eligible(event) {
     if (!active()) return false;
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed) return false;
     const target = event.target === document ? document.activeElement : event.target;
     if (target === terminal.textarea) return true;
     if (target?.isContentEditable || target?.closest?.('dialog')) return false;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName)) {
       return target.id === 'terminal-command' && target.selectionStart === target.selectionEnd;
     }
-    const selection = document.getSelection();
-    if (selection && !selection.isCollapsed && !terminal.element.contains(selection.anchorNode)) return false;
     return true;
   }
   function copyLocal(text = terminal.getSelection()) {

@@ -11,6 +11,13 @@
 .terminal-workspace{height:var(--workspace-height,100dvh);min-height:0;overflow:hidden}
 /* xterm's hidden input must not inherit the height of regular form textareas. */
 #terminal .xterm-helper-textarea{min-height:0;font-size:16px!important}
+#terminal .terminal-native-text{position:absolute;inset:0;z-index:4;overflow:hidden;color:transparent;-webkit-text-fill-color:transparent;white-space:pre;font-variant-ligatures:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;cursor:text}
+#terminal .terminal-native-text>div{white-space:pre}
+#terminal .terminal-native-text ::selection{background:#3888ff66;color:transparent}
+/* Keep the selected snapshot visible while the live canvas continues updating. */
+#terminal .terminal-native-text.is-selecting{background:var(--native-background);color:var(--native-foreground);-webkit-text-fill-color:currentColor}
+#terminal .terminal-native-text.is-selecting ::selection{color:var(--native-foreground)}
+#terminal:has(.terminal-native-text)~#terminal-footer :is(#terminal-select-all,#terminal-copy,.terminal-touch-hint){display:none}
 .terminal-workspace>.sidebar{width:68px;padding:22px 10px 12px;background:#10151d;border-color:var(--line)}
 .terminal-workspace .sidebar .brand{margin:0 auto 30px;justify-content:center}
 .terminal-workspace .sidebar .brand>span,.terminal-workspace .nav-caption,.terminal-workspace .sidebar-divider,.terminal-workspace .host-mini,.terminal-workspace .user-button>svg{display:none}
@@ -187,7 +194,7 @@
   .main[data-view="terminals"] #terminal-queue{padding:0 8px}
   .terminal-workspace .terminal-input-tools details{position:static}
   .terminal-workspace .terminal-input-tools details>div{position:absolute;bottom:calc(100% + 8px);left:0}
-  .terminal-workspace .terminal-touch-hint{display:none}
+  .terminal-workspace .terminal-touch-hint{flex-basis:100%;white-space:normal}
   .main[data-view="terminals"] .section-toolbar{min-height:48px}
   .main[data-view="terminals"] .section-toolbar .tabs{display:none}
   .main[data-view="terminals"] #terminals-view:has(.sessions-open) .section-toolbar .tabs{display:flex}

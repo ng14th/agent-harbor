@@ -82,6 +82,61 @@ arrowheads and a small gap at card borders. On narrow screens, multiple workers
 connect through a side rail rather than crossing cards above them. Resizing any
 node redraws its connections; active paths are painted above shared inactive rails.
 
+## Optional leader subagents
+
+**Allow the leader to create subagents** is off by default in creation and session
+settings. With it enabled, independent permission requests and batches of worker
+reports can be reviewed in parallel. The maximum is configurable from 1 to 10 (default 3); a separate read-only leader planning conversation selects each helper's
+assignment, model and effort. A single uncomplicated permission request retains
+the normal leader review path unless a model or effort override is selected. Helpers have unique native conversations under
+`leader-subagents/` and inherit the leader account and role, without changing its
+`agent.md`, profile model, or reasoning effort.
+
+Model and effort/thinking overrides are optional and apply to every new helper.
+The **Default** button restores max 3 and automatic leader/provider selection.
+Codex choices come from its account catalog. Claude choices and model-specific
+effort levels come from CLI initialization metadata. Antigravity choices use ACP
+session configuration options; changing a model reloads its advertised thinking
+levels, and runtime applies these through `session/set_config_option`. Legacy ACP
+uses `session/set_model` and does not invent effort choices. Metadata probes send
+no model prompts and close temporary ACP sessions when supported. If metadata is
+unavailable (including expired authentication), the UI displays a warning and
+retains the configured leader choice. Direct API accounts retain that configured
+model and default effort.
+
+Invalid model/effort pairs are rejected before saving. Invalid planner responses
+fall back to the selected overrides or leader defaults, with a note in helper
+details. CLI/model failures and timeouts never grant an action by default.
+
+Permission reviewers decide only the exact requested action. Report reviews are
+advisory evidence sent back to the main leader; harness acceptance still requires
+a `leader-review` for each task. Helpers use read-only tools, receive no session
+sudo grant, and are instructed not to create nested agents. The main leader
+continues handling privileged prerequisites.
+
+The expandable **Subagents** summary under the leader shows running/queued counts,
+tasks, worker names, models, effort, status and results. It preserves native text
+selection during live updates. Recent helper details and isolated provider conversations are retained with the
+session; deleting a session removes these conversations with its other files.
+
+`PUT /api/team-runs/:id/leader-subagents` accepts `{enabled, settings: {maxConcurrent, model, effort}, revision}` using the
+`leaderSubagentsRevision` returned by session configuration. It changes only this
+policy, including during a running turn, and rejects stale or unrelated fields.
+New work uses the changed policy; reducing the limit or disabling lets active helpers drain. Pending
+permission requests then use ordinary sequential leader review. Changing only
+these settings from the idle full configuration also preserves native threads.
+A full configuration edit keeps the existing next-turn application behavior.
+
+Model metadata is available at `GET /api/agents/:id/subagent-models?teamId=...`
+and `GET /api/team-runs/:id/leader-subagent-models`. Both accept an optional
+`model` parameter for model-dependent thinking levels. Successful catalogs are
+cached for five minutes per account/configured model/selected model.
+
+New runners advertise `leaderSubagentSettingsSupported`, poll policy updates while busy and reload them before the next
+request. Already-running older binaries cannot acquire the new code mid-turn;
+the UI reports when a pause/resume is needed. Old idle runners are upgraded when
+new prompts are submitted, retaining the saved conversation.
+
 ## Verification limits
 
 Version 1 enforces the task/report/review workflow. Its acceptance evidence is

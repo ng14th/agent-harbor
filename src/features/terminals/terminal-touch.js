@@ -1,8 +1,16 @@
+import { bindTerminalNativeSelection } from './terminal-native-selection.js';
+
 // Selection stays in the browser; only wheel scrolling is forwarded to tmux.
 export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   const element = terminal.element;
   const document = element.ownerDocument;
   const screen = element.querySelector('.xterm-screen');
+  const nativeSelection = document.defaultView?.matchMedia?.('(any-pointer:coarse)').matches ? bindTerminalNativeSelection(terminal) : null;
+  const nativeTarget = event => Boolean(event.target?.closest?.('.terminal-native-text'));
+  const hasNativeSelection = () => {
+    const selection = document.getSelection?.();
+    return selection && !selection.isCollapsed && screen.contains(selection.anchorNode);
+  };
   let gesture, mouseAnchor, holdTimer, ignoreClickUntil = 0;
   function cellAt(x, y) {
     const rect = element.querySelector('.xterm-screen').getBoundingClientRect();
@@ -30,16 +38,17 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   const start = event => {
     clearTimeout(holdTimer);
     const touch = event.touches[0];
-    gesture = event.touches.length === 1 ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, scrolling: false } : null;
+    gesture = event.touches.length === 1 ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, scrolling: false, native: nativeTarget(event) } : null;
     // Touch has no hover. Ask xterm to identify native links before caption
     // fallback runs; a non-bubbling move never reaches TUI mouse reporting.
     if (gesture && typeof MouseEvent !== 'undefined') screen.dispatchEvent(new MouseEvent('mousemove', { clientX: touch.clientX, clientY: touch.clientY }));
-    if (gesture) holdTimer = setTimeout(select, 450);
+    if (gesture && !gesture.native) holdTimer = setTimeout(select, 450);
   };
   const move = event => {
     if (!gesture || event.touches.length !== 1) { clearTimeout(holdTimer); gesture = null; return; }
     const touch = event.touches[0];
     if (touch.identifier !== gesture.id) return;
+    if (gesture.native && (gesture.selecting || hasNativeSelection())) return;
     if (gesture.selecting) {
       event.preventDefault(); event.stopPropagation();
       selectTo(touch.clientX, touch.clientY);
@@ -50,7 +59,7 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
     clearTimeout(holdTimer);
     if (!gesture.scrolling && Math.abs(touch.clientX - gesture.x) > Math.abs(delta)) { gesture = null; return; }
     gesture.scrolling = true;
-    event.preventDefault(); event.stopPropagation();
+    event.preventDefault(); if (!gesture.native) event.stopPropagation();
     // Accumulate small movements to avoid dropping fractional rows.
     const lineHeight = element.querySelector('.xterm-screen').getBoundingClientRect().height / terminal.rows;
     const lines = Math.trunc(delta / lineHeight);
@@ -62,27 +71,34 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   };
   const end = event => {
     clearTimeout(holdTimer);
+    if (gesture?.native && (gesture.selecting || hasNativeSelection())) {
+      ignoreClickUntil = Date.now() + 500;
+      gesture = null; return;
+    }
     if (gesture && !gesture.selecting && !gesture.scrolling && event.type !== 'touchcancel' && !screen.classList.contains('xterm-cursor-pointer') && openDocumentAt?.({ clientX: gesture.x, clientY: gesture.y })) {
-      event.preventDefault(); event.stopPropagation();
+      event.preventDefault(); if (!gesture.native) event.stopPropagation();
       ignoreClickUntil = Date.now() + 500;
     }
     if (gesture?.selecting || gesture?.scrolling) {
-      event.preventDefault(); event.stopPropagation();
+      event.preventDefault(); if (!gesture.native) event.stopPropagation();
       ignoreClickUntil = Date.now() + 500;
     }
     if (gesture?.selecting && event.type !== 'touchcancel') terminal.focus();
     gesture = null;
   };
   const contextMenu = event => {
+    if (nativeTarget(event)) { if (gesture) gesture.selecting = true; return; }
     if (!gesture) return;
     event.preventDefault(); event.stopPropagation();
     if (!gesture.selecting) select();
   };
   const click = event => {
+    if (nativeTarget(event) && hasNativeSelection()) return;
     if (Date.now() < ignoreClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); }
     else if (!event.shiftKey && !terminal.hasSelection?.() && !screen.classList.contains('xterm-cursor-pointer') && openDocumentAt?.(event)) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
   const mouseDown = event => {
+    if (nativeTarget(event)) return;
     if (event.button !== 0) return;
     if (gesture || Date.now() < ignoreClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (terminal.modes.mouseTrackingMode === 'none' || linkMouse(event)) return;
@@ -94,6 +110,7 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
     return event.button === 0 && !event.shiftKey && screen.classList.contains('xterm-cursor-pointer');
   }
   const keepLinkLocal = event => {
+    if (nativeTarget(event)) return;
     if (!linkMouse(event)) return;
     // Linkifier listens on the screen too: let it activate the link, then stop
     // the button event before the terminal's mouse-reporting handler sees it.
@@ -126,6 +143,7 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   document.addEventListener('mousemove', mouseMove, true);
   document.addEventListener('mouseup', mouseUp, true);
   return { dispose() {
+    nativeSelection?.dispose();
     clearTimeout(holdTimer); gesture = null;
     element.removeEventListener('touchstart', start, true);
     element.removeEventListener('touchmove', move, true);

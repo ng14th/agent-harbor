@@ -121,3 +121,12 @@ test('a reported command success without a Copy event does not claim the clipboa
   assert.deepEqual(app.messages, []);
   app.binding.dispose();
 });
+
+test('native text selection wins over an old xterm range even while its hidden input remains focused', () => {
+  const app = fixture(); app.selectPageText();
+  const copy = event('copy', app.textarea, { clipboardData: { setData() { assert.fail('Native selection must be copied by the browser'); } } });
+  app.listeners.get('copy')(copy);
+  assert.equal(copy.prevented, undefined); assert.equal(copy.stopped, undefined);
+  assert.deepEqual(app.messages, []);
+  app.binding.dispose();
+});

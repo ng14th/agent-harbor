@@ -1,3 +1,4 @@
+import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -48,7 +49,7 @@ test('team title dropdown contains agent actions while status and resume remain 
     assert.doesNotMatch(html, /team-open-terminal|team-pause|data-delete-team-run|data-mobile-delete-run/);
     assert.doesNotMatch(html.match(/<button[^>]*id="chat-end-session"[^>]*>/)[0], /disabled/, 'saved sessions can be resumed');
     const configurationButton = html.match(/<button[^>]*id="team-edit-session"[^>]*>/)[0];
-    assert.equal(configurationButton.includes('disabled'), run.configurationLocked, 'stopped and sleeping sessions can configure sudo despite retained control markers');
+    assert.equal(configurationButton.includes('disabled'), false, 'running sessions can configure the live subagent option');
     assert.doesNotMatch(html, /<p title=/, 'the member names are no longer permanently exposed as a subtitle');
   }
 });
@@ -197,7 +198,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
     openDialog: (_title, body, _submit, action, options) => {
       assert.match(body, /cannot be resumed/); assert.match(body, /&lt;first&gt;/);
       assert.match(body, /To confirm, type "&lt;first&gt;\nHàng hai" in the box below\./);
-      assert.match(body, /<label for="session-end-confirmation">/);
+      assert.match(body, /<label class="sr-only" for="session-end-confirmation">/);
       assert.match(body, /<textarea[^>]*name="sessionConfirmation"[^>]*required/);
       assert.equal(options.destructive, true);
       confirm = fields => options.canSubmit(fields) ? action(fields) : undefined;
@@ -361,7 +362,7 @@ test('an expired sudo grant exposes an enabled required password field when sess
     const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
     let body;
     const context = vm.createContext({
-      ui, esc, icon: () => '', library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'codex' }] }, providerNames: { codex: 'Codex' },
+      ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'codex' }] }, providerNames: { codex: 'Codex' },
       openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
       document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: () => [] },
     });
@@ -384,4 +385,20 @@ test('empty Team uses the Terminal welcome layout and the create action, without
   assert.doesNotMatch(detail.innerHTML, /textarea|team-followup-form|terminal-input/);
   button.onclick();
   assert.equal(creates, 1);
+});
+
+test('running configuration exposes subagent settings and submits typed values', async () => {
+  setLanguage('vi');
+  let dialog;
+  const calls = [];
+  const settings = { maxConcurrent: 5, model: 'selected', effort: 'high' };
+  const context = vm.createContext({ ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), document: { querySelector: () => ({}) }, openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
+    api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return {}; }, refreshWorkspace: async () => {}, toast() {},
+  });
+  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
+  assert.match(dialog.body, /name="leaderSubagentsEnabled" checked/);
+  assert.doesNotMatch(dialog.body, /name="name"|name="cwd"|name="sudoPassword"|name="leaderId"/);
+  await dialog.submit({ leaderSubagentsEnabled: 'on' });
+  await dialog.submit({});
+  assert.deepEqual(calls, [true, false].map(enabled => ({ path: '/team-runs/team%2Fsession/leader-subagents', body: { enabled, settings, revision: 'revision-one' } })));
 });

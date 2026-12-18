@@ -10,6 +10,8 @@ import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
 import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
 import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
+import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
+import { subagentSettings } from '../../../shared/leader-subagent-settings.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const execute = promisify(execFile);
@@ -105,7 +107,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     return pendingOverview;
   }
-  function create({ name, provider, cwd, accountId }, kind = 'agent', launch = null, restoring = null) {
+  function create({ name, provider, cwd, accountId, subagentsEnabled = false, subagentSettings: helperSettings }, kind = 'agent', launch = null, restoring = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên phiên cần từ 1 đến 80 ký tự.');
     const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
@@ -116,6 +118,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (account?.archivedAt) throw new Error('Hồ sơ đã gỡ. Khôi phục trong Tài khoản agents trước khi dùng.');
     if (accountId && (!account || account.provider !== provider)) throw new Error('Tài khoản không tồn tại hoặc không thuộc agent đã chọn.');
     if (kind !== 'agent' && !account) throw new Error('Không tìm thấy tài khoản đăng nhập.');
+    if (typeof subagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
+    const settings = subagentSettings(helperSettings);
+    if (subagentsEnabled && (kind !== 'agent' || !nativeSubagentsSupported(account))) throw new Error('CLI này chưa hỗ trợ cấu hình subagents trong terminal. Dùng phiên team để chọn model, effort và giới hạn.');
+    const policy = restoring?.subagents || { enabled: subagentsEnabled, settings, revision: randomUUID() };
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = restoring?.id || `tm-${randomUUID()}`;
@@ -129,6 +135,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
         claude: ['--dangerously-skip-permissions'],
         gemini: ['--mode', 'auto', '--sandbox'],
       }[provider]];
+    }
+    if (!launch && kind === 'agent' && account && policy.enabled) {
+      const helpers = terminalSubagentLaunch(provider, true, policy.settings);
+      args = [...args, ...helpers.args]; Object.assign(scope.values, helpers.env);
     }
     let activity;
     if (!launch && kind === 'agent' && provider !== 'shell' && account) {
@@ -158,10 +168,28 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
       if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
       else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
-      if (kind === 'agent') { lifecycle[id] = { phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
+      if (kind === 'agent') { lifecycle[id] = { subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
       pendingOverview = null;
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
+  }
+  function subagentConfiguration(id) {
+    const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
+    if (!session || session.provider === 'shell') throw Object.assign(new Error('Không tìm thấy terminal agent.'), { status: 404 });
+    const value = lifecycle[id]?.subagents;
+    return { enabled: value?.enabled === true, settings: subagentSettings(value?.settings), revision: value?.revision || 'initial', appliedRevision: value?.appliedRevision || 'initial', supported: nativeSubagentsSupported(accounts.get(session.accountId || `mac-${session.provider}`)) };
+  }
+  function setSubagents(id, input) {
+    if (!input || Object.keys(input).some(key => !['enabled', 'settings', 'revision'].includes(key)) || typeof input.enabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
+    const current = subagentConfiguration(id);
+    if (input.revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
+    if (input.enabled && !current.supported) throw new Error('CLI này chưa hỗ trợ cấu hình subagents trong terminal. Dùng phiên team để chọn model, effort và giới hạn.');
+    const value = { enabled: input.enabled, settings: subagentSettings(input.settings, current.settings), revision: randomUUID(), appliedRevision: current.appliedRevision };
+    lifecycle[id] ||= { phase: 'running', lastActiveAt: now() };
+    const previous = lifecycle[id].subagents;
+    lifecycle[id].subagents = value;
+    try { persist(); } catch (error) { lifecycle[id].subagents = previous; throw error; }
+    return { ...value, supported: current.supported, deferred: true };
   }
   function remove(id) {
     if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return false;
@@ -203,7 +231,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       if (!account || state.binding.mode !== (account.connectionMode || 'cli') || state.binding.profile !== accounts.configPath(account) || state.binding.mode === 'api' && state.binding.model !== account.model) throw new Error('Cấu hình hồ sơ đã thay đổi. Khôi phục chế độ kết nối, model và folder cũ trước khi tiếp tục hội thoại.');
     }
-    return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint });
+    return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint, subagents: state.subagents });
   }
   // Read the expensive first pass without blocking input. Retain only the verdict,
   // not the captured scrollback. Mutations and the last destructive check stay atomic.
@@ -382,5 +410,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, remove, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, remove, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

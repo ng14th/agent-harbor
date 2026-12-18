@@ -19,6 +19,9 @@ import { clearSessionReviews } from '../workspace/workspace-review.js';
 import { teamFirstQuestion } from '../../../shared/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { harnessVersion } from './team-harness.js';
+import { subagentModelChoices } from './team-subagents.js';
+import { subagentSettings, subagentChoices } from '../../../shared/leader-subagent-settings.js';
+import { inspectAgentModelOptions } from '../agents/agent-sessions.js';
 
 export const teamIdlePauseAfter = 60 * 60 * 1000;
 
@@ -350,6 +353,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return records().some(record => record.accountIds.includes(accountId) && active.has(record.terminalId || record.sessionId) && (['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
   }
   function prepareRun(input, accountLocks, creating = false) {
+    if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
+    subagentSettings(input.leaderSubagentSettings);
     const name = text(input.name, 'Tên phiên', 80);
     const cwd = directory(input.cwd);
     const coordinationPrompt = text(input.coordinationPrompt, 'Prompt điều phối', 6000);
@@ -398,11 +403,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     mkdirSync(path, { recursive: true, mode: 0o700 });
-    const job = { id, name, cwd, prompt, coordinationPrompt, dataDir, harnessVersion, fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+    const job = { id, name, cwd, prompt, coordinationPrompt, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
     writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
     const leader = members.find(member => member.id === input.leaderId);
     const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-    const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
+    const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
     store.set('teamRuns', [run, ...records()]);
     if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
     return { session, run: { ...run, status: 'running' } };
@@ -469,7 +474,56 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
-    return { name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
+    return { name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
+  }
+  const subagentCatalogs = new Map();
+  async function resolveSubagentOptions(leader, selectedModel) {
+    const key = JSON.stringify([leader.accountId, leader.revision, leader.model, selectedModel]);
+    const cached = subagentCatalogs.get(key);
+    if (cached && Date.now() - cached.at < 300_000) return cached.value;
+    let catalog = [], warning;
+    try {
+      const account = accounts.get(leader.accountId);
+      if (leader.connectionMode !== 'api' && account) {
+        if (leader.provider === 'codex') catalog = await modelCatalog(account);
+        else catalog = await inspectAgentModelOptions({ ...leader, command: accounts.cliCommand(account), args: accounts.args(account), scope: accounts.environment(account) }, leader.cwd || dataDir, selectedModel);
+      }
+    } catch { warning = 'Không tải được danh sách model/effort. Có thể dùng Mặc định hoặc cấu hình hiện tại của leader.'; }
+    const value = { provider: leader.provider, models: subagentModelChoices(leader, catalog), ...(warning ? { warning } : {}) };
+    if (!warning) subagentCatalogs.set(key, { at: Date.now(), value });
+    return value;
+  }
+  async function leaderSubagentOptions(leaderId, teamId, model) {
+    return resolveSubagentOptions(getAgent(leaderId, teamId), model);
+  }
+  async function sessionSubagentOptions(sessionId, model) {
+    const record = findRun(sessionId), job = JSON.parse(readFileSync(join(dataDir, 'team-runs', record.id, 'job.json'), 'utf8'));
+    return resolveSubagentOptions({ ...job.members.find(member => member.id === job.leaderId), cwd: job.cwd }, model);
+  }
+  async function leaderSubagentModels(leaderId, teamId, value) {
+    const settings = subagentSettings(value);
+    const { models } = await leaderSubagentOptions(leaderId, teamId, settings.model);
+    subagentChoices(models, settings);
+    return models;
+  }
+  async function setLeaderSubagents(sessionId, input) {
+    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
+    if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
+    const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
+    if (input.revision !== (job.leaderSubagentsRevision || 'initial')) { const error = new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
+    const leader = job.members.find(member => member.id === job.leaderId);
+    const settings = subagentSettings(input.settings, subagentSettings(job.leaderSubagentSettings));
+    const models = input.enabled ? (await resolveSubagentOptions(leader, settings.model)).models : job.leaderSubagentModels || [];
+    if (input.enabled) subagentChoices(models, settings);
+    if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
+    const next = { ...job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID() };
+    const content = JSON.stringify(next);
+    replaceFiles([{ file, original, content }]);
+    try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings } : row)); }
+    catch (error) { replaceFiles([{ file, original: content, content: original }]); throw error; }
+    const current = state(findRun(sessionId), true);
+    return { enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
   }
   function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);
@@ -477,16 +531,17 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Đợi phiên xử lý xong lượt hiện tại trước khi đổi cấu hình.'); error.status = 409; throw error;
     }
     const previous = configuration(sessionId);
+    if (input.leaderSubagentsRevision !== undefined && input.leaderSubagentsRevision !== previous.leaderSubagentsRevision) { const error = new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
     if (input.revision !== previous.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình để tải bản mới.'); error.status = 409; throw error; }
     const fullServerAccess = input.fullServerAccess ?? previous.fullServerAccess;
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
     if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
-    const prepared = prepareRun({ ...input, fullServerAccess, teamId: record.teamId }, accountLocks);
+    const prepared = prepareRun({ ...input, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks);
     for (const member of prepared.members) prepareMemberResources(member);
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
-    const job = { ...JSON.parse(original), ...snapshot, fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
-    const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
+    const job = { ...JSON.parse(original), ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
+    const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
     if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
     replaceFiles([{ file, original, content: JSON.stringify(job) }]);
     store.db.exec('BEGIN');
@@ -504,7 +559,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -571,7 +626,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
+    if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
     try { resume(sessionId); }
@@ -587,7 +642,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const current = state(findRun(sessionId), true);
     if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
     if (current.promptControlsVersion !== 1 && !['idle', 'stopped', 'hibernated'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1) resume(sessionId, true);
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || current.status === 'idle' && current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     ensurePromptRunner(sessionId);
@@ -640,5 +695,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { records, completions, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

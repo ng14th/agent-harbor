@@ -28,6 +28,13 @@
 .team-header-folder{display:flex;align-items:center;gap:7px;min-width:0;margin-top:6px;color:var(--chat-muted);font-family:Menlo,monospace;font-size:.75rem}
 .team-header-folder>strong{min-width:0}
 .team-header-folder em{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leader-subagents{margin-top:8px;font-size:.75rem;line-height:1.5;max-width:100%;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.leader-subagents>summary{cursor:pointer;color:var(--mint)}
+.main[data-view="teams"] .leader-subagents p{max-width:none;white-space:normal;overflow:visible;text-overflow:clip;margin:6px 0}
+.leader-subagents ul{max-height:240px;overflow:auto;padding-left:18px;margin:8px 0}
+.leader-subagents li{margin:10px 0}
+.leader-subagents small{display:block;color:var(--chat-muted)}
+.leader-subagents pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:6px 0}
 .main[data-view="teams"] .team-chat-header>.team-header-actions{max-width:100%;gap:8px;margin-left:auto;align-self:center}
 .main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 10px;border-radius:6px;border-color:var(--chat-border)!important;background:var(--chat-input);font-size:.75rem;line-height:1.25;white-space:nowrap}
 .main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action:hover{background:var(--chat-border)}
@@ -60,10 +67,10 @@
   .team-header-agents::after{display:none}
   .team-header-agent-list{top:calc(100% + 4px);left:8px;right:auto;max-width:calc(100% - 16px)}
   .team-header-folder{font-size:.625rem}
-  .main[data-view="teams"] .team-chat-header>.team-header-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-self:stretch;justify-content:stretch;gap:6px;width:100%;min-width:0;max-width:100%;margin:0;overflow:visible}
+  .main[data-view="teams"] .team-chat-header>.team-header-actions{display:flex;flex-wrap:wrap;align-self:stretch;justify-content:flex-start;gap:6px;width:100%;min-width:0;max-width:100%;margin:0;overflow:visible}
   .main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action{padding:5px 8px;font-size:.6875rem}
-  .main[data-view="teams"] .team-header-actions>:is(#chat-end-session,#chat-delete-session){width:100%;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-  .main[data-view="teams"] .chat-run-state{justify-content:center;width:100%;min-width:0;max-width:100%;height:32px;padding-inline:6px;overflow:hidden;text-overflow:ellipsis;font-size:.75rem}
+  .main[data-view="teams"] .team-header-actions>:is(#chat-end-session,#chat-delete-session){flex:1 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .main[data-view="teams"] .chat-run-state{justify-content:center;flex:0 0 auto;max-width:100%;min-height:32px;height:auto;padding:5px 10px;white-space:normal;overflow-wrap:anywhere;font-size:.75rem}
 }
 
 .team-run-row{display:flex;align-items:center;gap:4px;margin-bottom:5px;padding-right:4px;border:1px solid transparent;border-radius:7px;min-width:0}
@@ -138,3 +145,14 @@
   .team-flow-map:has(.flow-harness-scope){grid-template-columns:minmax(0,1fr);gap:44px}
   .flow-harness-scope{width:100%;max-width:460px;justify-self:center}
 }
+
+.subagent-settings { display: grid; gap: 10px; min-width: 0; }
+.subagent-settings [data-subagent-options] { display: grid; gap: 12px; padding: 0 0 0 26px; }
+.subagent-model-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+#dialog-form .subagent-settings label { min-width: 0; margin: 0; gap: 6px; }
+#dialog-form .subagent-settings>.agent-pick { gap: 10px; }
+.subagent-settings select { width: 100%; min-width: 0; }
+.subagent-settings [data-subagent-limit] { max-width: 120px; }
+.subagent-settings [data-subagent-default] { justify-self: start; }
+#dialog-form .subagent-settings .directory-help { margin: 0; }
+.subagent-settings [data-subagent-catalog]:empty { display: none; }

@@ -1,3 +1,5 @@
+import { bindSessionConfigTabs } from './components/session-config-tabs.js';
+import { terminalSubagentFields, bindTerminalSubagents, editTerminalSubagents } from './features/terminals/terminal-subagents.js';
 import { teamSessionTitle } from '../shared/team-session-title.js';
 import { ui, locale, usageSource, quotaLabel, createLanguageSelect, localizeMetadata, localizeError, setLanguage } from './app/i18n.js';
 import { Terminal } from '@xterm/xterm';
@@ -17,6 +19,7 @@ import { createTeamsView } from './features/teams/teams.js';
 import { bindSessionListResize } from './components/session-list-resize.js';
 import { bindFolderPicker } from './components/folders.js';
 import { sessionEndConfirmation } from './components/session-end-confirmation.js';
+import { createTextCopier } from './components/text-copy.js';
 import { groupAccounts } from './features/accounts/account-groups.js';
 import { matchesAgentName } from './components/agent-search.js';
 import { canReadAccountQuota, renderAccountQuota } from './features/accounts/account-quota.js';
@@ -45,6 +48,7 @@ import { createCompletionPushToggle, resolveNotificationDestination, clearNotifi
 import { watchVersionUpdates } from './app/version-updates.js';
 
 const root = document.querySelector('#app');
+const copyText = createTextCopier({ openDialog, toast });
 trackWorkspaceViewport(window);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const names = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity', shell: 'Shell' };
@@ -386,17 +390,7 @@ function sendTerminalInput(data) {
   if (data === '\x03') terminalInput?.cancelDraft();
   return true;
 }
-async function copyTerminalSelection(text = terminal?.getSelection()) {
-  const source = terminal;
-  if (!text) return;
-  try { await navigator.clipboard.writeText(text); toast(ui('Đã sao chép vào clipboard của thiết bị này.')); }
-  catch {
-    if (terminal !== source) return;
-    openDialog(ui('Sao chép chữ terminal'), ui('<p class="dialog-description">Giữ trên chữ trong ô bên dưới để chọn và sao chép bằng menu của thiết bị.</p><textarea id="terminal-copy-text" aria-label="Chữ terminal đã chọn" rows="10" readonly spellcheck="false"></textarea>'), ui('Đóng'), () => {});
-    const input = document.querySelector('#terminal-copy-text');
-    input.value = text; input.focus(); input.select();
-  }
-}
+const copyTerminalSelection = text => copyText(text || terminal?.getSelection());
 function updateSocketState(status) {
   const state = document.querySelector('#socket-state');
   if (!state) return;
@@ -404,7 +398,7 @@ function updateSocketState(status) {
   state.textContent = ui(({ connected: 'Đã kết nối', hibernated: 'Tạm dừng', stopped: 'Đã dừng', connecting: 'Đang kết nối…', disconnected: 'Mất kết nối' })[status]);
 }
 function renderTerminalHeader(session) {
-  document.querySelector('#terminal-heading').innerHTML = ui`<div class="terminal-heading"><div class="terminal-title">${badge(session.provider)}<strong>${esc(session.name)}</strong><span id="terminal-usage"></span></div><div class="terminal-actions"><span id="socket-state" class="socket-state composer-queue-status" role="status"></span>${session.status === 'hibernated' ? `<button id="resume-terminal" class="secondary terminal-action">${ui('Tiếp tục phiên')}</button>` : ''}<button id="stop" class="secondary terminal-action danger-text">${session.status === 'running' ? ui('Kết thúc phiên') : ui('Xóa phiên')}</button></div></div><div class="terminal-directory"><strong class="terminal-detail">${icon('robot', 14)}<em><span class="sr-only">Agent: </span><span id="terminal-agent-name">${names[session.provider]}</span></em></strong><strong class="terminal-detail">${icon('folder', 14)}<em><span class="sr-only">Folder: </span><span title="${esc(session.cwd)}">${esc(session.cwd)}</span></em></strong></div>`;
+  document.querySelector('#terminal-heading').innerHTML = ui`<div class="terminal-heading"><div class="terminal-title">${badge(session.provider)}<strong>${esc(session.name)}</strong><span id="terminal-usage"></span></div><div class="terminal-actions"><span id="socket-state" class="socket-state composer-queue-status" role="status"></span>${session.status === 'hibernated' ? `<button id="resume-terminal" class="secondary terminal-action">${ui('Tiếp tục phiên')}</button>` : ''}${session.kind === 'agent' && session.provider !== 'shell' ? `<button id="terminal-subagents" class="secondary terminal-action">${ui('Subagents')}</button>` : ''}<button id="stop" class="secondary terminal-action danger-text">${session.status === 'running' ? ui('Kết thúc phiên') : ui('Xóa phiên')}</button></div></div><div class="terminal-directory"><strong class="terminal-detail">${icon('robot', 14)}<em><span class="sr-only">Agent: </span><span id="terminal-agent-name">${names[session.provider]}</span></em></strong><strong class="terminal-detail">${icon('folder', 14)}<em><span class="sr-only">Folder: </span><span title="${esc(session.cwd)}">${esc(session.cwd)}</span></em></strong></div>`;
   updateSocketState(socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'hibernated' ? 'hibernated' : session.status === 'stopped' ? 'stopped' : 'connecting');
   document.querySelector('#resume-terminal')?.addEventListener('click', async event => {
     event.currentTarget.disabled = true;
@@ -419,13 +413,19 @@ function renderTerminalHeader(session) {
   if (account) document.querySelector('#terminal-agent-name').textContent = `${names[session.provider]} · ${account.name}`;
   if (session.backend === 'windows-conpty') document.querySelector('#terminal-agent-name').textContent = session.shell === 'cmd' ? 'CMD · Windows' : 'PowerShell · Windows';
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
+  document.querySelector('#terminal-subagents')?.addEventListener('click', () => editTerminalSubagents(session, { api, esc, openDialog, toast, refresh }));
   if (['login', 'logout', 'check'].includes(session.kind)) document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui`<div class="auth-terminal-notice">Làm theo hướng dẫn CLI: mở URL đăng nhập trên thiết bị của bạn và nhập mã khi được yêu cầu. Kiểm tra lại trạng thái trong Tài khoản agents.</div>`);
   if (session.kind === 'install') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đang chạy lệnh cài CLI trong folder hồ sơ. Xem kết quả bên dưới; Kết thúc phiên để hủy cài đặt.</div>'));
   if (session.kind === 'team') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Phiên team tự điều phối. Xem hội thoại và kết quả trong tab Agent Teams.</div>'));
   document.querySelector('#stop').onclick = () => stopDialog(session);
-  document.querySelector('#terminal-footer').innerHTML = '<div><button id="interrupt" type="button">Ctrl + C</button></div>';
+  document.querySelector('#terminal-footer').innerHTML = ui('<div><button id="interrupt" type="button">Ctrl + C</button><button id="terminal-select-all" type="button">Chọn tất cả</button><button id="terminal-copy" type="button" disabled>Sao chép</button><span class="terminal-touch-hint">Giữ và kéo để chọn chữ, rồi bấm Sao chép.</span></div>');
   terminalInput?.mountTools(document.querySelector('#terminal-footer>div'));
   document.querySelector('#interrupt').onclick = () => sendTerminalInput('\x03');
+  const copy = document.querySelector('#terminal-copy');
+  copy.disabled = !terminal?.hasSelection();
+  copy.onpointerdown = event => event.preventDefault();
+  copy.onclick = () => terminalClipboard?.copy();
+  document.querySelector('#terminal-select-all').onclick = () => terminal?.selectAll();
 }
 function updateTerminalInput() {
   const session = overview?.sessions.find(row => row.id === selected);
@@ -474,6 +474,10 @@ function selectSession(id, force = false) {
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(document.querySelector('#terminal'));
+  terminal.onSelectionChange(() => {
+    const copy = document.querySelector('#terminal-copy');
+    if (copy) copy.disabled = !terminal?.hasSelection();
+  });
   terminalDocuments = bindTerminalDocuments(terminal, source => sessionTools.showDocument(session, source),
     session.provider === 'codex' ? label => api(`/session-tools/${session.id}/document-link?label=${encodeURIComponent(label)}`).then(result => result.source) : null);
   terminalTouch = bindTerminalTouch(terminal, { openDocumentAt: event => terminalDocuments?.openAt(event) });
@@ -880,11 +884,14 @@ function openDialog(title, body, submitText, submit, { canSubmit, destructive = 
   };
   document.querySelectorAll('.language-select').forEach(select => { select.disabled = true; });
   dialog.onclose = () => document.querySelectorAll('.language-select').forEach(select => { select.disabled = false; });
+  bindSessionConfigTabs(form);
   dialog.showModal();
 }
 function createDialog() {
-  openDialog(ui('Tạo terminal mới'), ui`<p class="dialog-description">Agent chạy trên máy chủ và tiếp tục làm việc khi bạn đóng web.</p><label>Agent<select name="provider">${overview.providers.map(p => `<option value="${p.id}" ${p.installed ? '' : 'disabled'}>${p.name}${p.installed ? '' : ui(' · Chưa cài')}</option>`).join('')}</select></label><label>Tên phiên<input name="name" placeholder="Ví dụ: Backend · sửa API" maxlength="80" required></label><label for="cwd">Thư mục làm việc</label><div class="directory-input"><input id="cwd" name="cwd" value="${esc(overview.defaultCwd)}" aria-describedby="cwd-help" required><button type="button" id="browse-directory" class="secondary" aria-expanded="false" aria-controls="folder-picker">${icon('folder', 16)}Chọn thư mục</button></div><p id="cwd-help" class="directory-help">Chọn thư mục trên máy chủ hoặc nhập đường dẫn tuyệt đối.</p><section id="folder-picker" class="folder-picker" aria-label="Chọn thư mục trên máy chủ" hidden></section>`, ui('Tạo & mở terminal'), async fields => {
-    const session = await api('/sessions', { method: 'POST', body: JSON.stringify(fields) });
+  let subagents;
+  openDialog(ui('Tạo terminal mới'), ui`<p class="dialog-description">Agent chạy trên máy chủ và tiếp tục làm việc khi bạn đóng web.</p><section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" placeholder="Ví dụ: Backend · sửa API" maxlength="80" required></label><label for="cwd">Thư mục làm việc</label><div class="directory-input"><input id="cwd" name="cwd" value="${esc(overview.defaultCwd)}" aria-describedby="cwd-help" required><button type="button" id="browse-directory" class="secondary" aria-expanded="false" aria-controls="folder-picker">${icon('folder', 16)}Chọn thư mục</button></div><p id="cwd-help" class="directory-help">Chọn thư mục trên máy chủ hoặc nhập đường dẫn tuyệt đối.</p><section id="folder-picker" class="folder-picker" aria-label="Chọn thư mục trên máy chủ" hidden></section></section><section class="session-config-section"><h3>Agent và tài khoản</h3><label>Agent<select name="provider">${overview.providers.map(p => `<option value="${p.id}" ${p.installed ? '' : 'disabled'}>${p.name}${p.installed ? '' : ui(' · Chưa cài')}</option>`).join('')}</select></label></section><section class="session-config-section" data-terminal-subagent-section><h3>Subagents</h3>${terminalSubagentFields(null, esc)}</section>`, ui('Tạo & mở terminal'), async fields => {
+    const { leaderSubagentsEnabled, ...input } = fields;
+    const session = await api('/sessions', { method: 'POST', body: JSON.stringify({ ...input, ...(fields.provider !== 'shell' ? { subagentsEnabled: leaderSubagentsEnabled === 'on', subagentSettings: subagents.value() } : {}) }) });
     await refresh(); changeView('terminals'); filter = 'all'; statusFilter = 'all'; query = ''; document.querySelector('#search').value = ''; document.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('active', b.dataset.status === 'all')); selectSession(session.id); toast(ui('Đã tạo terminal ') + session.name);
   });
   const input = document.querySelector('#cwd');
@@ -903,14 +910,18 @@ function createDialog() {
   const accountField = document.createElement('label');
   accountField.innerHTML = ui('Tài khoản<select name="accountId" aria-label="Tài khoản agent"></select><small>Chọn agent gốc để tạo terminal; agent clone được dùng trong team.</small>');
   agentSelect.closest('label').after(accountField);
+  const selectedAccount = () => agentAccounts.find(account => account.id === accountField.querySelector('select').value);
+  subagents = bindTerminalSubagents(document.querySelector('#dialog-form .subagent-settings'), { api, esc, account: selectedAccount, provider: () => agentSelect.value });
+  accountField.querySelector('select').onchange = () => subagents.refreshAccount();
   function updateAccountOptions() {
     const select = accountField.querySelector('select');
     accountField.hidden = agentSelect.value === 'shell';
     select.disabled = accountField.hidden;
     select.innerHTML = agentAccounts.filter(account => account.provider === agentSelect.value && !account.sourceAccountId && (!account.rootAccountId || account.rootAccountId === account.id)).map(account => `<option value="${account.id}">${esc(account.name)}</option>`).join('');
   }
-  agentSelect.onchange = updateAccountOptions;
+  agentSelect.onchange = () => { updateAccountOptions(); subagents.refreshAccount(); };
   updateAccountOptions();
+  subagents.refreshAccount();
   bindFolderPicker({ api, esc, icon, input,
     button: document.querySelector('#browse-directory'),
     picker: document.querySelector('#folder-picker'),

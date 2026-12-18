@@ -1429,3 +1429,59 @@ test('one account runs independent interactive and team processes while still be
     if (teamRun?.session) await request(`/sessions/${teamRun.session.id}`, 'DELETE');
   }
 });
+
+
+test('leader subagents are opt-in, persist on creation, and can change while a native turn is running', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  assert.equal((await request('/agent-library', 'PUT', { path: library })).status, 200);
+  const custom = { maxConcurrent: 5, model: 'fixture-alt', effort: 'high' };
+  const catalog = await request('/agents/planner/subagent-models');
+  assert.equal(catalog.status, 200); assert.ok(catalog.body.models.some(model => model.id === custom.model));
+  const first = await request('/team-runs', 'POST', { ...payload(), leaderSubagentsEnabled: true, leaderSubagentSettings: custom });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const firstId = first.body.session.id;
+  try {
+    await until(async () => ['idle', 'failed'].includes((await request(`/team-runs/${firstId}`)).body.status));
+    const config = (await request(`/team-runs/${firstId}/configuration`)).body;
+    assert.equal(config.leaderSubagentsEnabled, true); assert.deepEqual(config.leaderSubagentSettings, custom);
+    assert.equal((await request(`/team-runs/${firstId}/leader-subagent-models`)).status, 200);
+    const job = JSON.parse(readFileSync(join(directory, 'team-runs', first.body.run.id, 'job.json'), 'utf8'));
+    assert.ok(job.leaderSubagentModels.some(model => model.id === 'fixture-alt' && model.efforts.includes('high')));
+    const before = (await request(`/team-runs/${firstId}`)).body;
+    const saved = await request(`/team-runs/${firstId}/configuration`, 'PUT', { ...config, leaderSubagentsEnabled: true, leaderSubagentSettings: { ...custom, maxConcurrent: 6 } });
+    assert.equal(saved.status, 200); assert.equal(saved.body.leaderSubagentsEnabled, true); assert.equal(saved.body.leaderSubagentSettings.maxConcurrent, 6);
+    assert.equal(saved.body.revision, config.revision);
+    assert.deepEqual((await request(`/team-runs/${firstId}`)).body.agentSessions, before.agentSessions);
+  } finally { await request(`/team-runs/${firstId}`, 'DELETE'); }
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), leaderSubagentsEnabled: 'on' })).status, 400);
+  for (const settings of [{ maxConcurrent: 0 }, { maxConcurrent: 11 }, { model: 'invented' }, { model: 'fixture-alt', effort: 'low' }]) {
+    assert.equal((await request('/team-runs', 'POST', { ...payload(), leaderSubagentsEnabled: true, leaderSubagentSettings: settings })).status, 400);
+  }
+  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'HOLD_FIXTURE for live subagent configuration' });
+  assert.equal(created.status, 201);
+  const id = created.body.session.id, endpoint = `/team-runs/${id}`, live = endpoint + '/leader-subagents';
+  try {
+    await until(async () => { const run = (await request(endpoint)).body; return run.leaderSubagentSettingsSupported && run.agentSessions.some(agent => agent.id === 'planner' && agent.sessionId && agent.status === 'running'); });
+    const before = (await request(endpoint)).body, config = (await request(endpoint + '/configuration')).body;
+    assert.equal(config.leaderSubagentsEnabled, false); assert.equal(before.configurationLocked, true);
+    assert.equal((await request(endpoint + '/configuration', 'PUT', { ...config, name: 'Change while busy' })).status, 409);
+    const enabled = await request(live, 'PUT', { enabled: true, settings: custom, revision: config.leaderSubagentsRevision });
+    assert.equal(enabled.status, 200); assert.equal(enabled.body.enabled, true); assert.deepEqual(enabled.body.settings, custom); assert.equal(enabled.body.deferred, false);
+    await until(async () => (await request(endpoint)).body.leaderSubagents?.enabled === true);
+    const after = (await request(endpoint)).body;
+    assert.equal(after.leaderSubagents.limit, 5);
+    assert.deepEqual((await request(endpoint + '/configuration')).body.leaderSubagentSettings, custom);
+    assert.equal((await request(live, 'PUT', { enabled: true, revision: enabled.body.revision, settings: { model: 'fixture-alt', effort: 'low' } })).status, 400);
+    assert.equal(after.status, 'running'); assert.deepEqual(after.agentSessions, before.agentSessions);
+    assert.equal(after.configurationRevision, before.configurationRevision);
+    assert.equal((await request(live, 'PUT', { enabled: false, revision: config.leaderSubagentsRevision })).status, 409);
+    assert.equal((await request(live, 'PUT', { enabled: false, revision: enabled.body.revision, cwd: '/unrelated' })).status, 400);
+    const defaults = { maxConcurrent: 3, model: null, effort: null };
+    const reset = await request(live, 'PUT', { enabled: true, revision: enabled.body.revision, settings: defaults });
+    assert.equal(reset.status, 200); assert.deepEqual(reset.body.settings, defaults);
+    const disabled = await request(live, 'PUT', { enabled: false, revision: reset.body.revision });
+    assert.equal(disabled.status, 200);
+    await until(async () => (await request(endpoint)).body.leaderSubagents?.enabled === false);
+    assert.equal((await request(endpoint + '/configuration')).body.leaderSubagentsEnabled, false);
+  } finally { await request(endpoint, 'DELETE'); }
+});

@@ -9,8 +9,14 @@
 - **Progress panel:** Status replies have a dedicated background and monospace text. The progress panel shows acceptance criteria, worker reports, and review comments in English or Vietnamese.
 - **Live workflow diagram:** Session Harness now surrounds Team Runner in the diagram, showing assignments and replies, accepted task counts, and coordination rounds.
 
+- **Leader subagents:** Opt in when creating or configuring a Team session. Set 1–10 concurrent review helpers (default 3), optionally choose their model/effort from provider metadata, or restore automatic choices with **Default**. Live policy changes preserve native threads and let active helpers finish. Main leaders retain final acceptance and session sudo.
+- **Native terminal subagents:** Codex and Claude terminals now have a **Subagents** tab during creation and a **Subagents** settings action on existing terminals. Configure session-scoped concurrency, model and effort without rewriting account profiles. New terminals apply settings immediately; existing CLIs use them on the next paused-session restore. See [native support and provider limits](../terminal-subagents.md).
+
 ## UI improvements
 
+- Session creation and configuration use separate tabs for details, agents, subagents, permissions and tasks as applicable. Only the active panel is shown; tabs and save actions remain fixed. Validation reveals the correct tab, and subagent controls use compact spacing on mobile and desktop.
+- Mobile users can select dialog, Team and terminal text using touch selection and the native copy menu. Redundant dialog/Team copy buttons are removed.
+- `/status` displays the status report without adding a user command bubble. The Team waiting status wraps on narrow screens.
 - Connectors meet the edges of their nodes with right-angle segments and consistent arrowheads. Their positions use the SVG coordinate space and update as nodes resize.
 - On narrow screens, branches to multiple workers run alongside the nodes rather than through them. Active lines appear above pending ones.
 
@@ -24,10 +30,12 @@ For a custom deployment, restart the service after updating and building. Reload
 
 ## Limitations
 
+Antigravity and direct API terminals do not expose these native terminal overrides; Team sessions provide harness-controlled model/effort and concurrency. Native Codex and Claude precedence and concurrency exceptions are documented in the terminal guide. Already-running older Team runners need pause/resume to load the new helper scheduler.
+
 Acceptance is based on worker reports and the leader's review, not on independently run tests. This release does not give each worker a separate Git worktree. The browser keeps the `/status` history; it is not sent to the native agent conversation.
 
 ## Verification
 
-The updated v1.1.0 test run on macOS covered **565 tests: 564 passed and 1 skipped**. The skipped check is native Windows ConPTY; the Windows CI job runs it on Windows. The production build and whitespace checks passed.
+The updated v1.1.0 full test run on macOS covered **601 tests: 600 passed and 1 skipped**. The skipped check is native Windows ConPTY; the Windows CI job runs it on Windows. The final tab layout also passed focused API/native/header checks and browser create/edit/default/keyboard/required-field flows on mobile and desktop. The production build and whitespace checks passed. A live existing-terminal configuration request returned HTTP 200 after reloading the service.
 
 The earlier agent-profile failure is fixed. Invalid skills directories explicitly configured in agent metadata now produce a validation error. Stale team-managed entries can still be removed without making valid agents disappear. See [Team session harness](../team-session-harness.md#verification-results--2026-12-18) for the original verification history.

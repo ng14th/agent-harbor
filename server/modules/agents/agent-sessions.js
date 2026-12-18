@@ -42,11 +42,13 @@ class Connection {
         if (this.closed || !line.trim()) continue;
         let message; try { message = JSON.parse(line); } catch { continue; }
         if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
-        const request = this.pending.get(message.id);
+        const responseId = message.type === 'control_response' ? message.response?.request_id : message.id;
+        const request = this.pending.get(responseId);
         if (request && !message.method) {
-          this.pending.delete(message.id); clearTimeout(request.timer);
-          if (message.error) request.reject(this.failure(`${this.provider}: yêu cầu ${request.method} thất bại.`, message.error));
-          else request.resolve(message.result);
+          this.pending.delete(responseId); clearTimeout(request.timer);
+          const error = message.error || (message.response?.subtype === 'error' ? message.response.error : null);
+          if (error) request.reject(this.failure(`${this.provider}: yêu cầu ${request.method} thất bại.`, error));
+          else request.resolve(message.type === 'control_response' ? message.response.response : message.result);
         } else Promise.resolve(this.onMessage?.(message)).catch(error => this.close(error));
       }
     });
@@ -59,10 +61,10 @@ class Connection {
   request(method, params, timeout = 20_000) {
     if (this.closed) return Promise.reject(new Error(`${this.provider}: CLI đã dừng.`));
     return new Promise((resolve, reject) => {
-      const id = ++this.nextId;
+      const id = this.provider === 'claude' ? String(++this.nextId) : ++this.nextId;
       const timer = setTimeout(() => this.close(new Error(`${this.provider}: quá thời gian ${method}. Gửi tiếp để khôi phục phiên.`)), timeout);
       this.pending.set(id, { resolve, reject, timer, method });
-      this.send({ ...(this.provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id, method, params });
+      this.send(this.provider === 'claude' ? { type: 'control_request', request_id: id, request: { subtype: method, ...params } } : { ...(this.provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id, method, params });
     });
   }
   close(error = new Error('Phiên agent đã dừng.')) {
@@ -72,6 +74,57 @@ class Connection {
     this.pending.clear(); this.failTurn?.(error);
     if (this.child.pid) { try { process.kill(-this.child.pid, 'SIGKILL'); } catch {} }
     this.onExit?.();
+  }
+}
+
+const configValues = option => (option?.options || []).flatMap(value => value.options ? value.options : [value]);
+const modelOption = options => options?.find(option => option.category === 'model' || option.id === 'model');
+const effortOption = options => options?.find(option => ['thought_level', 'reasoning_effort', 'reasoning'].includes(option.id) || option.category === 'thought_level');
+
+async function setAcpModel(connection, result, model) {
+  const option = modelOption(result.configOptions);
+  if (option) {
+    if (!configValues(option).some(value => value.value === model)) throw new Error('Antigravity không cung cấp model đã chọn.');
+    if (option.currentValue !== model) {
+      const updated = await connection.request('session/set_config_option', { sessionId: result.sessionId, configId: option.id, value: model });
+      return { ...result, ...updated };
+    }
+  } else if (result.models?.currentModelId !== model) {
+    await connection.request('session/set_model', { sessionId: result.sessionId, modelId: model });
+  }
+  return result;
+}
+
+export async function inspectAgentModelOptions(member, cwd, selectedModel) {
+  const provider = member.provider;
+  const args = provider === 'claude' ? ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'plan', '--tools', ''] : ['acp'];
+  const connection = new Connection(member, args, cwd);
+  let session, capabilities;
+  try {
+    if (provider === 'claude') {
+      const result = await connection.request('initialize', {}, 15_000);
+      return (result.models || []).map(model => ({ id: model.value, resolvedModel: model.resolvedModel, name: model.displayName || model.value, efforts: model.supportsEffort ? model.supportedEffortLevels || [] : [] }));
+    }
+    const initialized = await connection.request('initialize', { protocolVersion: 1, clientInfo: { name: 'agent-harbor-models', version: '1' }, clientCapabilities: {} });
+    capabilities = initialized.agentCapabilities;
+    let result;
+    if (capabilities?.sessionCapabilities?.options) result = await connection.request('session/options', { cwd, mcpServers: [] });
+    else { result = await connection.request('session/new', { cwd, mcpServers: [] }); session = result.sessionId; }
+    const selected = selectedModel || (member.model !== 'default' ? member.model : null);
+    if (selected && modelOption(result.configOptions)?.currentValue !== selected) {
+      if (!session) { result = await connection.request('session/new', { cwd, mcpServers: [] }); session = result.sessionId; }
+      result = await setAcpModel(connection, result, selected);
+    }
+    const option = modelOption(result.configOptions), thinking = effortOption(result.configOptions);
+    const current = option?.currentValue || result.models?.currentModelId;
+    const models = option ? configValues(option).map(value => ({ id: value.value, name: value.name || value.value })) : (result.models?.availableModels || []).map(model => ({ id: model.modelId, name: model.name || model.modelId }));
+    return models.map(model => ({ ...model, efforts: model.id === current ? configValues(thinking).map(value => value.value) : [],
+      effortNames: Object.fromEntries(configValues(thinking).map(value => [value.value, value.name || value.value])), needsEffortLookup: Boolean(option) && model.id !== current }));
+  } finally {
+    if (session && capabilities?.sessionCapabilities?.close) {
+      try { await connection.request('session/close', { sessionId: session }, 2000); } catch {}
+    }
+    connection.close();
   }
 }
 
@@ -145,7 +198,13 @@ async function connect(member, record, job, structured, schema, changed, exited,
         if (!sessionId(result?.sessionId)) throw new Error('Antigravity không trả mã phiên hợp lệ.');
         record.sessionId = result.sessionId;
       }
-      if (model.length && result.models?.currentModelId !== member.model) await connection.request('session/set_model', { sessionId: record.sessionId, modelId: member.model });
+      let configured = { ...result, sessionId: record.sessionId };
+      if (model.length) configured = await setAcpModel(connection, configured, member.model);
+      if (member.effort) {
+        const option = effortOption(configured.configOptions);
+        if (!option || !configValues(option).some(value => value.value === member.effort)) throw new Error('Antigravity không hỗ trợ thinking level đã chọn cho model này.');
+        await connection.request('session/set_config_option', { sessionId: record.sessionId, configId: option.id, value: member.effort });
+      }
       const modeId = access === 'full-access' || access === 'ask-leader' ? 'default' : structured ? 'plan' : 'accept-edits';
       if (result.modes?.currentModeId !== modeId) await connection.request('session/set_mode', { sessionId: record.sessionId, modeId });
     }
@@ -211,6 +270,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
 
 export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {}) {
   const file = join(job.path, 'agent-sessions.json'), live = new Map();
+  const imageRoot = join(job.dataDir || dirname(dirname(job.path)), 'images');
   let interruptRevision = 0;
   let records = Object.create(null);
   if (!reset && existsSync(file)) {
@@ -233,7 +293,10 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       const requestRevision = interruptRevision;
       const provider = member.provider || 'codex';
       if (job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment) member = { ...member, scope: { ...member.scope, values: { ...member.scope.values, ...job.sudoEnvironment, PATH: dirname(job.sudoEnvironment.HARBOR_SUDO_WRAPPER) + ':' + (member.scope.values.PATH || process.env.PATH || '') } } };
-      if (provider === 'codex' && member.connectionMode !== 'api' && member.scope?.values?.CODEX_HOME) member = { ...member, ...codexSelection(localizeCodexCatalog(member.scope.values.CODEX_HOME), member) };
+      if (provider === 'codex' && member.connectionMode !== 'api' && member.scope?.values?.CODEX_HOME) {
+        const profile = localizeCodexCatalog(member.scope.values.CODEX_HOME);
+        if (!member.selectionOverride) member = { ...member, ...codexSelection(profile, member) };
+      }
       const record = records[member.id] ||= { provider, connectionMode: member.connectionMode || 'cli', sessionId: null, cursor: 0, seeded: false };
       if ((record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) throw new Error('Chế độ kết nối không khớp phiên đã lưu.');
       if (record.provider !== provider) throw new Error('Loại agent không khớp với phiên đã lưu.');
@@ -244,7 +307,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot: join(dirname(dirname(job.path)), 'images'), imageScope: job.id });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request));
         live.set(member.id, connection); runtime.onChange?.();
@@ -254,11 +317,11 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.interruptRequested = false; connection.busy = true; runtime.onChange?.();
       let answer;
-      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, join(dirname(dirname(job.path)), 'images'), job.id), item => {
+      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
         if (!item.savedPath && !item.result) return null;
         if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
         const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
-        return storeGeneratedImage(join(dirname(dirname(job.path)), 'images'), job.id, data);
+        return storeGeneratedImage(imageRoot, job.id, data);
       }); }
       finally { connection.busy = false; runtime.onChange?.(); }
       if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
@@ -281,7 +344,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
     async steer(id, prompt) {
       const connection = live.get(id), record = records[id];
       if (!connection?.busy || connection.closed || record?.provider !== 'codex' || !connection.turnId) return false;
-      const images = promptImages(prompt, join(dirname(dirname(job.path)), 'images'), job.id);
+      const images = promptImages(prompt, imageRoot, job.id);
       await connection.request('turn/steer', { threadId: record.sessionId, expectedTurnId: connection.turnId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))] });
       return true;
     },

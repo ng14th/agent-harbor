@@ -7,7 +7,7 @@ export function sessionEndConfirmation(name, esc) {
   const inputAttrs = 'id="session-end-confirmation" name="sessionConfirmation" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus required';
   const input = title.includes('\n') ? `<textarea ${inputAttrs} rows="2"></textarea>` : `<input type="text" ${inputAttrs}>`;
   return {
-    markup: `<div class="session-end-confirmation"><label for="session-end-confirmation">${label}</label>${input}</div>`,
+    markup: `<div class="session-end-confirmation"><p>${label}</p><label class="sr-only" for="session-end-confirmation">${ui('Nhập tên phiên để xác nhận')}</label>${input}</div>`,
     options: { destructive: true, canSubmit: fields => fields.sessionConfirmation === title },
   };
 }

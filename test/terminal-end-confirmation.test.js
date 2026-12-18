@@ -30,3 +30,14 @@ test('ending or deleting a Terminal session asks for its exact name', async () =
     assert.deepEqual(calls, [['DELETE', '/sessions/terminal-1']]);
   }
 });
+
+test('confirmation instructions use selectable paragraph text without an extra copy box or button', () => {
+  setLanguage('en');
+  const title = '<legacy>\r\nsecond line';
+  const confirmation = sessionEndConfirmation(title, value => value.replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
+  assert.match(confirmation.markup, /<p>To confirm, type "&lt;legacy&gt;\nsecond line" in the box below\.<\/p>/);
+  assert.doesNotMatch(confirmation.markup, /session-end-name|copy-session-name|readonly|<button/);
+  assert.match(confirmation.markup, /name="sessionConfirmation"[^>]*required[^>]*><\/textarea>/);
+  assert.equal(confirmation.options.canSubmit({ sessionConfirmation: '' }), false);
+  assert.equal(confirmation.options.canSubmit({ sessionConfirmation: '<legacy>\nsecond line' }), true);
+});

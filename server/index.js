@@ -33,6 +33,8 @@ import { readSessionDocument } from './modules/workspace/documents.js';
 import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
+import { subagentSettings } from '../shared/leader-subagent-settings.js';
+import { createTerminalSubagentOptions, validateTerminalSubagents } from './modules/terminals/terminal-subagents.js';
 import { createTerminalPrompts } from './modules/terminals/terminal-prompts.js';
 
 export async function createMonitor(options = {}) {
@@ -71,6 +73,7 @@ export async function createMonitor(options = {}) {
   }
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock });
+  const terminalSubagentOptions = createTerminalSubagentOptions(accounts, dataDir);
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const readCompletions = createCompletionReader({ terminalActivity: terminals.activity, teamCompletions: teams.completions });
   const push = options.allowSetup === false ? null : createWebPush(store, { deliver: options.deliverWebPush });
@@ -554,8 +557,32 @@ export async function createMonitor(options = {}) {
     if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     const accountId = req.body?.accountId || (req.body?.provider === 'shell' ? null : `mac-${req.body?.provider}`);
     if (operationLocks().has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
-    try { res.status(201).json(terminals.create(req.body || {})); }
+    try {
+      const input = req.body || {};
+      if (input.subagentsEnabled !== undefined || input.subagentSettings !== undefined) {
+        input.subagentSettings = await validateTerminalSubagents({ enabled: input.subagentsEnabled ?? false, settings: input.subagentSettings }, input.subagentsEnabled ? await terminalSubagentOptions(accountId) : {});
+      }
+      res.status(201).json(terminals.create(input));
+    }
     catch (error) { res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
+  });
+  app.get('/api/accounts/:id/subagent-models', async (req, res) => {
+    try { res.json(await terminalSubagentOptions(req.params.id, subagentSettings({ model: req.query.model || null }).model)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.get('/api/sessions/:id/subagents', (req, res) => {
+    try { res.json(terminals.subagentConfiguration(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.put('/api/sessions/:id/subagents', async (req, res) => {
+    try {
+      const current = terminals.subagentConfiguration(req.params.id), input = req.body || {};
+      if (input.revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
+      const session = terminals.records().find(row => row.id === req.params.id);
+      const settings = subagentSettings(input.settings, current.settings);
+      await validateTerminalSubagents({ enabled: input.enabled, settings }, input.enabled ? await terminalSubagentOptions(session.accountId || `mac-${session.provider}`) : {});
+      res.json(terminals.setSubagents(req.params.id, { ...input, settings }));
+    } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.get('/api/sessions/:id/usage', async (req, res) => {
     const row = terminals.list().find(row => row.id === req.params.id);
@@ -717,6 +744,18 @@ export async function createMonitor(options = {}) {
     try { const run = teams.get(req.params.id); res.json({ ...teams.configuration(req.params.id), sudoAuthorized: sudoSessions.has(run?.terminalId || run?.sessionId) && terminals.list().some(session => session.id === (run?.terminalId || run?.sessionId) && session.status === 'running') }); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được cấu hình phiên.' : error.message }); }
   });
+  app.get('/api/agents/:id/subagent-models', async (req, res) => {
+    try { res.json(await teams.leaderSubagentOptions(req.params.id, req.query.teamId, subagentSettings({ model: req.query.model || null }).model)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được lựa chọn subagents.' : error.message }); }
+  });
+  app.get('/api/team-runs/:id/leader-subagent-models', async (req, res) => {
+    try { res.json(await teams.sessionSubagentOptions(req.params.id, subagentSettings({ model: req.query.model || null }).model)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được lựa chọn subagents.' : error.message }); }
+  });
+  app.put('/api/team-runs/:id/leader-subagents', async (req, res) => {
+    try { res.json(await teams.setLeaderSubagents(req.params.id, req.body)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được cấu hình subagents.' : error.message }); }
+  });
   app.put('/api/team-runs/:id/configuration', async (req, res) => {
     const { sudoPassword, ...input } = req.body || {};
     if (req.body) delete req.body.sudoPassword;
@@ -731,7 +770,16 @@ export async function createMonitor(options = {}) {
       previousGrant = sudoSessions.get(key);
       const running = terminals.list().some(session => session.id === key && session.status === 'running');
       let boundSession = key;
+      input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings, configuration.leaderSubagentSettings);
+      const onlySubagents = typeof input.leaderSubagentsEnabled === 'boolean' && (input.leaderSubagentsEnabled !== configuration.leaderSubagentsEnabled || JSON.stringify(input.leaderSubagentSettings) !== JSON.stringify(configuration.leaderSubagentSettings)) &&
+        ['name', 'cwd', 'coordinationPrompt', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
+        Array.isArray(input.agentIds) && JSON.stringify([...input.agentIds].sort()) === JSON.stringify([...configuration.agentIds].sort());
+      if (onlySubagents && !sudoPassword && (!fullAccess || previousGrant && running)) {
+        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision });
+        return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
+      }
       if (fullAccess && (sudoPassword || !previousGrant || !running)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
+      input.leaderSubagentModels = (input.leaderSubagentsEnabled ?? configuration.leaderSubagentsEnabled) ? await teams.leaderSubagentModels(input.leaderId, run.teamId, input.leaderSubagentSettings) : [];
       const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null));
       saved = true;
       // Reauthorization returns saved or paused teams to waiting for a new request.
@@ -753,6 +801,9 @@ export async function createMonitor(options = {}) {
     try {
       if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
       if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running') });
+      if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
+      input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings);
+      input.leaderSubagentModels = input.leaderSubagentsEnabled ? await teams.leaderSubagentModels(input.leaderId, input.teamId, input.leaderSubagentSettings) : [];
       const result = teams.start(input, operationLocks(), grant?.environment);
       sessionId = result.session.id;
       if (grant) sudoSessions.set(sessionId, grant);

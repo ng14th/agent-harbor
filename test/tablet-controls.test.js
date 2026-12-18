@@ -29,8 +29,8 @@ class Element {
   events = [];
 }
 const touch = (y, x = 50, identifier = 1) => ({ clientX: x, clientY: y, identifier });
-function fire(element, type, touches) {
-  const event = { type, touches, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() {}, stopImmediatePropagation() {} };
+function fire(element, type, touches, extra = {}) {
+  const event = { type, touches, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() {}, ...extra };
   element.listeners.get(type)(event);
   return event;
 }
@@ -237,6 +237,34 @@ test('touch context menu selects text while desktop context menus remain availab
   fire(element, 'touchmove', [touch(150, 95)]);
   fire(element, 'contextmenu', []);
   assert.deepEqual(selections.at(-1), [5, 15, 165]);
+  binding.dispose();
+});
+
+test('native terminal text keeps the browser touch selection menu and handles without selecting canvas cells', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { element, terminal, selections, binding } = selectionFixture();
+  const target = { closest: selector => selector === '.terminal-native-text' ? target : null };
+  fire(element, 'touchstart', [touch(110, 55)], { target });
+  t.mock.timers.tick(500);
+  assert.deepEqual(selections, []);
+  assert.equal(fire(element, 'contextmenu', [], { target }).prevented, false);
+  assert.equal(fire(element, 'touchmove', [touch(150, 95)], { target }).prevented, false);
+  assert.equal(fire(element, 'touchend', [], { target }).prevented, false);
+  assert.equal(terminal.focused, undefined);
+  assert.deepEqual(selections, []);
+  binding.dispose();
+});
+
+test('native terminal scrolling reaches the text layer so its touch freeze ends on release', () => {
+  const { element, terminal, scrolls, binding } = selectionFixture();
+  terminal.modes.mouseTrackingMode = 'none'; terminal.buffer.active.type = 'normal';
+  const target = { closest: () => target };
+  fire(element, 'touchstart', [touch(100)], { target });
+  const move = fire(element, 'touchmove', [touch(40)], { target });
+  assert.equal(move.prevented, true); assert.equal(move.stopped, undefined);
+  assert.deepEqual(scrolls, [3]);
+  const end = fire(element, 'touchend', [], { target });
+  assert.equal(end.stopped, undefined);
   binding.dispose();
 });
 

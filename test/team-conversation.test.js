@@ -55,15 +55,36 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const progress = [report(0, 'first-status'), report(2, 'second-status')];
   const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
-  const render = value => vm.runInNewContext(source.slice(start, end) + '\nmarkup', {
+  const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const resumable', textStart);
+  const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
     ui, run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, icon: () => '',
-    text: value => `<p>${value}</p>`, esc: value => String(value), renderTeamProgress: value => `<pre>${value.at}</pre>`,
+    renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
   const html = render(run);
   const order = ['first-status', '>test<', 'Team đang xử lý yêu cầu', 'second-status'].map(value => html.indexOf(value));
   assert.ok(order.every(value => value >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.equal((html.match(/<div>\/status<\/div>/g) || []).length, 2);
+  assert.doesNotMatch(html, /chat-user-message[^]*?\/status/);
+  assert.equal((html.match(/chat-user-message/g) || []).length, 1);
+  assert.doesNotMatch(html, /chat-copy-message|data-copy-message|Sao chép/);
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
+});
+
+test('live updates wait for native conversation selection and resume after it is cleared', () => {
+  const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function renderRun('), end = source.indexOf('    const agentsOpen', start);
+  const code = source.slice(start, end) + "    return 'render';\n  }\nrenderRun(run);";
+  const inside = {}, outside = {}, run = { sessionId: 'one', revision: 2, members: [] };
+  const render = (selection, sessionId = 'one') => vm.runInNewContext(code, {
+    run, deletedRuns: new Set(), teamAgentName: value => value,
+    currentRun: { sessionId, revision: 1 }, allRuns: [], runVersion: '',
+    root: { querySelector: () => ({ querySelector: () => ({ contains: node => node === inside }) }) },
+    document: { getSelection: () => selection }, renderRunList() {},
+  });
+  assert.equal(render({ isCollapsed: false, anchorNode: inside, focusNode: inside }), undefined);
+  assert.equal(render({ isCollapsed: false, anchorNode: outside, focusNode: inside }), undefined);
+  assert.equal(render({ isCollapsed: true, anchorNode: inside }), 'render');
+  assert.equal(render({ isCollapsed: false, anchorNode: outside, focusNode: outside }), 'render');
+  assert.equal(render({ isCollapsed: false, anchorNode: inside }, 'another-session'), 'render');
 });

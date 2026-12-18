@@ -40,6 +40,25 @@ test('session titles use the current name while preserving the original first qu
   assert.equal(f.teams.list()[0].firstQuestion, 'First question', 'legacy runs fall back to their job prompt');
 });
 
+test('live subagent settings are revisioned and persisted without resetting running work or member instructions', async t => {
+  const f = fixture(t, 'running');
+  const before = JSON.parse(readFileSync(join(f.path, 'job.json'), 'utf8'));
+  assert.equal(f.teams.configuration('original').leaderSubagentsEnabled, false);
+  const state = readFileSync(join(f.path, 'state.json'), 'utf8');
+  const enabled = await f.teams.setLeaderSubagents('original', { enabled: true, revision: 'initial' });
+  assert.equal(enabled.enabled, true);
+  const saved = JSON.parse(readFileSync(join(f.path, 'job.json'), 'utf8'));
+  assert.deepEqual(saved.members, before.members); assert.equal(saved.configurationRevision, before.configurationRevision);
+  assert.equal(saved.leaderSubagentsEnabled, true); assert.ok(saved.leaderSubagentModels.length);
+  assert.equal(f.teams.get('original').leaderSubagentsEnabled, true);
+  assert.equal(readFileSync(join(f.path, 'state.json'), 'utf8'), state);
+  assert.deepEqual(f.removed, []);
+  await assert.rejects(f.teams.setLeaderSubagents('original', { enabled: false, revision: 'initial' }), { status: 409 });
+  for (const input of [{ enabled: 'on' }, { enabled: true, revision: enabled.revision, leaderId: 'other' }]) await assert.rejects(f.teams.setLeaderSubagents('original', input), /không hợp lệ/);
+  await f.teams.setLeaderSubagents('original', { enabled: false, revision: enabled.revision });
+  assert.equal(f.teams.configuration('original').leaderSubagentsEnabled, false);
+});
+
 test('stop resolves runtime aliases, keeps history and queue, and can resume without replaying the first request', t => {
   const f = fixture(t, 'running'), queue = f.teams.promptQueue('original');
   queue.add({ text: 'Queued request', prompt: 'Queued request' });
