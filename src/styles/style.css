@@ -398,7 +398,11 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 /* Keep new-terminal identity and account fields together in a compact panel. */
 #modal:has(.terminal-create-details){height:fit-content;min-height:0;max-height:calc(100dvh - 32px);padding:20px}
 #dialog-form.session-config-form:has(.terminal-create-details){height:auto;min-height:0;gap:12px}
-.session-config-panels:has(.terminal-create-details){flex:none;height:auto;max-height:calc(100dvh - 190px)}
+/* Session details set the panel size even while the Subagents tab is selected. */
+.session-config-panels:has(.terminal-create-details){flex:none;display:grid;grid-template-rows:minmax(0,1fr);height:auto;max-height:calc(100dvh - 190px);overflow:hidden}
+.session-config-panels:has(.terminal-create-details)>.session-config-section{grid-area:1/1;min-height:0;overflow-y:auto}
+.session-config-panels:has(.terminal-create-details)>.session-config-section:not(.terminal-create-details){contain:size}
+.session-config-panels>.terminal-create-details[hidden]{display:grid!important;visibility:hidden}
 #dialog-form .terminal-create-details{gap:8px;align-content:start;grid-auto-rows:min-content}
 #dialog-form .terminal-create-details .terminal-sudo-settings{margin-top:2px}
 #dialog-form .terminal-create-details .directory-input{gap:8px}
