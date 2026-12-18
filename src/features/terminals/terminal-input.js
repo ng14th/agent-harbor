@@ -61,7 +61,7 @@ export function terminalControlKey(key, { ctrl = false, shift = false, alt = fal
   return (alt ? '\x1b' : '') + value;
 }
 
-export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, interaction = () => false, onDirect, api, initialState, promptControls = false, queueRoot }) {
+export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, interaction = () => false, onDirect, api, initialState, promptControls = false }) {
   const drafts = new Map(initialState?.drafts);
   const streamed = new Map(initialState?.streamed);
   const cursors = new Map(initialState?.cursors);
@@ -72,7 +72,6 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   root.innerHTML = ui`<form id="terminal-input-form" class="terminal-input-form"><label for="terminal-command">Nhắn tin cho agent</label><div class="terminal-input-tools"><label><input type="checkbox" id="terminal-direct">Tương tác trực tiếp</label><details><summary>Phím điều khiển</summary><div>${['Ctrl', 'Shift', 'Alt'].map(label => ui`<button type="button" data-terminal-modifier="${label.toLowerCase()}" class="secondary" aria-pressed="false" title="Bật ${label} cho phím tiếp theo">${label}</button>`).join('')}${['Enter', 'Tab', 'Esc', '↑', '↓', '←', '→', 'Ctrl + C'].map((label, index) => `<button type="button" data-terminal-key="${index}" class="secondary">${label}</button>`).join('')}</div></details></div><section id="terminal-prompt-queue"></section><div class="terminal-composer-shell"><div class="terminal-input-row"><section class="image-input"></section><div class="terminal-command-field"><textarea id="terminal-command" rows="1" maxlength="32000" placeholder="Nhập lệnh…" disabled></textarea></div><span class="voice-input-control"><button type="button" class="voice-input-button" aria-haspopup="menu" aria-expanded="false"></button><span class="voice-input-language-menu" role="menu" aria-label="Ngôn ngữ giọng nói" hidden><button type="button" role="menuitemradio" data-voice-language="vi-VN" aria-checked="true">Tiếng Việt</button><button type="button" role="menuitemradio" data-voice-language="en-US" aria-checked="false">English</button></span></span><button type="submit" class="primary" aria-label="Gửi" title="Gửi · Enter" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><p class="voice-input-status" role="status" aria-live="polite"></p><p id="terminal-input-status" role="status"></p></form>`;
   const form = root.querySelector('form'), input = root.querySelector('textarea'), submit = root.querySelector('[type="submit"]'), status = root.querySelector('#terminal-input-status');
   const tools = root.querySelector('.terminal-input-tools'), queueElement = root.querySelector('#terminal-prompt-queue');
-  queueRoot?.append(queueElement);
   const direct = tools.querySelector('#terminal-direct');
   const directEnabled = () => direct.checked;
   const updateDirect = (focus = false) => onDirect(directEnabled(), focus && directEnabled());

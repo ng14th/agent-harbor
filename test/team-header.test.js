@@ -11,6 +11,20 @@ const source = readFileSync(new URL('../src/features/teams/teams.js', import.met
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
+test('switching from scrolled team settings reveals the session panel from its top', () => {
+  const panels = { scrollTop: 240 }, sections = ['settings', 'sessions'].map(name => ({ id: 'team-panel-' + name }));
+  const buttons = ['settings', 'sessions'].map(name => ({ dataset: { teamTab: name }, setAttribute() {} }));
+  const context = vm.createContext({
+    panels, currentTab: 'settings', currentRun: null,
+    layout: { querySelectorAll: () => sections }, root: { querySelector: () => null, querySelectorAll: () => buttons },
+    voice: { stop() {} }, closeSessionMenu() {}, closeInfo() {},
+  });
+  vm.runInContext(section('  function selectTab(', '  const tabs =') + '\nselectTab("sessions");', context);
+  assert.equal(panels.scrollTop, 0);
+  assert.equal(sections[0].hidden, true); assert.equal(sections[1].hidden, false);
+  assert.equal(buttons[1].tabIndex, 0);
+});
+
 test('team title dropdown contains agent actions while status and resume remain on the right', () => {
   for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
     setLanguage(language);

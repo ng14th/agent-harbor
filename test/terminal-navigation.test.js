@@ -57,7 +57,7 @@ test('direct or restored selection cannot mount a team runtime in the Terminal t
 
 test('terminal composer, queue and control footer only appear for a selected Terminal session', () => {
   const f = fixture([row('team-only', 'team')], 'team-only');
-  const controls = ['#terminal-input', '#terminal-queue', '#terminal-footer'];
+  const controls = ['#terminal-input', '#terminal-footer'];
   const assertHidden = hidden => controls.forEach(selector => assert.equal(f.node(selector).hidden, hidden, selector));
   vm.runInContext('renderSessions();', f.context);
   assertHidden(true);

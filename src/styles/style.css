@@ -411,3 +411,44 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
   .terminal-create-details>:is(h3,label[for="cwd"],.directory-input,.folder-picker,.terminal-sudo-settings){grid-column:1/-1}
   .terminal-create-details>label:has([name="name"]){grid-column:1/-1}
 }
+@media(max-width:720px),(max-height:520px){
+  #modal:has(.terminal-create-details){width:min(530px,calc(100% - 16px));height:min(720px,calc(var(--workspace-height,100dvh) - 16px));max-height:calc(var(--workspace-height,100dvh) - 16px);margin:auto auto 8px;padding:16px;border-radius:16px}
+  #dialog-form.session-config-form:has(.terminal-create-details){height:100%;gap:10px}
+  #dialog-form:has(.terminal-create-details) .dialog-heading h2{margin:0;font-size:1.125rem}
+  #dialog-form:has(.terminal-create-details) #close-dialog{width:44px;height:44px}
+  .session-config-panels:has(.terminal-create-details){flex:1;max-height:none}
+  #dialog-form:has(.terminal-create-details) .session-config-tabs>button{flex:1;min-height:44px;padding:8px}
+  #dialog-form:has(.terminal-create-details) .session-config-section{align-content:start;gap:10px;overscroll-behavior:contain}
+  #dialog-form:has(.terminal-create-details) :is(input:not(.session-switch),select){min-width:0;min-height:44px;padding:10px 12px}
+  #dialog-form:has(.terminal-create-details) select{padding-right:32px;text-overflow:ellipsis}
+  #dialog-form .terminal-create-details .directory-input{display:flex;flex-direction:row;flex-wrap:nowrap}
+  .terminal-create-details .directory-input>input{flex:1;width:0}
+  .terminal-create-details #browse-directory{flex:0 0 44px;min-height:44px;padding:0;justify-content:center}
+  .terminal-create-details #browse-directory>span{display:none}
+  #dialog-form:has(.terminal-create-details) .subagent-settings{gap:12px}
+  #dialog-form:has(.terminal-create-details) .directory-help{font-size:.75rem;line-height:1.5}
+  #dialog-form:has(.terminal-create-details) .dialog-actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+  #dialog-form:has(.terminal-create-details) .dialog-actions>button{min-height:44px;padding:10px 12px;font-size:.8125rem;white-space:normal}
+  #modal:has(.team-create-fields){width:min(530px,calc(100% - 16px));height:min(760px,calc(var(--workspace-height,100dvh) - 16px));max-height:calc(var(--workspace-height,100dvh) - 16px);margin:auto auto 8px;padding:16px;border-radius:16px;overflow:hidden}
+  #dialog-form:has(.team-create-fields){display:flex;flex-direction:column;height:100%;min-height:0;gap:10px}
+  #dialog-form:has(.team-create-fields)>.dialog-heading{flex-shrink:0}
+  #dialog-form:has(.team-create-fields) .dialog-heading h2{margin:0;font-size:1.125rem}
+  #dialog-form:has(.team-create-fields) #close-dialog{width:44px;height:44px}
+  .team-create-fields{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px}
+  .team-create-fields .dialog-description{margin:0 0 12px;font-size:.75rem;line-height:1.5}
+  .team-create-fields>label{margin:12px 0 6px;font-size:.8125rem}
+  .team-create-fields .directory-help{font-size:.75rem;line-height:1.5}
+  .team-create-fields .directory-input{margin-top:0;gap:8px}
+  .team-create-fields button.secondary{min-height:44px}
+  .team-create-fields .team-source-filters{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px}
+  #dialog-form .team-create-fields .team-source-filters .agent-account-search{min-width:0}
+  .team-create-fields .team-source-filters :is(input,select){min-width:0;min-height:44px}
+  .team-create-fields .team-source-accounts{max-height:none;overflow:visible;margin-top:10px}
+  .team-create-fields .agent-pick{gap:10px;margin-bottom:8px;font-size:.875rem;line-height:1.4}
+  .team-create-fields .agent-pick>input{flex-shrink:0}
+  .team-create-fields .agent-pick>span{min-width:0}
+  .team-create-fields .agent-pick small{margin-top:4px;font-size:.6875rem;line-height:1.5}
+  #dialog-form:has(.team-create-fields)>#dialog-error:empty{display:none}
+  #dialog-form:has(.team-create-fields)>.dialog-actions{flex-shrink:0;margin:0;padding-top:10px;border-top:1px solid var(--line);display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+  #dialog-form:has(.team-create-fields)>.dialog-actions>button{min-height:44px;font-size:.8125rem;padding:10px 12px}
+}
