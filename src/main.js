@@ -29,6 +29,7 @@ import { installerCommand } from '../shared/installer-command.js';
 import { createTerminalInput, sendTerminalPrompt, handleTerminalCopy } from './features/terminals/terminal-input.js';
 import { bindTerminalTouch } from './features/terminals/terminal-touch.js';
 import { bindTerminalClipboard } from './features/terminals/terminal-clipboard.js';
+import { terminalHasInteraction } from './features/terminals/terminal-interaction.js';
 import { createTerminalOutput } from './features/terminals/terminal-output.js';
 import { createTerminalUsage } from './features/terminals/terminal-usage.js';
 import { createServerControls } from './features/servers/servers.js';
@@ -231,6 +232,7 @@ function renderShell(preserveUI = false) {
     },
     bracketed: () => { const session = overview?.sessions.find(row => row.id === selected); return terminal?.modes.bracketedPasteMode || session?.kind === 'agent' && agentAccounts.find(account => account.id === session.accountId)?.connectionMode === 'api'; },
     applicationCursor: () => terminal?.modes.applicationCursorKeysMode,
+    interaction: () => terminalHasInteraction(terminal),
     onDirect: (enabled, focus) => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled && focus) terminal.focus(); } },
   });
   document.querySelector('#terminal').addEventListener('paste', event => { if (terminalInput.pasteImages(event)) { event.stopImmediatePropagation(); return; } if (!terminalInput.direct) { terminalInput.pasteText(event); event.preventDefault(); event.stopImmediatePropagation(); } }, true);

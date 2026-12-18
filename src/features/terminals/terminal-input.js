@@ -61,7 +61,7 @@ export function terminalControlKey(key, { ctrl = false, shift = false, alt = fal
   return (alt ? '\x1b' : '') + value;
 }
 
-export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, onDirect, api, initialState, promptControls = false, queueRoot }) {
+export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, interaction = () => false, onDirect, api, initialState, promptControls = false, queueRoot }) {
   const drafts = new Map(initialState?.drafts);
   const streamed = new Map(initialState?.streamed);
   const cursors = new Map(initialState?.cursors);
@@ -111,6 +111,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     input.focus({ preventScroll: true });
   }; });
   function syncDraft(text) {
+    if (interaction()) return false;
     if (promptControls && imagesAvailable && (queue?.checking || queue?.supported && (!queue.state.draftStreaming || queue.state.ready === false || queue.state.processing || queue.state.paused || queue.state.pausing || queue.state.items?.length))) return false;
     if (!currentId || !connected || composing) return false;
     const previous = streamed.get(currentId) || '';
@@ -157,7 +158,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   input.oncompositionend = () => { composing = false; input.oninput(); };
   input.onpaste = event => { if (!images?.paste(event)) pasteComposerText(input, event); };
   function sendControl(key, pressed = modifiers) {
-    if (key === 'Enter' && pressed.shift && !pressed.ctrl && !pressed.alt) {
+    if (!interaction() && key === 'Enter' && pressed.shift && !pressed.ctrl && !pressed.alt) {
       const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
       input.value = input.value.slice(0, start) + '\n' + input.value.slice(end);
       input.selectionStart = input.selectionEnd = start + 1;
@@ -165,13 +166,18 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     }
     const data = terminalControlKey(key, { ...pressed, applicationCursor: applicationCursor() });
     if (data === null) return;
-    if (data === '\r' && input.value) { resetModifiers(); form.requestSubmit(); return; }
-    if (input.value && !direct.checked && data !== '\x03') { status.textContent = ui('Gửi hoặc xóa nội dung trước khi dùng phím điều khiển.'); return; }
+    if (!interaction() && data === '\r' && input.value) { resetModifiers(); form.requestSubmit(); return; }
+    if (!interaction() && input.value && !direct.checked && data !== '\x03') { status.textContent = ui('Gửi hoặc xóa nội dung trước khi dùng phím điều khiển.'); return; }
     if (!connected || !send(data)) { status.textContent = ui('Chưa kết nối terminal.'); return; }
     receiveDirectInput(data);
     resetModifiers(); input.focus({ preventScroll: true });
   }
   function handleKeyEvent(event) {
+    if (interaction() && !disposed && !sending && !composing && !event.isComposing && event.keyCode !== 229 && !event.metaKey && (keys.includes(event.key) || /^[yYnN0-9]$/.test(event.key))) {
+      event.preventDefault();
+      if (!event.type || event.type === 'keydown') sendControl(event.key, { ctrl: event.ctrlKey, shift: event.shiftKey, alt: event.altKey });
+      return true;
+    }
     if (disposed || sending || composing || event.isComposing || event.keyCode === 229 || event.metaKey || input.value || images?.hasImages || !keys.includes(event.key)) return false;
     event.preventDefault();
     if (!event.type || event.type === 'keydown') sendControl(event.key, {
@@ -182,6 +188,9 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     return true;
   }
   input.onbeforeinput = event => {
+    if (interaction() && !composing && !event.isComposing && event.inputType === 'insertText' && /^[yYnN0-9]$/.test(event.data || '')) {
+      event.preventDefault(); sendControl(event.data, {}); return;
+    }
     if (!composing && !event.isComposing && event.inputType === 'insertText' && event.data?.length === 1 && Object.values(modifiers).some(Boolean) && terminalControlKey(event.data, modifiers) !== null) {
       event.preventDefault(); sendControl(event.data);
     }
@@ -229,7 +238,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   direct.checked = Boolean(initialState?.direct);
   voice.bind(input, root.querySelector('.voice-input-button'), root.querySelector('.voice-input-status'), root.querySelector('.voice-input-language-menu'));
   function receiveDirectInput(data) {
-    if (!currentId || !connected || composing) return;
+    if (!currentId || !connected || composing || interaction()) return;
     let text = [...(streamed.get(currentId) || '')];
     let cursor = cursors.get(currentId) ?? text.length;
     const before = text.join(''), beforeCursor = cursor;

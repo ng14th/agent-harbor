@@ -4,7 +4,7 @@ import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
 import { setLanguage } from '../src/app/i18n.js';
 
-function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api } = {}) {
+function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api, interaction = () => false } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
   const form = {}, submit = { dataset: {}, setAttribute() {} }, status = {}, direct = { checked: false };
   const voiceButton = { setAttribute(name, value) { this[name] = value; } }, voiceStatus = {};
@@ -31,7 +31,7 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
     return true;
   }
   const directChanges = [];
-  composer = createTerminalInput(root, { initialState, api, promptControls: Boolean(api), send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  composer = createTerminalInput(root, { initialState, api, interaction, promptControls: Boolean(api), send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();
@@ -441,4 +441,42 @@ test('virtual direct navigation and deletion update the same shared draft', () =
   const count = app.session().packets.length; app.update();
   assert.equal(app.session().packets.length, count);
   app.composer.dispose();
+});
+
+
+test('confirmation and menu keys go directly to the terminal without becoming composer text', async () => {
+  let interacting = false;
+  const app = fixture({ interaction: () => interacting });
+  app.type('keep my draft');
+  interacting = true;
+  const count = app.session().packets.length;
+  for (const key of ['y', 'N', '1', '2', '3', 'Tab', 'Escape', 'ArrowDown', 'Enter']) await app.key(key);
+  assert.deepEqual(app.session().packets.slice(count), ['y', 'N', '1', '2', '3', '\t', '\x1b', '\x1b[B', '\r']);
+  assert.equal(app.input.value, 'keep my draft');
+  const sent = app.session().packets.length;
+  app.update(); assert.equal(app.session().packets.length, sent);
+  app.composer.receiveDirectInput('y'); app.composer.receiveDirectInput('2'); app.composer.receiveDirectInput('\r');
+  assert.equal(app.input.value, 'keep my draft');
+  interacting = false; app.update(); assert.equal(app.session().packets.length, sent);
+  app.type('keep my draft!'); assert.equal(app.session().packets.at(-1), '!');
+  app.composer.dispose();
+});
+
+test('mobile menu choices and virtual Enter bypass draft submission', () => {
+  let interacting = false;
+  const app = fixture({ interaction: () => interacting }); app.type('next task'); interacting = true;
+  const event = { inputType: 'insertText', data: '3', preventDefault() { this.prevented = true; } };
+  app.input.onbeforeinput(event); assert.equal(event.prevented, true);
+  app.controls[0].onclick(); app.controls[2].onclick();
+  assert.deepEqual(app.session().packets.slice(-3), ['3', '\r', '\x1b']);
+  assert.equal(app.input.value, 'next task'); app.composer.dispose();
+});
+
+test('ordinary prompts still synchronize words beginning with y/n and numeric text', () => {
+  const app = fixture();
+  app.composer.receiveDirectInput('n'); app.composer.receiveDirectInput('pm test 123');
+  assert.equal(app.input.value, 'npm test 123');
+  app.composer.receiveDirectInput('\r');
+  app.composer.receiveDirectInput('y'); app.composer.receiveDirectInput('es');
+  assert.equal(app.input.value, 'yes'); app.composer.dispose();
 });
