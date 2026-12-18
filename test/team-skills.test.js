@@ -92,3 +92,48 @@ test('a failed shared-skills metadata write restores agent files and the previou
     assert.deepEqual(f.teams.library().skillsPaths, [f.skills[0]]);
   } finally { f.close(); }
 });
+
+test('removing one saved team directory preserves personal overlap, per-team scope and new members', () => {
+  const f = fixture();
+  try {
+    const ids = f.sources.slice(0, 2).map(row => row.id);
+    const first = f.teams.folders.create({ name: 'First', path: join(f.root, 'First'), accountIds: ids });
+    const second = f.teams.folders.create({ name: 'Second', path: join(f.root, 'Second'), accountIds: ids });
+    f.teams.setSkills({ paths: f.skills.slice(0, 2) }, first.id);
+    const [a, b] = f.teams.library(first.id).agents;
+    assert.deepEqual(a.personalSkillsPaths, []);
+    const updated = f.teams.setPersonalSkills(a.id, { paths: [f.skills[0], f.skills[2], f.skills[2] + '/'], revision: a.skillsRevision }, first.id);
+    assert.deepEqual(updated.personalSkillsPaths, [f.skills[0], f.skills[2]]);
+    assert.throws(() => f.teams.setPersonalSkills(a.id, { paths: [], revision: a.skillsRevision }, first.id), { status: 409 });
+    assert.throws(() => f.teams.setPersonalSkills(b.id, { paths: ['relative'], revision: b.skillsRevision }, first.id), /skillsPaths/);
+    const info = f.teams.setSkills({ removePath: f.skills[0] }, first.id);
+    assert.deepEqual(info.skillsPaths, [f.skills[1]]);
+    assert.deepEqual(info.agents.find(row => row.id === a.id).skillsPaths, [f.skills[1], f.skills[0], f.skills[2]]);
+    assert.deepEqual(info.agents.find(row => row.id === b.id).skillsPaths, [f.skills[1]]);
+    f.teams.folders.addMembers(first.id, { accountIds: [f.sources[2].id] });
+    assert.deepEqual(f.teams.library(first.id).agents.find(row => ![a.id, b.id].includes(row.id)).skillsPaths, [f.skills[1]]);
+    assert.ok(f.teams.library(second.id).agents.every(row => !row.personalSkillsPaths.length));
+    f.store.db.close(); f.open();
+    const reloaded = f.teams.library(first.id).agents.find(row => row.id === a.id);
+    assert.deepEqual(reloaded.personalSkillsPaths, updated.personalSkillsPaths);
+    f.teams.setSkills({ removePath: f.skills[1] }, first.id);
+    const cleared = f.teams.setPersonalSkills(a.id, { paths: [], revision: reloaded.skillsRevision }, first.id);
+    assert.deepEqual(cleared.skillsPaths, []);
+    assert.deepEqual(f.teams.library(first.id).skillsPaths, []);
+  } finally { f.close(); }
+});
+
+test('the same linked account can have different personal skills in different teams without modifying its profile', () => {
+  const f = fixture();
+  try {
+    const first = f.teams.folders.open(f.accounts.configPath(f.sources[0]));
+    const second = f.teams.folders.open(f.accounts.configPath(f.sources[1]));
+    for (const team of [first, second]) f.teams.folders.addMembers(team.id, { accountIds: [f.sources[2].id] });
+    const [a, b] = [first, second].map(team => f.teams.library(team.id).agents.find(row => row.accountId === f.sources[2].id));
+    const originals = readdirSync(a.path);
+    f.teams.setPersonalSkills(a.id, { paths: [f.skills[2]], revision: a.skillsRevision }, first.id);
+    assert.deepEqual(readdirSync(a.path), originals);
+    assert.deepEqual(f.teams.library(second.id).agents.find(row => row.id === b.id).personalSkillsPaths, []);
+    assert.deepEqual(f.teams.library(first.id).agents.find(row => row.id === a.id).skillsPaths, [f.skills[2]]);
+  } finally { f.close(); }
+});

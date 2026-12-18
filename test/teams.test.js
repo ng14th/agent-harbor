@@ -946,6 +946,44 @@ test('multiple skills and shared Codex settings persist and reach real runner pr
   }
 });
 
+test('personal skills API and immediate shared removal only affect new team sessions', async () => {
+  folder('builder', worker.id); folder('planner', leader.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const extra = join(directory, 'removed-team-skill'), own = join(directory, 'private-builder'), own2 = join(directory, 'private-builder-two');
+  for (const path of [extra, own, own2]) mkdirSync(path, { recursive: true });
+  const abs = paths => paths.map(path => realpathSync(path));
+  const endpoint = '/agents/builder/skills';
+  let oldRun, newRun;
+  try {
+    assert.equal((await request('/agent-library/skills', 'PUT', { paths: [skills, extra] })).status, 200);
+    const before = (await request('/agents')).body.agents.find(agent => agent.id === 'builder');
+    assert.equal((await request(endpoint, 'PUT', { paths: [own], revision: before.skillsRevision }, true)).status, 401);
+    assert.equal((await request('/agents/nonexistent/skills', 'PUT', { paths: [], revision: before.skillsRevision })).status, 404);
+    assert.equal((await request(endpoint, 'PUT', { paths: [own, own2, extra], revision: before.skillsRevision })).status, 200);
+    assert.equal((await request(endpoint, 'PUT', { paths: [], revision: before.skillsRevision })).status, 409);
+    oldRun = (await request('/team-runs', 'POST', { ...payload(), name: 'Before skills removal' })).body;
+    assert.ok(oldRun.session);
+    await until(async () => (await request('/team-runs/' + oldRun.session.id)).body.status === 'idle');
+    const job = run => join(directory, 'team-runs', run.run.id, 'job.json');
+    const original = readFileSync(job(oldRun), 'utf8');
+    const removal = await request('/agent-library/skills', 'PUT', { removePath: realpathSync(extra) });
+    assert.equal(removal.status, 200);
+    assert.deepEqual(removal.body.skillsPaths, abs([skills]));
+    assert.equal(readFileSync(job(oldRun), 'utf8'), original);
+    newRun = (await request('/team-runs', 'POST', { ...payload(), name: 'After skills removal' })).body;
+    assert.ok(newRun.session);
+    await until(async () => (await request('/team-runs/' + newRun.session.id)).body.status === 'idle');
+    const members = JSON.parse(readFileSync(job(newRun), 'utf8')).members;
+    assert.deepEqual(members.find(row => row.id === 'planner').skillsPaths, abs([skills]));
+    assert.deepEqual(members.find(row => row.id === 'builder').skillsPaths, abs([skills, own, own2, extra]));
+  } finally {
+    for (const run of [oldRun, newRun]) if (run?.session) await request('/sessions/' + run.session.id, 'DELETE');
+    const agent = (await request('/agents')).body.agents.find(row => row.id === 'builder');
+    await request(endpoint, 'PUT', { paths: [], revision: agent.skillsRevision });
+    await request('/agent-library/skills', 'PUT', { paths: [skills] });
+  }
+});
+
 test('shared source API applies each directory only to agents of its provider without changing skills', async () => {
   folder('builder', worker.id); folder('planner', leader.id);
   const claude = monitor.accounts.get('mac-claude'), gemini = monitor.accounts.get('mac-gemini');

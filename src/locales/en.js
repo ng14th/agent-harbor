@@ -1,4 +1,12 @@
 export const english = {
+  "Lưu skills riêng": "Save personal skills",
+  "Chỉ áp dụng cho agent này trong team hiện tại. Skills chung vẫn giữ nguyên. Mở phiên mới để dùng cấu hình vừa lưu.": "Only applies to this agent in the current team. Team skills stay unchanged. Start a new session to use the saved configuration.",
+  "Đã đổi team. Chọn lại agent.": "The team changed. Select the agent again.",
+  "Đã lưu skills riêng cho agent.": "Personal skills saved.",
+  "Skills riêng đã thay đổi. Mở lại phần chọn skills.": "Personal skills changed. Reopen the skills picker.",
+  "Chọn một thư mục skills chung để bỏ.": "Select one team skills directory to remove.",
+  "Bỏ thư mục đã áp dụng sẽ gỡ khỏi team ngay. Skills riêng không đổi.": "Removing an applied directory immediately removes it from the team. Personal skills stay unchanged.",
+  "Skills riêng": "Personal skills",
   "Nội dung đồng bộ terminal không hợp lệ.": "Invalid streamed terminal input.",
   "Yêu cầu được giữ trong hàng đợi. Hoàn tất đăng nhập hoặc xác nhận thư mục trong terminal để agent sẵn sàng.": "Requests stay queued. Complete sign-in or confirm the workspace in the terminal before the agent is ready.",
   "Skills và thư mục chung": "Skills and shared folders",

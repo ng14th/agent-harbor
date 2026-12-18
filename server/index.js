@@ -674,6 +674,10 @@ export async function createMonitor(options = {}) {
     try { res.json(await teams.models(req.params.id, req.query.teamId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
+  app.put('/api/agents/:id/skills', (req, res) => {
+    try { res.json(teams.setPersonalSkills(req.params.id, req.body || {}, req.query.teamId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
   app.put('/api/agents/:id', async (req, res) => {
     try { res.json(await teams.update(req.params.id, req.body || {}, req.query.teamId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }

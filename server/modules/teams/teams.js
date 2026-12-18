@@ -45,6 +45,12 @@ function skillDirectories(paths) {
   try { return [...new Set(paths.map(directory))]; }
   catch { throw new Error('skillsPaths phải chứa các thư mục skills đang tồn tại trên Mac.'); }
 }
+function savedSkillDirectories(paths) {
+  return Array.isArray(paths) ? [...new Set(paths.filter(path => typeof path === 'string' && isAbsolute(path)).map(path => {
+    try { return directory(path); } catch { return path; }
+  }))] : [];
+}
+const skillRevision = paths => createHash('sha256').update(JSON.stringify(paths)).digest('hex');
 const revision = (path, config, instructions) => createHash('sha256').update(path).update('\0').update(config).update('\0').update(instructions).digest('hex');
 
 function replaceFiles(updates) {
@@ -90,6 +96,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const result = { path: saved.path || '', skillsPath: '', skillsPaths: [], ...Object.fromEntries(Object.values(sharedProviderFields).map(field => [field, ''])), defaultSharedCodexPath: join(homedir(), '.codex'), defaultSharedClaudePath: join(homedir(), '.claude'), defaultSharedGeminiPath: join(homedir(), '.gemini'), coordinationPrompt: saved.coordinationPrompt || defaultPrompt, agents: [], errors: [] };
     if (!result.path) return result;
     const sharedSkills = store.get('teamSkills:' + result.path);
+    const legacySkills = new Map();
     const excludedPaths = new Set((store.get('teamExcludedAgents:' + result.path) || []).map(agent => agent.path));
     let entries;
     try { entries = team?.profileLibrary ? profileFolders(result.path, accounts).map(profile => ({ name: profile.folder.split('/').at(-1), profile })) : readdirSync(result.path, { withFileTypes: true }).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name)); }
@@ -128,21 +135,35 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         const selection = profile ? codexSelection(profile, config) : config;
         const model = text(selection.model, 'Model', 100);
         if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
-        const skillsPaths = [...new Set([...skillDirectories(config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : [])), ...skillDirectories(sharedSkills || [])])];
-        const skillsPath = skillsPaths[0] || '';
+        const rawSkills = savedSkillDirectories(config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : []));
+        const appliedSkills = config.teamAppliedSkillsPaths ?? null;
         const sharedField = sharedProviderFields[account.provider];
         const sharedSource = { [sharedField]: config[sharedField] ? directory(config[sharedField]) : '' };
         const effort = parseEffort(selection.effort);
         if (account.provider !== 'codex' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
-        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), skillsPath, skillsPaths, ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || ''), instructions) });
+        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || ''), instructions) });
+        legacySkills.set(entry.name, { rawSkills, appliedSkills });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
       }
     }
-    const skillPaths = new Set(result.agents.map(agent => agent.skillsPath));
-    if (skillPaths.size === 1) result.skillsPath = result.agents[0].skillsPath;
-    if (new Set(result.agents.map(agent => JSON.stringify(agent.skillsPaths))).size === 1) result.skillsPaths = result.agents[0].skillsPaths;
-    if (sharedSkills) { result.skillsPaths = [...sharedSkills]; result.skillsPath = sharedSkills[0] || ''; }
+    const infer = result.agents.map(agent => {
+      const { rawSkills, appliedSkills } = legacySkills.get(agent.id);
+      return appliedSkills === null ? rawSkills : [];
+    });
+    const implicit = infer.length && new Set(infer.map(paths => JSON.stringify(paths))).size === 1 ? infer[0] : [];
+    // Saved team selections are authoritative; [] explicitly disables legacy inference.
+    result.skillsPaths = savedSkillDirectories(sharedSkills ?? implicit);
+    result.skillsPath = result.skillsPaths[0] || '';
+    for (const agent of result.agents) {
+      const { rawSkills, appliedSkills } = legacySkills.get(agent.id);
+      const legacyPersonal = rawSkills.filter(path => !(appliedSkills ?? result.skillsPaths).includes(path));
+      const personal = store.get(personalSkillsKey(result.path, agent));
+      agent.personalSkillsPaths = savedSkillDirectories(personal ?? legacyPersonal);
+      agent.skillsRevision = skillRevision(agent.personalSkillsPaths);
+      agent.skillsPaths = [...new Set([...result.skillsPaths, ...agent.personalSkillsPaths])].filter(path => { try { return !!directory(path); } catch { return false; } });
+      agent.skillsPath = agent.skillsPaths[0] || '';
+    }
     for (const [provider, field] of Object.entries(sharedProviderFields)) {
       const matching = result.agents.filter(agent => agent.provider === provider);
       if (matching.length && new Set(matching.map(agent => agent[field])).size === 1) result[field] = matching[0][field];
@@ -158,14 +179,30 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function ensureMetadata(agent) {
     const files = [
-      ['config.json', JSON.stringify({ provider: agent.provider, accountId: agent.accountId, model: agent.model, effort: agent.effort, accessMode: agent.accessMode, skillsPath: agent.skillsPath }, null, 2) + '\n'],
+      ['config.json', JSON.stringify({ provider: agent.provider, accountId: agent.accountId, model: agent.model, effort: agent.effort, accessMode: agent.accessMode, skillsPath: '' }, null, 2) + '\n'],
       ['agent.md', agent.instructions],
     ];
     for (const [name, content] of files) if (!existsSync(join(agent.path, name))) writeFileSync(join(agent.path, name), content, { mode: 0o600, flag: 'wx' });
   }
+  function personalSkillsKey(path, agent) {
+    return 'teamAgentSkills:' + JSON.stringify([path, agent.accountId]);
+  }
+  function setPersonalSkills(id, input, teamId) {
+    const catalog = library(teamId), agent = catalog.agents.find(row => row.id === id);
+    if (!agent) { const error = new Error('Không tìm thấy folder agent hợp lệ.'); error.status = 404; throw error; }
+    if (input.revision !== agent.skillsRevision) {
+      const error = new Error('Skills riêng đã thay đổi. Mở lại phần chọn skills.'); error.status = 409; throw error;
+    }
+    store.set(personalSkillsKey(catalog.path, agent), skillDirectories(input.paths));
+    return getAgent(id, teamId);
+  }
   function setSkills(input, teamId) {
     if (input.provider !== undefined && !Object.hasOwn(sharedProviderFields, input.provider)) throw new Error('Loại agent không hợp lệ.');
-    const paths = input.paths === undefined ? input.path === undefined ? undefined : [directory(input.path)] : skillDirectories(input.paths);
+    const catalog = library(teamId);
+    const removing = input.removePath !== undefined;
+    if (removing && (typeof input.removePath !== 'string' || !isAbsolute(input.removePath) || Object.keys(input).length !== 1)) throw new Error('Chọn một thư mục skills chung để bỏ.');
+    if (removing && !catalog.skillsPaths.includes(input.removePath)) return { ...catalog, updated: 0 };
+    const paths = removing ? catalog.skillsPaths.filter(path => path !== input.removePath) : input.paths === undefined ? input.path === undefined ? undefined : [directory(input.path)] : skillDirectories(input.paths);
     const sources = {};
     for (const [provider, field] of Object.entries(sharedProviderFields)) {
       if (input[field] === undefined) continue;
@@ -175,16 +212,26 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       inspectSharedProvider(provider, sources[field]);
     }
     if (paths === undefined && !Object.keys(sources).length) throw new Error('Chọn skills hoặc thư mục dùng chung để áp dụng.');
-    const catalog = library(teamId);
     const matching = catalog.agents.filter(agent => (!input.provider || agent.provider === input.provider) && (paths !== undefined || Object.hasOwn(sources, sharedProviderFields[agent.provider])));
-    if (!matching.length) throw new Error('Không có agent phù hợp trong team để áp dụng.');
+    if (!matching.length && !(removing && catalog.path)) throw new Error('Không có agent phù hợp trong team để áp dụng.');
     const updates = [];
     for (const agent of matching) {
       ensureMetadata(agent);
       const file = realpathSync(join(agent.path, 'config.json'));
       if (updates.some(update => update.file === file)) continue;
       const original = readSmall(file), field = sharedProviderFields[agent.provider];
-      updates.push({ file, original, content: JSON.stringify({ ...JSON.parse(original), ...(paths === undefined ? {} : { skillsPath: paths[0] || '', skillsPaths: paths }), ...(Object.hasOwn(sources, field) ? { [field]: sources[field] } : {}) }, null, 2) + '\n' });
+      const config = JSON.parse(original);
+      if (paths !== undefined) {
+        const raw = savedSkillDirectories(config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : []));
+        const base = raw.filter(path => !(config.teamAppliedSkillsPaths ?? catalog.skillsPaths).includes(path));
+        const inherited = paths.filter(path => !base.includes(path));
+        config.skillsPaths = [...new Set([...paths, ...base])];
+        config.skillsPath = config.skillsPaths[0] || '';
+        // Mark only copied team paths; a separate personal choice can overlap.
+        if (!input.provider) config.teamAppliedSkillsPaths = inherited;
+      }
+      if (Object.hasOwn(sources, field)) config[field] = sources[field];
+      updates.push({ file, original, content: JSON.stringify(config, null, 2) + '\n' });
     }
     replaceFiles(updates);
     if (paths !== undefined && !input.provider) {
@@ -581,5 +628,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, library, configure, setSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { records, completions, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }
