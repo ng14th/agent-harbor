@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-notes-v1.1.0
+  cancel-in-progress: true
+
 jobs:
   release-notes:
     runs-on: ubuntu-latest
@@ -19,6 +23,7 @@ jobs:
             const fs = require('node:fs');
             const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
             if (version !== '1.1.0') throw new Error('This workflow updates only v1.1.0');
-            const body = fs.readFileSync('docs/release/harness-team.md', 'utf8');
+            const docs = `https://github.com/${context.repo.owner}/${context.repo.repo}/blob/v1.1.0/docs/`;
+            const body = fs.readFileSync('docs/release/harness-team.md', 'utf8').replace(/\]\(\.\.\//g, `](${docs}`);
             const release = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: 'v1.1.0' });
             await github.rest.repos.updateRelease({ ...context.repo, release_id: release.data.id, body });
