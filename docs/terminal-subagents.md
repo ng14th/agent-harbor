@@ -30,7 +30,7 @@ No project `AGENTS.md`, account model or shared profile is rewritten.
 
 The creation dialog has tabs for session details, agent/account, and subagents.
 Existing terminal settings show session details and subagents. Team settings have
-tabs for details, members/leader, subagents, permissions and task/coordination;
+three tabs: session details (including task/coordination and sudo), members/leader, and subagents;
 busy sessions show details and the editable subagent policy. Required-field
 validation opens the tab containing the first missing field. Panels scroll
 independently, with the tabs and save actions fixed.

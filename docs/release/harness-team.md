@@ -14,7 +14,7 @@
 
 ## UI improvements
 
-- Session creation and configuration use separate tabs for details, agents, subagents, permissions and tasks as applicable. Only the active panel is shown; tabs and save actions remain fixed. Validation reveals the correct tab, and subagent controls use compact spacing on mobile and desktop.
+- Session creation and configuration use separate tabs for session details, agents and subagents. Team session details include the task, coordination prompt and sudo password. Only the active panel is shown; tabs and save actions remain fixed. Validation reveals the correct tab, and subagent controls use compact spacing on mobile and desktop.
 - Mobile users can select dialog, Team and terminal text using touch selection and the native copy menu. Redundant dialog/Team copy buttons are removed.
 - `/status` displays the status report without adding a user command bubble. The Team waiting status wraps on narrow screens.
 - Connectors meet the edges of their nodes with right-angle segments and consistent arrowheads. Their positions use the SVG coordinate space and update as nodes resize.
