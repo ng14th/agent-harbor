@@ -212,7 +212,7 @@ test('multiline input on terminals without paste support stays unsent until Ente
   app.composer.dispose();
 });
 
-test('direct interaction stays checked while a draft temporarily owns terminal input', async () => {
+test('direct interaction stays checked while both input surfaces share a draft', async () => {
   const app = fixture();
   app.direct.checked = true; app.direct.onchange({ target: app.direct });
   assert.equal(app.composer.direct, true);
@@ -220,8 +220,8 @@ test('direct interaction stays checked while a draft temporarily owns terminal i
   app.type('cancel me');
   assert.equal(app.direct.checked, true);
   assert.equal(app.composer.captureState().direct, true);
-  assert.equal(app.composer.direct, false);
-  assert.deepEqual(app.directChanges.at(-1), { enabled: false, focus: false });
+  assert.equal(app.composer.direct, true);
+  assert.deepEqual(app.directChanges.at(-1), { enabled: true, focus: false });
   app.send('\x03'); assert.equal(app.input.value, '');
   assert.equal(app.composer.direct, true);
   assert.deepEqual(app.directChanges.at(-1), { enabled: true, focus: false });
@@ -238,11 +238,11 @@ test('direct preference survives switching drafts and can be toggled while compo
   app.type('first draft');
   app.direct.checked = true; app.direct.onchange({ target: app.direct });
   assert.equal(app.direct.checked, true);
-  assert.equal(app.composer.direct, false);
+  assert.equal(app.composer.direct, true);
   app.update('two'); assert.equal(app.composer.direct, true);
   app.update('one'); assert.equal(app.input.value, 'first draft');
-  assert.equal(app.composer.direct, false);
-  assert.equal(app.directChanges.at(-1).enabled, false);
+  assert.equal(app.composer.direct, true);
+  assert.equal(app.directChanges.at(-1).enabled, true);
   app.type(''); assert.equal(app.composer.direct, true);
   app.direct.checked = false; app.direct.onchange({ target: app.direct });
   app.type('another draft'); app.type('');
@@ -251,7 +251,7 @@ test('direct preference survives switching drafts and can be toggled while compo
   app.composer.dispose();
 });
 
-test('rebuilding the composer preserves a checked direct preference without exposing its draft', () => {
+test('rebuilding the composer preserves a checked direct preference with its shared draft', () => {
   const app = fixture();
   app.direct.checked = true; app.type('preserved draft');
   const snapshot = app.composer.captureState();
@@ -259,8 +259,8 @@ test('rebuilding the composer preserves a checked direct preference without expo
   const restored = fixture({ initialState: snapshot, sessions: app.sessions });
   assert.equal(restored.direct.checked, true);
   assert.equal(restored.input.value, 'preserved draft');
-  assert.equal(restored.composer.direct, false);
-  assert.equal(restored.directChanges.at(-1).enabled, false);
+  assert.equal(restored.composer.direct, true);
+  assert.equal(restored.directChanges.at(-1).enabled, true);
   restored.type('');
   assert.equal(restored.composer.direct, true);
   assert.equal(restored.directChanges.at(-1).enabled, true);
@@ -375,5 +375,70 @@ test('virtual Shift+Enter inserts a newline without sending the prompt, while ot
   assert.equal(app.input.value, 'first line\n');
   ctrl.onclick(); app.controls[0].onclick(); await app.key('Unidentified');
   assert.deepEqual(app.session().prompts, ['first line\n']);
+  app.composer.dispose();
+});
+
+
+test('direct typing, Unicode paste and deletion update the composer without replay on refresh', async () => {
+  const app = fixture();
+  app.direct.checked = true;
+  function direct(data) { app.send(data); app.composer.receiveDirectInput(data); }
+  direct('Tiếng Việt');
+  assert.equal(app.input.value, 'Tiếng Việt');
+  direct('\x7f'); assert.equal(app.input.value, 'Tiếng Việ');
+  direct('t'); direct('\x1b[200~\nsecond line\x1b[201~');
+  assert.equal(app.input.value, 'Tiếng Việt\nsecond line');
+  const count = app.session().packets.length; app.update();
+  assert.equal(app.session().packets.length, count);
+  app.type('Tiếng Việt\nsecond line!');
+  await app.key('Enter');
+  assert.deepEqual(app.session().prompts, ['Tiếng Việt\nsecond line!']);
+  assert.equal(app.input.value, ''); app.composer.dispose();
+});
+
+test('direct cursor edits share the draft and textbox edits first return the terminal cursor to the end', () => {
+  const app = fixture();
+  app.type('abc');
+  app.composer.receiveDirectInput('\x1b[D');
+  app.composer.receiveDirectInput('X');
+  assert.equal(app.input.value, 'abXc');
+  const count = app.session().packets.length;
+  app.update(); assert.equal(app.session().packets.length, count);
+  app.type('abXc!');
+  assert.deepEqual(app.session().packets.slice(count), ['\x1b[C', '!']);
+  app.composer.receiveDirectInput('\x03'); assert.equal(app.input.value, '');
+  app.composer.receiveDirectInput('next');
+  app.update('two'); assert.equal(app.input.value, '');
+  app.update('one'); assert.equal(app.input.value, 'next');
+  app.composer.dispose();
+});
+
+
+test('terminal protocol replies preserve an unsent local draft', () => {
+  const app = fixture();
+  app.update('one', false); app.type('keep this draft');
+  app.composer.receiveDirectInput('\x1b[12;45R');
+  assert.equal(app.input.value, 'keep this draft');
+  app.update('one', true);
+  app.composer.receiveDirectInput('\x1b[?1;2c');
+  assert.equal(app.input.value, 'keep this draft');
+  app.composer.dispose();
+});
+
+test('virtual direct navigation and deletion update the same shared draft', () => {
+  const app = fixture(); app.direct.checked = true; app.type('abc');
+  app.controls[5].onclick();
+  app.composer.receiveDirectInput('X');
+  assert.equal(app.input.value, 'abXc');
+  app.composer.receiveDirectInput('\x7f'); assert.equal(app.input.value, 'abc');
+  app.composer.receiveDirectInput('\x01');
+  app.composer.receiveDirectInput('\x1b[3~'); assert.equal(app.input.value, 'bc');
+  app.composer.receiveDirectInput('\x05');
+  app.composer.receiveDirectInput('\x15'); assert.equal(app.input.value, '');
+  app.composer.receiveDirectInput('abc def');
+  app.composer.receiveDirectInput('\x17'); assert.equal(app.input.value, 'abc ');
+  app.composer.receiveDirectInput('\r'); assert.equal(app.input.value, '');
+  const count = app.session().packets.length; app.update();
+  assert.equal(app.session().packets.length, count);
   app.composer.dispose();
 });

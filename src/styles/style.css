@@ -394,3 +394,17 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .session-config-summary dd { margin: 0; overflow-wrap: anywhere; }
 
 .terminal-sudo-settings, [data-terminal-sudo-password] { display: grid; gap: 12px; }
+
+/* Keep new-terminal identity and account fields together in a compact panel. */
+dialog:has(.terminal-create-details){height:auto;max-height:calc(100dvh - 32px)}
+#dialog-form:has(.terminal-create-details){height:auto;gap:12px}
+.session-config-panels:has(.terminal-create-details){flex:0 1 auto;max-height:calc(100dvh - 220px)}
+#dialog-form .terminal-create-details{gap:8px}
+#dialog-form .terminal-create-details .terminal-sudo-settings{margin-top:2px}
+#dialog-form .terminal-create-details [data-terminal-sudo-password][aria-disabled="true"]{display:none}
+#dialog-form .terminal-create-details .directory-input{gap:8px}
+@media(min-width:721px){
+  #dialog-form .terminal-create-details{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .terminal-create-details>:is(h3,label[for="cwd"],.directory-input,.folder-picker,.terminal-sudo-settings){grid-column:1/-1}
+  .terminal-create-details>label:has([name="name"]){grid-column:1/-1}
+}

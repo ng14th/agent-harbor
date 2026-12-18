@@ -64,6 +64,7 @@ export function terminalControlKey(key, { ctrl = false, shift = false, alt = fal
 export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, onDirect, api, initialState, promptControls = false, queueRoot }) {
   const drafts = new Map(initialState?.drafts);
   const streamed = new Map(initialState?.streamed);
+  const cursors = new Map(initialState?.cursors);
   const modifiers = { ctrl: false, shift: false, alt: false };
   let currentId = null, connected = false, sending = false, composing = false, disposed = false, imagesAvailable = true, sessionAvailable = false, queue;
   const editBackups = new Map(initialState?.editBackups);
@@ -73,7 +74,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   const tools = root.querySelector('.terminal-input-tools'), queueElement = root.querySelector('#terminal-prompt-queue');
   queueRoot?.append(queueElement);
   const direct = tools.querySelector('#terminal-direct');
-  const directEnabled = () => direct.checked && !input.value;
+  const directEnabled = () => direct.checked;
   const updateDirect = (focus = false) => onDirect(directEnabled(), focus && directEnabled());
   const images = api ? createImageInput(api, () => imagesAvailable ? currentId : null, updateSubmit) : null;
   if (initialState?.images) images?.restoreState(initialState.images);
@@ -112,8 +113,11 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   function syncDraft(text) {
     if (promptControls && imagesAvailable && (queue?.checking || queue?.supported && (!queue.state.draftStreaming || queue.state.ready === false || queue.state.processing || queue.state.paused || queue.state.pausing || queue.state.items?.length))) return false;
     if (!currentId || !connected || composing) return false;
-    const edit = terminalDraftEdit(streamed.get(currentId) || '', text, bracketed());
+    const previous = streamed.get(currentId) || '';
+    const edit = terminalDraftEdit(previous, text, bracketed());
     if (!edit) return false;
+    if (previous === text.replace(/\r\n?/g, '\n').normalize('NFC')) return true;
+    if (!alignCursor()) return false;
     if (edit.erase && !send(edit.erase)) return false;
     streamed.set(currentId, edit.prefix);
     // Keep UTF-8 packets below the websocket limit, including long Unicode pastes.
@@ -124,8 +128,17 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     streamed.set(currentId, text.replace(/\r\n?/g, '\n').normalize('NFC'));
     return true;
   }
+  function alignCursor() {
+    const remaining = [...(streamed.get(currentId) || '')].length - (cursors.get(currentId) ?? [...(streamed.get(currentId) || '')].length);
+    for (let offset = 0; offset < remaining; offset += 8000) {
+      if (!send('\x1b[C'.repeat(Math.min(8000, remaining - offset)))) return false;
+    }
+    cursors.delete(currentId);
+    return true;
+  }
   function eraseDraft() {
     const text = streamed.get(currentId) || '';
+    if (!alignCursor()) return false;
     if (text && !send('\x7f'.repeat([...text].length))) return false;
     streamed.delete(currentId); return true;
   }
@@ -153,8 +166,9 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     const data = terminalControlKey(key, { ...pressed, applicationCursor: applicationCursor() });
     if (data === null) return;
     if (data === '\r' && input.value) { resetModifiers(); form.requestSubmit(); return; }
-    if (input.value && data !== '\x03') { status.textContent = ui('Gửi hoặc xóa nội dung trước khi dùng phím điều khiển.'); return; }
+    if (input.value && !direct.checked && data !== '\x03') { status.textContent = ui('Gửi hoặc xóa nội dung trước khi dùng phím điều khiển.'); return; }
     if (!connected || !send(data)) { status.textContent = ui('Chưa kết nối terminal.'); return; }
+    receiveDirectInput(data);
     resetModifiers(); input.focus({ preventScroll: true });
   }
   function handleKeyEvent(event) {
@@ -194,9 +208,10 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       const prompt = images ? images.prompt(text, prepared) : text;
       if (prompt.length > 32000) throw new Error(ui('Nội dung kèm đính kèm vượt 32.000 ký tự.'));
       if (disposed || currentId !== id) return;
+      if (!alignCursor()) { status.textContent = ui('Chưa kết nối terminal. Nội dung nhập được giữ lại.'); return; }
       const live = !queue?.supported && syncDraft(prompt);
       const sent = queue?.supported ? connected && await queue.submit({ text, prompt, attachments: prepared, streamedCharacters: [...(streamed.get(id) || '')].length }) : connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
-      if (sent) { streamed.delete(id); images?.clear(id, attached); }
+      if (sent) { streamed.delete(id); cursors.delete(id); images?.clear(id, attached); }
       if (disposed || currentId !== id) return;
       if (!sent) { status.textContent = ui('Chưa kết nối terminal. Nội dung nhập được giữ lại.'); return; }
       if (input.value === text) { input.value = ''; drafts.delete(id); }
@@ -213,15 +228,46 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   direct.onchange = () => updateDirect(true);
   direct.checked = Boolean(initialState?.direct);
   voice.bind(input, root.querySelector('.voice-input-button'), root.querySelector('.voice-input-status'), root.querySelector('.voice-input-language-menu'));
+  function receiveDirectInput(data) {
+    if (!currentId || !connected || composing) return;
+    let text = [...(streamed.get(currentId) || '')];
+    let cursor = cursors.get(currentId) ?? text.length;
+    const before = text.join(''), beforeCursor = cursor;
+    // Consume editing keys, never terminal protocol replies or screen output.
+    const tokens = data.match(/\x1b\[200~[\s\S]*?\x1b\[201~|\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|.)|[^\x1b]/gu) || [];
+    for (const token of tokens) {
+      if (token.startsWith('\x1b[200~')) {
+        const pasted = [...token.slice(6, -6).replace(/\r\n?/g, '\n')];
+        text.splice(cursor, 0, ...pasted); cursor += pasted.length;
+      } else if (token === '\r' || token === '\n' || token === '\x03') { text = []; cursor = 0; }
+      else if (token === '\x7f' || token === '\b') { if (cursor) text.splice(--cursor, 1); }
+      else if (token === '\x01' || token === '\x1b[H' || token === '\x1bOH' || token === '\x1b[1~') cursor = 0;
+      else if (token === '\x05' || token === '\x1b[F' || token === '\x1bOF' || token === '\x1b[4~') cursor = text.length;
+      else if (token === '\x1b[D' || token === '\x1bOD' || token === '\x02') cursor = Math.max(0, cursor - 1);
+      else if (token === '\x1b[C' || token === '\x1bOC' || token === '\x06') cursor = Math.min(text.length, cursor + 1);
+      else if (token === '\x1b[3~' || token === '\x04') text.splice(cursor, 1);
+      else if (token === '\x15') { text.splice(0, cursor); cursor = 0; }
+      else if (token === '\x0b') text.splice(cursor);
+      else if (token === '\x17') {
+        const start = text.slice(0, cursor).join('').replace(/\S+\s*$/u, '');
+        const count = [...start].length; text.splice(count, cursor - count); cursor = count;
+      } else if (!/[\x00-\x1f\x7f]/u.test(token)) { text.splice(cursor++, 0, token); }
+    }
+    if (text.join('') === before && cursor === beforeCursor) return;
+    input.value = text.join('');
+    streamed.set(currentId, input.value); drafts.set(currentId, input.value); cursors.set(currentId, cursor);
+    resize(); updateSubmit();
+  }
   return {
     handleKeyEvent,
     mountTools(target) { target.append(tools); },
+    receiveDirectInput,
     get busy() { return sending || composing || voice.active || Boolean(images?.busy || queue?.busy); },
-    captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], direct: direct.checked, images: images?.captureState(), queue: queue?.captureState(), editBackups: [...editBackups] }; },
-    dispose() { disposed = true; voice.dispose(); images?.dispose(); queue?.dispose(); drafts.clear(); streamed.clear(); },
+    captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], cursors: [...cursors], direct: direct.checked, images: images?.captureState(), queue: queue?.captureState(), editBackups: [...editBackups] }; },
+    dispose() { disposed = true; voice.dispose(); images?.dispose(); queue?.dispose(); drafts.clear(); streamed.clear(); cursors.clear(); },
     stopVoice() { voice.stop(); },
-    resetStream(id) { streamed.delete(id); },
-    cancelDraft() { voice.stop(); streamed.delete(currentId); drafts.delete(currentId); input.value = ''; resize(); updateDirect(); },
+    resetStream(id) { streamed.delete(id); cursors.delete(id); },
+    cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); input.value = ''; resize(); updateDirect(); },
     pasteImages(event) { if (!images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
     pasteText(event) { return pasteComposerText(input, event); },
     get direct() { return directEnabled(); },

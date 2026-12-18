@@ -45,6 +45,7 @@ export function createLiveSocket(url, { onOpen = () => {}, onMessage = () => {},
   function resume() {
     clearTimeout(wakeTimer);
     if (stopped || expired || !available()) return;
+    if (current?.readyState === 1 && Date.now() - lastFrame < 45_000) return;
     // visibility/pageshow/focus commonly arrive together when unlocking a phone.
     wakeTimer = setTimeout(() => { if (!stopped && available()) { attempts = 0; connect(); } }, 100);
   }

@@ -62,3 +62,17 @@ test('expired authentication and disposed session controllers never reconnect af
   app.connection.dispose(); app.window.dispatchEvent(new Event('focus')); app.document.dispatchEvent(new Event('visibilitychange')); t.mock.timers.tick(120_000);
   assert.equal(Socket.instances.length, 1);
 });
+
+
+test('focusing a healthy terminal keeps the socket and connection status stable', t => {
+  const statuses = [], app = fixture(t, { onStatus: status => statuses.push(status) });
+  const first = app.socket(); first.open();
+  for (let n = 0; n < 3; n++) {
+    app.window.dispatchEvent(new Event('focus'));
+    app.window.dispatchEvent(new Event('pageshow'));
+    app.document.dispatchEvent(new Event('visibilitychange'));
+    t.mock.timers.tick(100);
+  }
+  assert.equal(app.socket(), first); assert.equal(Socket.instances.length, 1);
+  assert.deepEqual(statuses, ['connecting', 'live']);
+});

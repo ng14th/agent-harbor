@@ -85,7 +85,12 @@
 :root[data-theme="light"] .socket-state[data-state="disconnected"]{color:#a12828;background:#fff0f0;border-color:#e6b8b8}
 .terminal-workspace .terminal-actions>button.terminal-action{min-height:32px;padding:6px 10px;gap:6px;border-radius:6px;background:var(--chat-input);border-color:var(--chat-border)!important;font-size:.75rem;line-height:1.25;white-space:nowrap}
 .terminal-workspace .terminal-actions>button.terminal-action:hover{background:var(--chat-border)}
-.terminal-workspace .terminal-actions>#resume-terminal{color:var(--mint)}
+.main[data-view="terminals"] .terminal-heading{height:auto;min-height:48px;flex-wrap:wrap;gap:8px;padding-block:8px}
+.terminal-workspace .terminal-actions{width:100%;display:flex;gap:6px;min-width:0;flex-wrap:nowrap;align-items:stretch}
+.terminal-workspace .terminal-actions>:is(.socket-state,button.terminal-action){flex:1 1 0;min-width:0;min-height:36px;justify-content:center;text-align:center}
+.terminal-workspace .terminal-actions>#terminal-session-info{order:1}
+.terminal-workspace .terminal-actions>#resume-terminal{order:2;color:var(--mint)}
+.terminal-workspace .terminal-actions>#stop{order:3}
 .terminal-workspace .terminal-actions>#stop{color:#f1a2a2}
 :root[data-theme="light"] .terminal-workspace .terminal-actions>#stop{color:#a12828}
 .main[data-view="terminals"] .terminal-directory{flex-direction:column;align-items:flex-start;gap:4px;background:var(--chat-bg);border:0;padding:0 24px 10px;color:var(--chat-muted)}
@@ -178,12 +183,16 @@
   .terminal-workspace .terminal-title strong{font-size:.9375rem}
   .terminal-workspace .terminal-title .agent-mark{width:26px;height:26px}
   .terminal-workspace .terminal-title .agent-mark>svg,.terminal-workspace .terminal-title .agent-mark>img{width:22px;height:22px}
-  .terminal-workspace .socket-state{height:26px;padding-inline:8px;font-size:.8125rem;overflow:hidden;text-overflow:ellipsis}
-  .terminal-workspace .terminal-actions{gap:6px;margin-left:auto;max-width:100%;flex-wrap:wrap;justify-content:flex-end}
-  .terminal-workspace .terminal-actions>button.terminal-action{padding:5px 8px;font-size:.6875rem}
+  .terminal-workspace .socket-state{height:auto;padding-inline:6px;font-size:.8125rem;white-space:normal;overflow-wrap:anywhere}
+  .terminal-workspace .terminal-actions{gap:6px;width:100%;min-width:0;margin-left:0;max-width:100%;flex-wrap:nowrap;align-items:stretch}
+  .terminal-workspace .terminal-actions>:is(.socket-state,button.terminal-action){flex:1 1 0;min-width:0;min-height:40px;justify-content:center;text-align:center}
+  .terminal-workspace .terminal-actions>button.terminal-action{padding:5px 6px;font-size:.6875rem;white-space:normal}
+  .terminal-workspace .terminal-actions>#terminal-session-info{order:1}
+  .terminal-workspace .terminal-actions>#resume-terminal{order:2}
+  .terminal-workspace .terminal-actions>#stop{order:3}
   .main[data-view="terminals"] .terminal-directory{padding:0 8px 3px;font-size:.625rem}
   .main[data-view="terminals"] #terminal{padding:4px 4px 4px 6px}
-  .main[data-view="terminals"] .terminal-footer{order:1;padding:4px 8px;gap:4px;flex-wrap:nowrap;min-width:0}
+  .main[data-view="terminals"] .terminal-footer{order:0;padding:4px 8px;gap:4px;flex-wrap:nowrap;min-width:0}
   .terminal-workspace .terminal-footer>div{position:relative;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start;gap:6px;overflow:visible}
   .terminal-workspace .terminal-footer>div>*,.terminal-workspace .terminal-input-tools>label,.terminal-workspace .terminal-input-tools details{flex-shrink:0;white-space:nowrap}
   .terminal-workspace .terminal-footer button{font-size:.6875rem}
