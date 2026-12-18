@@ -27,6 +27,7 @@ before(async () => {
   delete process.env.TLS_CERT_FILE; delete process.env.TLS_KEY_FILE;
   directory = mkdtempSync(join(tmpdir(), 'harbor-controls-')); mkdirSync(join(directory, 'bin'));
   writeFileSync(join(directory, 'bin/codex'), readFileSync(new URL('./fixtures/prompt-cli.cjs', import.meta.url)), { mode: 0o700 });
+  writeFileSync(join(directory, 'bin/team-harness.cjs'), readFileSync(new URL('./fixtures/team-harness.cjs', import.meta.url)));
   process.env.PATH = join(directory, 'bin') + ':' + savedPath; process.env.HARBOR_FIXTURE_DECODER = pathToFileURL(resolve('server/modules/terminals/prompt-decoder.js')).href;
   const reserve = createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve)); const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
   base = `http://127.0.0.1:${port}`;

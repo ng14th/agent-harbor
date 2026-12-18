@@ -36,8 +36,9 @@ export function createPromptQueue(store, scope) {
   }
   return {
     read,
-    add(input, { resume = false, replaceCurrent = false, limit } = {}) {
+    add(input, { resume = false, replaceCurrent = false, limit, continuationOf } = {}) {
       const entry = promptEntry(input, limit);
+      if (continuationOf) entry.continuationOf = continuationOf;
       return change(state => {
         if (state.active?.id === entry.id || state.items.some(item => item.id === entry.id) || state.recent.includes(entry.id)) return;
         if (state.items.length >= 32) throw failure('Hàng đợi đã có 32 yêu cầu.');
@@ -56,6 +57,7 @@ export function createPromptQueue(store, scope) {
         if (!item.editing) throw failure('Mở yêu cầu để chỉnh sửa trước khi lưu.');
         state.waiting = false;
         Object.assign(item, replacement, { createdAt: item.createdAt, revision: item.revision + 1, editing: false, error: null });
+        delete item.continuationOf;
         if (resume) { state.paused = false; state.needsContinuation = false; }
       });
     },

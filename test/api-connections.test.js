@@ -13,6 +13,7 @@ import { runTeam } from '../server/modules/teams/team-runner.js';
 import { apiKeyName } from '../server/modules/accounts/api-credentials.js';
 import { createApiConversation, workspaceTool } from '../server/modules/agents/api-agent.js';
 import { createMonitor } from '../server/index.js';
+import harnessDecision from './fixtures/team-harness.cjs';
 
 const directory = mkdtempSync('/tmp/tm-api-'), home = join(directory, 'home'), calls = [], savedPath = process.env.PATH;
 let mock, base, store, accounts, terminals, sources;
@@ -41,7 +42,7 @@ const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, pr
       const conversation = [...text.matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => JSON.parse(match[1]));
       const latest = conversation.slice(conversation.findLastIndex(message => message.kind === 'task'));
       const next = roster.find(member => member.id !== ownId && !latest.some(message => message.kind === 'reply' && message.agentId === member.id));
-      answer = JSON.stringify(next ? { action: 'delegate', memberId: next.id, task: 'Write the fixture file', result: '' } : { action: 'finish', memberId: '', task: '', result: provider + '_API_TEAM_OK' });
+      answer = JSON.stringify(harnessDecision(next ? { action: 'delegate', memberId: next.id, task: 'Write the fixture file', result: '' } : { action: 'finish', memberId: '', task: '', result: provider + '_API_TEAM_OK' }, text));
     } else {
       const last = messages.at(-1), isResult = last.role === 'tool' || Array.isArray(last.content) && last.content.some(item => item.type === 'tool_result') || last.parts?.some(item => item.functionResponse);
       if (!isResult) tool = { id: 'call_' + randomUUID(), name: 'write_file', args: { path: provider + '-result.txt', content: provider + '_SAVED' } };
@@ -88,12 +89,13 @@ test('API-key CLI terminals receive scoped environment credentials without keys 
 test('each provider coordinates API-only teams with real HTTP tool calls and durable per-member conversations', async () => {
   for (const leader of sources) {
     const path = join(directory, leader.provider + '-run'); mkdirSync(path);
-    const job = { path, cwd: directory, leaderId: leader.id, prompt: 'First API task', coordinationPrompt: 'Delegate and summarize', members: sources.map(account => ({ id: account.id, name: account.name, path: accounts.configPath(account), provider: account.provider, connectionMode: 'api', instructions: 'Complete the assigned fixture work.', model: account.model, scope: accounts.environment(account), args: [] })) };
+    const job = { id: randomUUID(), harnessVersion: 1, path, cwd: directory, leaderId: leader.id, prompt: 'First API task', coordinationPrompt: 'Delegate and summarize', members: sources.map(account => ({ id: account.id, name: account.name, path: accounts.configPath(account), provider: account.provider, connectionMode: 'api', instructions: 'Complete the assigned fixture work.', model: account.model, scope: accounts.environment(account), args: [] })) };
     let runtime = createAgentSessions(job, { apiFetch: providerFetch });
     const first = await runTeam(job, [], runtime); assert.equal(first.result, leader.provider + '_API_TEAM_OK'); assert.equal(first.messages.filter(message => message.kind === 'reply').length, 2);
     const ids = runtime.snapshot().map(member => member.sessionId); assert.ok(runtime.snapshot().every(member => member.pid === null && member.transport === 'HTTPS JSON'));
     runtime.close(); runtime = createAgentSessions(job, { apiFetch: providerFetch });
-    const next = await runTeam({ ...job, prompt: 'Follow-up API task' }, first.messages, runtime, first.revision); assert.equal(next.result, leader.provider + '_API_TEAM_OK');
+    const next = await runTeam({ ...job, prompt: 'Follow-up API task' }, first.messages, runtime, first.revision, first.harness); assert.equal(next.result, leader.provider + '_API_TEAM_OK');
+    assert.equal(next.harness.requests.length, 2); assert.ok(next.harness.requests.every(request => request.status === 'completed'));
     assert.deepEqual(runtime.snapshot().map(member => member.sessionId), ids); runtime.close();
     for (const member of job.members.filter(member => member.id !== job.leaderId)) assert.equal(readFileSync(join(directory, member.provider + '-result.txt'), 'utf8'), member.provider + '_SAVED');
     assert.ok(!readFileSync(join(path, 'agent-sessions.json'), 'utf8').includes('rotated-'));

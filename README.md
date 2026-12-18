@@ -28,6 +28,7 @@
 | Flexible agent setup | Add Codex, Claude, and Antigravity agents through CLI account login or a custom install command; import configurations for Codex/Claude, use separate profiles, or reuse the host's default profile. **Local agent support coming soon.** |
 | Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
+| Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
 | Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
 
@@ -110,6 +111,8 @@ agent-harbor update
 For development, use `npm ci` then `npm run dev`. For a one-off production run, use `npm run build` then `npm start`. Optional Docker deployment: `docker compose up -d --build`; stop any service already using port 4310 first. Docker uses its own volume, CLI profiles, and workspaces.
 
 ## Versions and updates
+
+Current release: [v1.1.0 — Team Session Harness](docs/release/v1.1.0.md).
 
 Versioning starts at **1.0.0**, using `MAJOR.MINOR.PATCH`. `package.json` supplies
 the server, browser build, and `agent-harbor --version` version.

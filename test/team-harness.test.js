@@ -1,0 +1,173 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createTeamHarness } from '../server/modules/teams/team-harness.js';
+import { runTeam } from '../server/modules/teams/team-runner.js';
+
+const assignment = (id = 'backend', extra = {}) => ({ taskId: id, memberId: id, task: 'Inspect ' + id, acceptance: 'Report findings with file references.', ...extra });
+const decision = (assignments = [], reviews = [], action = 'delegate') => ({ action, assignments, reviews, result: action === 'delegate' ? '' : 'Reviewed findings' });
+const review = id => ({ taskId: id, passed: true, evidence: 'The report cites the relevant source and explains the finding.' });
+function fixture(t) {
+  const path = mkdtempSync('/tmp/team-harness-');
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  return { id: randomUUID(), requestId: randomUUID(), path, harnessVersion: 1, prompt: 'Analyze only; do not edit files.', leaderId: 'leader', members: ['leader', 'backend', 'frontend'].map(id => ({ id, name: id, instructions: id })) };
+}
+const runtime = request => ({ snapshot: () => [], request });
+
+test('harness rejects premature finish and acceptance without a worker report', async t => {
+  for (const answer of [decision([], [], 'finish'), decision([], [review('backend')], 'finish')]) {
+    const job = fixture(t);
+    const state = await runTeam(job, [], runtime(async () => JSON.stringify(answer)));
+    assert.equal(state.status, 'failed');
+    assert.equal(state.harness.requests[0].status, 'failed');
+    assert.ok(!state.messages.some(message => message.kind === 'result'));
+  }
+});
+
+test('parallel reports require explicit reviews, persist provenance and isolate requests and sessions', async t => {
+  const job = fixture(t); let workers = 0, leaderCalls = 0;
+  const allStarted = Promise.withResolvers();
+  const sessions = runtime(async (member, build, cursor, structured, schema) => {
+    const prompt = build({ seeded: false, cursor: 0 });
+    assert.match(prompt, /SESSION TASK CHECKPOINT/);
+    if (structured) {
+      assert.ok(schema.properties.reviews);
+      return JSON.stringify(++leaderCalls === 1 ? decision([assignment(), assignment('frontend')]) : decision([], [review('backend'), review('frontend')], 'finish'));
+    }
+    assert.match(prompt, /ACCEPTANCE CRITERIA: Report findings/);
+    if (++workers === 2) allStarted.resolve();
+    await allStarted.promise;
+    return member.id + ' findings in file.js:10; no tests were run.';
+  });
+  const first = await runTeam(job, [], sessions);
+  assert.equal(first.status, 'completed');
+  const request = first.harness.requests[0];
+  assert.equal(request.rounds, 1); assert.equal(request.tasks.length, 2);
+  assert.ok(request.tasks.every(task => task.status === 'accepted' && task.review.source === 'leader-review'));
+  assert.match(request.tasks[0].attempts[0].report, /no tests were run/);
+  assert.deepEqual(JSON.parse(readFileSync(join(job.path, 'state.json'))).harness, first.harness);
+  const previous = structuredClone(first.harness);
+  leaderCalls = 0; workers = 0;
+  const second = await runTeam({ ...job, requestId: randomUUID(), prompt: 'Another request' }, first.messages, sessions, first.revision, first.harness);
+  assert.equal(second.harness.requests.length, 2);
+  assert.deepEqual(second.harness.requests[0], previous.requests[0]);
+  assert.deepEqual(first.harness, previous);
+  const other = createTeamHarness(fixture(t));
+  assert.equal(other.snapshot.requests.length, 1); assert.equal(other.request.tasks.length, 0);
+  assert.throws(() => createTeamHarness({ ...job, id: randomUUID() }, second.harness), /không khớp/);
+  assert.throws(() => createTeamHarness(job, first.harness), /đã hoàn tất/);
+});
+
+test('reported work cannot be accepted without evidence or silently replaced with weaker criteria', t => {
+  const harness = createTeamHarness(fixture(t));
+  harness.decide(decision([assignment()]), ['backend']);
+  harness.report('backend', 'reported', 'Source references');
+  const saved = structuredClone(harness.snapshot);
+  assert.throws(() => harness.decide(decision([], [{ ...review('backend'), evidence: ' ' }], 'finish'), ['backend']), /bằng chứng/);
+  assert.deepEqual(harness.snapshot, saved);
+  assert.throws(() => harness.decide(decision([assignment('backend', { acceptance: 'Anything' })], [review('backend')]), ['backend']), /tiêu chí/);
+  assert.deepEqual(harness.snapshot, saved);
+  assert.throws(() => harness.decide(decision([assignment()]), ['backend']), /Nghiệm thu/);
+});
+
+test('invalid batches publish no tasks and start no workers', async t => {
+  for (const assignments of [[assignment(), assignment()], [assignment('frontend', { taskId: 'backend' }), assignment()], [assignment('unknown')], [assignment('backend', { taskId: '../unsafe' })]]) {
+    let calls = 0; const job = fixture(t);
+    const state = await runTeam(job, [], runtime(async member => {
+      if (member.id !== 'leader') calls++;
+      return JSON.stringify(decision(assignments));
+    }));
+    assert.equal(state.status, 'failed'); assert.equal(calls, 0); assert.equal(state.harness.requests[0].tasks.length, 0);
+  }
+});
+
+test('a worker failure preserves successful reports and lets the leader retry only the failed task', async t => {
+  const job = fixture(t); let leaders = 0, backend = 0, frontend = 0;
+  const state = await runTeam(job, [], runtime(async member => {
+    if (member.id === 'leader') {
+      leaders++;
+      return JSON.stringify(leaders === 1 ? decision([assignment(), assignment('frontend')]) : leaders === 2 ? decision([assignment()], [review('frontend')]) : decision([], [review('backend')], 'finish'));
+    }
+    if (member.id === 'backend' && ++backend === 1) throw new Error('Temporary provider failure');
+    if (member.id === 'frontend') frontend++;
+    return 'Findings in file.js:10';
+  }));
+  assert.equal(state.status, 'completed'); assert.equal(frontend, 1); assert.equal(backend, 2);
+  const tasks = state.harness.requests[0].tasks;
+  assert.deepEqual(tasks[0].attempts.map(attempt => attempt.status), ['failed', 'reported']);
+  assert.match(tasks[0].attempts[0].error, /Temporary provider failure/);
+  assert.equal(tasks[1].attempts.length, 1);
+});
+
+test('a privileged request remains blocked until the worker resumes and returns a report', async t => {
+  const job = fixture(t); let leaders = 0, workers = 0;
+  const state = await runTeam(job, [], runtime(async member => {
+    if (member.id === 'leader') return JSON.stringify(++leaders < 3 ? decision([assignment()]) : decision([], [review('backend')], 'finish'));
+    if (++workers === 1) return JSON.stringify({ action: 'request_privileged', command: 'fixture prerequisite', cwd: job.path, reason: 'Needs leader' });
+    return 'Findings in file.js:10';
+  }));
+  assert.equal(state.status, 'completed');
+  assert.deepEqual(state.harness.requests[0].tasks[0].attempts.map(attempt => attempt.status), ['blocked', 'reported']);
+  assert.equal(state.messages.filter(message => message.kind === 'privileged_request').length, 1);
+});
+
+test('interruption checkpoints parallel progress and continuation keeps the request ID without replaying accepted work', async t => {
+  const job = fixture(t); let calls = 0;
+  const started = Promise.withResolvers(), cancelled = Promise.withResolvers();
+  const sessions = runtime(async member => {
+    if (member.id === 'leader') return JSON.stringify(decision([assignment(), assignment('frontend')]));
+    if (++calls === 2) started.resolve();
+    if (member.id === 'frontend') return 'Frontend findings in ui.js:1';
+    await cancelled.promise; throw new Error('Interrupted');
+  });
+  sessions.interrupt = () => cancelled.resolve();
+  const running = runTeam(job, [], sessions);
+  await started.promise;
+  writeFileSync(join(job.path, 'interrupt.json'), '{}');
+  const paused = await running;
+  assert.equal(paused.status, 'paused'); assert.equal(paused.harness.requests[0].status, 'paused');
+  assert.equal(paused.harness.requests[0].tasks.find(task => task.id === 'frontend').status, 'reported');
+  let leaders = 0; const executed = [];
+  const resumed = await runTeam({ ...job, prompt: 'Continue from where you stopped.' }, paused.messages, runtime(async (member, build) => {
+    assert.match(build({ seeded: true, cursor: 0 }), /Analyze only; do not edit files/);
+    if (member.id === 'leader') return JSON.stringify(++leaders === 1 ? decision([assignment()], [review('frontend')]) : decision([], [review('backend')], 'finish'));
+    executed.push(member.id); return 'Backend findings in api.js:2';
+  }), paused.revision, paused.harness);
+  assert.equal(resumed.status, 'completed'); assert.deepEqual(executed, ['backend']);
+  assert.equal(resumed.harness.requests.length, 1); assert.equal(resumed.harness.requests[0].id, job.requestId);
+});
+
+test('a checkpoint from a lost process marks in-flight tasks interrupted without executing them', t => {
+  const job = fixture(t), harness = createTeamHarness(job);
+  harness.decide(decision([assignment()]), ['backend']);
+  const checkpoint = JSON.parse(JSON.stringify(harness.snapshot));
+  const recovered = createTeamHarness(job, checkpoint);
+  assert.equal(recovered.request.tasks[0].status, 'interrupted');
+  assert.equal(recovered.request.tasks[0].attempts.length, 1);
+  assert.equal(checkpoint.requests[0].tasks[0].status, 'running');
+});
+
+test('rejected reports require a new attempt and the round budget survives checkpoints', t => {
+  const job = fixture(t); let harness = createTeamHarness(job);
+  for (let round = 0; round < 12; round++) {
+    harness.decide(decision([assignment()], round ? [{ ...review('backend'), passed: false, evidence: 'Missing source references.' }] : []), ['backend']);
+    harness.report('backend', 'reported', 'Insufficient report');
+    harness = createTeamHarness(job, harness.snapshot);
+  }
+  assert.equal(harness.request.rounds, 12);
+  const checkpoint = structuredClone(harness.snapshot);
+  assert.throws(() => harness.decide(decision([assignment()], [review('backend')]), ['backend']), /12/);
+  assert.deepEqual(harness.snapshot, checkpoint);
+  harness.decide(decision([], [], 'incomplete'), ['backend']);
+  assert.equal(harness.request.status, 'incomplete'); assert.equal(harness.request.stopReason, 'round_limit');
+});
+
+test('incomplete work never emits a successful team result', async t => {
+  const job = fixture(t);
+  const state = await runTeam(job, [], runtime(async () => JSON.stringify(decision([], [], 'incomplete'))));
+  assert.equal(state.status, 'failed'); assert.equal(state.harness.requests[0].status, 'incomplete');
+  assert.ok(state.messages.some(message => message.kind === 'error'));
+  assert.ok(!state.messages.some(message => message.kind === 'result'));
+});
