@@ -112,7 +112,7 @@ agent-harbor update
 
 ## Phiên bản và cập nhật
 
-Bản hiện tại: [v1.1.0 — Team Session Harness](docs/release/v1.1.0.md).
+Bản hiện tại: [v1.1.0 — Team Session Harness](https://github.com/ng14th/agent-harbor/releases/tag/v1.1.0). [Ghi chú phát hành](docs/release/v1.1.0.md).
 
 Bắt đầu từ **1.0.0**, app dùng dạng `MAJOR.MINOR.PATCH`. Phiên bản trong
 `package.json` được dùng chung cho máy chủ, bản build trình duyệt và lệnh
