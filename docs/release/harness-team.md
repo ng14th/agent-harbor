@@ -28,4 +28,6 @@ Acceptance is based on worker reports and the leader's review, not on independen
 
 ## Verification
 
-The pre-release run covered **564 tests: 562 passed, 1 pre-existing failure, and 1 skipped**. The production build, app/lockfile/CLI version consistency checks, and whitespace checks passed. See [Team session harness](../team-session-harness.md#verification-results--2026-12-18) for details. The agent-profile failure also reproduced on `main` before the harness changes. The skipped ConPTY check requires a native Windows run.
+The updated v1.1.0 test run on macOS covered **565 tests: 564 passed and 1 skipped**. The skipped check is native Windows ConPTY; the Windows CI job runs it on Windows. The production build and whitespace checks passed.
+
+The earlier agent-profile failure is fixed. Invalid skills directories explicitly configured in agent metadata now produce a validation error. Stale team-managed entries can still be removed without making valid agents disappear. See [Team session harness](../team-session-harness.md#verification-results--2026-12-18) for the original verification history.

@@ -137,3 +137,17 @@ test('the same linked account can have different personal skills in different te
     assert.deepEqual(f.teams.library(first.id).agents.find(row => row.id === a.id).skillsPaths, [f.skills[2]]);
   } finally { f.close(); }
 });
+
+test('removed team directories stay visible for cleanup without invalidating agent profiles', () => {
+  const f = fixture();
+  try {
+    f.teams.setSkills({ paths: f.skills.slice(0, 2) });
+    rmSync(f.skills[1], { recursive: true, force: true });
+    const catalog = f.teams.library();
+    assert.deepEqual(catalog.skillsPaths, f.skills.slice(0, 2));
+    assert.equal(catalog.errors.length, 0);
+    assert.equal(catalog.agents.length, 2);
+    assert.ok(catalog.agents.every(row => row.skillsPaths.length === 1));
+    assert.deepEqual(f.teams.setSkills({ removePath: f.skills[1] }).skillsPaths, [f.skills[0]]);
+  } finally { f.close(); }
+});

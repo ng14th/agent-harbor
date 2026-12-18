@@ -153,7 +153,9 @@ test('auth-only profiles need no role files until added to a team and keep their
     writeFileSync(join(path, 'config.json'), JSON.stringify({ accountId: leader.id, model: 'fixture-planner', skillsPath: join(path, 'missing-skills') }));
     result = await request('/agents');
     const issue = result.body.errors.find(row => row.folder === 'auth-only');
+    assert.ok(issue, 'a configured agent with a missing skillsPath must be reported');
     assert.match(issue.error, /skillsPath/);
+    assert.ok(!result.body.agents.some(agent => agent.id === 'auth-only'));
     writeFileSync(join(path, 'config.json'), JSON.stringify({ accountId: leader.id, model: 'fixture-planner', skillsPath: skills }));
     result = await request('/agents');
     assert.ok(result.body.agents.some(agent => agent.id === 'auth-only'));

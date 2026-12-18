@@ -51,6 +51,18 @@ function savedSkillDirectories(paths) {
     try { return directory(path); } catch { return path; }
   }))] : [];
 }
+function configuredSkills(config) {
+  const paths = config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : []);
+  const appliedSkills = Array.isArray(config.teamAppliedSkillsPaths) ? config.teamAppliedSkillsPaths : null;
+  if (!Array.isArray(paths) || !appliedSkills?.length) {
+    return { rawSkills: skillDirectories(paths), appliedSkills };
+  }
+  // Team-managed copies can go stale and must remain removable in team settings.
+  // Paths configured directly in config.json still have to exist.
+  const managed = path => appliedSkills.includes(path);
+  const authored = skillDirectories(paths.filter(path => !managed(path)));
+  return { rawSkills: [...new Set([...authored, ...paths.filter(managed)])], appliedSkills };
+}
 const skillRevision = paths => createHash('sha256').update(JSON.stringify(paths)).digest('hex');
 const revision = (path, config, instructions) => createHash('sha256').update(path).update('\0').update(config).update('\0').update(instructions).digest('hex');
 
@@ -136,8 +148,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         const selection = profile ? codexSelection(profile, config) : config;
         const model = text(selection.model, 'Model', 100);
         if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
-        const rawSkills = savedSkillDirectories(config.skillsPaths ?? (config.skillsPath ? [config.skillsPath] : []));
-        const appliedSkills = config.teamAppliedSkillsPaths ?? null;
+        const { rawSkills, appliedSkills } = configuredSkills(config);
         const sharedField = sharedProviderFields[account.provider];
         const sharedSource = { [sharedField]: config[sharedField] ? directory(config[sharedField]) : '' };
         const effort = parseEffort(selection.effort);
