@@ -30,10 +30,13 @@ No project `AGENTS.md`, account model or shared profile is rewritten.
 
 The creation dialog has tabs for session details, agent/account, and subagents.
 Existing terminal settings show session details and subagents. Team settings have
-four tabs: session details (coordination and sudo), task, members/leader, and subagents;
+four tabs: task, session details (coordination and sudo), members/leader, and subagents.
+The task tab opens first in Team creation and editing;
 busy sessions show details, an editable task, and the subagent policy. Saving a task steers active work, queues a new request while idle, or holds the request while paused. Existing history and native conversations are retained. Team members select their single Leader with an inline switch; changing the Leader turns all other switches off and refreshes the model catalog. Required-field
 validation opens the tab containing the first missing field. Panels scroll
-independently, with the tabs and save actions fixed.
+independently, with the tabs and save actions fixed. Subagent and sudo switches keep
+their fields visible but dimmed and disabled when off. Subagent selections are
+retained when switched back on; turning sudo off clears any typed password.
 
 ## Session sudo
 

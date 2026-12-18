@@ -358,7 +358,7 @@ test('manually changing the team cancels an outstanding cross-team session selec
 test('an expired sudo grant exposes an enabled required password field when session configuration opens', () => {
   setLanguage('en');
   for (const sudoAuthorized of [false, true]) {
-    const password = { disabled: true, focus() { this.focused = true; } }, fields = { hidden: true }, fullAccess = { checked: true }, leader = {};
+    const password = { disabled: true }, fields = { setAttribute(name, value) { this[name] = value; } }, fullAccess = { checked: true }, leader = {};
     const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
     let body;
     const context = vm.createContext({
@@ -368,7 +368,11 @@ test('an expired sudo grant exposes an enabled required password field when sess
     });
     vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ name: 'Saved team', cwd: '/project', agentIds: ['leader', 'worker'], leaderId: 'leader', fullServerAccess: true, sudoAuthorized: ${sudoAuthorized}, coordinationPrompt: 'Coordinate' }, 'saved-session');`, context);
     assert.match(body, /type="password" name="sudoPassword"/);
-    assert.equal(fields.hidden, false); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized); assert.equal(Boolean(password.focused), !sudoAuthorized);
+    assert.ok(body.indexOf('<h3>Task</h3>') < body.indexOf('<h3>Session details</h3>'));
+    assert.match(body, /role="switch" class="session-switch" name="fullServerAccess"/);
+    assert.equal(fields['aria-disabled'], 'false'); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized);
+    password.value = 'typed-password'; fullAccess.checked = false; fullAccess.onchange();
+    assert.equal(fields['aria-disabled'], 'true'); assert.equal(password.disabled, true); assert.equal(password.required, false); assert.equal(password.value, '');
   }
 });
 
@@ -397,6 +401,7 @@ test('running configuration exposes task and subagent sections and submits only 
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
   assert.match(dialog.body, /name="leaderSubagentsEnabled" checked/);
+  assert.ok(dialog.body.indexOf('<h3>Nhiệm vụ</h3>') < dialog.body.indexOf('<h3>Thông tin phiên</h3>'));
   assert.match(dialog.body, /<h3>Nhiệm vụ<\/h3>.*name="taskPrompt".*>Existing task<\/textarea>/);
   assert.doesNotMatch(dialog.body, /name="name"|name="cwd"|name="sudoPassword"|name="leaderId"/);
   await dialog.submit({ leaderSubagentsEnabled: 'on' });

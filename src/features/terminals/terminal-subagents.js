@@ -5,14 +5,14 @@ const unavailable = 'CLI này chưa hỗ trợ cấu hình subagents trong termi
 export const terminalSubagentFields = (configuration, esc) => renderSubagentSettings({ leaderSubagentsEnabled: configuration?.enabled, leaderSubagentSettings: configuration?.settings }, esc, { terminal: true });
 
 export function terminalSudoFields(configuration = {}, esc) {
-  return ui`<div class="terminal-sudo-settings"><label class="agent-pick"><input type="checkbox" name="fullServerAccess" ${configuration.fullServerAccess ? 'checked' : ''}>Cho phép terminal agent dùng sudo</label><div data-terminal-sudo-password hidden><label>Mật khẩu sudo của tài khoản trên máy chủ đang thực thi<input type="password" name="sudoPassword" autocomplete="off" maxlength="1024" placeholder="${esc(configuration.sudoAuthorized ? ui('Để trống để giữ quyền sudo hiện tại') : ui('Nhập mật khẩu để cấp quyền sudo'))}" disabled></label><p class="directory-help">Mật khẩu chỉ giữ trong bộ nhớ trên máy chủ đang chọn. Quyền sudo bị thu hồi khi bỏ tick, tạm dừng, kết thúc phiên hoặc khởi động lại dịch vụ.</p>${configuration.sudoBridge === false ? ui('<p class="directory-help">Terminal cũ sẽ được khôi phục đúng hội thoại khi đang rảnh để nhận cấu hình sudo.</p>') : ''}</div></div>`;
+  return ui`<div class="terminal-sudo-settings"><label class="agent-pick"><input type="checkbox" role="switch" class="session-switch" name="fullServerAccess" ${configuration.fullServerAccess ? 'checked' : ''}>Cho phép terminal agent dùng sudo</label><div class="session-option-fields" data-terminal-sudo-password aria-disabled="${!configuration.fullServerAccess}"><label>Mật khẩu sudo của tài khoản trên máy chủ đang thực thi<input type="password" name="sudoPassword" autocomplete="off" maxlength="1024" placeholder="${esc(configuration.sudoAuthorized ? ui('Để trống để giữ quyền sudo hiện tại') : ui('Nhập mật khẩu để cấp quyền sudo'))}" disabled></label><p class="directory-help">Mật khẩu chỉ giữ trong bộ nhớ trên máy chủ đang chọn. Quyền sudo bị thu hồi khi tắt, tạm dừng, kết thúc phiên hoặc khởi động lại dịch vụ.</p>${configuration.sudoBridge === false ? ui('<p class="directory-help">Terminal cũ sẽ được khôi phục đúng hội thoại khi đang rảnh để nhận cấu hình sudo.</p>') : ''}</div></div>`;
 }
 
 export function bindTerminalSudo(form, configuration = {}) {
   const checkbox = form.querySelector('[name="fullServerAccess"]'), password = form.querySelector('[name="sudoPassword"]');
   const section = form.querySelector('.terminal-sudo-settings'), fields = form.querySelector('[data-terminal-sudo-password]');
   function sync() {
-    fields.hidden = !checkbox.checked;
+    fields.setAttribute('aria-disabled', String(!checkbox.checked));
     password.disabled = !checkbox.checked; password.required = checkbox.checked && !configuration.sudoAuthorized;
     if (!checkbox.checked) password.value = '';
   }
