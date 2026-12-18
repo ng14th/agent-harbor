@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { flowState, renderTeamFlow } from '../src/features/teams/team-flow.js';
+import { flowState, flowLinks, renderTeamFlow, mountFlowEdges } from '../src/features/teams/team-flow.js';
 import { watchTeamRun } from '../src/features/teams/team-live.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { setLanguage } from '../src/app/i18n.js';
@@ -110,4 +110,85 @@ test('worker privileged requests route back to the leader and have a visible lab
   const data = { ...run, activity: { agentId: 'leader' }, messages: [...run.messages, { kind: 'privileged_request', agentId: 'worker', target: 'leader', text: 'Run privileged prerequisite' }] };
   assert.deepEqual(flowState(data).traffic, { from: 'worker', to: 'leader', kind: 'privileged_request' });
   assert.ok(renderTeamFlow(data, [data], { node: 'agent:leader', message: 2 }, esc).includes('Nhờ trưởng nhóm thực thi'));
+});
+
+test('session harness wraps the runner, shows real acceptance counts and has its own inspector', () => {
+  const data = { ...run, harness: { version: 1, currentRequestId: 'request', requests: [{ id: 'request', rounds: 2, tasks: [{ status: 'accepted' }, { status: 'reported' }] }] } };
+  const html = renderTeamFlow(data, [data], { node: 'system:harness' }, esc);
+  assert.match(html, /class="flow-harness-scope"/); assert.match(html, /data-flow-node="system:harness"/);
+  assert.match(html, /1\/2 nhiệm vụ đã nghiệm thu/); assert.match(html, /2\/12 lượt phân công/);
+  assert.match(html, /Bên trong Team Runner, bao quanh vòng điều phối của phiên/);
+  assert.match(html, /Trưởng nhóm quyết định; harness kiểm soát trạng thái/);
+  const legacy = renderTeamFlow(run, [run], {}, esc);
+  assert.doesNotMatch(legacy, /data-flow-node="system:harness"/);
+});
+
+test('assignments and replies traverse the harness in opposite directions and idle removes active edges', () => {
+  const data = { ...run, harness: { version: 1 } };
+  const active = value => flowLinks(value).filter(link => link.active).map(({ from, to }) => `${from}->${to}`).sort();
+  assert.deepEqual(active(data), ['agent:leader->system:harness', 'system:harness->system:runner', 'system:runner->agent:worker']);
+  const reply = { ...data, activity: { agentId: 'leader' }, messages: [...run.messages, { kind: 'reply', agentId: 'worker', target: 'leader', text: 'Findings' }] };
+  assert.deepEqual(active(reply), ['agent:worker->system:runner', 'system:harness->agent:leader', 'system:runner->system:harness']);
+  assert.deepEqual(active({ ...reply, status: 'idle' }), []);
+  assert.ok(flowLinks(run).every(link => ![link.from, link.to].includes('system:harness')));
+});
+
+test('SVG draws the internal harness connection in desktop and mobile layouts', t => {
+  const originals = new Map(['ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  t.after(() => { for (const [key, descriptor] of originals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; } });
+  const box = (left, top) => ({ left, top, width: 200, height: 160, right: left + 200, bottom: top + 160 });
+  for (const vertical of [false, true]) {
+    const positions = vertical ? { 'agent:leader': box(0, 0), 'system:harness': box(0, 220), 'system:runner': box(0, 440), 'agent:worker': box(0, 660) } : { 'agent:leader': box(0, 200), 'system:harness': box(300, 0), 'system:runner': box(300, 220), 'agent:worker': box(600, 200) };
+    const svg = { setAttribute() {}, getBoundingClientRect: () => ({ ...box(0, 0), width: 800, height: 880 }) }, map = { querySelector: () => svg, getBoundingClientRect: () => svg.getBoundingClientRect(), querySelectorAll: () => Object.entries(positions).map(([id, value]) => ({ dataset: { flowNode: id }, getBoundingClientRect: () => value })) };
+    let closed = false;
+    Object.assign(globalThis, { ResizeObserver: class { observe() {} disconnect() { closed = true; } }, requestAnimationFrame: callback => { callback(); return 1; }, cancelAnimationFrame() {}, getComputedStyle: () => ({ getPropertyValue: () => vertical ? 'vertical' : 'horizontal' }) });
+    const cleanup = mountFlowEdges({ querySelector: selector => selector === '.team-flow-map' ? map : svg }, { ...run, harness: { version: 1 } });
+    assert.equal((svg.innerHTML.match(/class="flow-edge active"/g) || []).length, 3);
+    assert.ok(svg.innerHTML.includes(vertical ? 'M 100 386 L 100 434' : 'M 400 166 L 400 214'));
+    cleanup(); assert.equal(closed, true);
+  }
+});
+
+test('connectors use the SVG origin, uniform arrowheads and orthogonal routes after node resizing', t => {
+  const originals = new Map(['ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  t.after(() => { for (const [key, descriptor] of originals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; } });
+  const box = (left, top, width = 200, height = 160) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const rects = { 'agent:leader': box(40, 200), 'system:harness': box(340, 60), 'system:runner': box(340, 300), 'agent:worker': box(640, 220) };
+  const attributes = {}, observed = [];
+  const svg = { getBoundingClientRect: () => box(30, 50, 850, 600), setAttribute(key, value) { attributes[key] = value; } };
+  const nodes = Object.entries(rects).map(([id, rect]) => ({ dataset: { flowNode: id }, getBoundingClientRect: () => rect }));
+  const map = { querySelector: () => svg, querySelectorAll: () => nodes, getBoundingClientRect: () => box(20, 40, 870, 620) };
+  let resize;
+  Object.assign(globalThis, { ResizeObserver: class { constructor(callback) { resize = callback; } observe(node) { observed.push(node); } disconnect() {} }, requestAnimationFrame: callback => { callback(); return 1; }, cancelAnimationFrame() {}, getComputedStyle: () => ({ getPropertyValue: () => 'horizontal' }) });
+  const cleanup = mountFlowEdges({ querySelector: () => map }, { ...run, harness: { version: 1 } });
+  assert.equal(attributes.viewBox, '0 0 850 600');
+  assert.equal(attributes.preserveAspectRatio, 'none');
+  assert.match(svg.innerHTML, /markerUnits="userSpaceOnUse"/);
+  assert.doesNotMatch(svg.innerHTML, / d="[^"]* C /);
+  assert.ok(svg.innerHTML.includes('M 216 230 L 260 230 L 260 90 L 304 90'));
+  assert.ok(svg.innerHTML.includes('M 410 176 L 410 244'));
+  assert.ok(nodes.every(node => observed.includes(node)));
+  rects['system:harness'].height = 180; rects['system:harness'].bottom += 20; resize();
+  assert.ok(svg.innerHTML.includes('M 410 196 L 410 244'));
+  cleanup();
+});
+
+test('mobile worker branches use a side rail instead of crossing intervening worker cards', t => {
+  const originals = new Map(['ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  t.after(() => { for (const [key, descriptor] of originals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; } });
+  const box = top => ({ left: 24, top, width: 240, height: 160, right: 264, bottom: top + 160 });
+  const positions = { 'agent:leader': box(0), 'system:harness': box(220), 'system:runner': box(440), 'agent:worker': box(660), 'agent:second': box(880) };
+  const svg = { setAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 288, height: 1060 }) };
+  const nodes = Object.entries(positions).map(([id, value]) => ({ dataset: { flowNode: id }, getBoundingClientRect: () => value }));
+  const map = { querySelector: () => svg, querySelectorAll: () => nodes, getBoundingClientRect: () => svg.getBoundingClientRect() };
+  Object.assign(globalThis, { ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: callback => { callback(); return 1; }, cancelAnimationFrame() {}, getComputedStyle: () => ({ getPropertyValue: () => 'vertical' }) });
+  const cleanup = mountFlowEdges({ querySelector: () => map }, { ...run, harness: { version: 1 }, members: [...run.members, { id: 'second' }] });
+  assert.ok(svg.innerHTML.includes('M 144 606 L 144 620 L 4 620 L 4 960 L 18 960'));
+  const paths = [...svg.innerHTML.matchAll(/<path class="flow-edge ([^"]*)"/g)].map(match => match[1]);
+  assert.equal(paths[0], ''); assert.equal(paths.at(-1), 'active');
+  cleanup();
+  const reply = { ...run, harness: { version: 1 }, members: [...run.members, { id: 'second' }], activity: { agentId: 'leader' }, messages: [...run.messages, { kind: 'reply', agentId: 'second', target: 'leader', text: 'Done' }] };
+  const stopReply = mountFlowEdges({ querySelector: () => map }, reply);
+  assert.ok(svg.innerHTML.includes('M 18 960 L 4 960 L 4 620 L 144 620 L 144 606'));
+  stopReply();
 });

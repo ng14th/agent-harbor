@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parse as parseToml } from 'smol-toml';
 import { createMonitor } from '../server/index.js';
 import { createPromptQueue } from '../server/modules/agents/prompt-queue.js';
+import { fileURLToPath } from 'node:url';
 
 const directory = mkdtempSync('/tmp/tm-teams-');
 const library = join(directory, 'agents');
@@ -39,6 +40,7 @@ before(async () => {
   for (const path of [bin, library, skills]) mkdirSync(path);
   writeFileSync(join(bin, 'codex'), `#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path');
+const harnessDecision=require(${JSON.stringify(fileURLToPath(new URL('./fixtures/team-harness.cjs', import.meta.url)))});
 const args=process.argv.slice(2);
 const credential=path.join(process.env.CODEX_HOME||'', 'auth.json');
 if(args.includes('status')){const active=fs.existsSync(credential);console.log(active?'Logged in using ChatGPT':'Not logged in');process.exit(active?0:1);}
@@ -88,6 +90,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
     else{if(fs.existsSync(marker))process.exit(23);result=JSON.stringify({action:'request_privileged',command:'fixture privileged prerequisite',cwd:process.cwd(),reason:'Requires administrator access'});}
    }
   }else if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length;result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
+  if(leader)result=JSON.stringify(harnessDecision(JSON.parse(result),input));
   setTimeout(()=>{send({method:'item/completed',params:{threadId:m.params.threadId,turnId,item:{type:'agentMessage',text:result,phase:'final_answer'}}});send({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:turnId,status:'completed'}}});},input.includes('PAUSE_FIXTURE')?400:150);
  }
  }
@@ -365,6 +368,11 @@ test('real tmux team delegates, revises, scopes models/accounts and survives bac
   await until(async () => (await request(`/team-runs/${session.id}`)).body.status === 'idle');
   const result = (await request(`/team-runs/${session.id}`)).body;
   assert.equal(result.result, 'TEAM_FIXTURE_OK reviewed twice');
+  assert.equal(result.harness.version, 1);
+  assert.equal(result.harness.sessionId, created.body.run.id);
+  assert.equal(result.harness.requests.length, 1);
+  assert.equal(result.harness.requests[0].tasks[0].status, 'accepted');
+  assert.equal(result.harness.requests[0].tasks[0].attempts.length, 2);
   assert.deepEqual(result.messages.map(message => message.kind), ['task', 'assignment', 'reply', 'assignment', 'reply', 'result']);
   const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(calls.length, 5);
@@ -396,6 +404,9 @@ test('real tmux team delegates, revises, scopes models/accounts and survives bac
   await until(async () => { const run = (await request(`/team-runs/${session.id}`)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 4; });
   const continued = (await request(`/team-runs/${session.id}`)).body;
   assert.deepEqual(continued.messages.filter(row => row.kind === 'task').map(row => row.text), ['Implement fixture task', 'FOLLOWUP_API', 'FOLLOWUP_TERMINAL', 'RESTORED_OLD_SESSION']);
+  assert.equal(continued.harness.requests.length, 4);
+  assert.ok(continued.harness.requests.every(request => request.status === 'completed'));
+  assert.deepEqual(continued.harness.requests[0], result.harness.requests[0]);
   await request(`/sessions/${session.id}`, 'DELETE');
   assert.equal((await request(`/team-runs/${session.id}`)).body.result, result.result);
   await until(() => JSON.parse(readFileSync(stateFile, 'utf8')).status === 'stopped');
@@ -446,6 +457,10 @@ test('team pause interrupts the active task, survives a service restart and cont
     assert.equal(continued.messages.filter(message => message.kind === 'task').length, 2);
     assert.equal(continued.messages.filter(message => message.kind === 'interrupted').length, 1);
     assert.equal(continued.result, 'TEAM_FIXTURE_OK reviewed twice');
+    assert.equal(continued.harness.requests.length, 1);
+    assert.equal(continued.harness.currentRequestId, paused.harness.currentRequestId);
+    assert.equal(continued.harness.requests[0].status, 'completed');
+    const callsBeforeUpgrade = calls().length;
     const legacy = { ...continued }; delete legacy.pauseSupported;
     writeFileSync(join(directory, 'team-runs', created.body.run.id, 'state.json'), JSON.stringify(legacy));
     assert.equal((await request(`/team-runs/${id}/pause`, 'POST', {})).status, 202);
@@ -453,7 +468,7 @@ test('team pause interrupts the active task, survives a service restart and cont
     const upgraded = (await request(`/team-runs/${id}`)).body;
     assert.equal(upgraded.pauseSupported, true);
     assert.equal(upgraded.agentSessions[0].sessionId, continued.agentSessions[0].sessionId);
-    assert.equal(calls().length, count + 1);
+    assert.equal(calls().length, callsBeforeUpgrade);
     await request(`/sessions/${id}`, 'DELETE');
     assert.equal((await request(`/team-runs/${id}`)).body.status, 'stopped');
     assert.equal((await request(`/team-runs/${id}/continue`, 'POST', {})).status, 409);

@@ -193,7 +193,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
   const detail = { querySelector: () => detail.innerHTML ? button : null };
   const context = vm.createContext({
     ui, esc, icon: () => '', create() {}, teamSessionTitle, sessionEndConfirmation, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
-    drafts: new Map([[id, 'Draft']]), reading: new Map([[id, {}]]), editBackups: new Map([[id, {}]]), sending: new Set([id]),
+    drafts: new Map([[id, 'Draft']]), reading: new Map([[id, {}]]), editBackups: new Map([[id, {}]]), sending: new Set([id]), progressReplies: new Map([[id, {}]]),
     openDialog: (_title, body, _submit, action, options) => {
       assert.match(body, /cannot be resumed/); assert.match(body, /&lt;first&gt;/);
       assert.match(body, /To confirm, type "&lt;first&gt;\nHàng hai" in the box below\./);
@@ -220,6 +220,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
   assert.deepEqual(cleared, ['run-id', id, 'runtime']); assert.deepEqual(forgotten, [id]);
   assert.equal(previewKeys.length, 3); assert.equal(stopped, true); assert.equal(refreshed, true);
   assert.equal(context.drafts.size, 0); assert.equal(context.reading.size, 0); assert.equal(context.editBackups.size, 0);
+  assert.equal(context.progressReplies.size, 0);
   assert.equal(context.activeRun, null); assert.equal(context.currentRun, null); assert.equal(context.allRuns.length, 0);
   vm.runInContext(section('  function renderRun(', '  function deleteRun(') + '\nrenderRun({ sessionId: "team/original" });', context);
   assert.equal(context.currentRun, null, 'a late watcher reply cannot restore the deleted session');

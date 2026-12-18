@@ -95,3 +95,14 @@ test('an explicit Resume or Steer releases a reopened waiting queue', t => {
   queue.resumeWith(second.id, 1); assert.equal(peer.take().id, second.id); peer.finish(second.id);
   queue.wait(); queue.resume(); assert.equal(peer.take().id, first.id);
 });
+
+test('only server-created continuations retain a harness request ID and editing starts a new request', t => {
+  const { queue, peer } = fixture(t), original = entry('original'), continued = entry('continue');
+  queue.add({ ...original, continuationOf: 'untrusted-input' });
+  assert.equal(queue.take().continuationOf, undefined); queue.finish(original.id);
+  queue.add(continued, { continuationOf: original.id });
+  assert.equal(peer.read().items[0].continuationOf, original.id);
+  const editing = peer.edit(continued.id);
+  peer.replace(continued.id, editing.revision, { ...continued, prompt: 'Changed goal' });
+  assert.equal(queue.take().continuationOf, undefined);
+});

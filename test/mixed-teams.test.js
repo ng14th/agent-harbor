@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { WebSocket } from 'ws';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
+import { fileURLToPath } from 'node:url';
 
 const directory = mkdtempSync('/tmp/tm-mixed-');
 const bin = join(directory, 'bin'), savedPath = process.env.PATH;
@@ -33,6 +34,7 @@ before(async () => {
   mkdirSync(bin);
   const script = `#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const harnessDecision=require(${JSON.stringify(fileURLToPath(new URL('./fixtures/team-harness.cjs', import.meta.url)))});
 const binary=path.basename(process.argv[1]),provider=binary==='agy'?'gemini':binary,args=process.argv.slice(2);
 const home=process.env[({codex:'CODEX_HOME',claude:'CLAUDE_CONFIG_DIR',gemini:'HOME'})[provider]];
 if(args.includes('status')||args.includes('--status')){console.log(provider==='claude'?JSON.stringify({loggedIn:true}):'Logged in using ChatGPT');process.exit(0);}
@@ -57,7 +59,7 @@ function respond(id,text,leader,done){
  const conversation=[...input.matchAll(/SHARED CONVERSATION[^\\n]*\\n([^\\n]+)/g)].flatMap(match=>JSON.parse(match[1]));
  const history=conversation.slice(conversation.findLastIndex(m=>m.kind==='task'));
  const next=roster.find(m=>m.id!==ownId&&!history.some(reply=>reply.kind==='reply'&&reply.agentId===m.id));
- result=next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'};
+ result=harnessDecision(next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'},input);
  }
  if(task==='LIVE_FLOW'&&!leader)setTimeout(()=>done(result,false),350);else done(result,false);
 }

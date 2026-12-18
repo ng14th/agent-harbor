@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { conversationTurns } from '../src/components/chat-content.js';
+import { ui, setLanguage } from '../src/app/i18n.js';
+
+const task = text => ({ kind: 'task', text });
+const report = (after, label) => ({ after, progress: { at: label, status: 'running' } });
+
+test('status / text / working / status stays in submission order and keeps both snapshots', () => {
+  const run = { status: 'running', messages: [task('test'), { kind: 'assignment', text: 'Inspect source' }] };
+  const progress = [report(0, 'first'), report(2, 'second')];
+  const timeline = teamConversationTimeline(run, progress, true);
+  assert.deepEqual(timeline.map(item => item.type), ['progress', 'turn', 'progress']);
+  assert.equal(timeline[0].progress.at, 'first'); assert.equal(timeline[1].question, 'test');
+  assert.equal(timeline[1].working, true); assert.equal(timeline[2].progress.at, 'second');
+  assert.equal(timeline[1].exchanges[0].index, 1);
+});
+
+test('future replies stay after an earlier status even when they belong to the same running request', () => {
+  const progress = [report(1, 'before worker'), report(2, 'before reply')];
+  const run = { status: 'idle', messages: [task('test'), { kind: 'assignment', text: 'Inspect source' }, { kind: 'reply', text: 'Findings' }, { kind: 'result', text: 'Done' }] };
+  const timeline = teamConversationTimeline(run, progress);
+  assert.deepEqual(timeline.map(item => item.type), ['turn', 'progress', 'turn', 'progress', 'turn']);
+  assert.equal(timeline[0].question, 'test');
+  assert.equal(timeline[2].question, null); assert.equal(timeline[2].exchanges[0].text, 'Inspect source');
+  assert.equal(timeline[4].question, null); assert.equal(timeline[4].exchanges[0].text, 'Findings');
+  assert.equal(timeline[4].answers[0].text, 'Done');
+  assert.equal(timeline.filter(item => item.question === 'test').length, 1);
+});
+
+test('status positions survive new requests, live refreshes and captured browser state', () => {
+  const original = { status: 'idle', messages: [task('first'), { kind: 'result', text: 'First answer' }] };
+  const progress = [report(2, 'between requests'), report(2, 'same boundary')];
+  const next = { status: 'running', messages: [...original.messages, task('second')] };
+  const timeline = teamConversationTimeline(next, JSON.parse(JSON.stringify(progress)), true);
+  assert.deepEqual(timeline.map(item => item.type), ['turn', 'progress', 'progress', 'turn']);
+  assert.equal(timeline[0].answers[0].text, 'First answer'); assert.equal(timeline[3].question, 'second');
+  assert.equal(timeline[1].progress.at, 'between requests'); assert.equal(timeline[2].progress.at, 'same boundary');
+  assert.deepEqual(progress, [report(2, 'between requests'), report(2, 'same boundary')]);
+});
+
+test('empty and legacy conversations preserve saved answers without creating duplicate questions', () => {
+  assert.deepEqual(teamConversationTimeline({}), []);
+  assert.equal(teamConversationTimeline({}, [report(0, 'empty')])[0].type, 'progress');
+  const timeline = teamConversationTimeline({ messages: [task('saved')], result: 'Saved answer', status: 'idle' }, [report(1, 'after saved answer')]);
+  assert.equal(timeline[0].answers[0].text, 'Saved answer'); assert.equal(timeline[1].type, 'progress');
+});
+
+test('the actual Team chat markup interleaves status snapshots, messages and working indicators', () => {
+  setLanguage('vi');
+  const run = { sessionId: 'session', status: 'running', messages: [task('test'), { kind: 'assignment', text: 'Inspect source' }], canContinue: false };
+  const progress = [report(0, 'first-status'), report(2, 'second-status')];
+  const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+  const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
+  const render = value => vm.runInNewContext(source.slice(start, end) + '\nmarkup', {
+    ui, run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
+    expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, icon: () => '',
+    text: value => `<p>${value}</p>`, esc: value => String(value), renderTeamProgress: value => `<pre>${value.at}</pre>`,
+  });
+  const html = render(run);
+  const order = ['first-status', '>test<', 'Team đang xử lý yêu cầu', 'second-status'].map(value => html.indexOf(value));
+  assert.ok(order.every(value => value >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.equal((html.match(/<div>\/status<\/div>/g) || []).length, 2);
+  const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query' }] });
+  assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
+});

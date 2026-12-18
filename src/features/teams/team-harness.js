@@ -1,0 +1,54 @@
+import { ui, locale } from '../../app/i18n.js';
+
+const stateLabels = () => ({
+  running: ui('Đang làm việc'), reported: ui('Chờ nghiệm thu'), accepted: ui('Đã nghiệm thu'), rejected: ui('Cần sửa lại'),
+  blocked: ui('Đang bị chặn'), failed: ui('Có lỗi'), interrupted: ui('Đã ngắt'), paused: ui('Tạm dừng'), stopped: ui('Tạm dừng'),
+  completed: ui('Đã hoàn tất'), incomplete: ui('Chưa hoàn tất'), idle: ui('Chờ lệnh'), pausing: ui('Đang tạm dừng…'),
+});
+
+export function renderTeamHarness(run, esc, expanded = new Set()) {
+  const harness = run.harness, request = harness?.requests?.find(item => item.id === harness.currentRequestId);
+  if (!request) return '';
+  const labels = stateLabels();
+  const offline = ['stopped', 'hibernated'].includes(run.status);
+  const status = value => {
+    if (value !== 'running') return value;
+    if (offline) return 'interrupted';
+    return ['paused', 'pausing'].includes(run.status) ? run.status : value;
+  };
+  const accepted = request.tasks.filter(task => task.status === 'accepted').length;
+  const key = 'harness:' + request.id;
+  const name = id => run.members?.find(member => member.id === id)?.name || id;
+  return ui`<details class="team-harness" data-exchanges="${esc(key)}" ${expanded.has(key) ? 'open' : ''}><summary><strong>Tiến độ công việc</strong><span>${accepted}/${request.tasks.length} · ${esc(labels[status(request.status)] || request.status)}</span></summary><p>${ui`${request.rounds}/12 lượt phân công`}</p>${request.tasks.length ? `<ol>${request.tasks.map(task => {
+    const attempt = task.attempts.at(-1);
+    return ui`<li data-task-state="${esc(status(task.status))}"><strong>${esc(task.task)}</strong><span>${esc(name(task.memberId))} · ${esc(labels[status(task.status)] || task.status)} · ${ui`${task.attempts.length} lần thực hiện`}</span><dl><dt>Tiêu chí nghiệm thu</dt><dd>${esc(task.acceptance)}</dd>${attempt?.report ? ui`<dt>Báo cáo của agent</dt><dd>${esc(attempt.report)}</dd>` : ''}${attempt?.error ? ui`<dt>Lỗi gần nhất</dt><dd>${esc(attempt.error)}</dd>` : ''}${task.review ? ui`<dt>Nhận xét của trưởng nhóm</dt><dd>${esc(task.review.evidence)}</dd>` : ''}</dl></li>`;
+  }).join('')}</ol>` : ui('<p>Trưởng nhóm đang lập danh sách nhiệm vụ.</p>')}<p>Nghiệm thu dựa trên báo cáo của agent và đánh giá của trưởng nhóm; hệ thống chưa tự chạy kiểm chứng độc lập.</p></details>`;
+}
+
+export const isTeamStatusQuery = value => /^\/status$/i.test(value.trim());
+
+// A progress question only reads a fresh snapshot; it never enters the prompt queue.
+export async function readTeamProgress(api, sessionId) {
+  const run = await api(`/team-runs/${encodeURIComponent(sessionId)}`);
+  const request = run.harness?.requests.find(item => item.id === run.harness.currentRequestId);
+  const disconnected = ['stopped', 'hibernated'].includes(run.status);
+  const name = id => run.members?.find(member => member.id === id)?.name || id;
+  const active = disconnected ? [] : (run.agentSessions || []).filter(agent => agent.status === 'running').map(agent => name(agent.id));
+  if (run.status === 'running' && run.activity?.agentId && !active.includes(name(run.activity.agentId))) active.push(name(run.activity.agentId));
+  let status = run.status;
+  if (disconnected) status = ['completed', 'incomplete', 'failed'].includes(request?.status) ? request.status : 'stopped';
+  else if (status === 'idle') status = request?.status || run.lastStatus || 'idle';
+  return {
+    at: new Date().toISOString(), messageCount: run.messages?.length || 0, status,
+    rounds: request?.rounds ?? null,
+    active,
+    tasks: (request?.tasks || []).map(task => ({ task: task.task, member: name(task.memberId), status: disconnected && task.status === 'running' ? 'interrupted' : task.status, error: task.attempts.at(-1)?.error || null })),
+    error: run.error || null,
+  };
+}
+
+export function renderTeamProgress(progress, esc) {
+  if (!progress) return '';
+  const labels = stateLabels(), accepted = progress.tasks.filter(task => task.status === 'accepted').length;
+  return ui`<section class="team-progress-reply chat-assistant-message" role="status"><header><strong>Tiến độ hiện tại</strong><time datetime="${esc(progress.at)}">${esc(new Date(progress.at).toLocaleTimeString(locale()))}</time></header><p>${esc(labels[progress.status] || progress.status)}${progress.rounds === null ? '' : ` · ${accepted}/${progress.tasks.length} · ${ui`${progress.rounds}/12 lượt phân công`}`}</p>${progress.active.length ? ui`<p>Agent đang xử lý: ${esc(progress.active.join(', '))}</p>` : ''}${progress.tasks.length ? `<ul>${progress.tasks.map(task => `<li><strong>${esc(labels[task.status] || task.status)}</strong> · ${esc(task.member)}: ${esc(task.task)}${task.error ? `<pre>${esc(task.error)}</pre>` : ''}</li>`).join('')}</ul>` : ui('<p>Chưa có danh sách nhiệm vụ trong checkpoint.</p>')}${progress.error ? `<pre>${esc(progress.error)}</pre>` : ''}<p class="subtle">Ảnh chụp tiến độ từ hệ thống; không thêm yêu cầu vào hàng đợi và không ngắt agent. Gõ /status để cập nhật.</p></section>`;
+}

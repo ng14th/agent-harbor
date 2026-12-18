@@ -5,11 +5,13 @@ const log = value => fs.appendFileSync(path.join(home, 'prompt-events.jsonl'), J
 if (args.includes('status')) { console.log('Logged in using ChatGPT'); process.exit(0); }
 if (args.includes('app-server')) {
   const send = message => console.log(JSON.stringify(message));
+  const harnessFile = path.join(__dirname, 'team-harness.cjs');
+  const harnessDecision = fs.existsSync(harnessFile) ? require(harnessFile) : decision => decision;
   let active = null;
   const finish = (status, result) => {
     if (!active) return;
     const { threadId, id, structured } = active;
-    if (status === 'completed') send({ method: 'item/completed', params: { threadId, turnId: id, item: { type: 'agentMessage', text: structured ? JSON.stringify({ action: 'finish', assignments: [], result }) : result } } });
+    if (status === 'completed') send({ method: 'item/completed', params: { threadId, turnId: id, item: { type: 'agentMessage', text: structured ? JSON.stringify(harnessDecision({ action: 'finish', assignments: [], result }, active.prompt)) : result } } });
     send({ method: 'turn/completed', params: { threadId, turn: { id, status } } }); active = null;
   };
   readline.createInterface({ input: process.stdin }).on('line', line => {
@@ -21,6 +23,7 @@ if (args.includes('app-server')) {
     if (message.method === 'turn/start') {
       active = { threadId: params.threadId, id: crypto.randomUUID(), structured: Boolean(params.outputSchema) };
       const prompt = params.input[0].text; log({ type: 'start', prompt, pid: process.pid, threadId: params.threadId });
+      active.prompt = prompt;
       send({ id: message.id, result: { turn: { id: active.id, status: 'inProgress' } } });
       const task = prompt.match(/USER TASK:\n([\s\S]*?)\n\nTEAM:/)?.[1] || prompt;
       if (!task.includes('HOLD')) setTimeout(() => finish('completed', 'Completed: ' + task), 100);

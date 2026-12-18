@@ -18,6 +18,7 @@ import { teamAgentName } from '../../../shared/agent-names.js';
 import { clearSessionReviews } from '../workspace/workspace-review.js';
 import { teamFirstQuestion } from '../../../shared/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { harnessVersion } from './team-harness.js';
 
 export const teamIdlePauseAfter = 60 * 60 * 1000;
 
@@ -386,7 +387,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     mkdirSync(path, { recursive: true, mode: 0o700 });
-    const job = { id, name, cwd, prompt, coordinationPrompt, dataDir, fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+    const job = { id, name, cwd, prompt, coordinationPrompt, dataDir, harnessVersion, fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
     writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
     const leader = members.find(member => member.id === input.leaderId);
     const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
@@ -604,7 +605,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (current.status === 'pausing' || promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
     queue.resume();
     rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
-    if (saved.needsContinuation && !saved.items.some(item => !item.editing && !item.error)) queue.add({ text: 'Tiếp tục từ chỗ đã dừng.', prompt: 'Continue from where you stopped. Keep completed work and finish the current task.', attachments: [] }, { limit: 6000 });
+    if (saved.needsContinuation && !saved.items.some(item => !item.editing && !item.error)) queue.add({ text: 'Tiếp tục từ chỗ đã dừng.', prompt: 'Continue from where you stopped. Keep completed work and finish the current task.', attachments: [] }, { limit: 6000, continuationOf: current.harness?.currentRequestId || saved.last?.continuationOf || saved.last?.id });
     return promptState(sessionId);
   }
   function steerPrompt(sessionId, itemId, revision) {
