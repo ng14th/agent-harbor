@@ -104,7 +104,9 @@
 .team-tab-sidebar :is([role="tab"],#new-team-folder)::after,.team-tab-sidebar .team-select-control::after{display:none;position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%);z-index:30;width:max-content;max-width:min(260px,calc(100vw - 150px));padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:#243247;color:#fff;box-shadow:0 6px 18px #0005;font-size:.8125rem;font-weight:500;line-height:1.4;white-space:normal;pointer-events:none}
 .team-tab-sidebar :is([role="tab"],#new-team-folder)::after{content:attr(aria-label)}
 .team-tab-sidebar .team-select-control::after{content:attr(data-tooltip)}
-.team-tab-sidebar :is([role="tab"],#new-team-folder):is(:hover,:focus-visible)::after,.team-tab-sidebar .team-select-control:is(:hover,:focus-within)::after{display:block}
+@media(min-width:721px) and (hover:hover) and (pointer:fine){
+  .team-tab-sidebar :is([role="tab"],#new-team-folder):is(:hover,:focus-visible)::after,.team-tab-sidebar .team-select-control:is(:hover,:focus-within)::after{display:block}
+}
 
 .main[data-view="teams"] #teams-view>.team-selector{flex-shrink:0;margin:0;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
 .main[data-view="teams"] #teams-view>.team-selector>label,.main[data-view="teams"] #teams-view>.team-selector>.directory-help{display:none}
