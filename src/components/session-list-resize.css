@@ -1,0 +1,4 @@
+.session-list-resize{display:none;position:absolute;width:9px;cursor:col-resize;touch-action:none;outline-offset:-2px}
+.session-list-resize::after{content:"";position:absolute;top:calc(50% - 20px);left:3px;width:3px;height:40px;border-radius:3px;background:var(--muted)}
+.session-list-resize:hover::after,.session-list-resize:focus-visible::after,.resizing-sessions .session-list-resize::after{background:var(--mint)}
+.resizing-sessions,.resizing-sessions *{cursor:col-resize!important;user-select:none!important}

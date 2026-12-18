@@ -1,17 +1,19 @@
-export function bindTeamSessionResize(workspace, storageKey) {
-  const handle = workspace.querySelector('.team-session-resize');
+export function bindSessionListResize(workspace, handle, storageKey) {
   const controller = new AbortController();
   const options = { signal: controller.signal };
-  let width = 240, drag = null;
-  try { const saved = Number(localStorage.getItem(storageKey)); if (saved > 0) width = saved; } catch {}
+  let preferredWidth = 240, width = 240, drag = null;
+  try { const saved = Number(localStorage.getItem(storageKey)); if (Number.isFinite(saved) && saved > 0) preferredWidth = saved; } catch {}
   const update = (next, persist = false) => {
     const max = Math.max(180, Math.min(520, workspace.clientWidth - 280));
     width = Math.round(Math.max(180, Math.min(max, next)));
-    workspace.style.setProperty('--team-session-width', width + 'px');
+    workspace.style.setProperty('--session-list-width', width + 'px');
     handle.setAttribute('aria-valuemin', '180');
     handle.setAttribute('aria-valuemax', String(max));
     handle.setAttribute('aria-valuenow', String(width));
-    if (persist) { try { localStorage.setItem(storageKey, String(width)); } catch {} }
+    if (persist) {
+      preferredWidth = width;
+      try { localStorage.setItem(storageKey, String(width)); } catch {}
+    }
   };
   const finish = event => {
     if (!drag || event.pointerId !== drag.id) return;
@@ -35,8 +37,8 @@ export function bindTeamSessionResize(workspace, storageKey) {
     event.preventDefault(); update(next, true);
   }, options);
   handle.addEventListener('dblclick', () => update(240, true), options);
-  const observer = new ResizeObserver(() => { if (workspace.clientWidth > 0) update(width); });
+  const observer = new ResizeObserver(() => { if (workspace.clientWidth > 0) update(drag ? width : preferredWidth); });
   observer.observe(workspace);
-  if (workspace.clientWidth > 0) update(width);
+  if (workspace.clientWidth > 0) update(drag ? width : preferredWidth);
   return () => { controller.abort(); observer.disconnect(); workspace.classList.remove('resizing-sessions'); };
 }

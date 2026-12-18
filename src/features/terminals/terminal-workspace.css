@@ -35,7 +35,10 @@
 .main[data-view="terminals"] .tabs button{font-size:.8125rem;border-radius:18px;color:var(--chat-muted)}
 .main[data-view="terminals"] .tabs button.active{background:var(--chat-input);border-color:var(--chat-border);color:var(--chat-text)}
 .main[data-view="terminals"] .search{background:var(--chat-input);border-color:var(--chat-border);border-radius:20px;color:var(--chat-muted)}
-.main[data-view="terminals"] .terminal-layout{position:relative;flex:1;min-height:0;height:auto;grid-template-columns:240px minmax(0,1fr);gap:0}
+.main[data-view="terminals"] .terminal-layout{position:relative;flex:1;min-height:0;height:auto;grid-template-columns:var(--session-list-width,240px) minmax(0,1fr);gap:0}
+@media(min-width:1101px){
+  .main[data-view="terminals"] .terminal-session-resize{display:block;inset:0 auto 0 calc(var(--session-list-width,240px) - 4px);z-index:4}
+}
 .main[data-view="terminals"] .session-panel{min-height:0;max-height:none;border:0;border-right:1px solid var(--chat-border);border-radius:0;background:var(--chat-side)}
 .main[data-view="terminals"] .panel-heading{border:0;letter-spacing:.04em;color:var(--chat-muted)}
 .session-heading-actions{display:flex;align-items:center;gap:2px}

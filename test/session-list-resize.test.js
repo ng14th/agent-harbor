@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindTeamSessionResize } from '../src/features/teams/team-session-resize.js';
+import { bindSessionListResize } from '../src/components/session-list-resize.js';
 
 test('session splitter drags, clamps, persists, resets and cleans up its listeners', t => {
   const descriptors = Object.fromEntries(['localStorage', 'ResizeObserver'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -20,13 +20,14 @@ test('session splitter drags, clamps, persists, resets and cleans up its listene
     Object.assign(event, { button: 0, pointerId: 1, clientX: 0, ...properties });
     handle.dispatchEvent(event);
   };
-  const dispose = bindTeamSessionResize(workspace, 'width');
-  assert.equal(styles['--team-session-width'], '300px');
+  const dispose = bindSessionListResize(workspace, handle, 'width');
+  assert.equal(styles['--session-list-width'], '300px');
   emit('pointerdown', { clientX: 300 }); emit('pointermove', { clientX: 440 });
-  assert.equal(styles['--team-session-width'], '440px');
+  assert.equal(styles['--session-list-width'], '440px');
   emit('pointerup'); assert.equal(saved.get('width'), '440'); assert.equal(classes.size, 0);
   emit('keydown', { key: 'End' }); assert.equal(attributes['aria-valuenow'], '520');
   workspace.clientWidth = 600; observer.callback(); assert.equal(attributes['aria-valuenow'], '320');
+  workspace.clientWidth = 1000; observer.callback(); assert.equal(attributes['aria-valuenow'], '520');
   emit('keydown', { key: 'Home' }); assert.equal(saved.get('width'), '180');
   emit('keydown', { key: 'ArrowRight' }); assert.equal(saved.get('width'), '200');
   emit('dblclick'); assert.equal(saved.get('width'), '240');

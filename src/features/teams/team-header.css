@@ -91,14 +91,10 @@
   .main[data-view="teams"] .chat-turn{max-width:none}
 }
 
-.team-session-resize{display:none}
 @media(min-width:761px){
-  .main[data-view="teams"] .team-panels .team-chat-workspace:not(.sessions-hidden){grid-template-columns:var(--team-session-width,240px) minmax(0,1fr)}
+  .main[data-view="teams"] .team-panels .team-chat-workspace:not(.sessions-hidden){grid-template-columns:var(--session-list-width,240px) minmax(0,1fr)}
   .main[data-view="teams"] .team-sessions{position:relative}
-  .team-session-resize{display:block;position:absolute;inset:0 -4px 0 auto;width:9px;z-index:8;cursor:col-resize;touch-action:none;outline-offset:-2px}
-  .team-session-resize::after{content:"";position:absolute;top:calc(50% - 20px);left:3px;width:3px;height:40px;border-radius:3px;background:var(--muted)}
-  .team-session-resize:hover::after,.team-session-resize:focus-visible::after,.resizing-sessions .team-session-resize::after{background:var(--mint)}
-  .resizing-sessions,.resizing-sessions *{cursor:col-resize!important;user-select:none!important}
+  .team-session-resize{display:block;inset:0 -4px 0 auto;z-index:8}
 }
 
 /* Keep the no-session view aligned with the Terminal workspace. */
