@@ -522,6 +522,8 @@ export const english = {
   "Phiên": "Sessions",
   "Phiên có lỗi": "Session error",
   "Phiên làm việc": "Working sessions",
+  "Một không gian cho cả team.": "One workspace for the whole team.",
+  "Chọn một phiên có sẵn hoặc tạo phiên team để bắt đầu.": "Select an existing session or create a team session to get started.",
   "Phiên làm việc của team": "Team working sessions",
   "Phiên mở trực tiếp trong SSH hoặc ứng dụng khác chưa được quản lý ở đây. Tạo phiên mới trong workspace để mở lại qua web.": "Sessions opened directly in SSH or other applications are not managed here. Create a workspace session to access it through the browser.",
   "Phiên này đã dừng và không còn terminal để mở lại.": "This session has stopped and no longer has a terminal to reopen.",

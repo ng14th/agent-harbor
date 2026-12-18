@@ -189,9 +189,10 @@ test('delete confirms, forgets the selected session and prevents late responses 
   setLanguage('en');
   const id = 'team/original', run = { sessionId: id, firstQuestion: '<first>\r\nHàng hai' };
   let confirm, canSubmit, refreshed = false, stopped = false;
-  const calls = [], cleared = [], forgotten = [], previewKeys = [], detail = {};
+  const calls = [], cleared = [], forgotten = [], previewKeys = [], button = {};
+  const detail = { querySelector: () => detail.innerHTML ? button : null };
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, sessionEndConfirmation, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
+    ui, esc, icon: () => '', create() {}, teamSessionTitle, sessionEndConfirmation, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
     drafts: new Map([[id, 'Draft']]), reading: new Map([[id, {}]]), editBackups: new Map([[id, {}]]), sending: new Set([id]),
     openDialog: (_title, body, _submit, action, options) => {
       assert.match(body, /cannot be resumed/); assert.match(body, /&lt;first&gt;/);
@@ -305,24 +306,25 @@ test('desktop and mobile group toggles retain independent team and folder expans
 
 function runSelectionContext() {
   const storage = new Map(), opened = [], loaded = [];
-  const selector = { value: 'alpha' }, detail = { innerHTML: 'old conversation' }, search = { value: 'old search' };
+  const selector = { value: 'alpha' }, button = {}, search = { value: 'old search' };
+  const detail = { innerHTML: 'old conversation', querySelector: () => detail.innerHTML.includes('team-create-first-session') ? button : null };
   const context = vm.createContext({
     allRuns: [{ sessionId: 'one', teamId: 'alpha' }, { sessionId: 'two', teamId: 'beta' }, { sessionId: 'three', teamId: 'gamma' }, { sessionId: 'old' }],
     teamFolders: [{ id: 'alpha' }, { id: 'beta' }, { id: 'gamma' }, { id: 'legacy' }], selectedTeamId: 'alpha', deletedRuns: new Set(), openingRun: 0,
-    root: { querySelector: id => id === '#team-session-search' ? search : id === '#team-run-detail' ? detail : selector }, ui, runVersion: 'old', renderRunList() {}, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
+    root: { querySelector: id => id === '#team-session-search' ? search : id === '#team-run-detail' ? detail : selector }, ui, icon: () => '', create() {}, runVersion: 'old', renderRunList() {}, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
     selected: new Set(['old-agent']), skillsDirty: true, sharedDirty: new Set(['codex']), libraryVersion: 'old', voice: { stop() {} },
     activeRun: 'one', currentRun: {}, updateLive() {}, usageRequest: 0, usageLoading: true, usageErrors: new Map(), library: { agents: ['old-agent'] }, renderUsage() {}, renderSharedProvider() {}, usagePanel: { hidden: true },
     refresh: async () => { loaded.push(context.selectedTeamId); }, toast: message => assert.fail(message),
     selectTab: tab => assert.equal(tab, 'sessions'), showRun: async id => { opened.push([id, context.selectedTeamId, selector.value, loaded.at(-1)]); return { sessionId: id }; },
   });
-  vm.runInContext(section("  root.querySelector('#team-selector').onchange =", "  root.querySelector('#new-team-folder')") + section('  async function openRun(', '  function updateLive('), context);
+  vm.runInContext(section("  root.querySelector('#team-selector').onchange =", "  root.querySelector('#new-team-folder')") + section('  async function openRun(', '  function updateLive(') + section('  function renderEmptyRun(', '  function listRunGroups('), context);
   return { context, storage, selector, opened, loaded, detail, search };
 }
 
 test('opening any session changes and persists its owning team before displaying the conversation', async () => {
   const { context, storage, selector, opened, loaded, detail, search } = runSelectionContext();
   const run = await vm.runInContext('openRun("two")', context);
-  assert.equal(search.value, ''); assert.doesNotMatch(detail.innerHTML, /old conversation/);
+  assert.equal(search.value, ''); assert.doesNotMatch(detail.innerHTML, /old conversation|team-followup-form/); assert.match(detail.innerHTML, /id="team-create-first-session"/);
   assert.equal(run.sessionId, 'two'); assert.equal(selector.value, 'beta'); assert.equal(storage.get('selected-team:remote'), 'beta');
   assert.deepEqual(opened, [['two', 'beta', 'beta', 'beta']]); assert.deepEqual(loaded, ['beta']);
   assert.equal(context.selected.size, 0); assert.equal(context.skillsDirty, false);
@@ -366,4 +368,19 @@ test('an expired sudo grant exposes an enabled required password field when sess
     assert.match(body, /type="password" name="sudoPassword"/);
     assert.equal(fields.hidden, false); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized); assert.equal(Boolean(password.focused), !sudoAuthorized);
   }
+});
+
+test('empty Team uses the Terminal welcome layout and the create action, without a composer', () => {
+  setLanguage('en');
+  let creates = 0;
+  const button = {};
+  const detail = { querySelector: () => detail.innerHTML ? button : null };
+  const context = vm.createContext({ ui, icon: () => '', root: { querySelector: () => detail }, create: () => creates++ });
+  vm.runInContext(section('  function renderEmptyRun(', '  function listRunGroups(') + '\nrenderEmptyRun();', context);
+  assert.match(detail.innerHTML, /class="terminal-empty"/);
+  assert.match(detail.innerHTML, /One workspace for the whole team/);
+  assert.match(detail.innerHTML, /id="team-create-first-session"/);
+  assert.doesNotMatch(detail.innerHTML, /textarea|team-followup-form|terminal-input/);
+  button.onclick();
+  assert.equal(creates, 1);
 });

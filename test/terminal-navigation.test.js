@@ -54,3 +54,18 @@ test('direct or restored selection cannot mount a team runtime in the Terminal t
   vm.runInContext(section('function selectSession(', 'function renderExternal(') + '\nselectSession("team-runtime");', f.context);
   assert.equal(f.context.selected, 'agent'); assert.equal(f.context.mountedId, 'agent'); assert.deepEqual(f.removed, []);
 });
+
+test('terminal composer, queue and control footer only appear for a selected Terminal session', () => {
+  const f = fixture([row('team-only', 'team')], 'team-only');
+  const controls = ['#terminal-input', '#terminal-queue', '#terminal-footer'];
+  const assertHidden = hidden => controls.forEach(selector => assert.equal(f.node(selector).hidden, hidden, selector));
+  vm.runInContext('renderSessions();', f.context);
+  assertHidden(true);
+  f.context.overview.sessions.push(row('shell', 'agent', 'shell'));
+  f.context.selected = 'shell';
+  vm.runInContext('renderSessions();', f.context);
+  assertHidden(false);
+  f.context.overview.sessions.pop();
+  vm.runInContext('renderSessions();', f.context);
+  assertHidden(true);
+});
