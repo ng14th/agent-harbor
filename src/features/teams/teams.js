@@ -252,7 +252,10 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     openingRun++;
     selectedTeamId = event.target.value; localStorage.setItem(teamStorageKey, selectedTeamId);
     selected.clear(); skillsDirty = false; sharedDirty.clear(); libraryVersion = '';
-    voice.stop(); activeRun = null; currentRun = null; updateLive();
+    voice.stop(); activeRun = null; currentRun = null; runVersion = ''; updateLive();
+    root.querySelector('#team-run-detail').innerHTML = ui('<p class="subtle">Chọn một phiên để xem hội thoại và gửi tiếp yêu cầu.</p>');
+    root.querySelector('#team-session-search').value = '';
+    renderRunList();
     usageRequest++; usageLoading = false; usageErrors.clear(); library = { agents: [], errors: [] }; renderUsage(); renderSharedProvider();
     try { await refresh(); if (!usagePanel.hidden) await refreshTeamUsage(); } catch (error) { toast(error.message); }
   };
@@ -660,8 +663,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       await refreshWorkspace(); toast(ui('Đã xóa phiên và bộ nhớ hội thoại.'));
     }, confirmation.options);
   }
-  function listRunGroups(query = '') {
-    return teamFolders.map(team => {
+  function listRunGroups(query = '', teamId = null) {
+    return teamFolders.filter(team => teamId === null || team.id === teamId).map(team => {
       const matchesTeam = matchesAgentName(team.name, query);
       const folders = new Map();
       for (const run of allRuns) {
@@ -680,12 +683,21 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     if (expanded) collapsedRunGroups.delete(key); else collapsedRunGroups.add(key);
   }
   function renderRunList() {
-    const query = root.querySelector('#team-session-search').value;
-    const groups = listRunGroups(query);
-    root.querySelector('#team-run-list').innerHTML = groups.map(team => `<details class="team-session-group" data-team-run-group="${esc(team.key)}" ${team.collapsed ? '' : 'open'} aria-label="${esc(team.name)}"><summary class="team-session-group-heading">${icon('users', 17)}<span>${esc(team.name)}</span></summary><div class="team-session-group-runs">${team.folders.map(folder => `<details class="team-session-folder" data-team-run-group="${esc(folder.key)}" ${folder.collapsed ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}"><summary title="${esc(folder.path)}">${icon('folder', 16)}<span>${esc(folder.name)}</span></summary><div class="team-folder-runs">${folder.runs.map(run => `<div class="team-run-row" data-session-state="${esc(run.status)}"><button type="button" class="team-run-item ${run.sessionId === activeRun ? 'active' : ''}" data-team-run="${esc(run.sessionId)}" aria-current="${run.sessionId === activeRun}"><strong>${icon('message', 16)}<span>${esc(teamSessionTitle(run))}</span></strong><span>${states[run.status] || run.status} · ${run.members.length} agents</span></button><button type="button" class="team-run-delete" data-delete-team-run="${esc(run.sessionId)}" aria-label="${esc(ui('Xóa phiên'))}" title="${esc(ui('Xóa phiên'))}">${icon('close', 16)}</button></div>`).join('')}</div></details>`).join('') || ui('<p class="directory-help">Chưa có phiên team.</p>')}</div></details>`).join('') || (teamFolders.length ? ui('<p class="directory-help">Không tìm thấy phiên phù hợp.</p>') : ui`<div class="team-session-empty"><div class="team-session-empty-desktop">${icon('terminal', 26)}<strong>Team sẵn sàng</strong><p>Tạo phiên team đầu tiên để bắt đầu.</p><button type="button" class="text-button" id="team-empty-create">${icon('plus', 16)}Tạo phiên team</button></div><p class="directory-help team-session-empty-mobile">Chưa có phiên team.</p></div>`);
+    const list = root.querySelector('#team-run-list');
+    const query = root.querySelector('#team-session-search').value.trim();
+    // Native details toggle events are asynchronous. Capture the old tree before replacing it.
+    for (const group of list.querySelectorAll('[data-track-expansion]')) {
+      setRunGroupExpanded(group.dataset.teamRunGroup, group.open);
+    }
+    const folders = listRunGroups(query, selectedTeamId)[0]?.folders || [];
+    const renderSession = run => `<div class="team-run-row" data-session-state="${esc(run.status)}"><button type="button" class="team-run-item ${run.sessionId === activeRun ? 'active' : ''}" data-team-run="${esc(run.sessionId)}" aria-current="${run.sessionId === activeRun}"><strong>${icon('message', 16)}<span>${esc(teamSessionTitle(run))}</span></strong><span>${esc(run.stateLabel)} · ${run.members.length} agents</span></button><button type="button" class="team-run-delete" data-delete-team-run="${esc(run.sessionId)}" aria-label="${esc(ui('Xóa phiên'))}" title="${esc(ui('Xóa phiên'))}">${icon('close', 16)}</button></div>`;
+    const renderFolder = folder => `<details class="team-session-folder" data-team-run-group="${esc(folder.key)}" ${query ? '' : 'data-track-expansion'} ${folder.collapsed && !query ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}"><summary title="${esc(folder.path)}">${icon('folder', 16)}<span>${esc(folder.name)}</span></summary><div class="team-folder-runs">${folder.runs.map(renderSession).join('')}</div></details>`;
+    list.innerHTML = folders.map(renderFolder).join('') || (query && selectedTeamId
+      ? ui('<p class="directory-help">Không tìm thấy phiên phù hợp.</p>')
+      : ui`<div class="team-session-empty"><div class="team-session-empty-desktop">${icon('terminal', 26)}<strong>Team sẵn sàng</strong><p>Tạo phiên team đầu tiên để bắt đầu.</p><button type="button" class="text-button" id="team-empty-create">${icon('plus', 16)}Tạo phiên team</button></div><p class="directory-help team-session-empty-mobile">Chưa có phiên team.</p></div>`);
     root.querySelector('#team-empty-create')?.addEventListener('click', create);
     root.querySelectorAll('details[data-team-run-group]').forEach(group => {
-      group.ontoggle = () => setRunGroupExpanded(group.dataset.teamRunGroup, group.open);
+      if (!query) group.ontoggle = () => { if (group.isConnected) setRunGroupExpanded(group.dataset.teamRunGroup, group.open); };
     });
     root.querySelectorAll('[data-team-run]').forEach(button => { button.onclick = () => openRun(button.dataset.teamRun); });
     root.querySelectorAll('[data-delete-team-run]').forEach(button => { button.onclick = () => deleteRun(button.dataset.deleteTeamRun); });

@@ -72,22 +72,17 @@
 .team-run-delete:is(:hover,:focus-visible){color:#f1a2a2;background:#f1a2a218}
 :root[data-theme="light"] .team-run-delete:is(:hover,:focus-visible){color:#a12828;background:#fff0f0}
 
-.team-session-group{margin-bottom:12px;min-width:0}
-.team-session-group>summary,.team-session-folder>summary{cursor:pointer;list-style:none;border-radius:5px}
-.team-session-group>summary::-webkit-details-marker,.team-session-folder>summary::-webkit-details-marker{display:none}
-.team-session-group>summary::before,.team-session-folder>summary::before{content:'›';width:10px;flex-shrink:0;text-align:center}
-.team-session-group[open]>summary::before,.team-session-folder[open]>summary::before{transform:rotate(90deg)}
-.team-session-group>summary:hover,.team-session-folder>summary:hover{background:var(--line)}
-.team-session-group>summary:focus-visible,.team-session-folder>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
-.team-session-group-heading{display:flex;align-items:center;gap:7px;padding:10px 4px;font-size:.8125rem;font-weight:600;color:var(--text)}
-.team-session-group-heading>svg{flex-shrink:0;color:var(--mint)}
-.team-session-group-heading>span{min-width:0;overflow-wrap:anywhere}
-.team-session-group-runs,.team-folder-runs{margin-left:8px;padding-left:8px;border-left:1px solid var(--line)}
+.team-session-folder>summary{cursor:pointer;list-style:none;border-radius:5px}
+.team-session-folder>summary::-webkit-details-marker{display:none}
+.team-session-folder>summary::before{content:'›';width:10px;flex-shrink:0;text-align:center}
+.team-session-folder[open]>summary::before{transform:rotate(90deg)}
+.team-session-folder>summary:hover{background:var(--line)}
+.team-session-folder>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.team-folder-runs{margin-left:8px;padding-left:8px;border-left:1px solid var(--line)}
 .team-session-folder{min-width:0;margin-bottom:8px}
 .team-session-folder>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 4px;font-size:.75rem;font-weight:500;color:var(--muted)}
 .team-session-folder>summary>svg{flex-shrink:0}
 .team-session-folder>summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.team-session-group-runs>.directory-help{padding:8px;font-size:.75rem}
 .team-session-footer{flex-shrink:0;align-items:flex-start;padding:12px}
 .team-session-footer>svg{flex-shrink:0;margin-top:2px}
 

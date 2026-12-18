@@ -106,16 +106,16 @@ test('Pause session stops temporarily and saved sessions resume without clearing
 test('desktop session list searches current names and opens one session without question submenus', () => {
   setLanguage('vi');
   const run = { sessionId: 'one', name: 'rrr <title>', teamId: 'alpha', cwd: '/work/Project & docs', firstQuestion: 'ggg <question>', status: 'hibernated', members: [] };
-  const list = {}, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { deleteTeamRun: 'one' } }, opened = [], deleted = [];
+  const list = { querySelectorAll: () => [] }, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { deleteTeamRun: 'one' } }, opened = [], deleted = [];
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }], activeRun: 'one', states: { hibernated: 'Tạm dừng' },
+    ui, esc, teamSessionTitle, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
     matchesAgentName: (name, query) => name.includes(query), openRun: id => opened.push(id), create() {},
     root: { querySelector: selector => selector === '#team-session-search' ? search : selector === '#team-run-list' ? list : null, querySelectorAll: selector => selector === '[data-team-run]' ? [button] : selector === '[data-delete-team-run]' ? [remove] : [] },
   });
   vm.runInContext(section('  function listRunGroups(', '  async function refresh(') + '\nrenderRunList();', context);
   assert.equal((list.innerHTML.match(/data-team-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
-  assert.match(list.innerHTML, /team-session-group-heading.*data-icon="users".*Team &lt;Alpha&gt;.*team-session-group-runs.*data-team-run="one"/);
+  assert.doesNotMatch(list.innerHTML, /team-session-group|data-icon="users"|Team &lt;Alpha&gt;|data-team-run="two"/);
   assert.match(list.innerHTML, /team-session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span>Project &amp; docs<\/span><\/summary><div class="team-folder-runs">.*data-team-run="one"/);
   assert.doesNotMatch(list.innerHTML, /team-question|aria-expanded|ggg &lt;question&gt;/);
   button.onclick(); button.onclick(); assert.deepEqual(opened, ['one', 'one']);
@@ -125,6 +125,18 @@ test('desktop session list searches current names and opens one session without 
   assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
   assert.doesNotMatch(list.innerHTML, /<button[^>]*data-team-run[^>]*>(?:(?!<\/button>)[\s\S])*<button/);
   remove.onclick(); assert.deepEqual(deleted, ['one']); assert.deepEqual(opened, ['one', 'one']);
+  context.selectedTeamId = 'beta';
+  vm.runInContext('renderRunList();', context);
+  assert.match(list.innerHTML, /data-team-run="two"/);
+  assert.doesNotMatch(list.innerHTML, /data-team-run="one"/);
+  context.selectedTeamId = 'empty'; search.value = '';
+  vm.runInContext('renderRunList();', context);
+  assert.match(list.innerHTML, /Chưa có phiên team/);
+  assert.doesNotMatch(list.innerHTML, /data-team-run=/);
+  context.selectedTeamId = 'alpha'; search.value = 'no match';
+  vm.runInContext('renderRunList();', context);
+  assert.match(list.innerHTML, /Không tìm thấy phiên phù hợp/);
+
 });
 
 test('mobile session list opens the saved conversation directly and closes navigation', async () => {
@@ -258,7 +270,7 @@ test('folders group by full working path within each team and remain searchable'
 test('desktop and mobile group toggles retain independent team and folder expansion across refreshes', () => {
   const collapsedRunGroups = new Set();
   const teamKey = JSON.stringify(['alpha']), folderKey = JSON.stringify(['alpha', '/work/Project']);
-  const desktop = [{ dataset: { teamRunGroup: teamKey }, open: true }, { dataset: { teamRunGroup: folderKey }, open: true }];
+  const desktop = [{ dataset: { teamRunGroup: teamKey }, open: true, isConnected: true }, { dataset: { teamRunGroup: folderKey }, open: true, isConnected: true }];
   const mobile = [{ dataset: { mobileTeamGroup: folderKey }, open: false }];
   const context = vm.createContext({
     ui, teamSessionTitle, collapsedRunGroups, matchesAgentName: (name, query) => name.includes(query), states: {},
@@ -269,7 +281,7 @@ test('desktop and mobile group toggles retain independent team and folder expans
   });
   vm.runInContext(section('  function listRunGroups(', '  function renderRunList('), context);
   const groups = () => JSON.parse(vm.runInContext('JSON.stringify(listRunGroups())', context));
-  vm.runInContext(section("    root.querySelectorAll('details[data-team-run-group]')", "    root.querySelectorAll('[data-team-run]')"), context);
+  vm.runInContext("const query = '';" + section("    root.querySelectorAll('details[data-team-run-group]')", "    root.querySelectorAll('[data-team-run]')"), context);
   assert.equal(groups()[0].collapsed, false); assert.equal(groups()[0].folders[0].collapsed, false);
   desktop[1].open = false; desktop[1].ontoggle();
   desktop[0].open = false; desktop[0].ontoggle();
@@ -293,23 +305,24 @@ test('desktop and mobile group toggles retain independent team and folder expans
 
 function runSelectionContext() {
   const storage = new Map(), opened = [], loaded = [];
-  const selector = { value: 'alpha' };
+  const selector = { value: 'alpha' }, detail = { innerHTML: 'old conversation' }, search = { value: 'old search' };
   const context = vm.createContext({
     allRuns: [{ sessionId: 'one', teamId: 'alpha' }, { sessionId: 'two', teamId: 'beta' }, { sessionId: 'three', teamId: 'gamma' }, { sessionId: 'old' }],
     teamFolders: [{ id: 'alpha' }, { id: 'beta' }, { id: 'gamma' }, { id: 'legacy' }], selectedTeamId: 'alpha', deletedRuns: new Set(), openingRun: 0,
-    root: { querySelector: () => selector }, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
+    root: { querySelector: id => id === '#team-session-search' ? search : id === '#team-run-detail' ? detail : selector }, ui, runVersion: 'old', renderRunList() {}, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
     selected: new Set(['old-agent']), skillsDirty: true, sharedDirty: new Set(['codex']), libraryVersion: 'old', voice: { stop() {} },
     activeRun: 'one', currentRun: {}, updateLive() {}, usageRequest: 0, usageLoading: true, usageErrors: new Map(), library: { agents: ['old-agent'] }, renderUsage() {}, renderSharedProvider() {}, usagePanel: { hidden: true },
     refresh: async () => { loaded.push(context.selectedTeamId); }, toast: message => assert.fail(message),
     selectTab: tab => assert.equal(tab, 'sessions'), showRun: async id => { opened.push([id, context.selectedTeamId, selector.value, loaded.at(-1)]); return { sessionId: id }; },
   });
   vm.runInContext(section("  root.querySelector('#team-selector').onchange =", "  root.querySelector('#new-team-folder')") + section('  async function openRun(', '  function updateLive('), context);
-  return { context, storage, selector, opened, loaded };
+  return { context, storage, selector, opened, loaded, detail, search };
 }
 
 test('opening any session changes and persists its owning team before displaying the conversation', async () => {
-  const { context, storage, selector, opened, loaded } = runSelectionContext();
+  const { context, storage, selector, opened, loaded, detail, search } = runSelectionContext();
   const run = await vm.runInContext('openRun("two")', context);
+  assert.equal(search.value, ''); assert.doesNotMatch(detail.innerHTML, /old conversation/);
   assert.equal(run.sessionId, 'two'); assert.equal(selector.value, 'beta'); assert.equal(storage.get('selected-team:remote'), 'beta');
   assert.deepEqual(opened, [['two', 'beta', 'beta', 'beta']]); assert.deepEqual(loaded, ['beta']);
   assert.equal(context.selected.size, 0); assert.equal(context.skillsDirty, false);
