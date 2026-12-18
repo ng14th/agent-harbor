@@ -66,7 +66,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   const streamed = new Map(initialState?.streamed);
   const cursors = new Map(initialState?.cursors);
   const modifiers = { ctrl: false, shift: false, alt: false };
-  let currentId = null, connected = false, sending = false, composing = false, disposed = false, imagesAvailable = true, sessionAvailable = false, queue;
+  let currentId = null, connected = false, sending = false, composing = false, disposed = false, imagesAvailable = true, sessionAvailable = false, queue, pendingSequence = '';
   const editBackups = new Map(initialState?.editBackups);
   const voice = createVoiceInput(() => currentId);
   root.innerHTML = ui`<form id="terminal-input-form" class="terminal-input-form"><label for="terminal-command">Nhắn tin cho agent</label><div class="terminal-input-tools"><label><input type="checkbox" id="terminal-direct">Tương tác trực tiếp</label><details><summary>Phím điều khiển</summary><div>${['Ctrl', 'Shift', 'Alt'].map(label => ui`<button type="button" data-terminal-modifier="${label.toLowerCase()}" class="secondary" aria-pressed="false" title="Bật ${label} cho phím tiếp theo">${label}</button>`).join('')}${['Enter', 'Tab', 'Esc', '↑', '↓', '←', '→', 'Ctrl + C'].map((label, index) => `<button type="button" data-terminal-key="${index}" class="secondary">${label}</button>`).join('')}</div></details></div><section id="terminal-prompt-queue"></section><div class="terminal-composer-shell"><div class="terminal-input-row"><section class="image-input"></section><div class="terminal-command-field"><textarea id="terminal-command" rows="1" maxlength="32000" placeholder="Nhập lệnh…" disabled></textarea></div><span class="voice-input-control"><button type="button" class="voice-input-button" aria-haspopup="menu" aria-expanded="false"></button><span class="voice-input-language-menu" role="menu" aria-label="Ngôn ngữ giọng nói" hidden><button type="button" role="menuitemradio" data-voice-language="vi-VN" aria-checked="true">Tiếng Việt</button><button type="button" role="menuitemradio" data-voice-language="en-US" aria-checked="false">English</button></span></span><button type="submit" class="primary" aria-label="Gửi" title="Gửi · Enter" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><p class="voice-input-status" role="status" aria-live="polite"></p><p id="terminal-input-status" role="status"></p></form>`;
@@ -242,9 +242,12 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     let cursor = cursors.get(currentId) ?? text.length;
     const before = text.join(''), beforeCursor = cursor;
     // Consume editing keys, never terminal protocol replies or screen output.
-    const tokens = data.match(/\x1b\[200~[\s\S]*?\x1b\[201~|\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|.)|[^\x1b]/gu) || [];
+    const tokens = (pendingSequence + data).match(/\x1b\[200~[\s\S]*?\x1b\[201~|\x1b[\]PX^_][\s\S]*?(?:\x07|\x1b\\|$)|\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|.)|[^\x1b]/gu) || [];
+    pendingSequence = '';
     for (const token of tokens) {
-      if (token.startsWith('\x1b[200~')) {
+      if (/^\x1b[\]PX^_]/.test(token)) {
+        if (!/(?:\x07|\x1b\\)$/.test(token)) pendingSequence = token;
+      } else if (token.startsWith('\x1b[200~')) {
         const pasted = [...token.slice(6, -6).replace(/\r\n?/g, '\n')];
         text.splice(cursor, 0, ...pasted); cursor += pasted.length;
       } else if (token === '\r' || token === '\n' || token === '\x03') { text = []; cursor = 0; }
@@ -274,22 +277,22 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], cursors: [...cursors], direct: direct.checked, images: images?.captureState(), queue: queue?.captureState(), editBackups: [...editBackups] }; },
     dispose() { disposed = true; voice.dispose(); images?.dispose(); queue?.dispose(); drafts.clear(); streamed.clear(); cursors.clear(); },
     stopVoice() { voice.stop(); },
-    resetStream(id) { streamed.delete(id); cursors.delete(id); },
-    cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); input.value = ''; resize(); updateDirect(); },
+    resetStream(id) { streamed.delete(id); cursors.delete(id); if (id === currentId) pendingSequence = ''; },
+    cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); pendingSequence = ''; input.value = ''; resize(); updateDirect(); },
     pasteImages(event) { if (!images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
     pasteText(event) { return pasteComposerText(input, event); },
     get direct() { return directEnabled(); },
     update(id, online, available, allowImages = true, promptEndpoint = `/sessions/${encodeURIComponent(id)}/prompts`) {
       imagesAvailable = allowImages;
       sessionAvailable = available;
-      if (currentId !== id) { resetModifiers(); if (currentId) drafts.set(currentId, input.value); currentId = id; input.value = drafts.get(id) || ''; resize(); }
+      if (currentId !== id) { resetModifiers(); pendingSequence = ''; if (currentId) drafts.set(currentId, input.value); currentId = id; input.value = drafts.get(id) || ''; resize(); }
       updateDirect();
       images?.render();
       connected = online; input.disabled = !available; submit.disabled = !online || sending;
       queue?.mount(queueElement, promptEndpoint, id, Boolean(id && allowImages));
       tools.querySelectorAll('[data-terminal-key]').forEach(button => { button.disabled = !online; });
       modifierButtons.forEach(button => { button.disabled = !online; });
-      if (!online) resetModifiers();
+      if (!online) { resetModifiers(); pendingSequence = ''; }
       status.textContent = !id ? '' : !available ? ui('Phiên đã dừng.') : !online ? ui('Đang kết nối…') : '';
       voice.update();
       if (id && online && available && !sending && !composing) syncDraft(input.value);

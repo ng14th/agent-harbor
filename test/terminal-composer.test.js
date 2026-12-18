@@ -426,6 +426,39 @@ test('terminal protocol replies preserve an unsent local draft', () => {
   app.composer.dispose();
 });
 
+test('terminal color and capability replies never become draft text or get streamed back as typing', () => {
+  const app = fixture(); app.direct.checked = true; app.type('keep this draft');
+  const packets = app.session().packets.length;
+  for (const reply of [
+    '\x1b]10;rgb:ecec/ecec/ecec\x1b\\',
+    '\x1b]11;rgb:1313/1b1b/2424\x07',
+    '\x1bP1+r544e=787465726d\x1b\\',
+  ]) {
+    app.composer.receiveDirectInput(reply);
+    assert.equal(app.input.value, 'keep this draft');
+    app.update(); assert.equal(app.session().packets.length, packets);
+  }
+  app.composer.receiveDirectInput(' rgb:ecec is literal text');
+  assert.equal(app.input.value, 'keep this draft rgb:ecec is literal text');
+  app.composer.dispose();
+});
+
+test('split color replies are ignored through their terminator and pasted text stays literal', () => {
+  const app = fixture(); app.type('draft');
+  for (const data of ['\x1b]10;rgb:', 'ecec/ecec/ecec\x1b', '\\']) {
+    app.composer.receiveDirectInput(data); assert.equal(app.input.value, 'draft');
+  }
+  app.composer.receiveDirectInput('!\x1b]11;rgb:1313/1b1b/2424\x07 next');
+  assert.equal(app.input.value, 'draft! next');
+  app.composer.receiveDirectInput('\x1b[200~literal \x1b]10;rgb:ecec/ecec/ecec\x07\x1b[201~');
+  assert.equal(app.input.value, 'draft! nextliteral \x1b]10;rgb:ecec/ecec/ecec\x07');
+  app.composer.receiveDirectInput('\x1b]11;rgb:'); app.update('two');
+  app.composer.receiveDirectInput('new session'); assert.equal(app.input.value, 'new session');
+  app.composer.receiveDirectInput('\x1b]10;rgb:'); app.update('two', false); app.update('two', true);
+  app.composer.receiveDirectInput('!'); assert.equal(app.input.value, 'new session!');
+  app.composer.dispose();
+});
+
 test('virtual direct navigation and deletion update the same shared draft', () => {
   const app = fixture(); app.direct.checked = true; app.type('abc');
   app.controls[5].onclick();
