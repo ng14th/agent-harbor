@@ -16,6 +16,7 @@
 
 - Session creation and configuration use separate tabs for session details, agents and subagents. Team session details include the task, coordination prompt and sudo password. Only the active panel is shown; tabs and save actions remain fixed. Validation reveals the correct tab, and subagent controls use compact spacing on mobile and desktop.
 - Mobile users can select dialog, Team and terminal text using touch selection and the native copy menu. Redundant dialog/Team copy buttons are removed.
+- Selected Team session cards keep one continuous border and background, including the delete action, in both light and dark themes.
 - `/status` displays the status report without adding a user command bubble. The Team waiting status wraps on narrow screens.
 - Connectors meet the edges of their nodes with right-angle segments and consistent arrowheads. Their positions use the SVG coordinate space and update as nodes resize.
 - On narrow screens, branches to multiple workers run alongside the nodes rather than through them. Active lines appear above pending ones.
