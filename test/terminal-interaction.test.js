@@ -23,3 +23,15 @@ test('normal prompts, numbered answers and old scrollback do not become menu inp
   assert.equal(terminalHasInteraction(terminal('Continue? [y/n]\n' + '\n'.repeat(20) + '❯ npm test')), false);
   assert.equal(terminalHasInteraction(null), false);
 });
+
+test('nearby answered confirmations and old menus cannot consume normal letters or digits', () => {
+  for (const screen of [
+    'Continue? [y/n]\ny\nDone\n❯ ',
+    'Proceed (y/N)\n› npm test',
+    'Trust this folder?\n❯ 1. Yes\n  2. No\n❯ ',
+    '❯ /model Choose model\nEnter to select · Esc to dismiss\n› next request',
+    'The documentation uses [y/n] to confirm.\nReady for your request',
+    '› 1. Fix the mobile layout',
+  ]) assert.equal(terminalHasInteraction(terminal(screen)), false, screen);
+  assert.equal(terminalHasInteraction(terminal('Continue? [y/n]\n')), true);
+});

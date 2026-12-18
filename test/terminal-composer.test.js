@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../src/features/terminals/terminal-input.js';
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
 import { setLanguage } from '../src/app/i18n.js';
+import { terminalHasInteraction } from '../src/features/terminals/terminal-interaction.js';
 
 function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api, interaction = () => false } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
@@ -479,4 +480,23 @@ test('ordinary prompts still synchronize words beginning with y/n and numeric te
   app.composer.receiveDirectInput('\r');
   app.composer.receiveDirectInput('y'); app.composer.receiveDirectInput('es');
   assert.equal(app.input.value, 'yes'); app.composer.dispose();
+});
+
+test('answered confirmations leave y/n and digits editable until a new terminal question appears', async () => {
+  let screen = 'Continue? [y/n]\ny\nDone\n❯ ';
+  const app = fixture({ interaction: () => {
+    const lines = screen.split('\n');
+    return terminalHasInteraction({ buffer: { active: { baseY: 0, cursorY: lines.length - 1, length: lines.length, getLine: row => ({ translateToString: () => lines[row] }) } } });
+  } });
+  for (const key of ['n', 'y', '1', '2', '3']) {
+    assert.equal(await app.key(key), false);
+    const event = { inputType: 'insertText', data: key, preventDefault() { this.prevented = true; } };
+    app.input.onbeforeinput(event); assert.equal(event.prevented, undefined);
+    app.type(app.input.value + key);
+  }
+  assert.equal(app.input.value, 'ny123'); assert.deepEqual(app.session().prompts, []);
+  screen += '\nProceed? [y/n]';
+  assert.equal(await app.key('n'), true);
+  assert.equal(app.input.value, 'ny123'); assert.equal(app.session().packets.at(-1), 'n');
+  app.composer.dispose();
 });
