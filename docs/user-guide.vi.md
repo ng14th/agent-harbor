@@ -174,10 +174,11 @@ Chạy:
 
 ```sh
 npm ci
+npm run install:native
 npm run dev
 ```
 
-Để chạy một lần từ bản đã build, dùng `npm run build` rồi `npm start`.
+Native runtime là bắt buộc. Tải bằng `npm run install:native`, hoặc build từ source bằng `npm run build:native` (cần Go/Rust). Để chạy một lần từ bản đã build, chuẩn bị native binary trước, sau đó dùng `npm run build` rồi `npm start`.
 
 </details>
 
@@ -206,6 +207,7 @@ Trên **máy đích**, chuẩn bị Node.js ≥22.13, npm, tmux, CLI AI cần d�
 git clone https://github.com/ng14th/agent-harbor.git ~/agent-harbor
 cd ~/agent-harbor
 npm ci
+npm run install:native
 ```
 
 Từ **máy chủ gốc**, kết nối thử và xác minh fingerprint máy đích trước khi chấp nhận vào `~/.ssh/known_hosts`:

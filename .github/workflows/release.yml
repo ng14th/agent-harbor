@@ -1,0 +1,84 @@
+name: Native release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x64
+          - os: ubuntu-22.04-arm
+            target: linux-arm64
+          - os: macos-15-intel
+            target: darwin-x64
+          - os: macos-15
+            target: darwin-arm64
+          - os: windows-latest
+            target: win32-x64
+          - os: windows-11-arm
+            target: win32-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check release version and runner target
+        shell: bash
+        env:
+          RELEASE_REF: ${{ github.ref_name }}
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          node --input-type=module -e "import { appVersion } from './shared/app-version.js'; if (process.env.RELEASE_REF !== 'v' + appVersion) throw new Error('Dispatch this workflow on the version tag'); if (process.platform + '-' + process.arch !== process.env.NATIVE_TARGET) throw new Error('Runner target mismatch');"
+      - run: npm ci
+      - run: go test ./...
+        working-directory: native/transport
+      - run: cargo test --locked
+        working-directory: native/host
+      - run: npm run build:native
+      - run: node --test test/native-runtime.test.js test/native-download.test.js
+      - run: npm run package:native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: release/native/*
+          if-no-files-found: error
+  publish:
+    needs: native
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release/native
+      - name: Publish the complete native release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test "$(find release/native -type f | wc -l)" -eq 18
+          cd release/native
+          sha256sum * > SHA256SUMS
+          cd ../..
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Agent Harbor $RELEASE_TAG" --notes-file docs/release/native-required.md
+          fi
+          gh release upload "$RELEASE_TAG" release/native/* --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest --notes-file docs/release/native-required.md

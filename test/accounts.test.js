@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { WebSocket } from 'ws';
 import { createMonitor } from '../server/index.js';
 
 const directory = mkdtempSync('/tmp/tm-accounts-');
@@ -29,7 +28,7 @@ async function until(predicate) {
 async function login(account) {
   const result = await request(`/accounts/${account.id}/login`, 'POST', {});
   assert.equal(result.status, 201);
-  await until(() => monitor.terminals.list().find(row => row.id === result.body.session.id)?.status === 'stopped');
+  await until(() => monitor.terminals.list().find(row => row.id === result.body.session.id)?.status !== 'running');
   return result.body.session;
 }
 before(async () => {
@@ -49,6 +48,9 @@ if(args.includes('status') || args.includes('--status')) {
 }
 if(args.includes('logout')) { if(fs.existsSync(path.join(dir,'fail-logout')))process.exit(2);fs.rmSync(file,{force:true}); console.log('Signed out'); process.exit(0); }
 if(args.includes('login')) {
+  if(fs.existsSync(path.join(dir,'fail-login'))) { console.log('Fixture login failed'); process.exit(7); }
+  if(fs.existsSync(path.join(dir,'empty-login')))process.exit(0);
+  if(fs.existsSync(path.join(dir,'waiting-login'))) { setInterval(()=>{},1000); return; }
   const idToken='header.'+Buffer.from(JSON.stringify({email:'fixture@example.test'})).toString('base64url')+'.signature';
   fs.mkdirSync(path.dirname(file),{recursive:true}); fs.writeFileSync(file,JSON.stringify({refresh_token:'FIXTURE_ONLY_SECRET',tokens:{id_token:idToken}}),{mode:0o600}); console.log('Fixture login complete'); process.exit(0);
 }
@@ -97,20 +99,20 @@ test('multiple named profiles get independent provider configuration', async () 
   assert.equal((await request('/sessions', 'POST', { name: 'wrong profile', provider: 'codex', accountId: '../escape', cwd: directory })).status, 400);
 });
 
-test('Codex login survives quick CLI exit and status never exposes credentials', async () => {
+test('successful Codex login is automatically removed while credentials remain available', async () => {
   const session = await login(first);
   assert.equal(session.kind, 'login');
-  assert.equal(monitor.terminals.list().find(row => row.id === session.id).attachable, true);
   const check = await request(`/accounts/${first.id}/check`, 'POST');
   assert.equal(check.body.status, 'logged-in');
   assert.equal(check.body.email, 'fixture@example.test');
   assert.equal(JSON.stringify(check.body).includes('FIXTURE_ONLY_SECRET'), false);
   assert.equal((await request(`/accounts/${second.id}/check`, 'POST')).body.status, 'logged-out');
   assert.ok((await request('/accounts')).body.some(account => account.id === second.id));
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal/${session.id}`, { headers: { Cookie: cookie, Origin: base } });
-  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
-  await new Promise(resolve => { ws.once('close', resolve); ws.close(); });
+  for (let attempt = 0; attempt < 150 && monitor.terminals.records().some(row => row.id === session.id); attempt++) await delay(30);
+  assert.ok(!monitor.terminals.records().some(row => row.id === session.id));
+  assert.ok(existsSync(join(monitor.accounts.configPath(first), 'auth.json')));
 });
+
 
 test('real tmux launch uses the selected profile and removes inherited provider API keys', async () => {
   const result = await request('/sessions', 'POST', { name: 'Scoped agent', provider: 'codex', accountId: first.id, cwd: directory });
@@ -349,5 +351,19 @@ test('new agent terminals start Codex and Claude with full access and Antigravit
       // Login, model discovery and team transports keep their own permission settings.
       for (const action of ['agent', 'login', 'check', 'logout']) assert.ok(!monitor.accounts.args(account, action).some(arg => expected.includes(arg)));
     } finally { await request(`/sessions/${result.body.id}`, 'DELETE'); monitor.accounts.archive(account); }
+  }
+});
+
+test('failed, unverified and waiting logins remain available for diagnosis', async () => {
+  for (const mode of ['fail-login', 'empty-login', 'waiting-login']) {
+    const account = (await request('/accounts', 'POST', { name: mode, provider: 'codex' })).body;
+    writeFileSync(join(monitor.accounts.configPath(account), mode), 'fixture');
+    const result = await request(`/accounts/${account.id}/login`, 'POST', {});
+    assert.equal(result.status, 201);
+    const id = result.body.session.id;
+    if (mode !== 'waiting-login') await until(() => monitor.terminals.list().find(row => row.id === id)?.status === 'stopped');
+    await monitor.terminals.sweepLogins();
+    assert.ok(monitor.terminals.records().some(row => row.id === id));
+    monitor.terminals.remove(id);
   }
 });

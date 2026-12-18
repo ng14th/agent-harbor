@@ -68,7 +68,7 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash
 
 Tài liệu provider: [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup), [Antigravity](https://antigravity.google/docs/getting-started/). Hướng dẫn cài bổ sung: [tmux](https://github.com/tmux/tmux/wiki/Installing), [Homebrew](https://brew.sh/), [WSL](https://learn.microsoft.com/windows/wsl/install).
 
-**Thư viện ứng dụng:** Express, `ws`, xterm.js + addon-fit, `node-pty`, Marked, DOMPurify và smol-toml; Vite build giao diện. `npm ci` cài phiên bản được khóa trong [package-lock.json](package-lock.json); xem khoảng phiên bản tại [package.json](package.json). Build native tùy chọn cần **Go ≥1.24, Rust ≥1.88** và linker/SDK của nền tảng đích; xem [thiết lập native runtime](docs/native-runtimes.md).
+**Thư viện ứng dụng:** Express, `ws`, xterm.js + addon-fit, `node-pty`, Marked, DOMPurify và smol-toml; Vite build giao diện. `npm ci` cài phiên bản được khóa trong [package-lock.json](package-lock.json); xem khoảng phiên bản tại [package.json](package.json). Build native từ source cần **Go ≥1.24, Rust ≥1.88** và linker/SDK của nền tảng đích; xem [thiết lập native runtime](docs/native-runtimes.md).
 
 ## Cài đặt
 
@@ -81,7 +81,7 @@ agent-harbor install
 agent-harbor status
 ```
 
-Bộ cài build giao diện và chạy dịch vụ người dùng tại **<http://localhost:4310>** (`127.0.0.1:4310`). Nếu thư mục bin npm chưa nằm trong `PATH`, dùng `node bin/agent-harbor.js install`. `npm run service:install` vẫn là alias.
+Bộ cài tự nhận OS/CPU, tải native binary đúng phiên bản từ GitHub Releases, kiểm tra SHA-256 và phiên bản executable, đặt vào `native-bin/<platform>-<arch>/`, build giao diện và chạy dịch vụ người dùng tại **<http://localhost:4310>** (`127.0.0.1:4310`). Nếu thư mục bin npm chưa nằm trong `PATH`, dùng `node bin/agent-harbor.js install`. `npm run service:install` vẫn là alias.
 
 Sau khi cài, dùng `start [port]` để chọn cổng localhost khác:
 
@@ -108,11 +108,11 @@ agent-harbor --version
 agent-harbor update
 ```
 
-Để phát triển, chạy `npm ci` rồi `npm run dev`. Để chạy một lần từ bản build, dùng `npm run build` rồi `npm start`. Docker tùy chọn: `docker compose up -d --build`; dừng dịch vụ đang chiếm cổng 4310 trước. Docker có volume, hồ sơ CLI và workspace riêng.
+Để phát triển, chạy `npm ci`, `npm run install:native` (hoặc `npm run build:native` khi có Go/Rust), rồi `npm run dev`. Để chạy một lần từ bản build, chuẩn bị native binary trước, sau đó dùng `npm run build` và `npm start`. Native runtime là bắt buộc, không còn fallback Node. [Bảng trách nhiệm từng ngôn ngữ](docs/release/native-required.md#language-responsibilities). Docker tùy chọn: `docker compose up -d --build`; dừng dịch vụ đang chiếm cổng 4310 trước. Docker có volume, hồ sơ CLI và workspace riêng.
 
 ## Phiên bản và cập nhật
 
-Bản hiện tại: [v1.1.0 — Team Session Harness](https://github.com/ng14th/agent-harbor/releases/tag/v1.1.0). [Ghi chú phát hành](docs/release/harness-team.md).
+Bản hiện tại: [v1.2.0 — Required Native Runtimes](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.0). [Ghi chú phát hành](docs/release/native-required.md).
 
 Bắt đầu từ **1.0.0**, app dùng dạng `MAJOR.MINOR.PATCH`. Phiên bản trong
 `package.json` được dùng chung cho máy chủ, bản build trình duyệt và lệnh
@@ -125,7 +125,7 @@ tra GitHub trong 5 phút. Người đã bật chuông và cấp quyền còn nh�
 thống một lần cho mỗi phiên bản. App không tự tải lại hoặc tự chạy lệnh cập nhật.
 
 `agent-harbor update` yêu cầu checkout Git sạch và nhánh có upstream. Lệnh chạy
-`git pull --ff-only`, `npm ci`, `npm run build`, rồi restart dịch vụ mặc định đã
+`git pull --ff-only`, `npm ci`, tải/kiểm tra native đúng phiên bản, `npm run build`, rồi restart dịch vụ mặc định đã
 cài, giữ nguyên cổng và dữ liệu. Triển khai riêng hoặc chạy thủ công cần tự
 restart tiến trình sau khi build. Với Docker, chạy
 `git pull --ff-only && docker compose up -d --build` tại checkout trên máy host.
@@ -141,7 +141,7 @@ và push; mỗi bản phát hành có tag `vX.Y.Z`.
 
 | Thành phần | Thiết lập |
 | --- | --- |
-| Máy SSH | Chuẩn bị dependency, clone repo và chạy `npm ci` trên máy đích. Thử `ssh user@host` từ máy chạy dịch vụ và xác minh fingerprint. Trong **Máy chủ → Thêm máy SSH**, điền host/alias, user/port, xác thực, proxy và đường dẫn checkout. Key và `known_hosts` thuộc user chạy dịch vụ. Worker chạy qua SSH stdio; không cần dịch vụ web riêng hay mở cổng web trên máy đích. |
+| Máy SSH | Chuẩn bị dependency, clone repo và chạy `npm ci` và `npm run install:native` trên máy đích. Thử `ssh user@host` từ máy chạy dịch vụ và xác minh fingerprint. Trong **Máy chủ → Thêm máy SSH**, điền host/alias, user/port, xác thực, proxy và đường dẫn checkout. Key và `known_hosts` thuộc user chạy dịch vụ. Worker chạy qua SSH stdio; không cần dịch vụ web riêng hay mở cổng web trên máy đích. |
 | Hồ sơ agent | **Tài khoản agents → Thêm tài khoản** hỗ trợ hồ sơ riêng, đăng nhập CLI, nhập cấu hình, lệnh cài hoặc hồ sơ mặc định trên máy. Codex nhập `config.toml`, `auth.json` và model catalog; Claude nhập `settings.json`. Antigravity chưa có tùy chọn nhập JSON ở đây. Đăng nhập web và CLI là hai bước riêng. |
 | Skills và tài nguyên chung | Áp dụng nhiều thư mục skills chung hoặc mở **Danh sách skills** dưới từng agent để chọn riêng. Bấm **Bỏ** cạnh thư mục đã áp dụng để gỡ khỏi team ngay, không đổi skills riêng. Chọn nguồn tài nguyên provider (`.codex`, `.claude`, `.gemini`). Tài nguyên chung không chia sẻ xác thực. |
 | Team | Chọn 2–10 hồ sơ đã xác thực và folder team trống. Cấu hình vai trò trong `agent.md`, model, effort, quyền, skills và trưởng nhóm cho mỗi phiên. Thành viên nhận bản sao hồ sơ; xác thực chỉ lưu trong Keychain có thể cần đăng nhập riêng. |

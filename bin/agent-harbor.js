@@ -5,6 +5,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serviceArgs } from '../scripts/service-args.js';
 import { appVersion } from '../shared/app-version.js';
+import { installNative } from '../scripts/install-native.js';
+import { nativeBinary } from '../server/runtime/native-runtime.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 if (process.argv.length === 3 && ['--version', '-v'].includes(process.argv[2])) {
@@ -34,7 +36,12 @@ if (command === 'update') {
   process.exit(0);
 }
 if (command === 'install') {
+  await installNative({ root });
   if (!existsSync(resolve(root, 'node_modules/express'))) run('npm', ['ci']);
   run('npm', ['run', 'build']);
+}
+if (['start', 'restart'].includes(command)) {
+  nativeBinary('harbor-host');
+  nativeBinary('harbor-transport');
 }
 run(process.execPath, [resolve(root, process.platform === 'darwin' ? 'scripts/service.js' : 'scripts/service-linux.js'), command, ...(port === undefined ? [] : [String(port)])]);

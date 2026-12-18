@@ -30,6 +30,12 @@ for (const platform of ['darwin', 'linux']) test(`${platform} start saves the re
     writeFileSync(join(app, 'dist/index.html'), 'fixture');
     for (const name of ['service.js', 'service-linux.js', 'service-args.js', 'uninstall-data.js']) copyFileSync(resolve('scripts', name), join(app, 'scripts', name));
     copyFileSync(resolve('bin/agent-harbor.js'), join(app, 'bin/agent-harbor.js'));
+    for (const file of ['scripts/install-native.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
+      mkdirSync(join(app, file, '..'), { recursive: true });
+      copyFileSync(resolve(file), join(app, file));
+    }
+    const native = join(app, 'native-bin', `${platform}-${process.arch}`); mkdirSync(native, { recursive: true });
+    for (const name of ['harbor-host', 'harbor-transport']) writeFileSync(join(native, name), 'fixture native runtime');
     const calls = join(home, 'service-calls');
     const bin = join(home, 'bin'); mkdirSync(bin);
     const fake = join(bin, platform === 'darwin' ? 'launchctl' : 'systemctl');

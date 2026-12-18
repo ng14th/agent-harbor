@@ -68,7 +68,7 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash
 
 Provider documentation: [Codex](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup), [Antigravity](https://antigravity.google/docs/getting-started/). More setup help: [tmux](https://github.com/tmux/tmux/wiki/Installing), [Homebrew](https://brew.sh/), [WSL](https://learn.microsoft.com/windows/wsl/install).
 
-**Application libraries:** Express, `ws`, xterm.js + addon-fit, `node-pty`, Marked, DOMPurify, and smol-toml; Vite builds the UI. `npm ci` installs the versions pinned in [package-lock.json](package-lock.json); see [package.json](package.json) for dependency ranges. Optional native builds require **Go ≥1.24, Rust ≥1.88**, and a target linker/SDK; see [native runtime setup](docs/native-runtimes.md).
+**Application libraries:** Express, `ws`, xterm.js + addon-fit, `node-pty`, Marked, DOMPurify, and smol-toml; Vite builds the UI. `npm ci` installs the versions pinned in [package-lock.json](package-lock.json); see [package.json](package.json) for dependency ranges. Building native binaries from source requires **Go ≥1.24, Rust ≥1.88**, and a target linker/SDK; see [native runtime setup](docs/native-runtimes.md).
 
 ## Installation
 
@@ -81,7 +81,7 @@ agent-harbor install
 agent-harbor status
 ```
 
-The installer builds the UI and starts a user service at **<http://localhost:4310>** (`127.0.0.1:4310`). If the npm global bin directory is missing from `PATH`, use `node bin/agent-harbor.js install`. `npm run service:install` remains an alias.
+The installer detects OS/CPU, downloads the matching native binaries from GitHub Releases, verifies SHA-256 checksums and executable versions, installs them in `native-bin/<platform>-<arch>/`, builds the UI, and starts a user service at **<http://localhost:4310>** (`127.0.0.1:4310`). If the npm global bin directory is missing from `PATH`, use `node bin/agent-harbor.js install`. `npm run service:install` remains an alias.
 
 After installation, choose another localhost port with `start [port]`:
 
@@ -108,11 +108,11 @@ agent-harbor --version
 agent-harbor update
 ```
 
-For development, use `npm ci` then `npm run dev`. For a one-off production run, use `npm run build` then `npm start`. Optional Docker deployment: `docker compose up -d --build`; stop any service already using port 4310 first. Docker uses its own volume, CLI profiles, and workspaces.
+For development, use `npm ci`, then `npm run install:native` (or `npm run build:native` with Go/Rust installed), then `npm run dev`. For a one-off production run, prepare native binaries first, then use `npm run build` and `npm start`. Native runtimes are required; there is no Node fallback. [Language responsibilities](docs/release/native-required.md#language-responsibilities). Optional Docker deployment: `docker compose up -d --build`; stop any service already using port 4310 first. Docker uses its own volume, CLI profiles, and workspaces.
 
 ## Versions and updates
 
-Current release: [v1.1.0 — Team Session Harness](https://github.com/ng14th/agent-harbor/releases/tag/v1.1.0). [Release notes](docs/release/harness-team.md).
+Current release: [v1.2.0 — Required Native Runtimes](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.0). [Release notes](docs/release/native-required.md).
 
 Versioning starts at **1.0.0**, using `MAJOR.MINOR.PATCH`. `package.json` supplies
 the server, browser build, and `agent-harbor --version` version.
@@ -125,7 +125,7 @@ notification opt-in and browser permission also enable a system notification
 once per version. The app never reloads or runs update commands automatically.
 
 `agent-harbor update` requires a clean Git checkout and a tracking branch. It
-runs `git pull --ff-only`, `npm ci`, `npm run build`, then restarts the existing
+runs `git pull --ff-only`, `npm ci`, installs/verifies the matching native release, runs `npm run build`, then restarts the existing
 default service without rewriting its port or deleting data. Custom deployments
 and manual runs must restart their own process after the build. For Docker, run
 `git pull --ff-only && docker compose up -d --build` from the host checkout.

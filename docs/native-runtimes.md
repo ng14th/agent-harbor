@@ -3,7 +3,7 @@
 See [Infrastructure diagrams](infrastructure.md) for the browser, Node.js,
 Go, Rust, SSH and build connections in the current implementation.
 
-Implemented on `refactor/architech`, 2026-12-13. Main's backup is `backup/main-2026-12-13`, commit `6e825596c79d288276e76323b94a1df5292bd16a`.
+Updated for v1.2.0. See the [release notes and complete responsibility table](release/native-required.md). Main before this release is backed up at `backup/main-before-v1.2.0-20261218`.
 
 ## Responsibilities implemented
 
@@ -25,21 +25,21 @@ Build prerequisites: Node.js >=22.13, Go >=1.24, Rust >=1.88 and the native link
 npm ci
 npm run build:native
 npm run build
-HARBOR_REQUIRE_NATIVE=1 npm start
+npm start
 ```
 
-PowerShell uses `$env:HARBOR_REQUIRE_NATIVE='1'; npm start`. The local Windows PowerShell/CMD subset and its verification requirements are described in the [optimization release notes](release/refactor-optimize.md). It does not provide Windows team, provider or SSH session support.
+The local Windows PowerShell/CMD subset and its verification requirements are described in the [optimization release notes](release/refactor-optimize.md). It does not provide Windows team, provider or SSH session support.
 
 `build:native` writes `native-bin/<platform>-<arch>/harbor-host[.exe]` and `harbor-transport[.exe]`. The default target matches the build machine. `HARBOR_BUILD_OS` (`darwin`, `linux`, `win32`) and `HARBOR_BUILD_ARCH` (`x64`, `arm64`) choose a different target, which also requires its Rust target, linker and SDK. Go cross-build alone is not enough to produce both binaries.
 
-Discovery uses those paths relative to the application. `HARBOR_HOST_BINARY` and `HARBOR_TRANSPORT_BINARY` override them. `HARBOR_REQUIRE_NATIVE=1` makes a missing native executable fail startup; a configured/broken executable never silently falls back. Source checkouts without binaries retain the Node/node-pty development path. Docker builds both native executables and requires them.
+Discovery uses those paths relative to the application. `HARBOR_HOST_BINARY` and `HARBOR_TRANSPORT_BINARY` override them. Missing binaries always fail startup; there is no Node fallback. `agent-harbor install` downloads native binaries matching the application version from GitHub Releases, validates the versioned manifest, SHA-256 checksums and executable versions, then installs both in `native-bin/<platform>-<arch>/` before starting the service. `npm run install:native` performs only that download/verification step; source developers can instead build locally. Docker builds both native executables and requires them.
 
 ```sh
 npm run package:release
-HARBOR_REQUIRE_NATIVE=1 node scripts/smoke-native.js
+node scripts/smoke-native.js
 ```
 
-Packaging creates a new `release/agent-harbor-<platform>-<arch>` directory. It refuses to overwrite an existing release. It copies only runtime areas, prunes dev dependencies and removes other platforms' node-pty prebuilds from the **copy**. It retains the matching PTY binary/helper and licenses. The development installation is never pruned. Node/node-pty remains necessary for the existing sudo authentication path and development fallback.
+Packaging creates a new `release/agent-harbor-<platform>-<arch>` directory. It refuses to overwrite an existing release. It copies only runtime areas, prunes dev dependencies and removes other platforms' node-pty prebuilds from the **copy**. It retains the matching PTY binary/helper and licenses. The development installation is never pruned. Node remains the application runtime; node-pty is used only for the existing macOS sudo password verifier, independently of native terminal selection.
 
 No credentials, data directories, transcripts, Git history, tests, Rust targets or SDKs are copied into a release. Existing images/session data are not deleted. Installed Node.js, tmux, OpenSSH, Git and vendor agent CLIs remain external prerequisites and are excluded from package size.
 
@@ -78,4 +78,4 @@ One local release snapshot: approximately 21 MiB total, with 17 MiB runtime node
 5. Profile transcript persistence, synchronous tmux/process discovery and hidden-view polling before moving additional code. Do not start Python/model workers on all 50 hosts by default.
 6. Run sustained tests against actual remote Windows/WSL/Linux/macOS servers, representative WAN latency and real provider/team concurrency. Fixture concurrency is not a 50-machine production soak test.
 
-These remaining items are not claimed complete by this change. Main and the user's live demo are unchanged by the native-runtime migration process; no production service restart is needed to review or test this branch.
+These remaining items are not claimed complete by v1.2.0.

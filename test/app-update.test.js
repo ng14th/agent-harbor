@@ -5,12 +5,27 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSy
 import { join, dirname, resolve } from 'node:path';
 
 function copyApp(target) {
-  for (const file of ['bin/agent-harbor.js', 'shared/app-version.js', 'scripts/update.js', 'scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/uninstall-data.js']) {
+  for (const file of ['bin/agent-harbor.js', 'shared/app-version.js', 'scripts/update.js', 'scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/uninstall-data.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
     mkdirSync(dirname(join(target, file)), { recursive: true });
     copyFileSync(resolve(file), join(target, file));
   }
   writeFileSync(join(target, 'package.json'), '{"type":"module","version":"1.0.0"}\n');
   writeFileSync(join(target, 'README.md'), 'fixture\n');
+  writeFileSync(join(target, '.gitignore'), 'native-bin/\n');
+  // Downloads/checksums are covered separately; this fixture verifies update ordering.
+  writeFileSync(join(target, 'scripts/install-native.js'), `
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { appVersion } from '../shared/app-version.js';
+export async function installNative() {
+  appendFileSync(process.env.HARBOR_TEST_CALLS, 'native install ' + appVersion + '\\n');
+  if (process.env.HARBOR_TEST_NATIVE_FAIL) throw new Error('Fixture checksum mismatch');
+  const folder = fileURLToPath(new URL('../native-bin/' + process.platform + '-' + process.arch + '/', import.meta.url));
+  mkdirSync(folder, { recursive: true });
+  for (const name of ['harbor-host', 'harbor-transport']) writeFileSync(folder + name, 'fixture binary');
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) await installNative();
+`);
 }
 
 test('update fast-forwards a real checkout, keeps port/data, and refuses dirty or divergent work', { skip: process.platform === 'win32' }, () => {
@@ -41,13 +56,19 @@ test('update fast-forwards a real checkout, keeps port/data, and refuses dirty o
     assert.equal(git(app, 'rev-parse', 'HEAD'), git(writer, 'rev-parse', 'HEAD'));
     assert.equal(readFileSync(service, 'utf8'), 'PORT=4333\n');
     assert.equal(readFileSync(data, 'utf8'), 'retained user data');
-    assert.match(readFileSync(calls, 'utf8'), /npm ci\nnpm run build\n/);
+    assert.match(readFileSync(calls, 'utf8'), /npm ci\nnative install 1\.0\.1\nnpm run build\n/);
     assert.match(readFileSync(calls, 'utf8'), process.platform === 'darwin' ? /launchctl bootstrap/ : /systemctl --user restart agent-harbor.service/);
     rmSync(service);
     const beforeCustom = readFileSync(calls, 'utf8');
     result = run('update'); assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Restart your custom service/);
-    assert.equal(readFileSync(calls, 'utf8'), beforeCustom + 'npm ci\nnpm run build\n');
+    assert.equal(readFileSync(calls, 'utf8'), beforeCustom + 'npm ci\nnative install 1.0.1\nnpm run build\n');
+    const beforeNativeFailure = readFileSync(calls, 'utf8');
+    env.HARBOR_TEST_NATIVE_FAIL = '1';
+    result = run('update'); assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /checksum mismatch/);
+    assert.equal(readFileSync(calls, 'utf8'), beforeNativeFailure + 'npm ci\nnative install 1.0.1\n');
+    delete env.HARBOR_TEST_NATIVE_FAIL;
     const beforeRejected = readFileSync(calls, 'utf8');
     writeFileSync(join(app, 'README.md'), 'uncommitted work\n');
     result = run('update'); assert.notEqual(result.status, 0);

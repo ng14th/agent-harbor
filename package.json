@@ -1,6 +1,6 @@
 {
   "name": "terminal-monitor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "bin": { "agent-harbor": "./bin/agent-harbor.js" },
@@ -12,6 +12,8 @@
     "dev": "node --watch server/index.js",
     "start": "node server/index.js",
     "build": "vite build",
+    "install:native": "node scripts/install-native.js",
+    "package:native": "node scripts/package-native.js",
     "build:native": "node scripts/build-native.js",
     "package:release": "node scripts/package-release.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",

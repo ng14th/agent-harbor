@@ -2,7 +2,6 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { WebSocketServer, WebSocket } from 'ws';
-import pty from 'node-pty';
 import { fileURLToPath } from 'node:url';
 import { join, resolve, dirname, isAbsolute, relative, sep } from 'node:path';
 import { existsSync, readFileSync, watch } from 'node:fs';
@@ -160,6 +159,22 @@ export async function createMonitor(options = {}) {
     scanIdle().catch(() => console.error('Không kiểm tra được terminal nhàn rỗi; sẽ thử lại.'));
   }, 30_000);
   terminalCleanup.unref();
+  let loginScan;
+  function scanLogins() {
+    if (!loginScan && !closing) loginScan = terminals.sweepLogins(accountLocks).then(ids => {
+      for (const id of ids) {
+        images.clear(id);
+        for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === id) {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'lifecycle', action: 'remove' }));
+          ws.close(4003, 'Login completed');
+        }
+      }
+      return ids;
+    }).finally(() => { loginScan = null; });
+    return loginScan || Promise.resolve([]);
+  }
+  const loginCleanup = setInterval(() => { scanLogins().catch(() => console.error('Không dọn được phiên đăng nhập; sẽ thử lại.')); }, 2000);
+  loginCleanup.unref();
   const pushTimer = push ? setInterval(scanPush, 4000) : null;
   pushTimer?.unref();
   const failedLogins = new Map();
@@ -429,7 +444,7 @@ export async function createMonitor(options = {}) {
       if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
       const session = terminals.create({ name: `${action === 'login' ? 'Đăng nhập' : 'Đăng xuất'} ${providers[account.provider].name} · ${account.name}`.slice(0, 80), provider: account.provider, accountId: account.id, cwd: accounts.configPath(account) }, action);
       store.set(`usageSince:${account.id}`, Date.now());
-      res.status(201).json({ session, instruction: 'Hoàn tất đăng nhập theo hướng dẫn của CLI, sau đó kiểm tra lại trạng thái tài khoản.' });
+      res.status(201).json({ session, instruction: 'Hoàn tất đăng nhập theo hướng dẫn của CLI. Phiên đăng nhập sẽ tự xoá sau khi đăng nhập thành công.' });
     } catch (error) { res.status(400).json({ error: error.message }); }
     finally { for (const profile of affected) accountLocks.delete(profile.id); }
   });
@@ -980,9 +995,8 @@ export async function createMonitor(options = {}) {
       ws.on('message', queueInput);
       ws.on('error', () => ws.close());
       const attach = { cols: 120, rows: 35, cwd: session.cwd, env: { ...process.env, TERM: 'xterm-256color' } };
-      try { term = windows ? await windowsSessions.attach(id) : nativeHost.available
-        ? await nativeHost.spawn(terminals.tmux, terminals.attachArgs(id), attach)
-        : pty.spawn(terminals.tmux, terminals.attachArgs(id), { name: 'xterm-256color', ...attach }); }
+      try { term = windows ? await windowsSessions.attach(id)
+        : await nativeHost.spawn(terminals.tmux, terminals.attachArgs(id), attach); }
       catch (error) { console.error('PTY attach failed:', error.message); ws.close(1011, 'Terminal unavailable'); return; }
       if (ws.readyState !== WebSocket.OPEN || !store.authorized(ws.token)) { try { term.kill(); } catch {} ws.close(); return; }
       ws.off('message', queueInput);
@@ -1010,7 +1024,8 @@ export async function createMonitor(options = {}) {
     closing = true;
     clearInterval(terminalCleanup);
     clearInterval(pushTimer);
-    await Promise.allSettled([idleScan, pushScan, terminalPrompts.close()]);
+    clearInterval(loginCleanup);
+    await Promise.allSettled([idleScan, loginScan, pushScan, terminalPrompts.close()]);
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();

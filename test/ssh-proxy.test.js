@@ -1,58 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import net from 'node:net';
-import http from 'node:http';
-import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { connectProxy } from '../server/modules/servers/ssh-proxy.js';
 import { createServers, sshArguments } from '../server/modules/servers/servers.js';
-
-async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return server.address().port; }
-async function exchange(socket) {
-  const banner = once(socket, 'data'); socket.resume(); assert.equal((await banner)[0].toString(), 'SSH-FIXTURE\n');
-  const echo = once(socket, 'data'); socket.write('payload'); assert.equal((await echo)[0].toString(), 'payload');
-}
-for (const authenticated of [false, true]) test(`SOCKS5 tunnel handles fragmented replies, auth=${authenticated}, and preserves SSH bytes`, async () => {
-  const server = net.createServer(socket => {
-    let stage = 0, buffer = Buffer.alloc(0);
-    socket.on('data', chunk => {
-      if (stage === 3) { socket.write(chunk); return; }
-      buffer = Buffer.concat([buffer, chunk]);
-      if (stage === 0 && buffer.length >= 3) {
-        assert.deepEqual([...buffer], [5, 1, authenticated ? 2 : 0]); buffer = Buffer.alloc(0); stage = authenticated ? 1 : 2;
-        socket.write(Buffer.from([5])); setImmediate(() => socket.write(Buffer.from([authenticated ? 2 : 0])));
-      } else if (stage === 1 && buffer.length > 3) {
-        assert.deepEqual([...buffer], [1, 4, ...Buffer.from('user'), 4, ...Buffer.from('pass')]);
-        buffer = Buffer.alloc(0); stage = 2; socket.write(Buffer.from([1, 0]));
-      } else if (stage === 2 && buffer.length >= 5) {
-        assert.equal(buffer[3], 3); assert.equal(buffer.subarray(5, 5 + buffer[4]).toString(), 'target.example'); assert.equal(buffer.readUInt16BE(buffer.length - 2), 22);
-        stage = 3; socket.write(Buffer.from([5, 0, 0, 1])); setImmediate(() => socket.write(Buffer.concat([Buffer.from([127, 0, 0, 1, 0, 22]), Buffer.from('SSH-FIXTURE\n')])));
-      }
-    });
-  });
-  let socket;
-  try { socket = await connectProxy({ type: 'socks5', host: '127.0.0.1', port: await listen(server), username: authenticated ? 'user' : '' }, authenticated ? 'pass' : '', 'target.example', 22); await exchange(socket); }
-  finally { socket?.destroy(); await new Promise(resolve => server.close(resolve)); }
-});
-
-test('HTTP CONNECT authenticates, preserves bytes following headers and rejects denied tunnels', async () => {
-  let allowed = true;
-  const server = http.createServer();
-  server.on('connect', (request, socket) => {
-    socket.on('end', () => socket.end());
-    assert.equal(request.url, '[::1]:22'); assert.equal(request.headers['proxy-authorization'], 'Basic ' + Buffer.from('user:pass').toString('base64'));
-    if (!allowed) { socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'); return; }
-    socket.write('HTTP/1.1 200 Connection Established\r\n');
-    setImmediate(() => socket.write('\r\nSSH-FIXTURE\n'));
-    socket.on('data', chunk => socket.write(chunk));
-  });
-  const proxy = { type: 'http', host: '127.0.0.1', port: await listen(server), username: 'user' }; let socket;
-  try {
-    socket = await connectProxy(proxy, 'pass', '::1', 22); await exchange(socket); socket.destroy();
-    allowed = false; await assert.rejects(connectProxy(proxy, 'pass', '::1', 22), /refused/);
-  } finally { socket?.destroy(); await new Promise(resolve => server.close(resolve)); }
-});
 
 test('proxy profiles validate routes, isolate passwords, retain unchanged secrets and clear them on route changes', () => {
   const directory = mkdtempSync('/tmp/tm-proxy-profile-'); let saved;
@@ -88,13 +38,13 @@ test('Go ProxyCommand preserves OpenSSH options and leaves direct and jump route
   assert.ok(args.includes('StrictHostKeyChecking=yes'));
   assert.ok(args.includes('ForwardAgent=no'));
   assert.match(args.find(value => value.startsWith('ProxyCommand=')), /harbor'"'"'s %%\.bin' 'proxy' '\/tmp\/ssh fixture\.json' '%h' '%p'$/);
-  assert.match(sshArguments(target, file).find(value => value.startsWith('ProxyCommand=')), /ssh-proxy\.js/);
+  assert.match(sshArguments(target, file).find(value => value.startsWith('ProxyCommand=')), /harbor-transport.*' 'proxy' /);
   for (const proxy of [{ type: 'none' }, { type: 'jump', host: 'localhost' }]) {
     assert.deepEqual(sshArguments({ ...target, proxy }, file, helper), sshArguments({ ...target, proxy }, file));
   }
 });
 
-test('Go proxy defaults on only with native capability; explicit Node opts out', async () => {
+test('SSH proxies require the Go transport capability and never select Node', async () => {
   const dir = mkdtempSync('/tmp/tm-proxy-mode-');
   const previous = process.env.HARBOR_PROXY_HELPER;
   delete process.env.HARBOR_PROXY_HELPER;
@@ -118,19 +68,20 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });
 `;
       writeFileSync(fixture, fixtureCode, { mode: 0o700 });
-      for (const mode of [undefined, '', 'go', 'node', 'invalid']) {
+      {
         const data = new Map();
-        const servers = createServers(data, dir, { transportBinary: fixture, proxyHelper: mode });
+        const servers = createServers(data, dir, { transportBinary: fixture });
         try {
           const profile = servers.save({ name: 'Proxy fixture', host: 'localhost', appPath: '~/harbor', proxy: { type: 'socks5', host: '127.0.0.1', port: 1080, username: 'user' }, proxyPassword: 'FIXTURE_PASSWORD' });
+          if (!capability) {
+            await assert.rejects(servers.request(profile.id, { method: 'GET', path: '/fixture' }));
+            continue;
+          }
           const args = await servers.request(profile.id, { method: 'GET', path: '/fixture' });
           const cmd = args.find(value => value.startsWith('ProxyCommand='));
-          if (capability && [undefined, '', 'go'].includes(mode)) {
-            assert.ok(cmd.includes(fixture));
-            assert.match(cmd, / 'proxy' /);
-          } else {
-            assert.match(cmd, /ssh-proxy\.js/);
-          }
+          assert.ok(cmd.includes(fixture));
+          assert.match(cmd, / 'proxy' /);
+          assert.doesNotMatch(cmd, /ssh-proxy\.js/);
           assert.ok(args.includes('StrictHostKeyChecking=yes'));
           assert.ok(!cmd.includes('FIXTURE_PASSWORD'));
         } finally { servers.close(); }

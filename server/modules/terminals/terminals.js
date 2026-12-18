@@ -64,12 +64,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const command = executable('tmux');
     if (!command) throw new Error('Máy này chưa có tmux. Cài bằng brew install tmux (macOS) hoặc sudo apt install tmux (Ubuntu/Debian).');
     return execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
-  const paneArgs = ['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}\t#{window_activity}\t#{pane_current_path}\t#{pane_program_state}'];
+  const paneArgs = ['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}\t#{window_activity}\t#{pane_current_path}\t#{pane_program_state}\t#{pane_dead_status}'];
   const options = { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 };
   const noServer = error => (error.status ?? error.code) === 1 && /no server running|No such file or directory/.test(String(error.stderr || ''));
   function parsePanes(output) {
     return new Map(output
-      .split('\n').map(line => { const [id, pid, command, dead, viewers, activity, path, programState] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers), activity: Number(activity) * 1000, path, programState }]; }));
+      .split('\n').map(line => { const [id, pid, command, dead, viewers, activity, path, programState, exitCode] = line.split('\t'); return [id, { pid: Number(pid), command, running: dead === '0', viewers: Number(viewers), activity: Number(activity) * 1000, path, programState, ...(dead === '1' && exitCode !== '' && exitCode !== undefined ? { exitCode: Number(exitCode) } : {}) }]; }));
   }
   let discoveryHealthy = true;
   function live() {
@@ -233,6 +233,21 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     delete lifecycle[id]; persist();
     rmSync(lifecycleDir(id), { recursive: true, force: true });
     return true;
+  }
+  async function sweepLogins(locks = new Set()) {
+    const removed = [];
+    for (const session of list()) {
+      if (session.kind !== 'login' || session.status !== 'stopped' || session.exitCode !== 0 || locks.has(session.accountId)) continue;
+      locks.add(session.accountId);
+      try {
+        const account = accounts.get(session.accountId);
+        if (!account || (await accounts.check(account)).status !== 'logged-in') continue;
+        const current = list().find(row => row.id === session.id);
+        if (current?.kind !== 'login' || current.status !== 'stopped' || current.exitCode !== 0) continue;
+        if (remove(session.id)) removed.push(session.id);
+      } finally { locks.delete(session.accountId); }
+    }
+    return removed;
   }
   function touch(id, data) {
     const state = lifecycle[id];
@@ -443,5 +458,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

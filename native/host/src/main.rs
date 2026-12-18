@@ -240,6 +240,13 @@ fn reply(output: &Output, id: &Value, result: Result<Value, String>) {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!(
+            "harbor-host {}",
+            option_env!("HARBOR_VERSION").unwrap_or("dev")
+        );
+        return;
+    }
     #[cfg(windows)]
     {
         let mut args = std::env::args().skip(1);

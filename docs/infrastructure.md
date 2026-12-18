@@ -172,10 +172,12 @@ Go và Rust không mở cổng RPC công khai; Node sở hữu các pipe giao ti
 chương trình con. Một monitor khởi tạo tối đa một Go transport manager và một
 Rust host theo nhu cầu, dùng chung giữa nhiều kết nối/viewer.
 
-Trong source checkout thiếu binary, ứng dụng vẫn có đường phát triển dùng
-Node/OpenSSH trực tiếp và `node-pty`, cùng metrics bằng Node. Khi đặt
-`HARBOR_REQUIRE_NATIVE=1`, thiếu binary sẽ báo lỗi; binary đã cấu hình nhưng bị
-lỗi không tự chuyển sang fallback. Sudo còn dùng `node-pty` trong luồng hiện tại.
+Từ v1.2.0, Rust/Go là bắt buộc cả trong source checkout. Không còn fallback
+Node cho PTY, metrics, SSH hoặc proxy. `agent-harbor install` tự nhận OS/CPU,
+tải binary đúng phiên bản từ GitHub Releases, kiểm tra SHA-256 và phiên bản
+executable rồi đặt vào `native-bin/<platform>-<arch>/` trước khi khởi động.
+Node vẫn chạy API và điều phối; `node-pty` chỉ còn trong bộ xác thực mật khẩu
+macOS cho sudo. Xem [bảng trách nhiệm đầy đủ](release/native-required.md#language-responsibilities).
 
 Python chưa phải runtime của ứng dụng. Giọng nói hiện dùng API nhận dạng của
 trình duyệt; xử lý ảnh hiện có không yêu cầu thêm Python worker. Phiên bền vững

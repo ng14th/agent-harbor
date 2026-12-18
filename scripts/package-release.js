@@ -17,4 +17,4 @@ if (result.error || result.status !== 0) throw result.error || new Error('Runtim
 prunePty(release);
 for (const name of ['.vite', '.cache']) rmSync(join(release, 'node_modules', name), { recursive: true, force: true });
 console.log(`Release created: ${release}`);
-console.log('Run with HARBOR_REQUIRE_NATIVE=1 to reject an incomplete native installation.');
+console.log('Native runtimes are required; incomplete installations fail startup.');

@@ -177,10 +177,11 @@ Run:
 
 ```sh
 npm ci
+npm run install:native
 npm run dev
 ```
 
-For a one-off production-style run, use `npm run build` followed by `npm start`.
+Native runtimes are required. Download them with `npm run install:native`, or build from source with `npm run build:native` (Go/Rust required). For a one-off production-style run, prepare native binaries first, then use `npm run build` followed by `npm start`.
 
 </details>
 
@@ -209,6 +210,7 @@ Prepare Node.js ≥22.13, npm, tmux, the required AI CLIs, and a running SSH ser
 git clone https://github.com/ng14th/agent-harbor.git ~/agent-harbor
 cd ~/agent-harbor
 npm ci
+npm run install:native
 ```
 
 From the **host**, test SSH. Verify the destination fingerprint before accepting it into `~/.ssh/known_hosts`:

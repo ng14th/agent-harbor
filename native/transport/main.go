@@ -17,6 +17,9 @@ import (
 )
 
 const maxServers = 50
+
+var version = "dev"
+
 const maxFrame = 16 * 1024 * 1024
 const maxPreviewWindow = 256 * 1024
 const maxQueued = 8 * 1024 * 1024
@@ -320,6 +323,10 @@ func run(ctx context.Context, input io.Reader, output io.Writer) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		_, _ = io.WriteString(os.Stdout, "harbor-transport "+version+"\n")
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if len(os.Args) > 1 && os.Args[1] == "proxy" {

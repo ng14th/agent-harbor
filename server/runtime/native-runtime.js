@@ -10,8 +10,7 @@ export function nativeBinary(name) {
   const override = process.env[name === 'harbor-host' ? 'HARBOR_HOST_BINARY' : 'HARBOR_TRANSPORT_BINARY'];
   const path = override || fileURLToPath(new URL(`../../native-bin/${process.platform}-${process.arch}/${name}${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
   if (existsSync(path)) return path;
-  if (override || process.env.HARBOR_REQUIRE_NATIVE === '1') throw new Error(`Missing ${name}; install the matching native release or run npm run build:native in a source checkout.`);
-  return null;
+  throw new Error(`Missing ${name}; run agent-harbor install to download the matching native release or npm run build:native in a source checkout. Node fallback is not supported.`);
 }
 
 // One subprocess per responsibility, shared by all connections/viewers of this monitor.
@@ -85,6 +84,7 @@ export class NativeRuntime extends EventEmitter {
 }
 
 export function createNativeHost(binary = nativeBinary('harbor-host')) {
+  if (!binary) throw new Error('Native host is required. Run agent-harbor install.');
   let runtime, disposed = false;
   const get = () => {
     if (disposed) throw new Error('Native host closed');

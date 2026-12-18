@@ -550,7 +550,7 @@ export const english = {
   "Nhắn tin cho agent": "Message the agent",
   "Nhập lệnh…": "Enter a command…",
   "Nhờ trưởng nhóm thực thi": "Ask the leader to execute",
-  "Nếu đã cài, cập nhật bản mới bằng git pull và npm ci. Điền đúng folder ở trên. Kết nối SSH không mở cổng web public trên máy đích.": "For an existing installation, update with git pull and npm ci. Enter its correct folder above. The SSH connection does not expose a public web port.",
+  "Nếu đã cài, cập nhật bản mới bằng git pull, npm ci và npm run install:native. Điền đúng folder ở trên. Kết nối SSH không mở cổng web public trên máy đích.": "For an existing installation, update with git pull, npm ci and npm run install:native. Enter its correct folder above. The SSH connection does not expose a public web port.",
   "Nội dung": "Content",
   "Nội dung .claude/settings.json": ".claude/settings.json content",
   "Nội dung .codex/auth.json": ".codex/auth.json content",

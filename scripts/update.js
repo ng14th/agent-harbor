@@ -18,6 +18,7 @@ try {
   if (changes.trim()) throw new Error('Commit or stash local changes before updating. No files were changed.');
   run('git', ['pull', '--ff-only']);
   run('npm', ['ci']);
+  run(process.execPath, [join(root, 'scripts/install-native.js')]);
   run('npm', ['run', 'build']);
   const service = process.platform === 'darwin'
     ? join(homedir(), 'Library/LaunchAgents/io.agentharbor.app.plist')
