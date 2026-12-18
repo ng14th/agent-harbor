@@ -120,8 +120,16 @@ selection during live updates. Recent helper details and isolated provider conve
 session; deleting a session removes these conversations with its other files.
 
 `PUT /api/team-runs/:id/leader-subagents` accepts `{enabled, settings: {maxConcurrent, model, effort}, revision}` using the
-`leaderSubagentsRevision` returned by session configuration. It changes only this
+`leaderSubagentsRevision` returned by session configuration. It changes this
 policy, including during a running turn, and rejects stale or unrelated fields.
+The same live endpoint also accepts optional `taskPrompt` and `taskRevision`
+from session configuration. The dedicated **Task** tab uses these fields to
+steer running work without restarting native agents. The leader reassesses a
+decision if the task changed while that decision was in flight. Completed
+worker evidence and the original first question remain intact. Idle edits queue
+the next request; paused edits wait for continuation. Stale task revisions and
+competing pending steering requests return HTTP 409. Full idle configuration
+also accepts these task fields.
 New work uses the changed policy; reducing the limit or disabling lets active helpers drain. Pending
 permission requests then use ordinary sequential leader review. Changing only
 these settings from the idle full configuration also preserves native threads.

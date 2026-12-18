@@ -17,7 +17,7 @@
 ## UI improvements
 
 - Team Leader selection uses an inline switch on each participating agent; enabling one turns the others off and updates subagent model choices.
-- Session creation and configuration use separate tabs for session details, agents and subagents. Team session details include the task, coordination prompt and sudo password. Only the active panel is shown; tabs and save actions remain fixed. Validation reveals the correct tab, and subagent controls use compact spacing on mobile and desktop.
+- Team creation and configuration have a dedicated **Task** tab, alongside session details, members/Leader and subagents. Tasks can also be edited while the team is running: the leader reassesses the updated task while preserving worker evidence and conversation history. Idle edits become the next request; paused edits wait for continuation. The coordination prompt and sudo password remain in session details. Terminal configuration keeps its session details, agent/account and subagents tabs. Only the active panel is shown; tabs and save actions remain fixed. Validation reveals the correct tab, and subagent controls use compact spacing on mobile and desktop.
 - Mobile users can select dialog, Team and terminal text using touch selection and the native copy menu. Redundant dialog/Team copy buttons are removed.
 - Selected Team session cards keep one continuous border and background, including the delete action, in both light and dark themes.
 - `/status` displays the status report without adding a user command bubble. The Team waiting status wraps on narrow screens.
@@ -40,6 +40,6 @@ Acceptance is based on worker reports and the leader's review, not on independen
 
 ## Verification
 
-The updated v1.1.0 full test run on macOS covered **604 tests: 603 passed and 1 skipped**. The skipped check is native Windows ConPTY; the Windows CI job runs it on Windows. The final tab layout also passed focused API/native/header checks and browser create/edit/default/keyboard/required-field flows on mobile and desktop. The production build and whitespace checks passed. A live existing-terminal configuration request returned HTTP 200 after reloading the service.
+The updated v1.1.0 full test run on macOS covered **608 tests: 607 passed and 1 skipped**. The skipped check is native Windows ConPTY; the Windows CI job runs it on Windows. The final tab layout also passed focused API/native/header checks and browser create/edit/default/keyboard/required-field flows on mobile and desktop. The production build and whitespace checks passed. Live existing-terminal and Team task configuration requests returned HTTP 200 after reloading the service. Task editing also passed running harness reassessment, idle queue, paused hold, stale revision, history preservation and mobile tab checks.
 
 The earlier agent-profile failure is fixed. Invalid skills directories explicitly configured in agent metadata now produce a validation error. Stale team-managed entries can still be removed without making valid agents disappear. See [Team session harness](../team-session-harness.md#verification-results--2026-12-18) for the original verification history.

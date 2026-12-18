@@ -1120,11 +1120,14 @@ test('session configuration edits preserve history, validate changes and apply o
     const calls = readFileSync(join(project, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
     assert.ok(calls.some(call => call.prompt.includes('EDIT_CONFIG_PROMPT')));
     assert.ok(calls.some(call => call.prompt.includes('FOLLOWUP_CONFIG_EDIT')));
+    const latest = (await request(endpoint)).body;
+    assert.equal(latest.taskPrompt, 'FOLLOWUP_CONFIG_EDIT');
+    assert.notEqual(latest.taskRevision, saved.body.taskRevision);
     await monitor.close(); await start();
-    assert.deepEqual((await request(endpoint)).body, saved.body);
+    assert.deepEqual((await request(endpoint)).body, latest);
     assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, after.messages);
     // Leader selection is persisted and validated against the edited membership.
-    const leaderEdit = await request(endpoint, 'PUT', { ...saved.body, leaderId: 'alternate' });
+    const leaderEdit = await request(endpoint, 'PUT', { ...latest, leaderId: 'alternate' });
     assert.equal(leaderEdit.status, 200); assert.equal(leaderEdit.body.leaderId, 'alternate');
     await request(`/sessions/${id}`, 'DELETE');
     const stoppedEdit = await request(endpoint, 'PUT', { ...leaderEdit.body, leaderId: 'planner', name: 'Edited while stopped' });
@@ -1139,6 +1142,37 @@ test('session configuration edits preserve history, validate changes and apply o
     assert.equal(resumed.name, 'Edited while stopped');
     await request(`/sessions/${resumed.terminalId}`, 'DELETE');
   } finally { await request(`/sessions/${id}`, 'DELETE'); rmSync(join(library, 'alternate'), { recursive: true, force: true }); }
+});
+
+test('task configuration queues idle edits, holds paused edits and preserves native conversations', async () => {
+  folder('planner', leader.id); folder('builder', worker.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/team-runs', 'POST', payload());
+  assert.equal(created.status, 201);
+  const id = created.body.session.id, endpoint = `/team-runs/${id}`;
+  try {
+    await until(async () => (await request(endpoint)).body.status === 'idle');
+    const before = (await request(endpoint)).body, original = (await request(endpoint + '/configuration')).body;
+    const saved = await request(endpoint + '/configuration', 'PUT', { ...original, taskPrompt: 'UPDATED_IDLE_TASK' });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body)); assert.equal(saved.body.revision, original.revision);
+    await until(async () => { const run = (await request(endpoint)).body; return run.status === 'idle' && run.messages.filter(item => item.kind === 'task').length === 2; });
+    const after = (await request(endpoint)).body;
+    assert.deepEqual(after.messages.slice(0, before.messages.length), before.messages);
+    assert.deepEqual(after.agentSessions.map(item => item.sessionId), before.agentSessions.map(item => item.sessionId));
+    assert.equal(after.firstQuestion, before.firstQuestion);
+    assert.equal((await request(endpoint + '/configuration')).body.taskPrompt, 'UPDATED_IDLE_TASK');
+    assert.equal((await request(endpoint + '/configuration', 'PUT', { ...original, taskPrompt: 'Stale edit' })).status, 409);
+    await request(endpoint + '/pause', 'POST', {});
+    await until(async () => (await request(endpoint)).body.status === 'paused');
+    const paused = (await request(endpoint + '/configuration')).body;
+    const held = await request(endpoint + '/leader-subagents', 'PUT', { enabled: false, revision: paused.leaderSubagentsRevision, taskRevision: paused.taskRevision, taskPrompt: 'UPDATED_PAUSED_TASK' });
+    assert.equal(held.status, 200); assert.equal(held.body.taskChanged, true);
+    assert.equal((await request(endpoint + '/configuration')).body.taskPrompt, 'UPDATED_PAUSED_TASK');
+    assert.deepEqual((await request(endpoint)).body.messages, after.messages);
+    await request(endpoint + '/continue', 'POST', {});
+    await until(async () => { const run = (await request(endpoint)).body; return run.status === 'idle' && run.messages.filter(item => item.kind === 'task').length === 3; });
+    assert.equal((await request(endpoint + '/configuration')).body.taskPrompt, 'UPDATED_PAUSED_TASK');
+  } finally { await request(`/sessions/${id}`, 'DELETE'); }
 });
 
 test('old idle runners upgrade before resume or follow-up without replaying or replacing native history', async () => {

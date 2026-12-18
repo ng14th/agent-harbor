@@ -59,6 +59,31 @@ test('live subagent settings are revisioned and persisted without resetting runn
   assert.equal(f.teams.configuration('original').leaderSubagentsEnabled, false);
 });
 
+test('live task edits preserve history and original instructions and reject stale or competing updates', async t => {
+  const f = fixture(t, 'running'), state = readFileSync(join(f.path, 'state.json'), 'utf8');
+  const before = f.teams.configuration('original');
+  assert.equal(before.taskPrompt, 'Followup');
+  const save = (taskPrompt, extra = {}) => f.teams.setLeaderSubagents('original', { enabled: false, revision: f.teams.configuration('original').leaderSubagentsRevision, taskRevision: before.taskRevision, taskPrompt, ...extra });
+  for (const task of ['', ' '.repeat(2), 'x'.repeat(6001), 4]) await assert.rejects(save(task), /Nhiệm vụ của team/);
+  const result = await save('Updated team task');
+  assert.equal(result.taskChanged, true); assert.equal(result.taskPrompt, 'Updated team task');
+  assert.notEqual(result.taskRevision, before.taskRevision);
+  assert.equal(readFileSync(join(f.path, 'state.json'), 'utf8'), state);
+  assert.deepEqual(f.removed, []); assert.equal(f.teams.list()[0].firstQuestion, 'First question');
+  const job = JSON.parse(readFileSync(join(f.path, 'job.json'), 'utf8'));
+  assert.equal(job.prompt, 'First question'); assert.equal(job.configurationRevision, undefined);
+  assert.equal(job.taskOverride.prompt, 'Updated team task');
+  const marker = JSON.parse(readFileSync(join(f.path, 'steer.json'), 'utf8'));
+  assert.equal(marker.replaceTask, true); assert.equal(marker.taskRequestId, job.taskOverride.requestId);
+  await assert.rejects(save('Stale task'), { status: 409 });
+  await assert.rejects(save('Competing task', { taskRevision: result.taskRevision }), { status: 409 });
+  assert.equal((await save(result.taskPrompt, { taskRevision: result.taskRevision })).taskChanged, false);
+  rmSync(join(f.path, 'steer.json'));
+  f.write('state.json', { status: 'running', requestId: 'next-request', taskPrompt: 'Next request', messages: [] });
+  assert.equal(f.teams.configuration('original').taskPrompt, 'Next request');
+  await assert.rejects(save('Old request overwrite', { taskRevision: result.taskRevision }), { status: 409 });
+});
+
 test('stop resolves runtime aliases, keeps history and queue, and can resume without replaying the first request', t => {
   const f = fixture(t, 'running'), queue = f.teams.promptQueue('original');
   queue.add({ text: 'Queued request', prompt: 'Queued request' });

@@ -387,7 +387,7 @@ test('empty Team uses the Terminal welcome layout and the create action, without
   assert.equal(creates, 1);
 });
 
-test('running configuration exposes subagent settings and submits typed values', async () => {
+test('running configuration exposes task and subagent sections and submits only changed tasks', async () => {
   setLanguage('vi');
   let dialog;
   const calls = [];
@@ -395,10 +395,13 @@ test('running configuration exposes subagent settings and submits typed values',
   const context = vm.createContext({ ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), document: { querySelector: () => ({}) }, openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return {}; }, refreshWorkspace: async () => {}, toast() {},
   });
-  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
+  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
   assert.match(dialog.body, /name="leaderSubagentsEnabled" checked/);
+  assert.match(dialog.body, /<h3>Nhiệm vụ<\/h3>.*name="taskPrompt".*>Existing task<\/textarea>/);
   assert.doesNotMatch(dialog.body, /name="name"|name="cwd"|name="sudoPassword"|name="leaderId"/);
   await dialog.submit({ leaderSubagentsEnabled: 'on' });
   await dialog.submit({});
   assert.deepEqual(calls, [true, false].map(enabled => ({ path: '/team-runs/team%2Fsession/leader-subagents', body: { enabled, settings, revision: 'revision-one' } })));
+  await dialog.submit({ leaderSubagentsEnabled: 'on', taskPrompt: 'Updated task' });
+  assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', taskPrompt: 'Updated task', taskRevision: 'task-one' });
 });

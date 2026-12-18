@@ -84,7 +84,10 @@ function replaceFiles(updates) {
         error.status = 409; throw error;
       }
     }
-    for (const update of staged) { renameSync(update.temp, update.file); committed.push(update); }
+    for (const update of staged) {
+      if (update.exclusive) linkSync(update.temp, update.file); else renameSync(update.temp, update.file);
+      committed.push(update);
+    }
   } catch (error) {
     let restored = true;
     for (const update of committed) {
@@ -470,11 +473,36 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }
     return events;
   }
+  function taskConfiguration(record, job) {
+    let saved;
+    try { saved = JSON.parse(readFileSync(join(dataDir, 'team-runs', record.id, 'state.json'), 'utf8')); } catch { saved = {}; }
+    const active = promptQueue(record.sessionId).read().active;
+    const last = saved.messages?.findLast(message => message.kind === 'task');
+    const requestId = saved.harness?.currentRequestId || saved.requestId || active?.continuationOf || active?.id || last?.at || job.id || record.id;
+    const override = job.taskOverride;
+    const lastSteer = saved.messages?.findLast(message => message.kind === 'steer');
+    const legacyApplied = override && lastSteer && !saved.requestId && lastSteer.text === override.prompt && saved.messages.indexOf(lastSteer) > saved.messages.indexOf(last);
+    const checkpoint = saved.harness?.requests?.find(request => request.id === requestId);
+    return { taskPrompt: override && (override.requestId === requestId || legacyApplied) ? override.prompt : saved.taskPrompt || checkpoint?.prompt || active?.text || last?.text || job.prompt,
+      taskRevision: requestId + ':' + (override?.revision || 'initial'), taskRequestId: requestId };
+  }
+  function prepareTaskUpdate(record, job, input) {
+    if (input.taskPrompt === undefined) return { job, updates: [] };
+    const current = taskConfiguration(record, job);
+    if (input.taskRevision !== current.taskRevision) throw Object.assign(new Error('Nhiệm vụ đã thay đổi. Mở lại cấu hình phiên để tải bản mới.'), { status: 409 });
+    const prompt = text(input.taskPrompt, 'Nhiệm vụ của team', 6000);
+    if (prompt === current.taskPrompt) return { job, updates: [] };
+    const marker = join(dataDir, 'team-runs', record.id, 'steer.json');
+    if (existsSync(marker)) throw Object.assign(new Error('Trưởng nhóm đang nhận yêu cầu steer trước.'), { status: 409 });
+    return { job: { ...job, taskOverride: { requestId: current.taskRequestId, prompt, revision: randomUUID() } },
+      updates: [{ file: marker, exclusive: true, original: null, content: JSON.stringify({ text: prompt, prompt, replaceTask: true, taskRequestId: current.taskRequestId }) }] };
+  }
   function configuration(sessionId) {
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
-    return { name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
+    const { taskPrompt, taskRevision } = taskConfiguration(record, job);
+    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -507,23 +535,26 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return models;
   }
   async function setLeaderSubagents(sessionId, input) {
-    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
     const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
     if (input.revision !== (job.leaderSubagentsRevision || 'initial')) { const error = new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
     const leader = job.members.find(member => member.id === job.leaderId);
     const settings = subagentSettings(input.settings, subagentSettings(job.leaderSubagentSettings));
-    const models = input.enabled ? (await resolveSubagentOptions(leader, settings.model)).models : job.leaderSubagentModels || [];
-    if (input.enabled) subagentChoices(models, settings);
+    const policyChanged = input.enabled !== (job.leaderSubagentsEnabled === true) || JSON.stringify(settings) !== JSON.stringify(subagentSettings(job.leaderSubagentSettings));
+    const models = policyChanged && input.enabled ? (await resolveSubagentOptions(leader, settings.model)).models : job.leaderSubagentModels || [];
+    if (policyChanged && input.enabled) subagentChoices(models, settings);
+    const task = prepareTaskUpdate(record, job, input);
     if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
-    const next = { ...job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID() };
+    const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID() };
     const content = JSON.stringify(next);
-    replaceFiles([{ file, original, content }]);
+    replaceFiles([{ file, original, content }, ...task.updates]);
     try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings } : row)); }
-    catch (error) { replaceFiles([{ file, original: content, content: original }]); throw error; }
+    catch (error) { replaceFiles([{ file, original: content, content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
     const current = state(findRun(sessionId), true);
-    return { enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
+    const { taskPrompt, taskRevision } = taskConfiguration(record, next);
+    return { taskChanged: task.updates.length > 0, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
   }
   function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);
@@ -540,17 +571,18 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     for (const member of prepared.members) prepareMemberResources(member);
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
-    const job = { ...JSON.parse(original), ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
+    const task = prepareTaskUpdate(record, JSON.parse(original), input);
+    const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
     const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
     if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
-    replaceFiles([{ file, original, content: JSON.stringify(job) }]);
+    replaceFiles([{ file, original, content: JSON.stringify(job) }, ...task.updates]);
     store.db.exec('BEGIN');
     try {
       store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
       const leader = job.members.find(member => member.id === job.leaderId);
       store.db.prepare("UPDATE terminals SET name=?, cwd=?, provider=?, accountId=? WHERE id=? AND kind='team'").run(`Team · ${job.name}`.slice(0, 80), job.cwd, leader.provider, leader.accountId, record.terminalId || record.sessionId);
       store.db.exec('COMMIT');
-    } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); throw error; }
+    } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
     return configuration(sessionId);
   }
   function resume(sessionId, upgradeIdleRunner = false) {

@@ -821,11 +821,11 @@ export async function createMonitor(options = {}) {
       const running = terminals.list().some(session => session.id === key && session.status === 'running');
       let boundSession = key;
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings, configuration.leaderSubagentSettings);
-      const onlySubagents = typeof input.leaderSubagentsEnabled === 'boolean' && (input.leaderSubagentsEnabled !== configuration.leaderSubagentsEnabled || JSON.stringify(input.leaderSubagentSettings) !== JSON.stringify(configuration.leaderSubagentSettings)) &&
+      const onlyLiveSettings = typeof input.leaderSubagentsEnabled === 'boolean' &&
         ['name', 'cwd', 'coordinationPrompt', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
         Array.isArray(input.agentIds) && JSON.stringify([...input.agentIds].sort()) === JSON.stringify([...configuration.agentIds].sort());
-      if (onlySubagents && !sudoPassword && (!fullAccess || previousGrant && running)) {
-        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision });
+      if (onlyLiveSettings && !sudoPassword && (!fullAccess || previousGrant && running)) {
+        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
       if (fullAccess && (sudoPassword || !previousGrant || !running)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });

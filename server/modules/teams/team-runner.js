@@ -16,10 +16,10 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   const ownsRuntime = !runtime;
   runtime ||= createAgentSessions(job);
   process.umask(0o077);
-  const state = { revision, configurationRevision: job.configurationRevision || null, configurationSupported: true, status: 'running', pauseSupported: true, messages: [...history], result: null, error: null };
+  const state = { revision, requestId: job.requestId || job.id, taskPrompt: job.prompt, configurationRevision: job.configurationRevision || null, configurationSupported: true, status: 'running', pauseSupported: true, messages: [...history], result: null, error: null };
   const harness = job.harnessVersion === harnessVersion ? createTeamHarness(job, checkpoint) : null;
   if (harness) {
-    state.harness = harness.snapshot;
+    state.harness = harness.snapshot; state.taskPrompt = harness.request.prompt;
     if (harness.request.prompt !== job.prompt) job = { ...job, prompt: harness.request.prompt + '\n\nCONTINUATION REQUEST:\n' + job.prompt };
   }
   let stopped = false, interrupted = false, resuming = null;
@@ -83,11 +83,14 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     }
     if (existsSync(steerFile) && !interrupted) {
       try {
-        const item = JSON.parse(readFileSync(steerFile, 'utf8')); rmSync(steerFile);
+        const item = JSON.parse(readFileSync(steerFile, 'utf8'));
+        if (item.taskRequestId && item.taskRequestId !== (job.requestId || job.id)) return;
+        rmSync(steerFile);
         message('user', 'steer', item.prompt);
-        job = { ...job, prompt: job.prompt + '\n\nUSER STEERING UPDATE:\n' + item.prompt };
+        job = { ...job, prompt: item.replaceTask ? item.prompt : job.prompt + '\n\nUSER STEERING UPDATE:\n' + item.prompt };
+        state.taskPrompt = job.prompt;
         if (harness) { harness.request.prompt = job.prompt; save(); }
-        Promise.resolve(runtime.steer?.(job.leaderId, 'User steering update:\n' + item.prompt)).catch(error => { console.error(error.message); });
+        Promise.resolve(runtime.steer?.(job.leaderId, (item.replaceTask ? 'User changed the team task. Preserve existing evidence but reassess what is required; add or revise work to satisfy this updated task.\n' : 'User steering update:\n') + item.prompt)).catch(error => { console.error(error.message); });
       } catch (error) { console.error('Không đọc được yêu cầu steer:', error.message); }
     }
   }, 100);
@@ -136,7 +139,10 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     message('user', 'task', job.prompt);
     for (let turn = 0; turn <= 12; turn++) {
       const protocol = harness ? `Use the session harness protocol. Return exactly one JSON object with action (delegate, finish, or incomplete), assignments, reviews, and result. Each assignment has taskId (stable short ID), memberId, task, and acceptance (concrete criteria; preserve these criteria on retries). Each review has taskId, passed (boolean), and evidence explaining how the worker report meets or fails its criteria, including limitations. Review reported tasks before reassigning them. A worker reply is only a report, never automatic acceptance. Only mark passed when the criteria are supported; never invent test execution or treat reported tests as independently executed checks. Delegate verification to a worker when needed. Retry failed/interrupted/blocked tasks explicitly using the same taskId; completed attempts must not be replayed automatically. Finish only when every task is accepted. Use incomplete to explain unresolved work without claiming completion. At least one worker task is required before finish. ${harness.request.rounds >= harnessRoundLimit ? 'Delegation limit reached: return finish with valid reviews if all criteria are met, otherwise return incomplete.' : ''}` : `Return exactly one JSON object: {"action":"delegate","assignments":[{"memberId":"worker ID","task":"assignment"}],"result":""}; or {"action":"finish","assignments":[],"result":"final answer for user"}.${turn === 12 ? ' Delegation limit reached: you MUST finish now, explaining any incomplete work.' : ''}`;
-      const decision = coordinatorDecision(await call(leader, `You are the coordinator. Delegate only to these member IDs: ${JSON.stringify(workers.map(member => member.id))}. Choose workers using their names and role instructions in TEAM. Delegate independent tasks to multiple workers in parallel; use at most one assignment per worker per round and avoid overlapping file edits. Wait for dependent tasks until a later round. Use the shared conversation to request revisions or send one member's findings to another. ${protocol} Do not include prose outside the JSON. Do not perform ordinary implementation yourself. Handle privileged_request messages yourself: verify the command and cwd are relevant to the user task, execute the required privileged action with your tools if authorized, then delegate back to the worker with the command output and checks. If privilege is unavailable, report that limitation instead of telling a worker to bypass it.`, true));
+      const taskAtDispatch = job.prompt;
+      const answer = await call(leader, `You are the coordinator. Delegate only to these member IDs: ${JSON.stringify(workers.map(member => member.id))}. Choose workers using their names and role instructions in TEAM. Delegate independent tasks to multiple workers in parallel; use at most one assignment per worker per round and avoid overlapping file edits. Wait for dependent tasks until a later round. Use the shared conversation to request revisions or send one member's findings to another. ${protocol} Do not include prose outside the JSON. Do not perform ordinary implementation yourself. Handle privileged_request messages yourself: verify the command and cwd are relevant to the user task, execute the required privileged action with your tools if authorized, then delegate back to the worker with the command output and checks. If privilege is unavailable, report that limitation instead of telling a worker to bypass it.`, true);
+      if (taskAtDispatch !== job.prompt) { turn--; continue; }
+      const decision = coordinatorDecision(answer);
       if (harness) { harness.decide(decision, workers.map(member => member.id)); save(); }
       if (harness && decision.action === 'incomplete') {
         state.status = 'failed'; state.error = decision.result;

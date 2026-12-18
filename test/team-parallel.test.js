@@ -14,6 +14,55 @@ function fixture() {
   return { path, prompt: 'Build app', coordinationPrompt: 'Use specialists', leaderId: 'leader', members };
 }
 
+test('a running harness replaces its task and steers the same leader while retaining worker evidence', { timeout: 5000 }, async () => {
+  const job = { ...fixture(), id: 'session', requestId: 'request', harnessVersion: 1 };
+  const started = Promise.withResolvers(), release = Promise.withResolvers(), steered = Promise.withResolvers();
+  let leaderCalls = 0, workerCalls = 0;
+  const runtime = { snapshot: () => [], steer(id, prompt) { assert.equal(id, 'leader'); assert.match(prompt, /Updated task/); steered.resolve(); }, async request(member, build) {
+    if (member.id === 'leader') {
+      if (++leaderCalls === 1) return JSON.stringify({ action: 'delegate', assignments: [{ taskId: 'task', memberId: 'frontend', task: 'Build UI', acceptance: 'UI works' }], reviews: [], result: '' });
+      assert.match(build({ seeded: false, cursor: 0 }), /Updated task/);
+      return JSON.stringify({ action: 'finish', assignments: [], reviews: [{ taskId: 'task', passed: true, evidence: 'Checked worker output against updated task' }], result: 'Updated task complete' });
+    }
+    workerCalls++; started.resolve(); await release.promise; return 'Preserved worker output';
+  } };
+  const running = runTeam(job, [{ kind: 'result', text: 'Earlier history' }], runtime);
+  try {
+    await started.promise;
+    writeFileSync(join(job.path, 'steer.json'), JSON.stringify({ prompt: 'Updated task', replaceTask: true, taskRequestId: 'request' }));
+    await steered.promise; release.resolve();
+    const state = await running;
+    assert.equal(state.status, 'completed'); assert.equal(state.taskPrompt, 'Updated task');
+    assert.equal(state.harness.requests[0].prompt, 'Updated task');
+    assert.equal(state.messages[0].text, 'Earlier history');
+    assert.equal(state.messages.filter(item => item.kind === 'task').length, 1);
+    assert.equal(state.messages.find(item => item.kind === 'reply').text, 'Preserved worker output');
+    assert.equal(workerCalls, 1); assert.equal(leaderCalls, 2);
+  } finally { release.resolve(); await running; rmSync(job.path, { recursive: true, force: true }); }
+});
+
+test('a task edit during a leader decision requires reassessment before accepting its old answer', { timeout: 5000 }, async () => {
+  const job = { ...fixture(), id: 'session', requestId: 'request' };
+  const started = Promise.withResolvers(), steered = Promise.withResolvers(), release = Promise.withResolvers();
+  let calls = 0;
+  const runtime = { snapshot: () => [], steer() { steered.resolve(); }, async request(member, build) {
+    if (member.id !== 'leader') return 'Worker checked updated task';
+    if (++calls === 1) { started.resolve(); await release.promise; return finish; }
+    assert.match(build({ seeded: false, cursor: 0 }), /Changed task/);
+    return calls === 2 ? delegate() : finish;
+  } };
+  const running = runTeam(job, [], runtime);
+  try {
+    await started.promise;
+    writeFileSync(join(job.path, 'steer.json'), JSON.stringify({ prompt: 'Changed task', replaceTask: true, taskRequestId: 'request' }));
+    await steered.promise; release.resolve();
+    const state = await running;
+    assert.equal(state.status, 'completed'); assert.equal(calls, 3);
+    assert.equal(state.messages.filter(message => message.kind === 'result').length, 1);
+    assert.equal(state.taskPrompt, 'Changed task');
+  } finally { release.resolve(); await running; rmSync(job.path, { recursive: true, force: true }); }
+});
+
 test('a ten-agent team delegates to all nine workers in parallel and collects every reply', { timeout: 5000 }, async () => {
   const job = fixture(), started = new Set(), all = Promise.withResolvers();
   job.members = [job.members[0], ...Array.from({ length: 9 }, (_, i) => ({ id: 'worker-' + i, name: 'Worker ' + i, instructions: 'Fixture role' }))];
