@@ -80,12 +80,20 @@ test('catalog failures preserve existing selections while allowing role-only edi
 });
 
 
-test('team creation disables an Antigravity profile already held by another team and explains why', () => {
+test('team creation lists original accounts only and disables Antigravity profiles held by another team', () => {
   setLanguage('vi'); let markup;
   const nodes = new Map();
   const context = vm.createContext({ ui, esc: String, icon: () => '', badge: () => '', toast() {}, bindFolderPicker() {}, api() {},
     teamFolders: [{ id: 'owner', name: 'Existing team', sharedAccountIds: ['original'] }],
-    availableAccounts: [{ id: 'original', rootAccountId: 'original', provider: 'gemini', name: 'Original', path: '/original' }, { id: 'codex', provider: 'codex', name: 'Codex', path: '/codex' }],
+    availableAccounts: [
+      { id: 'original', rootAccountId: 'original', provider: 'gemini', name: 'Original', path: '/original' },
+      { id: 'codex', provider: 'codex', name: 'Codex', path: '/codex' },
+      { id: 'claude', rootAccountId: 'claude', provider: 'claude', name: 'Claude', path: '/claude' },
+      { id: 'codex-clone', sourceAccountId: 'codex', provider: 'codex', name: 'Other team Codex', path: '/other/codex/auth' },
+      { id: 'claude-clone', cloneTeam: { id: 'other' }, provider: 'claude', name: 'Other team Claude', path: '/other/claude/auth' },
+      { id: 'legacy-clone', rootAccountId: 'claude', provider: 'claude', name: 'Legacy clone', path: '/legacy/auth' },
+      { id: 'gemini-clone', sourceAccountId: 'original', provider: 'gemini', name: 'Old Gemini clone', path: '/old/auth' },
+    ],
     openDialog(_title, html) { markup = html; },
     document: { querySelector(selector) { if (!nodes.has(selector)) nodes.set(selector, { value: '' }); return nodes.get(selector); }, querySelectorAll: () => [] },
   });
@@ -93,4 +101,6 @@ test('team creation disables an Antigravity profile already held by another team
   vm.runInContext(methods + '\ncreateTeamFolder();', context);
   assert.match(markup, /value="original" disabled/); assert.match(markup, /Đang thuộc team Existing team/);
   assert.match(markup, /Cảnh báo: Antigravity/); assert.doesNotMatch(markup, /value="codex" disabled/);
+  assert.match(markup, /value="claude"/);
+  for (const id of ['codex-clone', 'claude-clone', 'legacy-clone', 'gemini-clone']) assert.ok(!markup.includes(`value="${id}"`), `${id} must not be offered as a source account`);
 });
