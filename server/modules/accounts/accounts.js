@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync, realpathSync, lstatSync, copyFileSync, statSync, renameSync, rmSync } from 'node:fs';
 import { join, isAbsolute, dirname, basename } from 'node:path';
 import { homedir } from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { apiKeyName, readApiCredential, applyApiCredential } from './api-credentials.js';
@@ -10,7 +10,7 @@ import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
 import { accountResources, sharedProviderFields } from './account-resources.js';
 import { prepareSharedProvider } from './shared-provider.js';
-import { localizeCodexCatalog } from './codex-profile.js';
+import { codexProfile, codexSelection, localizeCodexCatalog } from './codex-profile.js';
 
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { parseProfileImport, saveProfileFiles, saveProfileJson } from './profile-json.js';
@@ -231,9 +231,56 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, path);
     return account;
   }
+  function modelAccount(account) {
+    account = get(account.id);
+    if (!account || account.archivedAt) throw Object.assign(new Error('Không tìm thấy tài khoản đang hoạt động.'), { status: 409 });
+    if (account.provider !== 'gemini') return account;
+    const source = get(lineage(account).rootAccountId);
+    if (!source || source.archivedAt) throw Object.assign(new Error('Không tìm thấy hồ sơ gốc đang hoạt động.'), { status: 409 });
+    return source;
+  }
+  function modelKey(account) { return 'accountModel:' + account.provider + ':' + realpathSync(configPath(account)); }
+  function modelSelection(account) {
+    account = modelAccount(account);
+    let model = 'default', effort = null, content = '';
+    if (account.connectionMode === 'api') model = account.model;
+    else if (account.provider === 'codex') {
+      const profile = codexProfile(configPath(account));
+      ({ model, effort } = codexSelection(profile)); content = profile.content;
+    } else {
+      const saved = store.get(modelKey(account));
+      if (saved) ({ model, effort } = saved);
+      else if (account.provider === 'claude') {
+        const file = join(configPath(account), 'settings.json');
+        if (existsSync(file)) {
+          if (statSync(file).size > 1024 * 1024) throw new Error('File cấu hình quá lớn.');
+          content = readFileSync(file, 'utf8'); const settings = JSON.parse(content);
+          model = settings.model || 'default'; effort = settings.effortLevel || null;
+        }
+      }
+    }
+    const revision = createHash('sha256').update(configPath(account)).update(JSON.stringify({ model, effort, content })).digest('hex');
+    return { model, effort, revision };
+  }
+  function setModelSelection(account, input, revision) {
+    account = modelAccount(account);
+    if (modelSelection(account).revision !== revision) throw Object.assign(new Error('Model/effort đã thay đổi. Mở lại phần cấu hình để tải lựa chọn mới.'), { status: 409 });
+    if (account.connectionMode === 'api') configureConnection(account, { model: input.model });
+    else if (account.provider === 'codex') {
+      const profile = codexProfile(configPath(account));
+      if (input.model === 'default') delete profile.config.model; else profile.config.model = input.model;
+      if (!input.effort) delete profile.config.model_reasoning_effort; else profile.config.model_reasoning_effort = input.effort;
+      saveProfileFiles(configPath(account), [{ name: 'config.toml', content: stringifyToml(profile.config) }]);
+    } else store.set(modelKey(account), { model: input.model, effort: input.effort });
+    return modelSelection(get(account.id));
+  }
   function args(account, action = 'agent') {
     const prefix = account.provider === 'codex' && !account.system ? ['-c', 'cli_auth_credentials_store="file"'] : [];
-    if (action === 'agent') return prefix;
+    if (action === 'agent') {
+      if (account.provider === 'codex' || account.connectionMode === 'api') return prefix;
+      const selection = modelSelection(account);
+      return [...prefix, ...(selection.model !== 'default' ? ['--model', selection.model] : []), ...(selection.effort ? ['--effort', selection.effort] : [])];
+    }
     if (account.provider === 'codex') return [...prefix, ...(action === 'login' ? ['login', '--device-auth'] : action === 'check' ? ['login', 'status'] : ['logout'])];
     if (account.provider === 'claude') return ['auth', ...(action === 'login' ? ['login', '--claudeai'] : action === 'check' ? ['status', '--json'] : ['logout'])];
     return action === 'login' ? ['login', '--no-browser'] : action === 'check' ? ['login', '--status'] : ['logout'];
@@ -275,6 +322,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       Object.assign(account, { authMode: source.authMode, connectionMode: source.connectionMode, model: source.model || '' });
     }
     setOrigin(account, { sourceAccountId: source.id });
+    if (source.provider === 'claude' && source.connectionMode !== 'api') {
+      const selection = modelSelection(source);
+      store.set(modelKey(account), { model: selection.model, effort: selection.effort });
+    }
     return account;
   }
   async function run(account, action) {
@@ -423,7 +474,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (!pendingChecks.has(account.id)) pendingChecks.set(account.id, check(account, false).finally(() => pendingChecks.delete(account.id)));
     return pendingChecks.get(account.id);
   }
-  function snapshot(account) { return { ...account, ...lineage(account), path: configPath(account), apiKeyConfigured: account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)), installed: account.connectionMode === 'api' || Boolean(cliCommand(account)), ...(statusCache.get(account.id) || { status: 'unchecked', checkedAt: null }) }; }
+  function snapshot(account) { let selection = null; try { selection = modelSelection(account); } catch {} return { modelSelection: selection, ...account, ...lineage(account), path: configPath(account), apiKeyConfigured: account.authMode === 'api-key' && existsSync(join(configPath(account), apiKeyName)), installed: account.connectionMode === 'api' || Boolean(cliCommand(account)), ...(statusCache.get(account.id) || { status: 'unchecked', checkedAt: null }) }; }
   async function logout(account) {
     if (account.authMode === 'api-key') { rmSync(join(configPath(account), apiKeyName), { force: true }); if (account.provider === 'codex') rmSync(join(configPath(account), 'auth.json'), { force: true }); statusCache.delete(account.id); return check(account, false); }
     if (account.provider === 'codex' && !account.system) {
@@ -446,5 +497,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
+  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
 }

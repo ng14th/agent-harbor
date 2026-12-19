@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync, existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { WebSocket } from 'ws';
@@ -45,7 +45,7 @@ let claudeId=args[args.indexOf(args.includes('--resume')?'--resume':'--session-i
 function respond(id,text,leader,done){
  const thread=sessions[id];thread.history+=text+'\\n';save();const input=thread.history;
  const expected=leader?'plan':provider==='claude'?'acceptEdits':'accept-edits';
- if(!home||!home.includes('/auth')||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
+ if(!home||provider!=='gemini'&&!home.includes('/auth')||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
  if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);
  if(provider==='gemini'&&(args[0]!=='acp'||thread.mode!==expected))process.exit(10);
  if(provider==='claude'&&args[args.indexOf('--permission-prompts')+1]!=='none')process.exit(12);
@@ -63,8 +63,11 @@ function respond(id,text,leader,done){
  }
  if(task==='LIVE_FLOW'&&!leader)setTimeout(()=>done(result,false),350);else done(result,false);
 }
+let selectedModel='gemini-fixture';
+const modelOptions=()=>[{id:'model',category:'model',currentValue:selectedModel,options:[{value:'gemini-fixture',name:'Gemini fixture'},{value:'fast-fixture',name:'Fast fixture'}]},...(selectedModel==='gemini-fixture'?[{id:'thought_level',category:'thought_level',currentValue:'high',options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[])];
 let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
  if(provider==='claude'){
+  if(m.type==='control_request'){send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{models:[{value:'sonnet',displayName:'Sonnet',supportsEffort:true,supportedEffortLevels:['low','high']},{value:'haiku',displayName:'Haiku',supportsEffort:false}]}}});continue;}
   if(m.type!=='user')continue;
   if(!sessions[claudeId]){if(args.includes('--resume')){send({type:'result',session_id:claudeId,is_error:true,result:'PRIVATE_SECRET'});continue;}sessions[claudeId]={history:''};save();}
   send({type:'system',subtype:'init',session_id:claudeId});
@@ -74,15 +77,17 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1,agentCapabilities:{loadSession:true}}:{}});
  if(m.method?.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Fixture unsupported'}});
  if(['thread/start','session/new'].includes(m.method)){
-  const id=crypto.randomUUID();sessions[id]={history:''};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,modes:{currentModeId:'default'}}});
+  if(provider==='gemini'&&!fs.existsSync(path.join(home,'.gemini/antigravity-cli/antigravity-oauth-token'))){send({id:m.id,error:{code:-32000,message:'Authentication required'}});continue;}
+  const id=crypto.randomUUID();sessions[id]={history:''};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,configOptions:modelOptions(),modes:{currentModeId:'default'}}});
  }
  if(['thread/resume','session/load'].includes(m.method)){
   const id=m.params.threadId||m.params.sessionId;
   if(!sessions[id]){send({id:m.id,error:{code:404,message:'Missing native session'}});continue;}
   if(provider==='gemini')send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OLD_REPLAY_SHOULD_NOT_BE_FINAL'}}}});
-  send({id:m.id,result:provider==='codex'?{thread:{id}}:{modes:{currentModeId:'default'}}});
+  send({id:m.id,result:provider==='codex'?{thread:{id}}:{configOptions:modelOptions(),modes:{currentModeId:'default'}}});
  }
  if(m.method==='session/set_mode'){sessions[m.params.sessionId].mode=m.params.modeId;save();send({id:m.id,result:{}});}
+ if(m.method==='session/set_config_option'){if(m.params.configId==='model')selectedModel=m.params.value;send({id:m.id,result:{configOptions:modelOptions()}});}
  if(m.method==='session/set_model')send({id:m.id,result:{}});
  if(['turn/start','session/prompt'].includes(m.method)){
   const id=m.params.threadId||m.params.sessionId,leader=provider==='codex'?!!m.params.outputSchema:sessions[id].mode==='plan';
@@ -127,15 +132,24 @@ test('create and append native providers with independent credentials, editable 
     const original = sources.find(row => row.provider === agent.provider);
     const from = credential(agent.provider, monitor.accounts.configPath(original));
     const to = credential(agent.provider, monitor.accounts.configPath(monitor.accounts.get(agent.accountId)));
+    if (agent.provider === 'gemini') {
+      assert.equal(agent.accountId, original.id); assert.equal(agent.sharedProfile, true);
+      assert.equal(agent.model, 'default'); assert.equal(agent.effort, null);
+      assert.equal(statSync(to).ino, statSync(from).ino);
+      const models = await request(`/agents/${agent.id}/models?teamId=${team.id}`);
+      assert.equal(models.status, 200); assert.deepEqual(models.body.models.map(row => row.id), ['default', 'gemini-fixture', 'fast-fixture']); continue;
+    }
     assert.deepEqual(readFileSync(to), readFileSync(from)); assert.notEqual(statSync(to).ino, statSync(from).ino);
     assert.equal(statSync(to).mode & 0o777, 0o600);
     if (agent.provider === 'codex') continue;
     const models = await request(`/agents/${agent.id}/models?teamId=${team.id}`);
-    assert.equal(models.status, 200); assert.equal(models.body.custom, true);
-    const edit = { revision: agent.revision, instructions: `ROLE_${agent.provider}`, model: agent.provider === 'claude' ? 'sonnet' : 'gemini-fixture', effort: agent.provider === 'claude' ? 'high' : null };
-    if (agent.provider === 'gemini') assert.equal((await request(`/agents/${agent.id}?teamId=${team.id}`, 'PUT', { ...edit, effort: 'high' })).status, 400);
+    assert.equal(models.status, 200);
+    if (agent.provider === 'claude') assert.deepEqual(models.body.models.map(row => row.id), ['default', 'sonnet', 'haiku']);
+    else assert.deepEqual(models.body.models.map(row => row.id), ['gemini-fixture', 'fast-fixture']);
+    const edit = { revision: agent.revision, instructions: `ROLE_${agent.provider}`, model: agent.provider === 'claude' ? 'sonnet' : 'gemini-fixture', effort: 'high' };
     const saved = await request(`/agents/${agent.id}?teamId=${team.id}`, 'PUT', edit);
-    assert.equal(saved.status, 200); assert.equal(saved.body.model, edit.model);
+    assert.equal(saved.status, 200); assert.equal(saved.body.model, edit.model); assert.equal(saved.body.effort, 'high');
+
   }
   assert.ok(!JSON.stringify(team).includes('PRIVATE_SECRET'));
   await monitor.close(); await start();
@@ -151,6 +165,19 @@ async function launch(provider, prompt = 'Complete mixed fixture') {
   return result.body.session.id;
 }
 async function idle(id) { await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle'); return (await request(`/team-runs/${id}`)).body; }
+
+test('Antigravity metadata reports expired original authentication while role-only edits remain available', async () => {
+  const agent = agents.find(row => row.provider === 'gemini'), account = monitor.accounts.get(agent.accountId);
+  const token = credential('gemini', monitor.accounts.configPath(account)), backup = token + '.fixture-backup';
+  renameSync(token, backup);
+  try {
+    const result = await request(`/agents/${agent.id}/models?teamId=${team.id}`);
+    assert.equal(result.status, 409); assert.match(result.body.error, /hồ sơ gốc/);
+    const role = await request(`/agents/${agent.id}?teamId=${team.id}`, 'PUT', { revision: agent.revision, model: agent.model, effort: agent.effort, instructions: agent.instructions });
+    assert.equal(role.status, 200);
+  } finally { renameSync(backup, token); }
+  assert.equal((await request(`/agents/${agent.id}/models?teamId=${team.id}`)).status, 200);
+});
 
 test('live team channel enforces authentication and Origin, updates real activity and stays read-only', async () => {
   const id = await launch('codex', 'LIVE_FLOW');
@@ -217,7 +244,7 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
   for (const provider of ['codex', 'claude', 'gemini']) {
     assert.ok(calls.some(row => row.provider === provider && row.leader));
     assert.ok(calls.some(row => row.provider === provider && !row.leader));
-    assert.ok(calls.filter(row => row.provider === provider).every(row => row.home.includes('/auth')));
+    assert.ok(calls.filter(row => row.provider === provider).every(row => provider === 'gemini' ? row.home === monitor.accounts.configPath(sources.find(source => source.provider === 'gemini')) : row.home.includes('/auth')));
   }
 });
 

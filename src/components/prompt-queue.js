@@ -1,3 +1,4 @@
+import { clientId } from '../app/client-id.js';
 import { ui } from '../app/i18n.js';
 
 function queueIcon(name) {
@@ -169,7 +170,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       if (acting) throw new Error(ui('Điều khiển prompt chưa sẵn sàng.'));
       invalidateRefresh();
       const current = generation, scope = mounted.scope, editing = edits.get(scope), fingerprint = JSON.stringify(input);
-      if (submission?.fingerprint !== fingerprint) submission = { fingerprint, id: crypto.randomUUID() };
+      if (submission?.fingerprint !== fingerprint) submission = { fingerprint, id: clientId() };
       acting = true; render(); notify();
       try {
         const result = await api(mounted.endpoint, { method: 'POST', body: JSON.stringify({ ...input, id: submission.id, resume: state.paused, ...(editing?.current ? { replaceCurrent: true } : {}), ...(editing?.id ? { editingId: editing.id, revision: editing.revision } : {}) }) });

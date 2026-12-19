@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { createMonitor } from '../server/index.js';
@@ -203,5 +203,142 @@ test('previously excluded team-owned clones can be permanently cleaned up withou
     assert.ok(!existsSync(agent.path)); assert.equal(f.monitor.accounts.get(agent.accountId), undefined);
     assert.ok(existsSync(f.monitor.accounts.configPath(f.sources[0])));
     assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 404);
+  } finally { await f.close(); }
+});
+
+
+test('Antigravity team members use the original profile and default model without cloning credentials', async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Original Antigravity', provider: 'gemini' });
+    const home = f.monitor.accounts.configPath(source), before = f.monitor.accounts.list().length;
+    const token = join(home, '.gemini/antigravity-cli/antigravity-oauth-token'); writeFileSync(token, 'fixture-original-token');
+    const result = await f.request('/teams', 'POST', { name: 'Shared original', path: join(f.root, 'Shared'), accountIds: [source.id, f.sources[0].id] });
+    assert.equal(result.status, 201); const team = result.body;
+    const agent = (await f.request(`/agents?teamId=${team.id}`)).body.agents.find(row => row.provider === 'gemini');
+    assert.equal(agent.accountId, source.id); assert.equal(agent.sharedProfile, true); assert.equal(agent.profilePath, home);
+    assert.equal(agent.model, 'default'); assert.equal(agent.effort, null);
+    assert.equal(f.monitor.accounts.list().length, before + 1);
+    assert.equal(existsSync(join(agent.path, 'auth')), false);
+    assert.equal(readFileSync(token, 'utf8'), 'fixture-original-token');
+    const edit = { revision: agent.revision, model: 'default', effort: null, instructions: agent.instructions };
+    assert.equal((await f.request(`/agents/${agent.id}?teamId=${team.id}`, 'PUT', edit)).status, 200);
+    assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 200);
+  } finally { await f.close(); }
+});
+
+test('an Antigravity original belongs to one team across create, add and import until its link is removed', async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Exclusive Antigravity', provider: 'gemini' });
+    const first = (await f.request('/teams', 'POST', { name: 'First', path: join(f.root, 'First'), accountIds: [source.id, f.sources[0].id] })).body;
+    const second = (await f.request('/teams', 'POST', { name: 'Second', path: join(f.root, 'Second'), accountIds: f.sources.slice(1).map(row => row.id) })).body;
+    const rejected = await f.request('/teams', 'POST', { name: 'Conflict', path: join(f.root, 'Conflict'), accountIds: [source.id, f.sources[1].id] });
+    assert.equal(rejected.status, 409); assert.match(rejected.body.error, /First/); assert.equal(existsSync(join(f.root, 'Conflict')), false);
+    assert.equal((await f.request(`/teams/${second.id}/members`, 'POST', { accountIds: [source.id] })).status, 409);
+    const imported = join(f.root, 'Imported'); cpSync(first.path, imported, { recursive: true });
+    const file = join(imported, 'team.json'), manifest = JSON.parse(readFileSync(file));
+    manifest.id = 'team-11111111-2222-4333-8444-555555555555'; manifest.members = manifest.members.filter(member => member.accountId === source.id); writeFileSync(file, JSON.stringify(manifest));
+    assert.equal((await f.request('/teams/import', 'POST', { path: imported })).status, 409);
+    const agent = (await f.request(`/agents?teamId=${first.id}`)).body.agents.find(row => row.provider === 'gemini');
+    assert.equal((await f.request(`/teams/${first.id}/members/${agent.id}`, 'DELETE')).status, 200);
+    assert.ok(f.monitor.accounts.get(source.id)); assert.ok(existsSync(f.monitor.accounts.configPath(source)));
+    assert.equal((await f.request(`/teams/${second.id}/members`, 'POST', { accountIds: [source.id] })).status, 200);
+    assert.equal((await f.request(`/teams/${second.id}`, 'DELETE')).status, 200);
+    assert.equal((await f.request('/teams', 'POST', { name: 'Third', path: join(f.root, 'Third'), accountIds: [source.id, f.sources[1].id] })).status, 201);
+  } finally { await f.close(); }
+});
+
+test('existing Antigravity clones resolve to their original without rewriting or deleting the saved profile', async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Original', provider: 'gemini' });
+    const team = (await f.request('/teams', 'POST', { name: 'Older team', path: join(f.root, 'Older'), accountIds: f.sources.slice(0, 2).map(row => row.id) })).body;
+    const folder = join(team.agentsPath, '3-old-antigravity'); mkdirSync(folder);
+    const clone = f.monitor.accounts.copyProfile(source, 'Legacy copy', join(folder, 'auth'));
+    f.monitor.accounts.setOrigin(clone, { sourceAccountId: source.id, teamId: team.id, teamName: team.name });
+    const config = { provider: 'gemini', accountId: clone.id, sourceAccountId: source.id, model: 'old-model', effort: 'high' };
+    writeFileSync(join(folder, 'config.json'), JSON.stringify(config)); writeFileSync(join(folder, 'agent.md'), 'Existing role');
+    team.members.push({ id: '3-old-antigravity', accountId: clone.id, sourceAccountId: source.id });
+    writeFileSync(join(team.path, 'team.json'), JSON.stringify(team)); f.monitor.store.set('teamFolders', [team]);
+    const agent = (await f.request(`/agents?teamId=${team.id}`)).body.agents.find(row => row.provider === 'gemini');
+    assert.equal(agent.accountId, source.id); assert.equal(agent.model, 'default'); assert.equal(agent.effort, null); assert.equal(agent.instructions, 'Existing role');
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'config.json'))), config); assert.ok(existsSync(join(folder, 'auth')));
+    assert.equal((await f.request('/teams', 'POST', { name: 'Other', path: join(f.root, 'Other'), accountIds: [source.id, f.sources[2].id] })).status, 409);
+    await f.monitor.close(); await f.open();
+    const restored = (await f.request(`/agents?teamId=${team.id}`)).body.agents.find(row => row.provider === 'gemini');
+    assert.equal(restored.accountId, source.id);
+    f.monitor.accounts.archive(f.monitor.accounts.get(clone.id));
+    assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 200, 'unused archived Antigravity copies are not needed to reopen the team');
+    const jobPath = join(f.root, 'team-runs', 'old-clone-run'); mkdirSync(jobPath, { recursive: true });
+    writeFileSync(join(jobPath, 'job.json'), '{}');
+    f.monitor.store.set('teamRuns', [{ id: 'old-clone-run', sessionId: 'tm-old-clone', teamId: team.id, accountIds: [clone.id], members: [{ id: 'old', provider: 'gemini', accountId: clone.id }] }]);
+    const oldRun = await f.request('/team-runs/tm-old-clone/resume', 'POST', {});
+    assert.equal(oldRun.status, 409); assert.match(oldRun.body.error, /clone Antigravity cũ/);
+  } finally { await f.close(); }
+});
+
+
+test('running Antigravity members cannot be released and saved runs cannot reclaim a profile assigned elsewhere', async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Busy original', provider: 'gemini' });
+    const team = (await f.request('/teams', 'POST', { name: 'Busy team', path: join(f.root, 'Busy'), accountIds: [source.id, f.sources[0].id] })).body;
+    const agents = (await f.request(`/agents?teamId=${team.id}`)).body.agents;
+    const agent = agents.find(row => row.provider === 'gemini');
+    const session = { id: 'tm-busy-original', status: 'running', kind: 'team', createdAt: new Date().toISOString() };
+    f.monitor.accounts.cliCommand = () => process.execPath;
+    f.monitor.terminals.create = () => session;
+    f.monitor.terminals.list = () => [session];
+    const run = await f.request('/team-runs', 'POST', { name: 'Original run', teamId: team.id, cwd: f.root, prompt: 'Fixture', coordinationPrompt: 'Coordinate', agentIds: agents.map(row => row.id), leaderId: agents[0].id });
+    assert.equal(run.status, 201);
+    const job = JSON.parse(readFileSync(join(f.root, 'team-runs', run.body.run.id, 'job.json')));
+    const member = job.members.find(row => row.provider === 'gemini');
+    assert.equal(member.accountId, source.id); assert.equal(member.scope.values.HOME, f.monitor.accounts.configPath(source));
+    assert.equal(member.model, 'default'); assert.equal(member.effort, null);
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 409);
+    assert.equal((await f.request(`/teams/${team.id}`, 'DELETE')).status, 409);
+    writeFileSync(join(f.root, 'team-runs', run.body.run.id, 'state.json'), JSON.stringify({ status: 'failed', messages: [] }));
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 409, 'a failed but live runner still holds the original profile');
+    f.monitor.terminals.list = () => [{ ...session, status: 'stopped', statusKnown: false }];
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 409, 'unknown runner status cannot release the original');
+    f.monitor.terminals.list = () => [];
+    assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 200);
+    const other = await f.request('/teams', 'POST', { name: 'New owner', path: join(f.root, 'New owner'), accountIds: [source.id, f.sources[1].id] });
+    assert.equal(other.status, 201);
+    assert.equal((await f.request(`/team-runs/${session.id}/resume`, 'POST', {})).status, 409);
+    assert.equal((await f.request(`/team-runs/${session.id}/prompts`, 'POST', { text: 'Again', prompt: 'Again', attachments: [] })).status, 409);
+  } finally { await f.close(); }
+});
+
+test('native profile imports and the legacy library cannot bypass Antigravity exclusivity', async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Reserved source', provider: 'gemini' });
+    const team = (await f.request('/teams', 'POST', { name: 'Owner', path: join(f.root, 'Owner'), accountIds: [source.id, f.sources[0].id] })).body;
+    const home = f.monitor.accounts.configPath(source);
+    assert.equal((await f.request('/teams/import', 'POST', { path: home })).status, 409);
+    const old = f.monitor.store.get('agentLibrary');
+    const library = join(f.root, 'Legacy'); mkdirSync(library);
+    const agent = join(library, 'antigravity'); mkdirSync(agent);
+    writeFileSync(join(agent, 'agent.md'), 'Role'); writeFileSync(join(agent, 'config.json'), JSON.stringify({ provider: 'gemini', accountId: source.id, model: 'default' }));
+    assert.equal((await f.request('/agent-library', 'PUT', { path: library })).status, 409);
+    assert.deepEqual(f.monitor.store.get('agentLibrary'), old);
+    const teams = (await f.request('/teams')).body;
+    assert.ok(teams.find(row => row.id === team.id).sharedAccountIds.includes(source.id));
+  } finally { await f.close(); }
+});
+
+
+test('Antigravity API members inherit model changes from the original API profile', async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'API original', provider: 'gemini', authMode: 'api-key', connectionMode: 'api', apiKey: 'fixture-private-key', model: 'original-model' });
+    const team = (await f.request('/teams', 'POST', { name: 'API team', path: join(f.root, 'API team'), accountIds: [source.id, f.sources[0].id] })).body;
+    const get = async () => (await f.request(`/agents?teamId=${team.id}`)).body.agents.find(row => row.provider === 'gemini');
+    const member = await get(); assert.equal(member.accountId, source.id); assert.equal(member.model, 'original-model');
+    assert.equal((await f.request(`/agents/${member.id}/models?teamId=${team.id}`)).body.custom, true);
+    f.monitor.accounts.configureConnection(source, { model: 'updated-original-model' });
+    assert.equal((await get()).model, 'updated-original-model');
   } finally { await f.close(); }
 });

@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { providers } from '../terminals/terminals.js';
 import { createModelCatalog, efforts } from '../accounts/codex-models.js';
+import { originalTeamAccount, antigravityProfileKey } from './antigravity-profile.js';
+import { createAccountModels } from '../accounts/account-models.js';
 import { createTeamFolders } from './team-folders.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from '../accounts/profile-folders.js';
@@ -39,9 +41,9 @@ function readSmall(path) {
   if (!stat.isFile() || stat.size > 64 * 1024) throw new Error('File phải nhỏ hơn 64 KiB.');
   return readFileSync(path, 'utf8');
 }
-function parseEffort(value) {
+function parseEffort(value, provider) {
   if (value == null || value === '') return null;
-  if (!efforts.includes(value)) throw new Error('Effort không hợp lệ.');
+  if (provider === 'gemini' ? typeof value !== 'string' || !/^[a-zA-Z0-9._-]{1,80}$/.test(value) : !efforts.includes(value)) throw new Error('Effort không hợp lệ.');
   return value;
 }
 function skillDirectories(paths) {
@@ -100,9 +102,15 @@ function replaceFiles(updates) {
   }
 }
 
-export function createTeams(store, dataDir, accounts, terminals, { now = Date.now } = {}) {
+export function createTeams(store, dataDir, accounts, terminals, { now = Date.now, accountModels = createAccountModels(accounts, dataDir) } = {}) {
   const modelCatalog = createModelCatalog(accounts);
-  const folders = createTeamFolders(store, accounts, (id, includeArchived) => library(id, includeArchived));
+  const folders = createTeamFolders(store, accounts, (id, includeArchived) => library(id, includeArchived), {
+    busy,
+    activeRuns() {
+      const active = new Set(terminals.list().filter(session => session.status === 'running' || session.statusKnown === false).map(session => session.id));
+      return records().filter(record => active.has(record.terminalId || record.sessionId));
+    },
+  });
   function library(teamId, includeArchived = false) {
     const team = teamId && teamId !== 'legacy' ? folders.get(teamId) : null;
     let saved = store.get('agentLibrary') || {}, excludedMemberIds = [];
@@ -146,20 +154,22 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         const configText = missing.includes('config.json') ? JSON.stringify(defaults, null, 2) + '\n' : readSmall(join(path, 'config.json'));
         const config = JSON.parse(configText);
         if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('config.json phải chứa một object.');
-        const account = accounts.get(config.accountId);
+        const account = originalTeamAccount(accounts, accounts.get(config.accountId));
         if (!account || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('accountId phải trỏ tới tài khoản agent đã thêm trên web.');
         if (account.archivedAt && !includeArchived) continue;
         if (config.provider !== undefined && config.provider !== account.provider) throw new Error('provider phải khớp loại tài khoản của agent.');
         const profile = account.provider === 'codex' && account.connectionMode !== 'api' ? codexProfile(accounts.configPath(account)) : null;
-        const selection = profile ? codexSelection(profile, config) : config;
+        const sharedProfile = account.provider === 'gemini';
+        const sharedSelection = sharedProfile ? accounts.modelSelection(account) : null;
+        const selection = sharedProfile ? sharedSelection : profile ? codexSelection(profile, config) : config;
         const model = text(selection.model, 'Model', 100);
         if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
         const { rawSkills, appliedSkills } = configuredSkills(config);
         const sharedField = sharedProviderFields[account.provider];
         const sharedSource = { [sharedField]: config[sharedField] ? directory(config[sharedField]) : '' };
-        const effort = parseEffort(selection.effort);
-        if (account.provider !== 'codex' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
-        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, model, effort, accessMode: accessMode(config.accessMode), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || ''), instructions) });
+        const effort = parseEffort(selection.effort, account.provider);
+        if (account.provider === 'claude' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
+        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, ...(account.id !== config.accountId ? { metadataAccountId: config.accountId } : {}), ...(sharedProfile ? { sharedProfile: true, profilePath: accounts.configPath(account), modelRevision: sharedSelection.revision } : {}), model, effort, accessMode: accessMode(config.accessMode), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || '') + '\0' + (sharedSelection?.revision || ''), instructions) });
         legacySkills.set(entry.name, { rawSkills, appliedSkills });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
@@ -192,8 +202,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const saved = store.get('agentLibrary') || {};
     const path = directory(input.path);
     const value = { ...(saved.path === path ? saved : {}), path, coordinationPrompt: input.coordinationPrompt === undefined ? saved.coordinationPrompt || defaultPrompt : text(input.coordinationPrompt, 'Prompt điều phối', 6000) };
-    store.set('agentLibrary', value);
-    return library();
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      store.set('agentLibrary', value);
+      const catalog = library();
+      folders.assertAvailable(catalog.agents.map(agent => accounts.get(agent.accountId)), 'legacy', path);
+      store.db.exec('COMMIT'); return catalog;
+    } catch (error) { store.db.exec('ROLLBACK'); throw error; }
   }
   function ensureMetadata(agent) {
     const files = [
@@ -203,7 +218,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     for (const [name, content] of files) if (!existsSync(join(agent.path, name))) writeFileSync(join(agent.path, name), content, { mode: 0o600, flag: 'wx' });
   }
   function personalSkillsKey(path, agent) {
-    return 'teamAgentSkills:' + JSON.stringify([path, agent.accountId]);
+    return 'teamAgentSkills:' + JSON.stringify([path, agent.metadataAccountId || agent.accountId]);
   }
   function setPersonalSkills(id, input, teamId) {
     const catalog = library(teamId), agent = catalog.agents.find(row => row.id === id);
@@ -267,9 +282,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!agent) { const error = new Error('Không tìm thấy folder agent hợp lệ.'); error.status = 404; throw error; }
     return agent;
   }
-  async function models(id, teamId) {
+  async function models(id, teamId, selectedModel) {
     const agent = getAgent(id, teamId);
+    if (agent.sharedProfile) return accountModels.catalog(accounts.get(agent.accountId), selectedModel);
     if (agent.connectionMode === 'api') return { models: [], custom: true, efforts: [] };
+    if (agent.provider === 'claude') return accountModels.catalog(accounts.get(agent.accountId), selectedModel);
     if (agent.provider !== 'codex') return { models: [], custom: true, efforts: providerEfforts[agent.provider] };
     try { return { models: await modelCatalog(accounts.get(agent.accountId)) }; }
     catch (error) { error.status = 503; throw error; }
@@ -282,16 +299,18 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const name = input.name === undefined ? agent.name : text(input.name, 'Tên agent', 80);
     const model = text(input.model, 'Model', 100);
     if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
-    const effort = parseEffort(input.effort);
+    const effort = parseEffort(input.effort, agent.provider);
+    const syncModel = agent.sharedProfile && (model !== agent.model || effort !== agent.effort);
+    if (syncModel || agent.provider === 'claude' && agent.connectionMode !== 'api' && (model !== agent.model || effort !== agent.effort)) await accountModels.validate(accounts.get(agent.accountId), { model, effort });
     const mode = accessMode(input.accessMode === undefined ? agent.accessMode : input.accessMode);
-    if (agent.provider !== 'codex' && effort && !providerEfforts[agent.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
+    if (agent.provider === 'claude' && effort && !providerEfforts[agent.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
     text(input.instructions, 'agent.md', 64 * 1024);
     if (Buffer.byteLength(input.instructions, 'utf8') > 64 * 1024) throw new Error('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
     if (agent.connectionMode === 'api' && (model === 'default' || effort)) throw new Error('API trực tiếp cần tên model cụ thể; effort dùng mặc định của model.');
     if (agent.connectionMode !== 'api' && agent.provider === 'codex' && (model !== agent.model || effort !== agent.effort)) {
       const catalog = await models(id, teamId);
       const selected = catalog.models.find(row => row.id === model);
-      if (!selected || (effort && !selected.efforts.includes(effort))) throw new Error('Model hoặc effort không được tài khoản Codex này hỗ trợ.');
+      if (!selected || (effort && !selected.efforts.includes(effort))) throw new Error('Model hoặc effort không được tài khoản này hỗ trợ.');
     }
     if (getAgent(id, teamId).revision !== input.revision) {
       const error = new Error('Agent đã thay đổi. Mở lại phần chỉnh sửa.'); error.status = 409; throw error;
@@ -309,6 +328,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       updates.push({ file: existsSync(profile.file) ? realpathSync(profile.file) : profile.file, original: existsSync(profile.file) ? profile.content : null, content: stringifyToml(profile.config) });
     }
     replaceFiles(updates);
+    if (syncModel) {
+      try { accounts.setModelSelection(accounts.get(agent.accountId), { model, effort }, agent.modelRevision); }
+      catch (error) { replaceFiles(updates.map(update => ({ file: update.file, original: update.content, content: update.original }))); throw error; }
+    }
     return getAgent(id, teamId);
   }
   const records = () => store.get('teamRuns') || [];
@@ -352,8 +375,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     });
   }
   function busy(accountId) {
-    const active = new Set(terminals.list().filter(session => session.status === 'running').map(session => session.id));
-    return records().some(record => record.accountIds.includes(accountId) && active.has(record.terminalId || record.sessionId) && (['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
+    const account = accounts.get(accountId);
+    const active = new Set(terminals.list().filter(session => session.status === 'running' || account?.provider === 'gemini' && session.statusKnown === false).map(session => session.id));
+    const matches = id => id === accountId || account?.provider === 'gemini' && accounts.get(id)?.provider === 'gemini' && antigravityProfileKey(accounts, accounts.get(id)) === antigravityProfileKey(accounts, account);
+    return records().some(record => record.accountIds.some(matches) && active.has(record.terminalId || record.sessionId) && (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
   }
   function prepareRun(input, accountLocks, creating = false) {
     if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
@@ -372,6 +397,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
       return { ...agent, command, scope: accounts.environment(account), args: accounts.args(account) };
     });
+    folders.assertAvailable(members.map(member => accounts.get(member.accountId)), input.teamId || 'legacy', catalog.path);
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
     if ((creating && active.length >= 32) || members.some(member => accountLocks.has(member.accountId) || active.some(session => session.accountId === member.accountId && ['login', 'logout', 'check', 'install'].includes(session.kind)))) {
@@ -585,10 +611,18 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
     return configuration(sessionId);
   }
+  function requireOriginalAntigravity(record) {
+    if (record.accountIds.some(id => {
+      const account = accounts.get(id);
+      return account?.provider === 'gemini' && originalTeamAccount(accounts, account).id !== account.id;
+    })) throw Object.assign(new Error('Phiên này dùng clone Antigravity cũ. Tạo phiên team mới để dùng hồ sơ gốc; lịch sử phiên được giữ nguyên.'), { status: 409 });
+  }
   function resume(sessionId, upgradeIdleRunner = false) {
     const record = findRun(sessionId), current = state(record, true);
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
     if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
+    requireOriginalAntigravity(record);
+    folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
     const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
@@ -671,7 +705,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: 'Trưởng nhóm nhận hướng mới ở lượt điều phối kế tiếp.' };
   }
   function ensurePromptRunner(sessionId) {
-    const current = state(findRun(sessionId), true);
+    const record = findRun(sessionId), current = state(record, true);
+    requireOriginalAntigravity(record);
+    folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
     if (current.promptControlsVersion !== 1 && !['idle', 'stopped', 'hibernated'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
     if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || current.status === 'idle' && current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported) resume(sessionId, true);

@@ -91,7 +91,7 @@ textarea:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .agent-folder dt{color:var(--muted)}.agent-folder dd{margin:0;overflow-wrap:anywhere}.agent-folder details{font-size:.875rem;line-height:1.7}.agent-folder pre{max-height:220px;overflow-y:auto;margin:10px 0;color:#b8c7d8}.agent-folder .directory-help{overflow-wrap:anywhere}
 .agent-edit-button{margin-top:14px}dialog:has(#agent-instructions){width:min(850px,calc(100vw - 32px));max-height:90vh;overflow-y:auto}#agent-instructions{font-family:Menlo,monospace;line-height:1.7}
 .folder-create{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;border-top:1px solid var(--line)}.folder-create input{flex:1;min-width:160px}.folder-create .error{width:100%}.folder-create .error:empty{display:none}
-.team-selector .directory-input select{flex:1;min-width:180px}.team-source-accounts{margin-top:22px;max-height:280px;overflow-y:auto}.team-source-accounts .agent-pick{padding:12px;border:1px solid var(--line);border-radius:6px}.team-source-accounts small{display:block;overflow-wrap:anywhere;margin-top:7px;color:var(--muted)}
+.team-selector .directory-input select{flex:1;min-width:180px}.team-source-accounts{margin-top:22px;max-height:280px;overflow-y:auto}.team-source-accounts .agent-pick{padding:12px;border:1px solid var(--line);border-radius:6px}.team-source-accounts .agent-pick>input{flex-shrink:0}.team-source-accounts .agent-pick>span:not(.agent-mark){min-width:0}.team-source-accounts small{display:block;overflow-wrap:anywhere;margin-top:7px;color:var(--muted)}
 #account-login-command{font: .8125rem/1.8 Menlo,monospace;overflow-wrap:anywhere}.account-card>.directory-help{overflow-wrap:anywhere}
 .team-empty{grid-column:1/-1;padding:24px 0;color:var(--muted);line-height:1.8;font-size:.9375rem}
 .team-folder-error{margin-top:12px;padding:12px;background:#302023;border:1px solid #654048;color:#edb0ae;border-radius:6px;font-size:.875rem;line-height:1.7;overflow-wrap:anywhere}
@@ -302,7 +302,12 @@ dialog:has(.folder-picker)::backdrop{backdrop-filter:none}
   #accounts-view .account-card,#agent-folders .agent-folder,#team-usage-list .team-agent-usage{grid-template-columns:minmax(0,1fr);gap:12px}
   #accounts-view :is(.account-heading,.account-info,.account-inline-quota,.account-controls),#agent-folders :is(.agent-folder-info,.agent-folder-controls){grid-column:1;grid-row:auto}
   #accounts-view .account-controls{justify-content:flex-start;flex-wrap:wrap}
-  #agent-folders .agent-folder-controls{flex-direction:row;flex-wrap:wrap}
+  #agent-folders .agent-folder-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.25fr);gap:6px}
+  #agent-folders .agent-access-select{grid-column:1/-1;justify-content:flex-start;margin-bottom:2px}
+  #agent-folders .agent-folder-controls>button{min-width:0;min-height:44px;margin:0;padding:7px 5px;font-size:.75rem;line-height:1.35;white-space:normal;justify-content:center}
+  #shared-provider-form .directory-input{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #shared-provider-form .directory-input>input{grid-column:1/-1;width:100%}
+  #shared-provider-form .directory-input>button{min-width:0;min-height:44px;white-space:normal}
   .agent-folder-info dl{grid-template-columns:85px minmax(0,1fr)}
 }
 

@@ -1,8 +1,8 @@
 import { ui } from '../app/i18n.js';
-// Finder is only usable at the server; touch devices browse its folders over HTTP.
+// Browse execution-host folders in the browser, including remote desktops.
 export function bindFolderPicker({ api, input, button, picker, onSelect, allowCreate = false, endpoint = '/directories/select' }) {
   let choosing = false;
-  if (endpoint === '/directories/select' && globalThis.navigator?.maxTouchPoints > 0) {
+  if (endpoint === '/directories/select') {
     bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate });
     return;
   }
@@ -20,12 +20,6 @@ export function bindFolderPicker({ api, input, button, picker, onSelect, allowCr
       input.value = result.path; input.focus({ preventScroll: true });
     } catch (error) {
       if (!picker.isConnected) return;
-      if (endpoint === '/directories/select') {
-        // Linux containers cannot open Finder. Browse the execution host over HTTP instead.
-        bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate });
-        await button.onclick();
-        return;
-      }
       picker.hidden = false;
       const message = document.createElement('p'); message.className = 'folder-message error'; message.setAttribute('role', 'alert'); message.textContent = error.message;
       picker.replaceChildren(message);

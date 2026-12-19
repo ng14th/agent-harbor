@@ -16,7 +16,7 @@ function fixture() {
     writeFileSync(join(path, 'agent.md'), 'Private role');
     writeFileSync(join(path, 'config.json'), JSON.stringify({ provider: account.provider, accountId: account.id, model: 'fixture', skillsPath: skills, skillsPaths: [skills], custom: 'KEEP' }));
   }
-  const accounts = { list: () => profiles, get: id => profiles.find(row => row.id === id), configPath: account => account.path, cliCommand: () => process.execPath, environment: () => ({ values: {}, remove: [] }), args: () => [] };
+  const accounts = { modelSelection: () => ({ model: 'default', effort: null, revision: 'fixture' }), snapshot: account => ({ rootAccountId: account.id }), list: () => profiles, get: id => profiles.find(row => row.id === id), configPath: account => account.path, cliCommand: () => process.execPath, environment: () => ({ values: {}, remove: [] }), args: () => [] };
   const terminals = { list: () => [], create: () => ({ id: 'fixture-session' }) };
   const store = { get: key => data.get(key), set: (key, value) => data.set(key, value) };
   const teams = createTeams(store, root, accounts, terminals);

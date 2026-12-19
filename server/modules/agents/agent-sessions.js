@@ -53,7 +53,10 @@ class Connection {
       }
     });
   }
-  failure(summary, detail) { return cliError(summary, [detail, this.stderr.trim()], this.secrets); }
+  failure(summary, detail) {
+    if (this.provider === 'gemini' && detail?.code === -32000) return Object.assign(new Error('Hồ sơ Antigravity gốc chưa đăng nhập hoặc đã hết phiên. Mở Tài khoản agents để đăng nhập lại hồ sơ gốc.'), { status: 409, code: 'AGENT_AUTH_REQUIRED' });
+    return cliError(summary, [detail, this.stderr.trim()], this.secrets);
+  }
   send(message) {
     if (this.closed) throw new Error(`${this.provider}: CLI đã dừng.`);
     this.child.stdin.write(JSON.stringify(message) + '\n');
@@ -84,7 +87,7 @@ const effortOption = options => options?.find(option => ['thought_level', 'reaso
 async function setAcpModel(connection, result, model) {
   const option = modelOption(result.configOptions);
   if (option) {
-    if (!configValues(option).some(value => value.value === model)) throw new Error('Antigravity không cung cấp model đã chọn.');
+    if (!configValues(option).some(value => value.value === model)) throw Object.assign(new Error('Antigravity không cung cấp model đã chọn.'), { status: 400 });
     if (option.currentValue !== model) {
       const updated = await connection.request('session/set_config_option', { sessionId: result.sessionId, configId: option.id, value: model });
       return { ...result, ...updated };

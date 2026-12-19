@@ -1,0 +1,135 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setImmediate as tick } from 'node:timers/promises';
+import { createImageInput } from '../src/features/workspace/images.js';
+import { setLanguage } from '../src/app/i18n.js';
+
+setLanguage('vi');
+class Element {
+  children = []; dataset = {}; isConnected = true; value = ''; attributes = {}; files = [];
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  contains(node) { return this === node || this.children.some(child => child.contains(node)); }
+  click() { this.clicked = true; }
+}
+function fixture(t, { menu = false, slow = false } = {}) {
+  const previous = { document: globalThis.document, FileReader: globalThis.FileReader };
+  const readers = [], document = { createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
+  globalThis.document = document;
+  globalThis.FileReader = class {
+    readAsDataURL(file) { this.result = `data:${file.type || 'application/octet-stream'};base64,Zml4dHVyZQ==`; if (slow) readers.push(this); else this.onload(); }
+  };
+  let scope = 'original';
+  const calls = [], input = new Element(), root = new Element();
+  const images = createImageInput(async (path, options) => { calls.push({ path, ...JSON.parse(options.body) }); return { source: 'harbor-image:saved' }; }, () => scope);
+  images.bind(input, root, { attachmentMenu: menu });
+  const toolbar = menu ? root.children[0].children[1] : root.children[0];
+  const add = toolbar.children[0], choose = menu ? root.children[1] : toolbar.children[1];
+  t.after(() => { images.dispose(); for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
+  return { images, input, root, choose, add, readers, calls, setScope: value => { scope = value; images.render(); } };
+}
+const file = (type = 'image/png', name = 'Ảnh Windows & Linux.png') => ({ type, name, size: 20 });
+
+for (const menu of [false, true]) test(`file image chooser ${menu ? 'team' : 'terminal'} accepts empty MIME and resets after cancel/reselection`, async t => {
+  const f = fixture(t, { menu });
+  f.add.onclick(); assert.equal(f.choose.clicked, true);
+  f.choose.files = []; f.choose.value = 'cancelled'; f.choose.onchange(); await tick();
+  assert.equal(f.images.hasImages, false); assert.equal(f.choose.value, '');
+  for (let i = 0; i < 2; i++) {
+    f.add.onclick(); f.choose.files = [file('', 'ảnh đã chọn.PNG')]; f.choose.value = 'selected'; f.choose.onchange(); await tick();
+    assert.equal(f.choose.value, '');
+  }
+  assert.equal(f.images.snapshot().length, 2);
+  const draft = f.images.snapshot()[0]; assert.match(draft.dataUrl, /^data:image\/png;base64,/);
+  await f.images.prepare('original', [draft]); assert.equal(f.calls[0].scopeId, 'original');
+});
+
+test('an image chosen after switching sessions stays with the session that opened the chooser', async t => {
+  const f = fixture(t);
+  f.add.onclick(); f.setScope('other');
+  f.choose.files = [file()]; f.choose.onchange(); await tick();
+  assert.equal(f.images.hasImages, false);
+  f.setScope('original'); assert.equal(f.images.snapshot().length, 1);
+});
+
+test('clipboard file paths and URLs do not hide a real image payload, while ordinary rich text remains text', async t => {
+  const f = fixture(t);
+  for (const text of ['C:\\Users\\user\\Pictures\\screen.png', '/home/user/ảnh.png', 'https://example.test/image.png']) {
+    let prevented = false;
+    assert.equal(f.images.paste({ preventDefault() { prevented = true; }, clipboardData: { getData: () => text, files: [file()] } }), true);
+    await tick(); assert.equal(prevented, true);
+  }
+  assert.equal(f.images.snapshot().length, 3);
+  assert.equal(f.images.paste({ clipboardData: { getData: () => 'Rich text selection', files: [file()] } }), false);
+});
+
+test('clipboard files without a MIME type and null clipboard items use the file fallback', async t => {
+  const f = fixture(t), image = file('', 'clipboard.jpeg');
+  assert.equal(f.images.paste({ preventDefault() {}, clipboardData: { items: [{ kind: 'file', type: 'image/jpeg', getAsFile: () => null }], files: [image] } }), true);
+  await tick(); assert.match(f.images.snapshot()[0].dataUrl, /^data:image\/jpeg;base64,/);
+});
+
+test('a second paste during image processing is kept instead of silently dropped', async t => {
+  const f = fixture(t, { slow: true });
+  for (let i = 0; i < 2; i++) assert.equal(f.images.paste({ preventDefault() {}, clipboardData: { files: [file()] } }), true);
+  f.readers[0].onload(); await tick();
+  assert.equal(f.readers.length, 2);
+  f.readers[1].onload(); await tick();
+  assert.equal(f.images.snapshot().length, 2);
+});
+
+test('unsupported formats and image limits stay visible and leave the chooser usable', async t => {
+  const f = fixture(t);
+  f.add.onclick(); f.choose.files = [{ ...file(), size: 13 * 1024 * 1024 }]; f.choose.onchange(); await tick();
+  assert.equal(f.images.hasImages, false); assert.match(f.root.children[0].children[2].textContent, /12 MB/);
+  assert.equal(f.add.disabled, false);
+  f.add.onclick(); f.choose.files = [file('image/heic', 'camera.heic')]; f.choose.onchange(); await tick();
+  assert.equal(f.images.hasImages, false); assert.match(f.root.children[0].children[2].textContent, /PNG, JPEG, WebP/);
+  f.add.onclick(); f.choose.files = [file()]; f.choose.onchange(); await tick(); assert.equal(f.images.hasImages, true);
+});
+
+
+for (const [type, name, expected] of [
+  ['image/jpeg', 'photo.jpg', 'image/jpeg'], ['image/jpg', 'photo.jpg', 'image/jpeg'],
+  ['image/pjpeg', 'photo.jfif', 'image/jpeg'], ['image/gif', 'animation.gif', 'image/gif'],
+  ['image/webp', 'photo.webp', 'image/webp'], ['application/octet-stream', 'Ảnh.PNG', 'image/png'],
+]) test(`file chooser normalizes ${type} without changing the selected filename`, async t => {
+  const f = fixture(t); f.add.onclick(); f.choose.files = [file(type, name)]; f.choose.onchange(); await tick();
+  assert.equal(f.images.snapshot()[0].name, name);
+  assert.ok(f.images.snapshot()[0].dataUrl.startsWith('data:' + expected + ';base64,'));
+});
+
+test('image reader failures release processing and allow the next paste', async t => {
+  const f = fixture(t, { slow: true });
+  const paste = () => f.images.paste({ preventDefault() {}, clipboardData: { files: [file()] } });
+  paste(); f.readers[0].onerror(); await tick();
+  assert.equal(f.images.pending, false); assert.match(f.root.children[0].children[2].textContent, /Không đọc được ảnh/);
+  paste(); f.readers[1].onload(); await tick(); assert.equal(f.images.hasImages, true);
+});
+
+test('large images are resized and a failed canvas export cannot be attached as an empty image', async t => {
+  const f = fixture(t), previous = globalThis.Image, create = globalThis.document.createElement;
+  t.after(() => { if (previous === undefined) delete globalThis.Image; else globalThis.Image = previous; });
+  globalThis.Image = class { width = 2400; height = 1800; set src(value) { this.onload(); } };
+  let exports = 0;
+  const canvas = { getContext: () => ({ fillRect() {}, drawImage() {} }), toDataURL: () => ++exports === 1 ? 'data:,' : 'data:image/jpeg;base64,Zml4dHVyZQ==' };
+  globalThis.document.createElement = tag => tag === 'canvas' ? canvas : create(tag);
+  f.add.onclick(); f.choose.files = [{ ...file(), size: 2 * 1024 * 1024 }]; f.choose.onchange(); await tick();
+  assert.equal(exports, 2); assert.equal(f.images.hasImages, true); assert.ok(canvas.width < 1600);
+  assert.match(f.images.snapshot()[0].dataUrl, /^data:image\/jpeg;base64,/);
+});
+
+test('ending a session discards both a processing image and its queued pastes', async t => {
+  const previous = Object.fromEntries(['addEventListener', 'removeEventListener'].map(key => [key, globalThis[key]]));
+  const bus = new EventTarget();
+  globalThis.addEventListener = bus.addEventListener.bind(bus); globalThis.removeEventListener = bus.removeEventListener.bind(bus);
+  const f = fixture(t, { slow: true });
+  t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
+  f.add.onclick();
+  for (let i = 0; i < 2; i++) f.images.paste({ preventDefault() {}, clipboardData: { files: [file()] } });
+  bus.dispatchEvent(new CustomEvent('harbor-image-scope-ended', { detail: 'original' }));
+  f.readers[0].onload(); await tick();
+  f.choose.files = [file()]; f.choose.onchange(); await tick();
+  assert.equal(f.readers.length, 1); assert.equal(f.images.hasImages, false); assert.equal(f.images.pending, false);
+});

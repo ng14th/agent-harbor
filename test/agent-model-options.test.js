@@ -13,6 +13,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  const m=JSON.parse(line);fs.appendFileSync(process.env.MODEL_TRACE,JSON.stringify({...m,args:process.argv.slice(2)})+'\n');
  if(m.type==='control_request')send({type:'control_response',response:{request_id:m.request_id,subtype:'success',response:{models:[{value:'sonnet',resolvedModel:'claude-sonnet',displayName:'Sonnet',supportsEffort:true,supportedEffortLevels:['low','high','max']},{value:'haiku',displayName:'Haiku'}]}}});
  if(m.method==='initialize')send({id:m.id,result:{protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{close:{}}}}});
+ if(m.method==='session/new'&&process.env.REQUIRE_AUTH==='1'){send({id:m.id,error:{code:-32000,message:'Authentication required'}});return;}
  if(m.method==='session/new')send({id:m.id,result:{sessionId:'fixture-session',configOptions:options(),modes:{currentModeId:'plan'}}});
  if(m.method==='session/set_config_option'){if(m.params.configId==='model')model=m.params.value;send({id:m.id,result:{configOptions:options()}});}
  if(m.method==='session/close')send({id:m.id,result:{}});
@@ -67,4 +68,15 @@ test('Claude helper runtime passes the selected model and effort to its isolated
   assert.equal(args[args.indexOf('--model') + 1], 'sonnet');
   assert.equal(args[args.indexOf('--effort') + 1], 'max');
   assert.equal(args[args.indexOf('--tools') + 1], 'Read,Glob,Grep');
+});
+
+
+test('Antigravity authentication errors identify the private profile without starting a sign-in or model prompt', async t => {
+  const f = fixture(t, 'gemini'); f.member.scope.values.REQUIRE_AUTH = '1';
+  const requiresLogin = error => error.status === 409 && error.code === 'AGENT_AUTH_REQUIRED' && /Antigravity/.test(error.message) && !/session\/new thất bại/.test(error.message);
+  await assert.rejects(inspectAgentModelOptions(f.member, f.path), requiresLogin);
+  const runtime = createAgentSessions({ id: 'team', path: f.path, cwd: f.path, members: [f.member] });
+  try { await assert.rejects(runtime.request(f.member, () => 'Inspect', 0, true, {}), requiresLogin); }
+  finally { runtime.close(); }
+  assert.ok(f.trace().every(message => !['authenticate', 'session/prompt'].includes(message.method)));
 });

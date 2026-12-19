@@ -1,3 +1,4 @@
+import { createAccountModels } from './modules/accounts/account-models.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -71,7 +72,8 @@ export async function createMonitor(options = {}) {
     }
   }
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
-  const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock });
+  const accountModels = createAccountModels(accounts, dataDir);
+  const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock, accountModels });
   const terminalSubagentOptions = createTerminalSubagentOptions(accounts, dataDir);
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const readCompletions = createCompletionReader({ terminalActivity: terminals.activity, teamCompletions: teams.completions });
@@ -390,6 +392,19 @@ export async function createMonitor(options = {}) {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     if (accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi đổi key/model.' });
     try { const updated = accounts.configureConnection(account, req.body || {}); store.set(`usageSince:${account.id}`, Date.now()); res.json(accounts.snapshot(updated)); } catch (error) { res.status(400).json({ error: error.message }); }
+  });
+  app.get('/api/accounts/:id/models', async (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    try { res.json(await accountModels.catalog(account, req.query.model)); }
+    catch (error) { res.status(error.status || 503).json({ error: error.message }); }
+  });
+  app.put('/api/accounts/:id/model-settings', async (req, res) => {
+    const account = accounts.get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    if (operationLocks().has(account.id)) return res.status(409).json({ error: 'Tài khoản đang xác thực. Hoàn tất rồi đổi model/effort.' });
+    try { res.json(await accountModels.update(account, req.body || {})); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.get('/api/accounts/:id/login-command', (req, res) => {
     const account = accounts.get(req.params.id);
@@ -726,7 +741,7 @@ export async function createMonitor(options = {}) {
     }
     catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không khôi phục được terminal. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
   });
-  app.get('/api/teams', (req, res) => res.json(teams.folders.list()));
+  app.get('/api/teams', (req, res) => res.json(teams.folders.list().map(team => ({ ...team, sharedAccountIds: teams.library(team.id).agents.filter(agent => agent.sharedProfile).map(agent => agent.accountId) }))));
   app.post('/api/teams', (req, res) => {
     if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tạo team.' });
     try { res.status(201).json(teams.folders.create(req.body || {})); }
@@ -734,7 +749,7 @@ export async function createMonitor(options = {}) {
   });
   app.post('/api/teams/import', (req, res) => {
     try { res.json(teams.folders.open(req.body?.path)); }
-    catch (error) { res.status(400).json({ error: error.code ? 'Không mở được folder trên Mac. Kiểm tra đường dẫn và quyền đọc.' : error.message }); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không mở được folder trên Mac. Kiểm tra đường dẫn và quyền đọc.' : error.message }); }
   });
   app.put('/api/teams/:id', (req, res) => {
     try { res.json(teams.folders.rename(req.params.id, req.body || {})); }
@@ -763,7 +778,7 @@ export async function createMonitor(options = {}) {
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.get('/api/agents/:id/models', async (req, res) => {
-    try { res.json(await teams.models(req.params.id, req.query.teamId)); }
+    try { res.json(await teams.models(req.params.id, req.query.teamId, req.query.model)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.put('/api/agents/:id/skills', (req, res) => {
@@ -776,7 +791,7 @@ export async function createMonitor(options = {}) {
   });
   app.put('/api/agent-library', (req, res) => {
     try { res.json(teams.configure(req.body || {})); }
-    catch (error) { res.status(400).json({ error: error.message }); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.put('/api/agent-library/skills', (req, res) => {
     try { res.json(teams.setSkills(req.body || {}, req.query.teamId)); }

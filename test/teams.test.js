@@ -705,10 +705,9 @@ test('opening native Codex, Claude and Gemini folders requires no team structure
   const count = (await request('/accounts')).body.length;
   assert.equal((await request('/teams/import', 'POST', { path: root })).body.id, imported.body.id);
   assert.equal((await request('/accounts')).body.length, count);
-  const direct = (await request('/teams/import', 'POST', { path: join(gemini, '.gemini') })).body;
-  const geminiAgent = (await request(`/agents?teamId=${direct.id}`)).body.agents[0];
-  assert.equal(geminiAgent.provider, 'gemini');
-  assert.equal(geminiAgent.accountId, catalog.agents.find(row => row.provider === 'gemini').accountId);
+  const direct = await request('/teams/import', 'POST', { path: join(gemini, '.gemini') });
+  assert.equal(direct.status, 409, 'the original Antigravity profile is already held by the parent team');
+  assert.match(direct.body.error, /Antigravity/);
   const member = catalog.agents.find(row => row.provider === 'codex');
   const route = `/agents/${encodeURIComponent(member.id)}?teamId=${imported.body.id}`;
   const saved = await request(route, 'PUT', { revision: member.revision, model: member.model, effort: member.effort, instructions: 'Role added later\n' });
@@ -720,8 +719,13 @@ test('opening native Codex, Claude and Gemini folders requires no team structure
   const copiedMember = copiedTeam.body.members.find(row => row.sourceAccountId === member.accountId);
   assert.equal(readFileSync(join(copiedTeam.body.agentsPath, copiedMember.id, 'agent.md'), 'utf8'), 'Role added later\n');
   const claudeAgent = catalog.agents.find(row => row.provider === 'claude');
-  const nativeModels = await request(`/agents/${encodeURIComponent(claudeAgent.id)}/models?teamId=${imported.body.id}`);
-  assert.equal(nativeModels.status, 200); assert.equal(nativeModels.body.custom, true);
+  const command = monitor.accounts.cliCommand;
+  monitor.accounts.cliCommand = account => account.provider === 'claude' ? join(bin, 'missing-claude') : command(account);
+  try {
+    const nativeModels = await request(`/agents/${encodeURIComponent(claudeAgent.id)}/models?teamId=${imported.body.id}`);
+    assert.equal(nativeModels.status, 200); assert.equal(nativeModels.body.custom, true);
+    assert.match(nativeModels.body.warning, /Không đọc được catalog CLI/);
+  } finally { monitor.accounts.cliCommand = command; }
   assert.equal((await request('/team-runs', 'POST', { ...payload(), teamId: imported.body.id, leaderId: 'missing-leader', agentIds: [member.id, claudeAgent.id] })).status, 400);
   assert.equal((await request(`/agent-library/skills?teamId=${imported.body.id}`, 'PUT', { path: skills })).status, 200);
   await monitor.close(); await start();

@@ -3,9 +3,10 @@ import { join, dirname, basename, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
+import { originalTeamAccount, antigravityProfileKey } from './antigravity-profile.js';
 import { defaultAgentName } from '../../../shared/agent-names.js';
 
-export function createTeamFolders(store, accounts, legacyLibrary) {
+export function createTeamFolders(store, accounts, legacyLibrary, { busy = () => false, activeRuns = () => [] } = {}) {
   const records = () => store.get('teamFolders') || [];
   function list() {
     const legacy = store.get('agentLibrary');
@@ -15,6 +16,22 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     const team = list().find(row => row.id === id);
     if (!team) { const error = new Error('Không tìm thấy team.'); error.status = 404; throw error; }
     return team;
+  }
+  function assertAvailable(sources, teamId, agentsPath) {
+    const profiles = sources.filter(account => account?.provider === 'gemini').map(account => antigravityProfileKey(accounts, account));
+    if (!profiles.length) return;
+    if (new Set(profiles).size !== profiles.length) throw Object.assign(new Error('Mỗi hồ sơ Antigravity gốc chỉ được thêm một lần trong team.'), { status: 409 });
+    const conflict = (account, owner) => {
+      if (account?.provider === 'gemini' && profiles.includes(antigravityProfileKey(accounts, account))) throw Object.assign(new Error(`Hồ sơ Antigravity gốc đang thuộc team "${owner}". Gỡ khỏi team đó trước khi dùng ở team khác.`), { status: 409 });
+    };
+    for (const other of list()) {
+      if (other.id === teamId || agentsPath && other.agentsPath === agentsPath) continue;
+      for (const agent of legacyLibrary(other.id, true).agents) conflict(accounts.get(agent.accountId), other.name);
+    }
+    for (const run of activeRuns()) {
+      if (run.teamId === teamId) continue;
+      for (const id of run.accountIds) conflict(accounts.get(id), run.name);
+    }
   }
   function rename(id, input) {
     const team = get(id);
@@ -45,6 +62,7 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
   }
   function remove(id) {
     const team = get(id);
+    if (legacyLibrary(id, true).agents.some(agent => agent.provider === 'gemini' && busy(agent.accountId))) throw Object.assign(new Error('Dừng các phiên đang dùng Antigravity của team trước khi xóa team.'), { status: 409 });
     store.db.exec('BEGIN IMMEDIATE');
     try {
       accounts.archiveTeamClones(id);
@@ -61,8 +79,9 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     while (existsSync(folder) || (team.excludedMemberIds || []).includes(memberId)) { memberId = `${++position}-${slug}`; folder = join(agentsPath, memberId); }
     mkdirSync(folder, { mode: 0o700 });
     createdFolders?.push(folder);
-    const account = accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), join(folder, 'auth'));
-    accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name });
+    const sharedProfile = source.provider === 'gemini';
+    const account = sharedProfile ? source : accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), join(folder, 'auth'));
+    if (!sharedProfile) accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name });
     let role = inherited.find(agent => agent.accountId === source.id);
     for (const sourceFolder of [accounts.configPath(source), dirname(accounts.configPath(source))]) {
       if (!role && existsSync(join(sourceFolder, 'agent.md')) && existsSync(join(sourceFolder, 'config.json'))) {
@@ -70,10 +89,10 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
         if (config.accountId === source.id) role = { ...config, instructions: readFileSync(join(sourceFolder, 'agent.md'), 'utf8') };
       }
     }
-    const selection = source.provider === 'codex' && source.connectionMode !== 'api' ? codexSelection(codexProfile(accounts.configPath(account)), role) : { model: source.connectionMode === 'api' ? source.model : role?.model || 'default', effort: role?.effort || null };
+    const selection = sharedProfile || source.provider === 'claude' && !role ? accounts.modelSelection(account) : source.provider === 'codex' && source.connectionMode !== 'api' ? codexSelection(codexProfile(accounts.configPath(account)), role) : { model: source.connectionMode === 'api' ? source.model : role?.model || 'default', effort: role?.effort || null };
     writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ ...(source.system ? { name } : {}), provider: source.provider, accountId: account.id, sourceAccountId: source.id, model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-    return { id: memberId, name, accountId: account.id, sourceAccountId: source.id };
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ ...(source.system ? { name } : {}), provider: source.provider, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}), model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    return { id: memberId, name, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}) };
   }
   function create(input) {
     if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Tên team cần từ 1 đến 80 ký tự.');
@@ -82,8 +101,11 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     const sources = input.accountIds.map(id => {
       const account = accounts.get(id);
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
-      return account;
+      const source = originalTeamAccount(accounts, account);
+      if (source.archivedAt) throw new Error('Khôi phục hồ sơ Antigravity gốc trước khi thêm vào team.');
+      return source;
     });
+    assertAvailable(sources);
     if (typeof input.path !== 'string' || !isAbsolute(input.path) || input.path.includes('\0')) throw new Error('Chọn folder riêng cho team.');
     const path = join(realpathSync(dirname(input.path)), basename(input.path));
     if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || readdirSync(path).some(name => name !== '.DS_Store'))) throw new Error('Chọn folder trống cho team mới; dùng Mở folder team nếu team đã có.');
@@ -118,7 +140,8 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     if (!existsSync(file)) {
       store.db.exec('BEGIN IMMEDIATE');
       try {
-        for (const profile of profileFolders(path, accounts)) accounts.registerProfile({ ...profile, name: basename(profile.folder) });
+        const sources = profileFolders(path, accounts).map(profile => accounts.registerProfile({ ...profile, name: basename(profile.folder) }));
+        assertAvailable(sources, records().find(row => row.path === path)?.id, path);
         const existing = records().find(row => row.path === path);
         const folder = { id: existing?.id || `folder-${randomUUID()}`, name: existing?.name || basename(path), path, agentsPath: path, profileLibrary: true, additionalAccountIds: existing?.additionalAccountIds || [], createdAt: existing?.createdAt || new Date().toISOString() };
         store.set('teamFolders', [...records().filter(row => row.id !== folder.id), folder]);
@@ -135,9 +158,16 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     for (const member of saved.members) {
       if (typeof member.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(member.id)) throw new Error('Tên folder thành viên không hợp lệ.');
       const account = accounts.get(member.accountId);
-      const auth = realpathSync(join(agentsPath, member.id, 'auth'));
-      if (!auth.startsWith(agentsPath + '/') || !account || !['codex', 'claude', 'gemini'].includes(account.provider) || realpathSync(accounts.configPath(account)) !== auth) throw new Error('Hồ sơ thành viên chưa được đăng ký hoặc không thuộc folder team.');
+      if (!account || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Hồ sơ thành viên chưa được đăng ký hoặc không thuộc folder team.');
+      if (account.provider === 'gemini') {
+        const folder = join(agentsPath, member.id), config = JSON.parse(readFileSync(join(folder, 'config.json'), 'utf8'));
+        if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== folder || config.accountId !== account.id) throw new Error('Liên kết hồ sơ Antigravity gốc không hợp lệ.');
+      } else {
+        const auth = realpathSync(join(agentsPath, member.id, 'auth'));
+        if (!auth.startsWith(agentsPath + '/') || realpathSync(accounts.configPath(account)) !== auth) throw new Error('Hồ sơ thành viên chưa được đăng ký hoặc không thuộc folder team.');
+      }
     }
+    assertAvailable(saved.members.map(member => accounts.get(member.accountId)), saved.id, agentsPath);
     const team = { id: saved.id, name: saved.name, createdAt: saved.createdAt, path, agentsPath, members: saved.members };
     store.set('teamFolders', [...records().filter(row => row.id !== team.id), team]);
     return team;
@@ -154,8 +184,11 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       const account = accounts.get(accountId);
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
       if (accounts.snapshot(account).sourceAccountId) throw new Error('Chỉ chọn tài khoản gốc để thêm agent vào team.');
-      return account;
+      const source = originalTeamAccount(accounts, account);
+      if (source.archivedAt) throw new Error('Khôi phục hồ sơ Antigravity gốc trước khi thêm vào team.');
+      return source;
     });
+    assertAvailable(sources, team.id, team.agentsPath);
     if (team.profileLibrary || team.legacy) {
       const existingIds = new Set([...(team.additionalAccountIds || []), ...legacyLibrary(team.id).agents.map(agent => agent.accountId)]);
       if (sources.some(source => existingIds.has(source.id))) { const error = new Error('Agent đã có trong folder này.'); error.status = 409; throw error; }
@@ -206,7 +239,9 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
     const ownedExcluded = excludedAccount && accounts.snapshot(excludedAccount).cloneTeam?.id === team.id && accounts.snapshot(excludedAccount).sourceAccountId;
     const agent = catalog.agents.find(agent => agent.id === agentId) || (ownedExcluded ? { id: agentId, path: excluded.path, accountId: excluded.accountId } : null);
     if (!agent) { const error = new Error('Agent không còn trong team này.'); error.status = 404; throw error; }
-    const account = accounts.get(agent.accountId), snapshot = account && accounts.snapshot(account);
+    const account = accounts.get(agent.accountId);
+    if (account?.provider === 'gemini' && busy(account.id)) throw Object.assign(new Error('Dừng các phiên đang dùng Antigravity của team trước khi gỡ thành viên.'), { status: 409 });
+    const snapshot = account && accounts.snapshot(account);
     const owned = Boolean(snapshot?.sourceAccountId && snapshot.cloneTeam?.id === team.id && !team.legacy && !team.profileLibrary);
     let staged = null, folder = null;
     if (owned) {
@@ -290,5 +325,5 @@ export function createTeamFolders(store, accounts, legacyLibrary) {
       throw error;
     } finally { for (const update of staged) rmSync(update.temp, { force: true }); }
   }
-  return { list, get, create, open, remove, addMembers, removeMember, detachAccounts, rename };
+  return { list, get, create, open, remove, addMembers, removeMember, detachAccounts, rename, assertAvailable };
 }

@@ -191,3 +191,22 @@ test('reconnected queue polls clear a stale network error without hiding an acti
     await queue.refresh(); assert.equal(errors.at(-1), 'Action denied');
   } finally { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
 });
+
+
+test('remote HTTP prompt retries keep a valid id without randomUUID', async t => {
+  const uuid = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: undefined });
+  const requests = [], state = { supported: true, items: [] };
+  const queue = createComposerQueue({ api: async (_path, options) => {
+    if (options?.method === 'POST') { requests.push(JSON.parse(options.body)); if (requests.length === 1) throw new Error('Connection lost'); }
+    return state;
+  } });
+  t.after(() => { queue.dispose(); if (uuid) Object.defineProperty(globalThis.crypto, 'randomUUID', uuid); else delete globalThis.crypto.randomUUID; });
+  queue.mount({ isConnected: false }, '/prompts', 'remote');
+  await new Promise(resolve => setImmediate(resolve));
+  const prompt = { text: 'Windows paste', prompt: 'Windows paste', attachments: [] };
+  await assert.rejects(queue.submit(prompt), /Connection lost/);
+  await queue.submit(prompt);
+  assert.match(requests[0].id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(requests[0].id, requests[1].id);
+});

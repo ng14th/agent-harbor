@@ -111,7 +111,7 @@ Xem [hướng dẫn WSL của Microsoft](https://learn.microsoft.com/windows/wsl
 
 ![Hướng dẫn Windows qua WSL](screenshots/vi/05-windows-wsl.jpg)
 
-**Chọn thư mục:** macOS có thể dùng Finder; Linux dùng bộ duyệt thư mục trên web. Đường dẫn thuộc máy thực thi đang chọn.
+**Chọn thư mục:** dùng bộ duyệt thư mục ngay trong web trên mọi thiết bị, kể cả Windows truy cập máy Mac. Đường dẫn thuộc máy thực thi đang chọn.
 
 **Cài CLI AI cần dùng trên máy gốc.** Agent Harbor thấy các bản cài và hồ sơ CLI hiện có của tài khoản này:
 
@@ -289,6 +289,8 @@ Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng
 
 Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
 
+**Đính kèm ảnh từ thiết bị đang dùng:** dán ảnh chụp màn hình bằng Ctrl+V (Windows/Linux) hoặc Cmd+V (macOS), hoặc dùng **Thêm ảnh** để chọn file trên thiết bị. Hỗ trợ PNG, JPEG, WebP và GIF, tối đa 4 đính kèm mỗi lượt; mỗi ảnh gốc tối đa 12 MB và được tối ưu xuống 1 MB khi cần. Nếu trình duyệt không cung cấp dữ liệu ảnh khi copy file từ trình quản lý file, hãy dùng **Thêm ảnh**. HEIC/TIFF cần chuyển sang định dạng được hỗ trợ.
+
 #### Phiên shell
 
 Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn project. Shell dùng quyền của user chạy backend/SSH; không cần tài khoản AI. Có thể chạy `git status`, script của project hoặc lệnh kiểm thử tại đây.
@@ -316,7 +318,7 @@ Trước tiên, tạo và đăng nhập ít nhất **hai hồ sơ agent**. Team 
 
 ![Chọn tài khoản để tạo team](screenshots/vi/14-create-team.jpg)
 
-Team tạo bản sao cấu hình và xác thực file trong các hồ sơ riêng cho thành viên. Hồ sơ nguồn dùng Keychain hoặc không có xác thực file có thể cần đăng nhập riêng cho bản sao. Cấu trúc cơ bản:
+Codex và Claude dùng bản sao hồ sơ riêng. Riêng Antigravity liên kết trực tiếp hồ sơ gốc, gồm đăng nhập và model/effort; không sao chép xác thực. Mỗi hồ sơ Antigravity chỉ thuộc một team cho đến khi được gỡ hoặc team được xóa. Cần dừng các phiên team trước khi giải phóng hồ sơ. Cấu trúc bản sao Codex/Claude:
 
 ```text
 my-team/
@@ -334,7 +336,7 @@ my-team/
 
 Trong **Cấu hình team & agent**:
 
-- **Chỉnh sửa agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra.
+- **Chỉnh sửa agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra. Tất cả nhà cung cấp có nút **Model và effort** trong Tài khoản agents. Antigravity cho chọn tại cả Tài khoản và Team; đổi ở một nơi sẽ cập nhật cùng cấu hình đã lưu. Effort theo model đang chọn. Cấu hình tài khoản áp dụng cho terminal riêng mới/khôi phục; cấu hình team áp dụng cho phiên team mới, hội thoại team hiện có giữ cấu hình đã lưu. Cảnh báo dùng chung và đường dẫn gốc hiển thị trong Thông tin agent. Thành viên clone cũ được chuyển sang dùng hồ sơ nguồn trong cấu hình team; tạo phiên team mới để áp dụng cho các phiên từng dùng clone.
 - **Skills:** thêm các thư mục skills, rồi bấm **Áp dụng skills cho tất cả agents**.
 - **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
 - **Quyền:** Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển yêu cầu phê duyệt cho trưởng nhóm. Chỉ bật quyền phù hợp với công việc.
@@ -459,7 +461,7 @@ Không commit auth file, token, private key, database hoặc dữ liệu chạy 
 | Gỡ máy bị từ chối dù có nút mới | Chạy `agent-harbor install` từ checkout mới và tải lại trang |
 | SSH không kết nối | Thử `ssh …` trên máy chủ; kiểm tra key/known_hosts, Node/tmux trên máy đích và đường dẫn repo |
 | Không thấy thay đổi giao diện | Chạy `agent-harbor install` sau khi cập nhật mã nguồn, rồi tải lại trình duyệt |
-| Hộp chọn folder không mở | Linux dùng bộ duyệt trên web; macOS có thể cần quyền Automation/Finder |
+| Hộp chọn folder không mở | Tải lại trang; bộ duyệt folder mở ngay trong web và cần kết nối tới máy thực thi |
 | Quota trống hoặc CLI chưa xác định trạng thái | Kiểm tra provider/tài khoản; không suy ra có quyền dùng model chỉ từ việc tạo hồ sơ |
 
 Các màn hình để đối chiếu: [thiết lập](screenshots/vi/01-first-run.jpg), [máy SSH](screenshots/vi/07-ssh-configuration.jpg), [hồ sơ agent](screenshots/vi/08-agent-accounts.jpg), [usage](screenshots/vi/20-team-usage.jpg).

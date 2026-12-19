@@ -11,6 +11,25 @@ import { terminalSudoBridge, writeTerminalSudoGrant } from '../server/modules/te
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+test('sudo-enabled terminal prompts preserve user text without adding a repeated notice', async () => {
+  const path = mkdtempSync('/tmp/harbor-sudo-prompt-'), store = openStore(path), priorPath = process.env.PATH;
+  const trace = join(path, 'input.jsonl');
+  writeFileSync(join(path, 'tmux'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(trace)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`, { mode: 0o700 });
+  process.env.PATH = path + ':' + priorPath;
+  store.set('terminalLifecycle', { 'tm-prompt': { fullServerAccess: true, phase: 'running' } });
+  const terminals = createTerminals(store, path, { get: () => ({ connectionMode: 'cli' }) });
+  try {
+    for (const provider of ['codex', 'claude', 'gemini']) for (const steer of [false, true]) {
+      const prompt = `Yêu cầu ${provider}\nGiữ nguyên nội dung.`;
+      await terminals.submitPrompt({ id: 'tm-prompt', provider, accountId: 'account' }, prompt, steer);
+      const calls = readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse);
+      assert.equal(calls.at(-2).at(-1), '\x1b[200~' + prompt + '\x1b[201~');
+      assert.equal(calls.at(-1).at(-1), !steer || provider === 'codex' ? '\r' : provider === 'claude' ? '\x18\x13' : '\x1bm');
+      assert.equal(store.get('terminalLifecycle')['tm-prompt'].fullServerAccess, true);
+    }
+  } finally { process.env.PATH = priorPath; store.db.close(); rmSync(path, { recursive: true, force: true }); }
+});
+
 test('the terminal wrapper reaches the authenticated askpass broker without persisting its password', async () => {
   const path = mkdtempSync('/tmp/harbor-terminal-broker-'), fakeSudo = join(path, 'fake-sudo');
   writeFileSync(fakeSudo, '#!/bin/sh\n[ "$1" = "-A" ] && [ "$2" = "-k" ] || exit 9\nexec "$SUDO_ASKPASS"\n', { mode: 0o700 });

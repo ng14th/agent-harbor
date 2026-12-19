@@ -113,7 +113,7 @@ See [Microsoft's WSL guide](https://learn.microsoft.com/windows/wsl/install). Th
 
 ![Windows installation guidance using WSL](screenshots/en/05-windows-wsl.jpg)
 
-**Folder selection:** macOS can use Finder; Linux uses the web folder browser. Paths refer to the selected execution machine.
+**Folder selection:** all devices use the web folder browser, including Windows clients accessing a Mac. Paths refer to the selected execution machine.
 
 Install the AI CLIs you intend to use **on the host machine**. Existing host installations and profiles are visible to Agent Harbor:
 
@@ -294,6 +294,8 @@ When a terminal is idle, typing in the bottom composer streams directly into the
 
 In agent terminals, **Enter** sends an idle request or queues it while the agent is working; **Shift + Enter** inserts a newline. Queued requests appear above the composer with **Steer**, **Edit**, and **Cancel**. With an empty composer, Send becomes **Pause** during processing and **Continue** while paused. Pause interrupts the current turn and retains the conversation; Continue asks the agent to continue completed work. **Edit request** appears only for paused work and restores the previous text and attachments; applying it runs the revised request before queued work. **Steer** while paused replaces the interrupted request with the selected queued request. **Cancel request** interrupts and discards the current continuation while leaving the remaining queue held. Shell terminals retain their direct command input. **Control keys** supplies Esc, Tab, arrow keys, and Ctrl+C. Enable **Direct interaction** to operate an interactive CLI when the composer is empty. Supported agent sessions expose image/file attachment controls; inspect outputs and images within their session.
 
+**Attach images from your device:** paste a screenshot with Ctrl+V (Windows/Linux) or Cmd+V (macOS), or use **Add image** to choose a local file. PNG, JPEG, WebP and GIF are supported, with up to four attachments per request; each original image can be up to 12 MB and is optimized to 1 MB when needed. If the browser does not expose image data copied from a file manager, use **Add image**. Convert HEIC/TIFF to a supported format first.
+
 #### Shell session
 
 In the same creation dialog, select **Shell**, name it, and choose a project. It runs as the backend/SSH user and needs no AI account. Run commands such as `git status`, project scripts, or tests here.
@@ -317,7 +319,7 @@ First create and authenticate at least **two agent profiles**. Teams can use mul
 
 ![Selecting accounts for a new team](screenshots/en/14-create-team.jpg)
 
-Team members receive separate profile copies of file-based configuration/authentication. Keychain-only authentication or missing auth files may require signing in to a member's own copy. A typical team folder contains:
+Codex and Claude members receive private profile copies. Antigravity links directly to its original profile, including sign-in and model/effort, without copying credentials. Each Antigravity profile belongs to one team until unlinked or its team is deleted. Stop its team sessions before releasing it. A typical Codex/Claude copy contains:
 
 ```text
 my-team/
@@ -335,7 +337,7 @@ my-team/
 
 Use the settings tab to configure:
 
-- **Edit agent**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks.
+- **Edit agent**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks. All providers expose **Model and effort** in Agent accounts. Antigravity allows selection in both Agent accounts and Team; either screen updates the same saved selection. Efforts follow the selected model. Account settings apply to new/restored individual terminals; team settings apply to new team sessions, while existing team conversations keep their saved snapshot. Agent information shows the sharing warning and original path. Existing cloned members resolve to their source in the team configuration; create a new team session to apply this to conversations that previously used clones.
 - **Skills:** add skill directories and apply them with **Apply skills to all agents**.
 - **Shared resources:** choose a provider and its Codex/Claude/Antigravity resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
 - **Permissions:** Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approval requests to the leader. Choose permissions appropriate for the task.
@@ -460,7 +462,7 @@ Do not commit authentication files, tokens, private keys, databases, or runtime 
 | Removing this machine is rejected after a UI update | Run `agent-harbor install` from the updated checkout and reload the browser |
 | SSH fails | Test `ssh …` on the host; check key/known_hosts, destination Node/tmux, and checkout path |
 | UI changes are missing | Run `agent-harbor install` after pulling and reload the browser |
-| Folder dialog does not open | Linux uses the web browser; macOS may need Automation/Finder permissions |
+| Folder dialog does not open | Reload the page; the folder browser opens inside the web app and requires a connection to the execution machine |
 | Empty quota or uncertain CLI status | Check provider/account access; creating a profile does not grant model access |
 
 Reference screenshots: [initial setup](screenshots/en/01-first-run.jpg), [SSH configuration](screenshots/en/07-ssh-configuration.jpg), [agent accounts](screenshots/en/08-agent-accounts.jpg), [usage](screenshots/en/20-team-usage.jpg).

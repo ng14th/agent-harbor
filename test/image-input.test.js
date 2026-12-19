@@ -135,3 +135,20 @@ test('ending the session releases in-memory image drafts and cancels an in-fligh
     await assert.rejects(preparing, /Phiên đã kết thúc/); input.dispose();
   } finally { for (const [key,value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } }
 });
+
+
+test('remote HTTP image paste works when randomUUID is unavailable', async t => {
+  const reader = globalThis.FileReader;
+  const uuid = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: undefined });
+  t.after(() => { if (uuid) Object.defineProperty(globalThis.crypto, 'randomUUID', uuid); else delete globalThis.crypto.randomUUID; });
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  const input = createImageInput(async () => assert.fail('Paste must stay local until Send'), () => 'remote');
+  t.after(() => { input.dispose(); if (reader === undefined) delete globalThis.FileReader; else globalThis.FileReader = reader; });
+  for (let i = 0; i < 2; i++) {
+    assert.equal(input.paste({ preventDefault() {}, clipboardData: { files: [{ type: 'image/png', size: 10, name: 'Windows.png' }] } }), true);
+    await nextTick();
+  }
+  assert.equal(input.snapshot().length, 2);
+  assert.notEqual(input.snapshot()[0].source, input.snapshot()[1].source);
+});

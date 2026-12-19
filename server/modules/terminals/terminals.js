@@ -443,7 +443,6 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     touch(id, data);
   }
   async function submitPrompt(session, prompt, steer = false) {
-    if (lifecycle[session.id]?.fullServerAccess) prompt = 'SESSION SUDO: Use "$HARBOR_SUDO_WRAPPER" followed by the command, or sudo -A, only for privileged actions required by the user task. The session grant may expire; if unavailable ask the user to renew it in Session details. Never print authentication environment variables or askpass output.\n\n' + prompt;
     markBusy(session.id, true);
     input(session.id, '\x1b[200~' + prompt + '\x1b[201~');
     await delay(session.provider === 'codex' ? 250 : 100);

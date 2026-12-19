@@ -297,15 +297,15 @@ test('tablet browses server folders, navigates and creates a folder without open
   }
 });
 
-test('desktop folders and SSH key file pickers keep their native endpoint', async () => {
-  for (const endpoint of ['/directories/select', '/servers/identity-file/select']) {
+test('SSH key file pickers keep their native endpoint', async () => {
+  for (const endpoint of ['/servers/identity-file/select']) {
     const input = new Element(), button = new Element(), picker = new Element();
     bindFolderPicker({ input, button, picker, endpoint, api: async path => { assert.equal(path, endpoint); return { path: '/chosen' }; } });
     await button.onclick(); assert.equal(input.value, '/chosen'); assert.equal(picker.hidden, true);
   }
 });
 
-test('desktop folder selection falls back to the server browser when a native chooser is unavailable', async () => {
+test('desktop browsers browse host folders directly without opening a native chooser', async () => {
   const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), document = globalThis.document;
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { maxTouchPoints: 0 } });
   globalThis.document = { createElement: () => new Element() };
@@ -319,11 +319,8 @@ test('desktop folder selection falls back to the server browser when a native ch
       return { path: current, parent: '/', directories: [{ name: '<user-folder>', path: '/work/child' }] };
     };
     bindFolderPicker({ api, input, button, picker, onSelect: path => selections.push(path) });
-    const opening = button.onclick();
     await button.onclick();
-    await opening;
-    assert.deepEqual(calls, ['/directories/select', '/directories?path=%2Fwork']);
-    assert.equal(button.disabled, false); assert.equal(picker.hidden, false);
+    assert.deepEqual(calls, ['/directories?path=%2Fwork']); assert.equal(picker.hidden, false);
     assert.equal(button.attributes['aria-expanded'], 'true');
     assert.equal(button.attributes['aria-haspopup'], undefined);
     assert.equal(picker.children[2].children[0].textContent, '<user-folder>');
@@ -335,4 +332,42 @@ test('desktop folder selection falls back to the server browser when a native ch
     if (navigator) Object.defineProperty(globalThis, 'navigator', navigator); else delete globalThis.navigator;
     if (document === undefined) delete globalThis.document; else globalThis.document = document;
   }
+});
+
+
+test('web folder selection recovers from a failed listing and a rejected selection without changing the input', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new Element() };
+  try {
+    const input = new Element(), button = new Element(), picker = new Element();
+    input.value = '/missing'; picker.id = 'remote-folders';
+    let listings = 0, selections = 0;
+    bindFolderPicker({ input, button, picker, api: async () => {
+      if (++listings === 1) throw new Error('Network disconnected');
+      return { path: '/home/Ảnh & thư mục', parent: '/home', directories: [] };
+    }, onSelect: async () => { if (++selections === 1) throw new Error('Selection failed'); } });
+    await button.onclick();
+    assert.equal(input.value, '/missing'); assert.equal(picker.attributes['aria-busy'], undefined);
+    assert.equal(picker.children.at(-1).textContent, 'Network disconnected');
+    await picker.children[0].children[0].onclick();
+    assert.equal(picker.children[1].textContent, '/home/Ảnh & thư mục');
+    await picker.children[3].children[1].onclick();
+    assert.equal(input.value, '/missing'); assert.equal(picker.hidden, false);
+    await picker.children[3].children[1].onclick();
+    assert.equal(input.value, '/home/Ảnh & thư mục'); assert.equal(picker.hidden, true);
+  } finally { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
+});
+
+test('closing the web folder browser during a request keeps it closed when the listing arrives', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new Element() };
+  try {
+    const input = new Element(), button = new Element(), picker = new Element(); let finish;
+    bindFolderPicker({ input, button, picker, api: () => new Promise(resolve => { finish = resolve; }) });
+    const opening = button.onclick();
+    await picker.children[0].children[1].onclick();
+    finish({ path: '/host', parent: '/', directories: [] }); await opening;
+    assert.equal(picker.hidden, true); assert.equal(button.attributes['aria-expanded'], 'false');
+    assert.equal(input.value, '');
+  } finally { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
 });
