@@ -13,7 +13,7 @@ import { profileFolders } from '../accounts/profile-folders.js';
 import { sharedProviderFields, inspectSharedProvider, prepareSharedProvider } from '../accounts/shared-provider.js';
 import { homedir } from 'node:os';
 import { providerEfforts } from '../agents/provider-runs.js';
-import { accessMode, teamAccessVersion } from './team-access.js';
+import { accessMode, executionAccess, teamAccessVersion } from './team-access.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { stringify as stringifyToml } from 'smol-toml';
 import { createPromptQueue } from '../agents/prompt-queue.js';
@@ -453,7 +453,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const job = JSON.parse(readFileSync(join(path, 'job.json'), 'utf8'));
     const member = job.members.find(member => member.id === agentId);
     if (!member) throw Object.assign(new Error('Không tìm thấy agent trong phiên team.'), { status: 404 });
-    return { sessionId: record.sessionId, agentId, provider: member.provider || 'codex', ...await readAgentSessionTokens({ ...job, path }, agentId) };
+    const leader = member.id === job.leaderId;
+    const mode = executionAccess(member, job, leader);
+    return { sessionId: record.sessionId, sessionName: job.name || record.name, agentId, provider: member.provider || 'codex',
+      configuration: { role: leader ? 'leader' : 'member', instructions: member.instructions || '', model: member.model || 'default', effort: member.effort || null, accessMode: mode, readOnly: leader && mode !== 'full-access' },
+      ...await readAgentSessionTokens({ ...job, path }, agentId) };
   }
   function touch(sessionId) {
     if (records().some(record => (record.sessionId === sessionId || record.terminalId === sessionId) && removing.has(record.id))) return;

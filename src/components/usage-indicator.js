@@ -14,8 +14,8 @@ export function usageRing(quota) {
   return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" aria-hidden="true">${halves}</svg>`;
 }
 
-export function createUsagePopover({ usage, error, loading, provider, quota, id, onManage }) {
-  const popover = document.createElement('div'); popover.id = id; popover.className = 'terminal-usage-popover';
+export function createUsagePopover({ usage, error, loading, provider, quota, id, onManage, modal = false }) {
+  const popover = document.createElement(modal ? 'dialog' : 'div'); popover.id = id; popover.className = 'terminal-usage-popover';
   popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-label', ui('Usage của agent'));
   const source = document.createElement('p'); source.className = 'terminal-usage-source';
   source.textContent = ui`Nguồn usage: ${quota.manual ? ui('Nhập tay') : usageSource(usage?.source) || ui('Chưa có nguồn dữ liệu')}`;

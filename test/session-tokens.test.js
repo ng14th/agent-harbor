@@ -63,6 +63,15 @@ test('native sessions accumulate once across reconfiguration and unknown transcr
   assert.equal((await readAgentSessionTokens(f.job, 'codex')).inputTokens, 400, 'invalid IDs cannot select unrelated transcripts');
 });
 
+test('a Codex transcript belonging to a different native thread is never counted', async t => {
+  const f = fixture(t);
+  jsonl(f.codex('codex-native'), [
+    { type: 'session_meta', payload: { id: 'another-thread' } }, event(999999, 999999),
+  ]);
+  const usage = await readAgentSessionTokens(f.job, 'codex');
+  assert.equal(usage.inputTokens, null); assert.equal(usage.outputTokens, null);
+});
+
 test('API token usage survives reconnects and counts only actual provider responses', async t => {
   const f = fixture(t);
   for (const provider of ['codex', 'claude', 'gemini']) {
@@ -100,7 +109,7 @@ test('member token API requires authentication and keeps separate team sessions 
   const cookie = 'tm_session=' + monitor.store.login().token, base = 'http://127.0.0.1:' + port;
   const runs = ['one', 'two'].map((id, index) => {
     const path = join(f.root, 'server', 'team-runs', id), records = { codex: { provider: 'codex', sessionId: 'thread-' + id } };
-    json(join(path, 'job.json'), { ...f.job, path, members: [f.job.members[0]] }); json(join(path, 'agent-sessions.json'), records);
+    json(join(path, 'job.json'), { ...f.job, path, name: 'Saved ' + id, leaderId: index ? 'other' : 'codex', members: [{ ...f.job.members[0], model: 'session-' + id + '-model', effort: 'high', accessMode: index ? 'ask-leader' : 'full-access' }] }); json(join(path, 'agent-sessions.json'), records);
     jsonl(f.codex('thread-' + id), [event(100 + index, 10 + index)]);
     return { id, sessionId: 'session-' + id, terminalId: 'alias-' + id };
   });
@@ -109,6 +118,20 @@ test('member token API requires authentication and keeps separate team sessions 
   assert.equal((await request('/team-runs/session-one/agents/codex/usage', false)).status, 401);
   assert.equal((await request('/team-runs/missing/agents/codex/usage')).status, 404);
   assert.equal((await request('/team-runs/session-one/agents/other/usage')).status, 404);
-  assert.equal((await request('/team-runs/session-one/agents/codex/usage')).body.inputTokens, 100);
-  assert.equal((await request('/team-runs/alias-two/agents/codex/usage')).body.inputTokens, 101);
+  const first = (await request('/team-runs/session-one/agents/codex/usage')).body;
+  assert.equal(first.inputTokens, 100); assert.equal(first.sessionName, 'Saved one');
+  assert.deepEqual(first.configuration, { role: 'leader', instructions: '', model: 'session-one-model', effort: 'high', accessMode: 'full-access', readOnly: false });
+  const second = (await request('/team-runs/alias-two/agents/codex/usage')).body;
+  assert.equal(second.inputTokens, 101);
+  assert.deepEqual(second.configuration, { role: 'member', instructions: '', model: 'session-two-model', effort: 'high', accessMode: 'ask-leader', readOnly: false });
+  assert.doesNotMatch(JSON.stringify(first), /CODEX_HOME|CLAUDE_CONFIG_DIR|scope|credential/);
+  const firstFile = join(f.root, 'server', 'team-runs', 'one', 'job.json'), firstJob = JSON.parse(readFileSync(firstFile));
+  firstJob.members[0].accessMode = 'default'; json(firstFile, firstJob);
+  const restricted = (await request('/team-runs/session-one/agents/codex/usage')).body;
+  assert.equal(restricted.configuration.accessMode, 'default'); assert.equal(restricted.configuration.readOnly, true);
+  const secondFile = join(f.root, 'server', 'team-runs', 'two', 'job.json'), secondJob = JSON.parse(readFileSync(secondFile));
+  secondJob.fullServerAccess = true; secondJob.members[0].accessMode = 'full-access'; json(secondFile, secondJob);
+  const worker = (await request('/team-runs/session-two/agents/codex/usage')).body;
+  assert.equal(worker.configuration.accessMode, 'default', 'session sudo only grants full access to the leader');
+  assert.equal(worker.configuration.readOnly, false); assert.equal(worker.inputTokens, 101);
 });

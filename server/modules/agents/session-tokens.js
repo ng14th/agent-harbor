@@ -45,6 +45,7 @@ async function readReference(ref) {
   for await (const line of lines) {
     let event; try { event = JSON.parse(line); } catch { continue; }
     if (ref.provider === 'codex') {
+      if (event.type === 'session_meta' && event.payload?.id && event.payload.id !== ref.sessionId) return null;
       if (event.type === 'event_msg' && event.payload?.type === 'token_count') {
         const usage = event.payload.info?.total_token_usage;
         latest = pair({ inputTokens: usage?.input_tokens, outputTokens: usage?.output_tokens }) || latest;

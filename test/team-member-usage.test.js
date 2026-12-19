@@ -4,12 +4,24 @@ import { setImmediate as nextTick } from 'node:timers/promises';
 import { createTeamMemberUsage } from '../src/features/teams/team-member-usage.js';
 import { getLanguage, setLanguage } from '../src/app/i18n.js';
 
-function element() {
+function element(tag = 'div') {
   return {
-    children: [], attributes: {}, dataset: {}, style: {}, classList: { add() {} }, offsetWidth: 262, offsetHeight: 240,
+    tagName: tag.toUpperCase(), children: [], attributes: {}, dataset: {}, style: {}, classList: { add() {} }, offsetWidth: 262, offsetHeight: 240,
+    get childNodes() { return this.children; },
+    getAttribute(key) { return this.attributes[key]; },
+    querySelector(selector) {
+      for (const child of this.children) {
+        if (selector.startsWith('.') && child.className?.split(' ').includes(selector.slice(1))) return child;
+        const nested = child.querySelector(selector); if (nested) return nested;
+      }
+      return null;
+    },
     setAttribute(key, value) { this.attributes[key] = value; },
     append(...children) { children.forEach(child => { child.parent = this; this.children.push(child); }); },
     prepend(...children) { children.forEach(child => { child.parent = this; }); this.children.unshift(...children); },
+    replaceChildren(...children) { this.children = []; this.append(...children); },
+    showModal() { this.open = true; this.modalOpenCount = (this.modalOpenCount || 0) + 1; },
+    close() { this.open = false; },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
     contains(target) { return this === target || this.children.some(child => child.contains(target)); },
     focus() { this.focused = true; },
@@ -50,6 +62,7 @@ test('agent names and rings open usage while late quota responses stay with thei
   assert.equal(one.ring.dataset.level, 'unknown');
   one.info.onclick();
   assert.equal(popup().attributes.role, 'dialog'); assert.match(text(popup()), /Loading usage/);
+  assert.equal(popup().tagName, 'DIALOG'); assert.equal(popup().open, true);
   assert.equal(popup().className, 'terminal-usage-popover');
   one.trigger.onclick(); assert.equal(popup(), undefined);
   one.trigger.onclick(); assert.equal(calls.length, 2, 'reopening keeps pending requests');
@@ -58,6 +71,7 @@ test('agent names and rings open usage while late quota responses stay with thei
   assert.doesNotMatch(text(popup()), /53%/); assert.equal(one.ring.dataset.level, 'medium');
   assert.match(one.trigger.innerHTML, /data-window="five-hour".*stroke-dasharray="53 100"/);
   replies.get('/accounts/other%2Faccount/usage')({ source: 'CLI status line', windows: [{ label: '5 giờ', remainingPercent: 0 }, { label: '7 ngày', remainingPercent: 81, resetAt: '2099-01-01T00:00:00Z' }] }); await nextTick();
+  assert.equal(popup().modalOpenCount, 1, 'live refresh updates the same open dialog');
   assert.match(text(popup()), /5-hour limit 0% left/); assert.match(text(popup()), /Weekly limit 81% left/);
   assert.match(text(popup()), /Usage source: CLI status line/);
   assert.equal(two.ring.dataset.level, 'low');
@@ -78,8 +92,11 @@ test('token totals belong to the selected member and team session even when agen
   const first = '/team-runs/session%2Fone/agents/one/usage', second = '/team-runs/session%2Fone/agents/two/usage';
   replies.get(first)({ inputTokens: 999999, outputTokens: 888888 }); await nextTick();
   assert.doesNotMatch(text(popup()), /999,999|888,888/);
-  replies.get(second)({ inputTokens: 12345, outputTokens: 0 }); await nextTick();
+  replies.get(second)({ sessionName: 'Saved session', inputTokens: 12345, outputTokens: 0, configuration: { role: 'member', model: 'saved-model', effort: 'high', accessMode: 'ask-leader' } }); await nextTick();
   assert.match(text(popup()), /Second/); assert.match(text(popup()), /Input tokens 12,345/); assert.match(text(popup()), /Output tokens 0/);
+  assert.match(text(popup()), /Role Member/); assert.match(text(popup()), /Model saved-model/);
+  assert.match(text(popup()), /Effort high/); assert.match(text(popup()), /Permissions Ask leader/);
+  assert.match(text(popup()), /Session: Saved session/); assert.match(text(popup()), /Shared account quota/);
   let prevented = false; listeners.get('keydown')({ key: 'Escape', preventDefault() { prevented = true; } });
   assert.equal(prevented, true); assert.equal(root.rows[1].info.focused, true);
   usage.bind(root, members, [], 'session/two'); root.rows[1].info.onclick();
@@ -113,7 +130,7 @@ test('ring popup dismisses outside or with Escape, keeps actions clickable, and 
   document.documentElement.clientWidth = 320; document.documentElement.clientHeight = 480;
   root.rows[0].trigger.getBoundingClientRect = () => ({ left: 280, right: 310, top: 400, bottom: 436 });
   root.rows[0].trigger.onclick();
-  assert.equal(popup().style.left, '46px'); assert.equal(popup().style.top, '152px');
+  assert.equal(popup().open, true); assert.equal(popup().style.left, undefined, 'modal placement is independent of the agent trigger');
   const manage = popup().children.at(-1);
   assert.equal(usage.contains(manage), true);
   listeners.get('pointerdown')({ target: manage }); assert.equal(usage.opened, true);
@@ -128,6 +145,10 @@ test('ring popup dismisses outside or with Escape, keeps actions clickable, and 
   assert.equal(dismiss.attributes['aria-label'], 'Close');
   dismiss.onclick();
   assert.equal(usage.opened, false); assert.equal(root.rows[0].info.focused, true);
+  root.rows[0].info.onclick();
+  const modal = popup(); let stopped = false;
+  modal.onpointerdown({ target: modal, clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true); assert.equal(usage.opened, false); assert.equal(modal.open, false);
   usage.dispose(); assert.equal(listeners.size, 0);
 });
 

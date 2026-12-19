@@ -9,21 +9,13 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
   const rows = () => [...(mounted?.root.querySelectorAll('[data-team-member]') || [])];
   const trigger = row => row.querySelector('.team-member-usage-trigger');
   function close() {
-    activeId = null; activeControl = null; popup?.remove(); popup = null;
+    activeId = null; activeControl = null; popup?.close(); popup?.remove(); popup = null;
     rows().forEach(row => { trigger(row).setAttribute('aria-expanded', 'false'); row.querySelector('.team-header-member-info')?.setAttribute('aria-expanded', 'false'); });
   }
   function dismiss() {
     const row = rows().find(row => row.dataset.teamMember === activeId);
     const target = row && (activeControl === 'info' ? row.querySelector('.team-header-member-info') : trigger(row));
     close(); target?.focus();
-  }
-  function position() {
-    const row = rows().find(row => row.dataset.teamMember === activeId);
-    if (!popup || !row) return;
-    const rect = row.getBoundingClientRect(), width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
-    popup.style.left = `${Math.max(12, Math.min(rect.left, width - popup.offsetWidth - 12))}px`;
-    const top = rect.bottom + 8 + popup.offsetHeight <= height - 12 ? rect.bottom + 8 : rect.top - popup.offsetHeight - 8;
-    popup.style.top = `${Math.max(12, top)}px`;
   }
   function renderPopup() {
     if (!activeId || !mounted?.root.isConnected) return;
@@ -32,17 +24,18 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     const entry = cache.get(agent.accountId);
     const focusedControl = popup?.contains(document.activeElement) ? document.activeElement.dataset.usageControl : null;
     const scrollTop = popup?.dataset.agentId === agent.id ? popup.scrollTop : 0;
+    const roleOpen = popup?.dataset.agentId === agent.id && popup.querySelector('.team-member-role')?.open;
     const next = createUsagePopover({
       usage: entry?.data, error: agent.accountId ? entry?.error : ui('Agent chưa có tài khoản để đọc usage.'),
-      loading: pending.has(agent.accountId), provider: agent.provider, quota: terminalQuota(entry?.data), id: 'team-member-usage-popover',
+      loading: pending.has(agent.accountId), provider: agent.provider, quota: terminalQuota(entry?.data), id: 'team-member-usage-popover', modal: true,
       onManage: () => { close(); onManage?.(agent.accountId); },
     });
     next.dataset.agentId = agent.id;
-    next.setAttribute('aria-label', ui('Usage của agent') + ': ' + agent.name);
+    next.setAttribute('aria-label', ui('Thông tin agent') + ': ' + agent.name);
     next.children[next.children.length - 1].dataset.usageControl = 'manage';
     const header = document.createElement('header'); header.className = 'team-member-usage-heading';
     const identity = document.createElement('div'); identity.className = 'team-member-usage-identity'; identity.innerHTML = badge(agent.provider);
-    const caption = document.createElement('span'); caption.textContent = ui('Usage của agent');
+    const caption = document.createElement('span'); caption.textContent = ui('Thông tin agent');
     const name = document.createElement('h3'); name.textContent = agent.name;
     const details = document.createElement('div'); details.append(caption, name); identity.append(details);
     const dismissButton = document.createElement('button'); dismissButton.type = 'button'; dismissButton.className = 'icon-button team-member-usage-close';
@@ -50,6 +43,24 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     dismissButton.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
     header.append(identity, dismissButton);
     const tokenKey = JSON.stringify([mounted.sessionId, agent.id]), tokens = tokenCache.get(tokenKey);
+    const configuration = tokens?.data?.configuration;
+    const context = document.createElement('p'); context.className = 'team-member-session-name';
+    context.textContent = tokens?.data?.sessionName ? ui`Phiên: ${tokens.data.sessionName}` : ui('Cấu hình của phiên đang mở');
+    const info = document.createElement('dl'); info.className = 'team-member-session-info';
+    const access = configuration && (configuration.accessMode === 'full-access' ? 'Full access' : configuration.accessMode === 'ask-leader' ? 'Ask leader' : configuration.readOnly ? 'Chỉ đọc' : 'Mặc định');
+    for (const [label, value] of [
+      ['Vai trò', configuration && ui(configuration.role === 'leader' ? 'Trưởng nhóm' : 'Thành viên')],
+      ['Model', configuration && (configuration.model === 'default' ? ui('Mặc định') : configuration.model)],
+      ['Effort', configuration && (configuration.effort || ui('Mặc định'))],
+      ['Quyền', access && ui(access)],
+    ]) {
+      const row = document.createElement('div'), term = document.createElement('dt'), detail = document.createElement('dd');
+      term.textContent = ui(label); detail.textContent = value || '—'; row.append(term, detail); info.append(row);
+    }
+    const role = document.createElement('details'); role.className = 'team-member-role'; role.open = Boolean(roleOpen);
+    const roleTitle = document.createElement('summary'); roleTitle.dataset.usageControl = 'role'; roleTitle.textContent = ui('Vai trò · agent.md');
+    const instructions = document.createElement('pre'); instructions.textContent = configuration?.instructions || ui('Chưa có hướng dẫn vai trò của phiên.');
+    role.append(roleTitle, instructions);
     const section = document.createElement('section'); section.className = 'team-session-tokens';
     const title = document.createElement('h4'); title.textContent = ui('Token của agent trong phiên này');
     const totals = document.createElement('dl');
@@ -60,10 +71,26 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     }
     section.append(title, totals);
     const note = document.createElement('p');
-    note.textContent = tokens?.error || ui(tokenPending.has(tokenKey) ? 'Đang đọc token phiên…' : tokens?.data?.partial ? 'Chưa đủ transcript; số liệu hiện có có thể thiếu.' : tokens?.data?.inputTokens == null ? 'Chưa có số liệu token của phiên này.' : 'Tổng theo transcript của agent trong phiên team này.');
-    section.append(note); next.prepend(header, section);
+    note.textContent = tokens?.error || ui(tokenPending.has(tokenKey) ? 'Đang đọc token phiên…' : tokens?.data?.partial ? 'Chưa đủ transcript; số liệu hiện có có thể thiếu.' : tokens?.data?.inputTokens == null ? 'Chưa có số liệu token của phiên này.' : 'Chỉ tính agent này trong phiên team; input gồm ngữ cảnh và lịch sử gửi lại.');
+    const quotaTitle = document.createElement('h4'); quotaTitle.className = 'team-member-quota-title'; quotaTitle.textContent = ui('Quota tài khoản dùng chung');
+    section.append(note); next.prepend(header, context, info, role, section, quotaTitle);
     next.classList.add('team-member-usage-popover');
-    popup?.remove(); popup = next; document.body.append(popup); popup.scrollTop = scrollTop; position();
+    if (popup) {
+      popup.dataset.agentId = agent.id; popup.setAttribute('aria-label', next.getAttribute('aria-label'));
+      popup.replaceChildren(...next.childNodes);
+    } else {
+      popup = next;
+      popup.oncancel = event => { event.preventDefault(); dismiss(); };
+      popup.onpointerdown = event => {
+        if (event.target !== popup) return;
+        const rect = popup.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+          event.preventDefault(); event.stopPropagation(); dismiss();
+        }
+      };
+      document.body.append(popup); popup.showModal();
+    }
+    popup.scrollTop = scrollTop;
     if (focusedControl) popup.querySelector(`[data-usage-control="${focusedControl}"]`)?.focus({ preventScroll: true });
   }
   function render() {
@@ -120,9 +147,7 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
   const timer = setInterval(update, 5000);
   document.addEventListener('pointerdown', outside);
   document.addEventListener('keydown', escape);
-  document.addEventListener('scroll', position, true);
   document.addEventListener('visibilitychange', update);
-  document.defaultView?.addEventListener('resize', position);
   return {
     bind(root, members, accounts, sessionId) {
       if (disposed) return;
@@ -137,8 +162,7 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     dispose() {
       close(); disposed = true; mounted = null; cache.clear(); tokenCache.clear(); clearInterval(timer);
       document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape);
-      document.removeEventListener('scroll', position, true); document.removeEventListener('visibilitychange', update);
-      document.defaultView?.removeEventListener('resize', position);
+      document.removeEventListener('visibilitychange', update);
     },
   };
 }
