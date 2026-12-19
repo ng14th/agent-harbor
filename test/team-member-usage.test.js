@@ -13,14 +13,14 @@ function element() {
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
     contains(target) { return this === target || this.children.some(child => child.contains(target)); },
     focus() { this.focused = true; },
-    getBoundingClientRect() { return { right: 300, top: 100, bottom: 136 }; },
+    getBoundingClientRect() { return { left: 36, right: 300, top: 100, bottom: 136 }; },
   };
 }
 function roster(ids) {
   const root = { isConnected: true };
   root.rows = ids.map(id => {
     const info = element(), trigger = element(), ring = element(); ring.append(trigger);
-    return { dataset: { teamMember: id }, info, trigger, ring, get isConnected() { return root.isConnected; }, querySelector: selector => selector === '.team-member-usage-trigger' ? trigger : selector === '.team-header-member-info' ? info : ring };
+    return { dataset: { teamMember: id }, info, trigger, ring, get isConnected() { return root.isConnected; }, getBoundingClientRect: () => trigger.getBoundingClientRect(), querySelector: selector => selector === '.team-member-usage-trigger' ? trigger : selector === '.team-header-member-info' ? info : ring };
   });
   root.querySelectorAll = () => root.rows;
   return root;
@@ -111,9 +111,9 @@ test('ring popup dismisses outside or with Escape, keeps actions clickable, and 
   usage.bind(root, [{ id: 'one', accountId: 'account', provider: 'codex' }], [], 'session');
   usage.setOpen(true); await nextTick();
   document.documentElement.clientWidth = 320; document.documentElement.clientHeight = 480;
-  root.rows[0].trigger.getBoundingClientRect = () => ({ right: 310, top: 400, bottom: 436 });
+  root.rows[0].trigger.getBoundingClientRect = () => ({ left: 280, right: 310, top: 400, bottom: 436 });
   root.rows[0].trigger.onclick();
-  assert.equal(popup().style.left, '48px'); assert.equal(popup().style.top, '152px');
+  assert.equal(popup().style.left, '46px'); assert.equal(popup().style.top, '152px');
   const manage = popup().children.at(-1);
   assert.equal(usage.contains(manage), true);
   listeners.get('pointerdown')({ target: manage }); assert.equal(usage.opened, true);
@@ -123,6 +123,11 @@ test('ring popup dismisses outside or with Escape, keeps actions clickable, and 
   let prevented = false;
   listeners.get('keydown')({ key: 'Escape', preventDefault() { prevented = true; } });
   assert.equal(prevented, true); assert.equal(usage.opened, false); assert.equal(root.rows[0].trigger.focused, true);
+  root.rows[0].info.onclick();
+  const dismiss = popup().children[0].children.at(-1);
+  assert.equal(dismiss.attributes['aria-label'], 'Close');
+  dismiss.onclick();
+  assert.equal(usage.opened, false); assert.equal(root.rows[0].info.focused, true);
   usage.dispose(); assert.equal(listeners.size, 0);
 });
 

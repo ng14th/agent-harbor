@@ -24,7 +24,7 @@ import { renderSubagentSettings, bindSubagentSettings } from './leader-subagent-
 export function createTeamsView({ initialState, serverId = 'local', api, esc, icon, badge, openDialog, toast, defaultCwd, refreshWorkspace }) {
   const root = document.querySelector('#teams-view');
   const sessionTools = createSessionTools({ api, serverId });
-  const memberUsage = createTeamMemberUsage(api, () => { closeInfo(); selectTab('usage'); });
+  const memberUsage = createTeamMemberUsage(api, () => { closeInfo(); selectTab('usage'); }, badge);
   const selected = new Set(initialState?.selected);
   const deletedRuns = new Set();
   const collapsedRunGroups = new Set(initialState?.collapsedRunGroups);
