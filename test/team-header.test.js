@@ -376,12 +376,13 @@ test('an expired sudo grant exposes an enabled required password field when sess
     const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
     let body;
     const context = vm.createContext({
-      ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'codex' }] }, providerNames: { codex: 'Codex' },
+      ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
       openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
       document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: () => [] },
     });
     vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ name: 'Saved team', cwd: '/project', agentIds: ['leader', 'worker'], leaderId: 'leader', fullServerAccess: true, sudoAuthorized: ${sudoAuthorized}, coordinationPrompt: 'Coordinate' }, 'saved-session');`, context);
     assert.match(body, /type="password" name="sudoPassword"/);
+    assert.match(body, /data-provider="codex"/); assert.match(body, /data-provider="gemini"/);
     assert.ok(body.indexOf('<h3>Task</h3>') < body.indexOf('<h3>Session details</h3>'));
     assert.match(body, /role="switch" class="session-switch" name="fullServerAccess"/);
     assert.equal(fields['aria-disabled'], 'false'); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized);

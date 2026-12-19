@@ -75,3 +75,13 @@ test('original and unlinked agent accounts keep their own usage target', () => {
   const html = renderTeamUsage([missingParent], [{ accountId: 'clone', windows: [{ label: 'Quota clone', remainingPercent: 12 }] }], new Map(), esc);
   assert.doesNotMatch(html, /Quota clone|12%/);
 });
+
+test('Antigravity team quotas distinguish model groups sharing the same quota window', () => {
+  const html = renderTeamUsage([{ ...agent, provider: 'gemini' }], [{ accountId: 'clone', provider: 'gemini', source: 'Quota trực tiếp từ Antigravity CLI', windows: [
+    { group: 'Gemini Models', label: '5 giờ', remainingPercent: 72.5 },
+    { group: 'Claude and GPT models', label: '5 giờ', remainingPercent: 0 },
+  ] }], new Map(), esc);
+  assert.match(html, /Gemini Models · 5 giờ/); assert.match(html, /Claude and GPT models · 5 giờ/);
+  assert.match(html, /72,5%/); assert.match(html, />0%/); assert.match(html, /Quota trực tiếp từ Antigravity CLI/);
+  assert.match(html, /Chưa có nguồn dữ liệu token/);
+});

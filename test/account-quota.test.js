@@ -12,6 +12,7 @@ test('running originals and clones can read their own quota while authentication
   const original = { id: 'root', provider: 'codex', installed: true, authMode: 'cli', status: 'logged-in', busy: true };
   const sessions = [{ accountId: 'root', kind: 'agent', status: 'running' }, { accountId: 'clone', kind: 'team', status: 'running' }];
   assert.equal(canReadAccountQuota(original, sessions), true);
+  assert.equal(canReadAccountQuota({ ...original, provider: 'gemini' }, sessions), true);
   assert.equal(canReadAccountQuota({ ...original, id: 'clone' }, sessions), true);
   assert.equal(canReadAccountQuota(original, [...sessions, { accountId: 'clone', kind: 'check', status: 'running' }]), true);
   for (const kind of ['login', 'logout', 'check', 'install']) assert.equal(canReadAccountQuota(original, [{ accountId: 'root', kind, status: 'running' }]), false);
@@ -55,4 +56,16 @@ test('expired measurements retain the reset date and are marked stale', () => {
   const html = renderAccountQuota({ windows: [{ label: '5 giờ', remainingPercent: 12, resetAt: '2026-12-08T06:44:00Z', expired: true }] }, 'codex', esc, date);
   assert.match(html, /account-quota-window is-stale/); assert.match(html, /12%/);
   assert.match(html, /2026-12-08T06:44:00Z/);
+});
+
+test('Antigravity account quotas preserve model groups, real zeros and unknown reset times', () => {
+  const html = renderAccountQuota({ windows: [
+    { group: 'Gemini Models', label: '5 giờ', remainingPercent: 72.5, resetAt: '2099-12-26T14:23:04Z' },
+    { group: 'Claude and GPT models', label: '5 giờ', remainingPercent: 0 },
+    { group: '<script>', label: '7 ngày', remainingPercent: 90 },
+  ] }, 'gemini', esc, date);
+  assert.equal((html.match(/<section/g) || []).length, 3);
+  assert.match(html, /Gemini Models · 5 giờ/); assert.match(html, /Claude and GPT models · 5 giờ/);
+  assert.match(html, /72\.5%/); assert.match(html, />0%/); assert.match(html, /Reset —/);
+  assert.match(html, /&lt;script&gt;/); assert.doesNotMatch(html, /<script>/);
 });

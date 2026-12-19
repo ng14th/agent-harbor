@@ -2,6 +2,7 @@ import { readdir, stat, open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { createCodexUsageReader } from './codex-usage.js';
+import { createAntigravityUsageReader } from './antigravity-usage.js';
 
 async function recentLogs(root) {
   const found = [];
@@ -69,16 +70,16 @@ export async function codexUsage(home, codexHome = join(home, '.codex'), since =
 export function createUsage(store, home = homedir(), accounts) {
   const cache = new Map();
   const live = new Map(), pending = new Map(), failures = new Map();
-  const readLive = accounts && createCodexUsageReader(accounts);
+  const readLive = accounts && { codex: createCodexUsageReader(accounts), gemini: createAntigravityUsageReader(accounts) };
   return async function usage(accountId = null, force = false) {
     const profiles = accounts ? accountId ? [accounts.get(accountId)].filter(Boolean) : accounts.list() : ['codex', 'claude', 'gemini'].map(provider => ({ id: `mac-${provider}`, name: 'Mặc định trên Mac', provider, system: true }));
     const result = [];
     for (const account of profiles) {
       const since = store.get(`usageSince:${account.id}`) || 0;
       let quotaError = failures.get(account.id)?.since === since ? failures.get(account.id).message : null;
-      if (force && account.provider === 'codex' && readLive) {
+      if (force && readLive?.[account.provider]) {
         try {
-          if (!pending.has(account.id)) pending.set(account.id, readLive(account).finally(() => pending.delete(account.id)));
+          if (!pending.has(account.id)) pending.set(account.id, readLive[account.provider](account).finally(() => pending.delete(account.id)));
           const data = await pending.get(account.id);
           live.set(account.id, { since, data });
           failures.delete(account.id); quotaError = null;

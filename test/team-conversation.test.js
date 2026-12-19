@@ -51,17 +51,18 @@ test('empty and legacy conversations preserve saved answers without creating dup
 
 test('the actual Team chat markup interleaves status snapshots, messages and working indicators', () => {
   setLanguage('vi');
-  const run = { sessionId: 'session', status: 'running', messages: [task('test'), { kind: 'assignment', text: 'Inspect source' }], canContinue: false };
+  const run = { sessionId: 'session', status: 'running', members: [{ id: 'leader', name: 'Default on Mac', provider: 'codex' }, { id: 'worker', name: 'Default on Mac', provider: 'gemini' }], messages: [task('test'), { kind: 'assignment', text: 'Inspect source', agentId: 'leader', target: 'worker' }], canContinue: false };
   const progress = [report(0, 'first-status'), report(2, 'second-status')];
   const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const resumable', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
     ui, run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
-    expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, icon: () => '',
+    expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
   const html = render(run);
+  assert.match(html, /team-exchange-participants[^]*data-provider="codex"[^]*data-provider="gemini"/);
   const order = ['first-status', '>test<', 'Team đang xử lý yêu cầu', 'second-status'].map(value => html.indexOf(value));
   assert.ok(order.every(value => value >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.doesNotMatch(html, /chat-user-message[^]*?\/status/);

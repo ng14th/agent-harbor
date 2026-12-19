@@ -1259,4 +1259,9 @@ export const english = {
   "Model hoặc effort không hợp lệ.": "Invalid model or effort.",
   "Tài khoản đang xác thực. Hoàn tất rồi đổi model/effort.": "Account authentication is in progress. Finish it before changing model/effort.",
   "Lưu tên, vai trò, model và effort của thành viên. Áp dụng cho phiên team mới.": "Save the member name, role, model and effort. Applies to new team sessions.",
+  "Quota trực tiếp từ Antigravity CLI": "Live quota from Antigravity CLI",
+  "Không đọc được quota Antigravity. Kiểm tra đăng nhập, kết nối và phiên bản CLI hỗ trợ usage --json.": "Could not read Antigravity quota. Check sign-in, connectivity and a CLI version supporting usage --json.",
+  "Quota Antigravity chỉ có cho tài khoản đăng nhập CLI, không áp dụng API key.": "Antigravity quota requires a signed-in CLI account and does not apply to API keys.",
+  "Antigravity CLI chưa được cài trên máy chủ.": "Antigravity CLI is not installed on the server.",
+  "Bấm Làm mới quota để đọc trực tiếp từ Codex hoặc Antigravity. Nhiều clone có thể dùng chung quota của tài khoản đăng nhập; không cộng dồn phần trăm quota.": "Refresh quota to read directly from Codex or Antigravity. Clones may share the signed-in account quota; do not add quota percentages.",
 };

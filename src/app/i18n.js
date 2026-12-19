@@ -47,7 +47,7 @@ export function localizeError(value) {
 }
 
 export function usageSource(value) {
-  return ['Quota trực tiếp từ Codex API', 'Log Codex CLI trên Mac', 'Nhập tay'].includes(value) ? ui(value) : value;
+  return ['Quota trực tiếp từ Codex API', 'Quota trực tiếp từ Antigravity CLI', 'Log Codex CLI trên Mac', 'Nhập tay'].includes(value) ? ui(value) : value;
 }
 
 export function quotaLabel(value) {

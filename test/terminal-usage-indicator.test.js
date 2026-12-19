@@ -43,6 +43,7 @@ test('ring halves independently show five-hour usage above and weekly usage belo
     { windows: [{ label: '5 giờ', remainingPercent: 0 }, { label: '7 ngày', remainingPercent: 100 }], expected: [['low', 0], ['good', 100]] },
     { windows: [{ label: '5 giờ', remainingPercent: 15 }], expected: [['low', 15], ['unknown', null]] },
     { windows: [{ label: '5 giờ', remainingPercent: 80, expired: true }, { label: '7 ngày', remainingPercent: 101 }], manual: { remainingPercent: 60 }, expected: [['unknown', null], ['unknown', null]] },
+    { windows: [{ group: 'Gemini Models', label: '5 giờ', remainingPercent: 80 }, { group: 'Claude and GPT models', label: '5 giờ', remainingPercent: 15 }, { group: 'Gemini Models', label: '7 ngày', remainingPercent: 90 }, { group: 'Claude and GPT models', label: '7 ngày', remainingPercent: 50 }], expected: [['low', 15], ['medium', 50]] },
   ];
   for (const [index, entry] of cases.entries()) {
     data = entry;
