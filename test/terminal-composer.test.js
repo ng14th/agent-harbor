@@ -32,7 +32,7 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
     return true;
   }
   const directChanges = [];
-  composer = createTerminalInput(root, { initialState, api, interaction, promptControls: Boolean(api), send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  composer = createTerminalInput(root, { initialState, api, interaction, promptControls: Boolean(api), queueRoot: elements['#terminal-prompt-queue'], send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
   update();

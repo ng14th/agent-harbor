@@ -28,9 +28,9 @@
   .composer-queue-actions{gap:0}
   .prompt-queue-action{min-height:36px;min-width:32px;font-size:.6875rem}
   .composer-queue-controls{padding-inline:4px}
-  .terminal-input-form .composer-queue-controls{flex-wrap:nowrap;padding:0 0 6px;gap:6px}
-  .terminal-input-form .composer-queue-status{min-width:0;min-height:44px;padding:6px 8px;white-space:normal}
-  .terminal-input-form .composer-queue-current-actions .prompt-queue-action{min-height:44px;padding:8px 10px}
+  #terminal-prompt-queue .composer-queue-controls{flex-wrap:nowrap;padding:0 0 6px;gap:6px}
+  #terminal-prompt-queue .composer-queue-status{min-width:0;min-height:44px;padding:6px 8px;white-space:normal}
+  #terminal-prompt-queue .composer-queue-current-actions .prompt-queue-action{min-height:44px;padding:8px 10px}
 }
 @media(max-width:760px){
   :root[data-compact-workspace] .composer-queue-list{max-height:64px}
