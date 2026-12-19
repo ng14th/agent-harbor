@@ -130,3 +130,22 @@ test('team errors identify the failing agent in both terminal output and saved c
     assert.ok(output.some(text => text.includes('HTTP 429') && text.includes('Codex Leader')));
   } finally { console.log = log; rmSync(path, { recursive: true, force: true }); }
 });
+
+test('prompt acknowledgements persist with native metadata and failed sends do not acknowledge new context', async () => {
+  const path = mkdtempSync('/tmp/tm-prompt-ack-'), key = join(path, 'fixture-key.json');
+  writeFileSync(key, JSON.stringify({ provider: 'codex', apiKey: 'PRIVATE_FIXTURE_KEY' }));
+  const member = { id: 'worker', name: 'Worker', provider: 'codex', connectionMode: 'api', model: 'fixture', scope: { values: { HARBOR_API_KEY_FILE: key } } };
+  const job = { id: 'session', path, cwd: path, members: [member] };
+  const first = { version: 1, context: 'first', policy: 'first', task: 'first' }, next = { ...first, context: 'next' };
+  const response = async () => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: 'Verified report' } }] }) });
+  let runtime;
+  try {
+    runtime = createAgentSessions(job, { apiFetch: response });
+    await runtime.request(member, () => 'Initial context', 1, false, {}, first); runtime.close();
+    runtime = createAgentSessions(job, { apiFetch: async () => { throw new Error('Fixture send failed'); } });
+    await assert.rejects(runtime.request(member, record => { assert.deepEqual(record.promptState, first); return 'Changed context'; }, 2, false, {}, next));
+    runtime.close();
+    runtime = createAgentSessions(job, { apiFetch: response });
+    await runtime.request(member, record => { assert.deepEqual(record.promptState, first); assert.equal(record.cursor, 1); return 'Resend changed context'; }, 2, false, {}, next);
+  } finally { runtime?.close(); rmSync(path, { recursive: true, force: true }); }
+});

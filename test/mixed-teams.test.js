@@ -51,8 +51,9 @@ function respond(id,text,leader,done){
  if(provider==='claude'&&args[args.indexOf('--permission-prompts')+1]!=='none')process.exit(12);
  if(args.some(a=>/bypass|yolo/.test(a)))process.exit(11);
  fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,pid:process.pid,sessionId:id,prompt:text})+'\\n');
- const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\nTEAM:/g)].at(-1)[1];
+ const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)[1];
  if(!leader&&task==='HOLD_WORKER'){fs.writeFileSync(path.join(process.cwd(),'mixed-held-pid'),String(process.pid));return;}
+ if(!leader&&task==='CONSULT_RISKY'&&!thread.consulted){thread.consulted=true;save();done(JSON.stringify({action:'consult_leader',question:'Which rollback approach should I use?',reason:'High-risk complex operation',recommendation:'Inspect dependencies first'}),false);return;}
  if(!leader&&provider==='claude'&&task==='FAIL_CLAUDE'){done(null,true);return;}
  let result=provider+'_WORKER_OK';
  if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]),ownId=JSON.parse(input.match(/^You are agent (\"[^\"]+\")/)[1]);
@@ -366,4 +367,21 @@ test('team image paste reaches all three native providers and generated Codex im
   const image = listed.body.images.find(image => image.name === 'Ảnh AI tạo');
   assert.match((await request('/images/read?scopeId=' + id + '&source=' + encodeURIComponent(image.source))).body.dataUrl, /^data:image\/png;base64,/);
   await request('/sessions/' + id, 'DELETE');
+});
+
+
+test('native workers consult each provider leader and resume the same task before acceptance', async () => {
+  for (const provider of ['codex', 'claude', 'gemini']) {
+    const id = await launch(provider, 'CONSULT_RISKY'), run = await idle(id);
+    assert.equal(run.lastStatus, 'completed');
+    assert.equal(run.messages.filter(message => message.kind === 'consultation_request').length, 2);
+    const tasks = run.harness.requests.find(item => item.id === run.harness.currentRequestId).tasks;
+    assert.equal(tasks.length, 2);
+    for (const task of tasks) {
+      assert.deepEqual(task.attempts.map(attempt => attempt.status), ['blocked', 'reported']);
+      assert.equal(task.status, 'accepted');
+    }
+    const records = JSON.parse(readFileSync(join(directory, 'team-runs', run.id, 'agent-sessions.json'), 'utf8'));
+    for (const record of Object.values(records)) assert.equal(record.promptState.version, 1);
+  }
 });

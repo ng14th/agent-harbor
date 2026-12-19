@@ -1267,6 +1267,8 @@ export const english = {
   "Token của agent trong phiên này": "Agent tokens in this session",
   "Cấu hình của phiên đang mở": "Configuration for the open session",
   "Chưa có hướng dẫn vai trò của phiên.": "Role instructions are unavailable for this session.",
+  "Tham khảo leader": "Consult leader",
+  "Yêu cầu tham khảo leader cần câu hỏi, lý do và đề xuất hợp lệ.": "A leader consultation needs a valid question, reason and recommendation.",
   "Phiên: {0}": "Session: {0}",
   "Chỉ đọc": "Read only",
   "Quota tài khoản dùng chung": "Shared account quota",

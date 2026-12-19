@@ -7,6 +7,8 @@ if (args.includes('app-server')) {
   const send = message => console.log(JSON.stringify(message));
   const harnessFile = path.join(__dirname, 'team-harness.cjs');
   const harnessDecision = fs.existsSync(harnessFile) ? require(harnessFile) : decision => decision;
+  const historyFile = path.join(home, 'prompt-native-history.json');
+  let histories = {}; try { histories = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch {}
   let active = null;
   const finish = (status, result) => {
     if (!active) return;
@@ -23,9 +25,10 @@ if (args.includes('app-server')) {
     if (message.method === 'turn/start') {
       active = { threadId: params.threadId, id: crypto.randomUUID(), structured: Boolean(params.outputSchema) };
       const prompt = params.input[0].text; log({ type: 'start', prompt, pid: process.pid, threadId: params.threadId });
-      active.prompt = prompt;
+      (histories[params.threadId] ||= []).push(prompt); fs.writeFileSync(historyFile, JSON.stringify(histories));
+      active.prompt = histories[params.threadId].join('\n');
       send({ id: message.id, result: { turn: { id: active.id, status: 'inProgress' } } });
-      const task = prompt.match(/USER TASK:\n([\s\S]*?)\n\nTEAM:/)?.[1] || prompt;
+      const task = [...active.prompt.matchAll(/USER TASK:\n([\s\S]*?)\n\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)?.[1] || prompt;
       if (!task.includes('HOLD')) setTimeout(() => finish('completed', 'Completed: ' + task), 100);
     }
     if (message.method === 'turn/interrupt') { log({ type: 'interrupt', pid: process.pid }); send({ id: message.id, result: {} }); finish('interrupted'); }

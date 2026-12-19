@@ -112,6 +112,12 @@ test('worker privileged requests route back to the leader and have a visible lab
   assert.ok(renderTeamFlow(data, [data], { node: 'agent:leader', message: 2 }, esc).includes('Nhờ trưởng nhóm thực thi'));
 });
 
+test('worker consultations route to the leader and have a visible consultation label', () => {
+  const data = { ...run, activity: { agentId: 'leader' }, messages: [...run.messages, { kind: 'consultation_request', agentId: 'worker', target: 'leader', text: 'Need guidance before a risky migration' }] };
+  assert.deepEqual(flowState(data).traffic, { from: 'worker', to: 'leader', kind: 'consultation_request' });
+  assert.ok(renderTeamFlow(data, [data], { node: 'agent:leader', message: 2 }, esc).includes('Tham khảo leader'));
+});
+
 test('session harness wraps the runner, shows real acceptance counts and has its own inspector', () => {
   const data = { ...run, harness: { version: 1, currentRequestId: 'request', requests: [{ id: 'request', rounds: 2, tasks: [{ status: 'accepted' }, { status: 'reported' }] }] } };
   const html = renderTeamFlow(data, [data], { node: 'system:harness' }, esc);

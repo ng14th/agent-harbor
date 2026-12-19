@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeAnswer, coordinatorDecision, workerPrivilegeRequest } from '../server/modules/agents/provider-runs.js';
+import { claudeAnswer, coordinatorDecision, workerPrivilegeRequest, workerConsultation } from '../server/modules/agents/provider-runs.js';
 
 test('native result envelopes and Gemini JSON fences normalize to coordinator decisions', () => {
   const decision = { action: 'finish', memberId: '', task: '', result: 'Done' };
@@ -23,4 +23,12 @@ test('worker privileged requests require an exact command, absolute cwd and reas
   assert.deepEqual(workerPrivilegeRequest(JSON.stringify(request)), request);
   assert.deepEqual(workerPrivilegeRequest('```json\n' + JSON.stringify(request) + '\n```'), request);
   for (const value of ['normal reply', '{}', JSON.stringify({ ...request, command: '' }), JSON.stringify({ ...request, cwd: 'relative' }), JSON.stringify({ ...request, reason: '' })]) assert.equal(workerPrivilegeRequest(value), null);
+});
+
+test('worker consultation requires a specific question and reason without granting permissions', () => {
+  const request = { action: 'consult_leader', question: 'Which rollback plan?', reason: 'High risk', recommendation: 'Stage changes first' };
+  assert.deepEqual(workerConsultation(JSON.stringify({ ...request, approved: true })), request);
+  assert.equal(workerConsultation('Ordinary report'), null);
+  assert.equal(workerConsultation('{"action":"request_privileged"}'), null);
+  for (const invalid of [{ ...request, question: '' }, { ...request, reason: null }, { ...request, recommendation: {} }]) assert.throws(() => workerConsultation(JSON.stringify(invalid)), /tham khảo leader/);
 });

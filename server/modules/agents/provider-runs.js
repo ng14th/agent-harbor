@@ -25,3 +25,11 @@ export function workerPrivilegeRequest(answer) {
   if (!request || request.action !== 'request_privileged' || typeof request.command !== 'string' || !request.command.trim() || typeof request.cwd !== 'string' || !isAbsolute(request.cwd) || typeof request.reason !== 'string' || !request.reason.trim()) return null;
   return { action: 'request_privileged', command: request.command, cwd: request.cwd, reason: request.reason };
 }
+
+export function workerConsultation(answer) {
+  let request;
+  try { request = JSON.parse(answer.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')); } catch { return null; }
+  if (request?.action !== 'consult_leader') return null;
+  if (['question', 'reason'].some(key => typeof request[key] !== 'string' || !request[key].trim() || request[key].length > 16000) || request.recommendation !== undefined && (typeof request.recommendation !== 'string' || request.recommendation.length > 16000)) throw new Error('Yêu cầu tham khảo leader cần câu hỏi, lý do và đề xuất hợp lệ.');
+  return { action: 'consult_leader', question: request.question, reason: request.reason, ...(request.recommendation !== undefined ? { recommendation: request.recommendation } : {}) };
+}

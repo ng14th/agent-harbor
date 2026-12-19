@@ -4,11 +4,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, exis
 import { join } from 'node:path';
 import { createTeams } from '../server/modules/teams/teams.js';
 import { sharedProviderFields, prepareSharedProvider } from '../server/modules/accounts/shared-provider.js';
+import { legacyCoordinationPrompt } from '../server/modules/teams/team-prompts.js';
 
-function fixture() {
+function fixture(coordinationPrompt) {
   const root = mkdtempSync('/tmp/tm-shared-provider-'), library = join(root, 'agents'), skills = join(root, 'skills');
   mkdirSync(library); mkdirSync(skills);
-  const data = new Map([['agentLibrary', { path: library }]]);
+  const data = new Map([['agentLibrary', { path: library, coordinationPrompt }]]);
   const profiles = ['codex', 'codex', 'claude', 'gemini'].map((provider, i) => ({ id: 'account-' + i, provider, name: provider + i, path: join(root, 'profile-' + i) }));
   for (const account of profiles) {
     mkdirSync(account.path);
@@ -21,8 +22,17 @@ function fixture() {
   const store = { get: key => data.get(key), set: (key, value) => data.set(key, value) };
   const teams = createTeams(store, root, accounts, terminals);
   const configFile = account => join(library, account.name, 'config.json');
-  return { root, library, skills, profiles, teams, configFile };
+  return { root, library, skills, profiles, teams, configFile, store };
 }
+
+test('the previous default coordination prompt upgrades to worker consultation while custom guidance is preserved', () => {
+  const f = fixture(legacyCoordinationPrompt);
+  try {
+    assert.match(f.teams.library().coordinationPrompt, /rủi ro cao, khó kiểm soát hoặc phức tạp/);
+    f.store.set('agentLibrary', { path: f.library, coordinationPrompt: 'Custom exact coordination rules' });
+    assert.equal(f.teams.library().coordinationPrompt, 'Custom exact coordination rules');
+  } finally { rmSync(f.root, { recursive: true, force: true }); }
+});
 
 test('provider-scoped shared sources update matching agents only and preserve skills and other fields', () => {
   const f = fixture();

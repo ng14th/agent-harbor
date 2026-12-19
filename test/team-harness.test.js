@@ -113,6 +113,41 @@ test('a privileged request remains blocked until the worker resumes and returns 
   assert.equal(state.messages.filter(message => message.kind === 'privileged_request').length, 1);
 });
 
+test('a worker consultation reaches the leader, stays blocked, and resumes under the original acceptance criteria', async t => {
+  const job = fixture(t); let leaders = 0, workers = 0;
+  const request = { action: 'consult_leader', question: 'How should this risky migration be staged?', reason: 'Rollback is complex', recommendation: 'Inspect dependencies before making changes' };
+  const state = await runTeam(job, [], runtime(async (member, build) => {
+    if (member.id === 'leader') {
+      leaders++;
+      if (leaders === 1) return JSON.stringify(decision([assignment()]));
+      if (leaders === 2) {
+        const prompt = build({ cursor: 0 });
+        assert.match(prompt, /consultation_request/); assert.match(prompt, /Rollback is complex/);
+        return JSON.stringify(decision([assignment('backend', { task: 'Leader guidance: inspect dependencies, then report evidence.' })]));
+      }
+      return JSON.stringify(decision([], [review('backend')], 'finish'));
+    }
+    if (++workers === 1) return JSON.stringify(request);
+    const prompt = build({ cursor: 0 });
+    assert.match(prompt, /Leader guidance: inspect dependencies/); assert.match(prompt, /ACCEPTANCE CRITERIA: Report findings with file references/);
+    return 'Verified dependencies in schema.js:10; no migration was executed.';
+  }));
+  assert.equal(state.status, 'completed'); assert.equal(leaders, 3); assert.equal(workers, 2);
+  assert.deepEqual(state.harness.requests[0].tasks[0].attempts.map(attempt => attempt.status), ['blocked', 'reported']);
+  assert.equal(state.messages.filter(message => message.kind === 'consultation_request').length, 1);
+  assert.equal(state.messages.filter(message => message.kind === 'reply').length, 1);
+  assert.equal(state.messages.filter(message => message.kind === 'approval_decision').length, 0);
+});
+
+test('consultation cannot be accepted as completed work, including malformed consultation requests', async t => {
+  for (const consultation of [{ action: 'consult_leader', question: 'Need advice', reason: 'Complex operation' }, { action: 'consult_leader', question: '', reason: 'Complex operation' }]) {
+    const job = fixture(t); let leaders = 0;
+    const state = await runTeam(job, [], runtime(async member => member.id === 'leader' ? JSON.stringify(++leaders === 1 ? decision([assignment()]) : decision([], [review('backend')], 'finish')) : JSON.stringify(consultation)));
+    assert.equal(state.status, 'failed'); assert.ok(!state.messages.some(message => message.kind === 'result'));
+    assert.ok(state.harness.requests[0].tasks[0].attempts[0].status !== 'reported');
+  }
+});
+
 test('interruption checkpoints parallel progress and continuation keeps the request ID without replaying accepted work', async t => {
   const job = fixture(t); let calls = 0;
   const started = Promise.withResolvers(), cancelled = Promise.withResolvers();

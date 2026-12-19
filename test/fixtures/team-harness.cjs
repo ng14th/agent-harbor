@@ -10,7 +10,10 @@ module.exports = function harnessDecision(decision, prompt) {
     if (pending) decision = { action: 'delegate', result: '', assignments: [{ memberId: pending.memberId, task: pending.task }] };
     else if (!tasks.length) {
       const ids = [...prompt.matchAll(/Delegate only to these member IDs: (\[[^\]]*\])/g)].at(-1);
-      decision = { action: 'delegate', result: '', assignments: [{ memberId: JSON.parse(ids[1])[0], task: 'Complete the follow-up fixture task' }] };
+      const roster = [...prompt.matchAll(/TEAM: ([^\n]+)/g)].at(-1);
+      const own = [...prompt.matchAll(/You are agent ("[^"]+")/g)].at(-1);
+      const worker = ids ? JSON.parse(ids[1])[0] : JSON.parse(roster[1]).find(member => member.id !== JSON.parse(own[1])).id;
+      decision = { action: 'delegate', result: '', assignments: [{ memberId: worker, task: 'Complete the follow-up fixture task' }] };
     }
   }
   return {

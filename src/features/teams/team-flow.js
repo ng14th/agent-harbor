@@ -2,7 +2,7 @@ import { teamSessionTitle } from '../../../shared/team-session-title.js';
 import { ui, locale } from '../../app/i18n.js';
 const providers = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' };
 const statuses = () => ({ running: ui('Đang làm việc'), ready: ui('Đang chờ · giữ kết nối'), saved: ui('Đã lưu phiên'), stopped: ui('Đã ngắt kết nối'), 'not-started': ui('Chưa nhận nhiệm vụ') });
-const kinds = () => ({ task: ui('Yêu cầu'), assignment: ui('Giao việc'), reply: ui('Phản hồi'), result: ui('Tổng hợp'), error: ui('Lỗi'), privileged_request: ui('Nhờ trưởng nhóm thực thi'), approval_request: ui('Xin phê duyệt'), approval_decision: ui('Quyết định phê duyệt') });
+const kinds = () => ({ task: ui('Yêu cầu'), assignment: ui('Giao việc'), reply: ui('Phản hồi'), result: ui('Tổng hợp'), error: ui('Lỗi'), privileged_request: ui('Nhờ trưởng nhóm thực thi'), consultation_request: ui('Tham khảo leader'), approval_request: ui('Xin phê duyệt'), approval_decision: ui('Quyết định phê duyệt') });
 const hasSessionHarness = run => run.harness?.version === 1 || Boolean(run.preview);
 export function flowState(run) {
   const members = run.members || [], sessions = new Map((run.agentSessions || []).map(session => [session.id, session]));
@@ -10,7 +10,7 @@ export function flowState(run) {
   const messages = run.messages || [];
   const currentTask = messages.findLastIndex(message => message.kind === 'task');
   const recent = messages.slice(Math.max(0, currentTask));
-  const last = activeId === run.leaderId ? recent.findLast(message => ['reply', 'privileged_request'].includes(message.kind) && message.target === activeId) || recent.findLast(message => message.kind === 'task') : recent.findLast(message => message.kind === 'assignment' && message.target === activeId);
+  const last = activeId === run.leaderId ? recent.findLast(message => ['reply', 'privileged_request', 'consultation_request'].includes(message.kind) && message.target === activeId) || recent.findLast(message => message.kind === 'task') : recent.findLast(message => message.kind === 'assignment' && message.target === activeId);
   return { members, sessions, activeId, traffic: activeId && last ? { from: last.agentId, to: last.target || run.leaderId, kind: last.kind } : null };
 }
 
@@ -40,7 +40,7 @@ export function renderTeamFlow(run, runs, selection, esc) {
   const workers = members.filter(member => member.id !== run.leaderId);
   const selectedMember = members.find(member => `agent:${member.id}` === selection.node);
   const messages = run.messages || [];
-  const selectedMessage = Number.isInteger(selection.message) ? messages[selection.message] : selectedMember ? messages.findLast(message => message.agentId === selectedMember.id || message.target === selectedMember.id) : messages.findLast(message => ['assignment', 'reply', 'privileged_request'].includes(message.kind)) || messages.at(-1);
+  const selectedMessage = Number.isInteger(selection.message) ? messages[selection.message] : selectedMember ? messages.findLast(message => message.agentId === selectedMember.id || message.target === selectedMember.id) : messages.findLast(message => ['assignment', 'reply', 'privileged_request', 'consultation_request'].includes(message.kind)) || messages.at(-1);
   const session = selectedMember && sessions.get(selectedMember.id);
   const selectedPid = selectedMember ? session?.pid : run.runnerPid;
   const apiSession = session?.transport === 'HTTPS JSON';

@@ -388,6 +388,10 @@ Only enable leader **full access + sudo** when administrator actions are require
 
 <a id="en-usage"></a>
 
+Workers can consult the leader before uncertain high-risk, hard-to-control, or complex work. The worker returns a question, reason, and proposed approach; the runner records a **Consult leader** exchange. The task stays blocked until the leader delegates follow-up guidance, and acceptance criteria and execution permissions remain enforced. The default coordination prompt includes this guidance; custom prompts are preserved.
+
+The runner reuses acknowledged native context and sends instructions, roster, and user task again when they change. A report duplicated in new conversation messages and the checkpoint is referenced to its complete message without summarizing evidence. Older idle runners upgrade on the next submission while preserving native history. CLI-generated instructions and skill catalogs can still account for substantial input tokens.
+
 ### 8. Usage, quota, and cost
 
 Within a team session, open **Agent list** and click an agent name or quota ring to see its **Input tokens** and **Output tokens** for the current team session. Account quota remains separate. A modal dialog blurs the background and shows the saved session’s role (including agent.md instructions), model, effort, and effective permissions. Input tokens include context and history sent again on each turn; five-hour and weekly quota is shared across the account’s sessions. Counts refresh while the dialog is open; missing data stays **—** and incomplete history is explicitly marked.

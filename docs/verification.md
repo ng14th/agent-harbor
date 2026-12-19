@@ -781,3 +781,17 @@ fixture processes were closed; fixture data does not enter Git.
 - Current Edit/Cancel actions now share one nonwrapping button group on desktop and mobile. The status can wrap independently on narrow screens; paused/pausing badges use amber and processing uses green.
 - Completed idle work still hides the controls. Composer tests verify adjacent Edit/Cancel buttons, processing/paused/pausing labels, empty pausing actions, and unchanged submit/resume behavior.
 - Related composer, mobile-control, and localization checks: **59 passed**. Production build and whitespace checks passed; localhost serves the new assets. Native browser preview was unavailable in this run (`cgWindowNotFound`); no new visual browser verification is claimed.
+
+
+### Team prompt reuse and worker consultation — 2026-12-20
+
+Result: 167 related tests passed across the command groups below, with the two independently reproduced pre-existing failures noted at the end excluded from the passing runs. `npm run build` passed with the existing Vite bundle-size warning.
+
+- `test/team-prompts.test.js`: bootstrap/change detection, complete evidence aliases, frozen parallel snapshots, and worker consultation/privilege boundaries.
+- `test/agent-sessions.test.js`: acknowledgement persists across native/API reconnection; failed sends cannot acknowledge new context.
+- `test/team-harness.test.js` and `test/provider-runs.test.js`: consultation stays blocked, preserves acceptance criteria, reaches the leader, resumes, and cannot be accepted as finished work or grant permissions.
+- `test/mixed-teams.test.js`: durable Codex/Claude/Antigravity conversations, service restarts, idle runner upgrade, and native consultation round trips with each leader provider.
+- `test/prompt-controls.test.js`, `test/team-access.test.js`, and `test/leader-subagents-native.test.js`: pause/edit/steer, authorization, and review helper regressions.
+- A deterministic before/after fixture with one worker report reduced Harbor-authored prompt characters from 32,073 to 22,267 (30.6%). The leader received the complete report once instead of twice and both runs required acceptance. This measures application payload characters, not billed tokens or live model answer quality; CLI instruction/catalog overhead remains.
+- The existing `test/team-flow.test.js` case “waking a team abandons a suspended fetch...” fails with `Cannot read properties of undefined (reading 'open')` on clean HEAD as well. Consultation flow tests and other flow cases are checked separately; the unrelated wake-up test is unchanged.
+- The existing `test/teams.test.js` case “workers send privileged work to the leader...” also fails on clean HEAD (`null` versus `LEADER_PRIVILEGED_FLOW_OK`). The remaining teams/lifecycle tests pass with that case excluded; native privilege-boundary tests are run separately.

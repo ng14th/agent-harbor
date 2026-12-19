@@ -387,6 +387,10 @@ Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần 
 
 <a id="vi-usage"></a>
 
+Worker có thể tham khảo leader khi gặp phần việc rủi ro cao, khó kiểm soát hoặc phức tạp cần thêm hướng dẫn. Worker nêu câu hỏi, lý do và phương án đề xuất; runner chuyển thành trao đổi **Tham khảo leader**. Nhiệm vụ ở trạng thái chờ cho đến khi leader giao hướng dẫn tiếp tục; tiêu chí nghiệm thu và quyền thực thi vẫn được kiểm tra. Prompt điều phối mặc định có thêm hướng dẫn này; các prompt tùy chỉnh được giữ nguyên.
+
+Runner giảm ngữ cảnh trùng bằng cách chỉ gửi lại hướng dẫn, roster và nhiệm vụ khi có thay đổi đã xác nhận theo từng phiên native. Báo cáo trùng giữa hội thoại mới và checkpoint được tham chiếu tới bản đầy đủ, không tóm tắt hoặc cắt bằng chứng. Phiên cũ đang chờ tự nâng cấp ở lần gửi tiếp theo và giữ lịch sử native. Hướng dẫn/catalog do CLI tự tạo vẫn có thể chiếm nhiều token input.
+
 ### 8. Usage, quota và chi phí
 
 Trong một phiên team, mở **Danh sách agent** rồi bấm tên agent hoặc vòng quota để xem tổng **Token input** và **Token output** của riêng agent đó trong phiên đang mở. Quota tài khoản vẫn hiển thị riêng. Hộp thoại làm mờ nền và hiển thị vai trò (kèm hướng dẫn agent.md), model, effort và quyền theo cấu hình đã lưu của phiên. Token input gồm cả ngữ cảnh và lịch sử gửi lại qua các lượt; quota 5 giờ/tuần là hạn mức tài khoản dùng chung cho nhiều phiên. Số liệu tự cập nhật khi hộp thoại đang mở; thiếu dữ liệu hiển thị **—**, lịch sử thiếu được đánh dấu để tránh hiểu nhầm là tổng đầy đủ.

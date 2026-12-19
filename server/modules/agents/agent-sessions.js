@@ -296,7 +296,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
       return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child?.pid || null : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };
     }),
-    async request(member, buildPrompt, cursor, structured, schema) {
+    async request(member, buildPrompt, cursor, structured, schema, promptState) {
       const requestRevision = interruptRevision;
       const provider = member.provider || 'codex';
       if (job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment) member = { ...member, scope: { ...member.scope, values: { ...member.scope.values, ...job.sudoEnvironment, PATH: dirname(job.sudoEnvironment.HARBOR_SUDO_WRAPPER) + ':' + (member.scope.values.PATH || process.env.PATH || '') } } };
@@ -332,7 +332,9 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       }); }
       finally { connection.busy = false; runtime.onChange?.(); }
       if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
-      record.cursor = cursor; record.seeded = true; persist();
+      record.cursor = cursor; record.seeded = true;
+      if (promptState) record.promptState = promptState;
+      persist();
       return answer.trim();
     },
     close() { for (const connection of live.values()) connection.close(); },
