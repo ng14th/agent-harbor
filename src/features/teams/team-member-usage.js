@@ -1,16 +1,16 @@
-import { ui } from '../../app/i18n.js';
+import { ui, locale } from '../../app/i18n.js';
 import { usageRing, createUsagePopover } from '../../components/usage-indicator.js';
 import { terminalQuota } from '../terminals/terminal-usage.js';
 import { teamUsageAccounts } from './team-usage.js';
 
 export function createTeamMemberUsage(api, onManage) {
-  const cache = new Map(), pending = new Map();
-  let mounted, activeId = null, popup = null, visible = false, disposed = false;
+  const cache = new Map(), pending = new Map(), tokenCache = new Map(), tokenPending = new Map();
+  let mounted, activeId = null, activeControl = null, popup = null, visible = false, disposed = false;
   const rows = () => [...(mounted?.root.querySelectorAll('[data-team-member]') || [])];
   const trigger = row => row.querySelector('.team-member-usage-trigger');
   function close() {
-    activeId = null; popup?.remove(); popup = null;
-    rows().forEach(row => trigger(row).setAttribute('aria-expanded', 'false'));
+    activeId = null; activeControl = null; popup?.remove(); popup = null;
+    rows().forEach(row => { trigger(row).setAttribute('aria-expanded', 'false'); row.querySelector('.team-header-member-info')?.setAttribute('aria-expanded', 'false'); });
   }
   function position() {
     const row = rows().find(row => row.dataset.teamMember === activeId);
@@ -30,6 +30,19 @@ export function createTeamMemberUsage(api, onManage) {
       loading: pending.has(agent.accountId), provider: agent.provider, quota: terminalQuota(entry?.data), id: 'team-member-usage-popover',
       onManage: () => { close(); onManage?.(agent.accountId); },
     });
+    const tokenKey = JSON.stringify([mounted.sessionId, agent.id]), tokens = tokenCache.get(tokenKey);
+    const section = document.createElement('section'); section.className = 'team-session-tokens';
+    const title = document.createElement('h3'); title.textContent = ui('Token của agent trong phiên này');
+    const name = document.createElement('p'); name.textContent = agent.name;
+    section.append(title, name);
+    for (const [label, value] of [['Token input', tokens?.data?.inputTokens], ['Token output', tokens?.data?.outputTokens]]) {
+      const row = document.createElement('div'), heading = document.createElement('span'), amount = document.createElement('strong');
+      heading.textContent = ui(label); amount.textContent = Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString(locale()) : '—';
+      row.append(heading, amount); section.append(row);
+    }
+    const note = document.createElement('p');
+    note.textContent = tokens?.error || ui(tokenPending.has(tokenKey) ? 'Đang đọc token phiên…' : tokens?.data?.partial ? 'Chưa đủ transcript; số liệu hiện có có thể thiếu.' : tokens?.data?.inputTokens == null ? 'Chưa có số liệu token của phiên này.' : 'Tổng theo transcript của agent trong phiên team này.');
+    section.append(note); next.prepend(section);
     next.classList.add('team-member-usage-popover');
     popup?.remove(); popup = next; document.body.append(popup); position();
   }
@@ -43,7 +56,11 @@ export function createTeamMemberUsage(api, onManage) {
       button.innerHTML = usageRing(quota);
       button.setAttribute('aria-label', ui('Usage của agent') + ': ' + agent.name);
       button.setAttribute('aria-expanded', String(activeId === agent.id));
-      button.onclick = () => { if (activeId === agent.id) close(); else { activeId = agent.id; render(); refresh(agent); } };
+      const info = row.querySelector('.team-header-member-info');
+      info?.setAttribute('aria-expanded', String(activeId === agent.id));
+      const toggle = control => { if (activeId === agent.id) close(); else { activeId = agent.id; activeControl = control; render(); refresh(agent); refreshTokens(agent, true); } };
+      button.onclick = () => toggle('ring');
+      if (info) info.onclick = () => toggle('info');
     });
     renderPopup();
   }
@@ -57,18 +74,32 @@ export function createTeamMemberUsage(api, onManage) {
     pending.set(agent.accountId, request); render();
   }
   function update() {
-    if (!disposed && visible && mounted?.root.isConnected && !document.hidden) mounted.agents.forEach(refresh);
+    if (!disposed && visible && mounted?.root.isConnected && !document.hidden) {
+      mounted.agents.forEach(refresh);
+      const agent = mounted.agents.find(agent => agent.id === activeId);
+      if (agent) refreshTokens(agent);
+    }
+  }
+  function refreshTokens(agent, force = false) {
+    const sessionId = mounted.sessionId, key = JSON.stringify([sessionId, agent.id]), cached = tokenCache.get(key);
+    if (disposed || tokenPending.has(key) || !force && cached && Date.now() - cached.at < 5000) return;
+    const request = api(`/team-runs/${encodeURIComponent(sessionId)}/agents/${encodeURIComponent(agent.id)}/usage`)
+      .then(data => { tokenCache.set(key, { data, at: Date.now() }); })
+      .catch(error => { tokenCache.set(key, { data: cached?.data, error: error.message, at: Date.now() }); })
+      .finally(() => { tokenPending.delete(key); if (mounted?.sessionId === sessionId && activeId === agent.id) renderPopup(); });
+    tokenPending.set(key, request); renderPopup();
   }
   const outside = event => {
-    if (popup && !popup.contains(event.target) && !rows().some(row => trigger(row).contains(event.target))) close();
+    if (popup && !popup.contains(event.target) && !rows().some(row => trigger(row).contains(event.target) || row.querySelector('.team-header-member-info')?.contains(event.target))) close();
   };
   const escape = event => {
     if (!popup || event.key !== 'Escape') return;
     event.preventDefault();
     const row = rows().find(row => row.dataset.teamMember === activeId);
-    close(); if (row) trigger(row).focus();
+    const target = row && (activeControl === 'info' ? row.querySelector('.team-header-member-info') : trigger(row));
+    close(); target?.focus();
   };
-  const timer = setInterval(update, 60_000);
+  const timer = setInterval(update, 5000);
   document.addEventListener('pointerdown', outside);
   document.addEventListener('keydown', escape);
   document.addEventListener('scroll', position, true);
@@ -86,7 +117,7 @@ export function createTeamMemberUsage(api, onManage) {
     contains(target) { return Boolean(popup?.contains(target)); },
     close,
     dispose() {
-      close(); disposed = true; mounted = null; cache.clear(); clearInterval(timer);
+      close(); disposed = true; mounted = null; cache.clear(); tokenCache.clear(); clearInterval(timer);
       document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape);
       document.removeEventListener('scroll', position, true); document.removeEventListener('visibilitychange', update);
       document.defaultView?.removeEventListener('resize', position);

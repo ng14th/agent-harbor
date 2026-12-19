@@ -15,7 +15,7 @@
 .team-header-agent-list[hidden]{display:none}
 .main[data-view="teams"] .team-header-agent-list>p{margin:0 0 8px;max-width:none;font-size:.75rem;font-weight:600;color:var(--chat-muted)}
 .team-header-member{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 4px;border-radius:8px}
-.team-header-member-info{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.team-header-member-info{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:44px;padding:0;border:0;background:transparent;text-align:left}
 .team-header-member-info>.agent-mark{flex-shrink:0}
 .team-header-member-info>span:not(.agent-mark){min-width:0}
 .team-header-member strong{display:block;font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
@@ -24,6 +24,10 @@
 .team-member-usage>.team-member-usage-trigger{width:36px;height:36px;min-height:36px}
 .team-member-usage-popover{position:fixed;z-index:30;max-height:calc(100dvh - 16px);overflow:auto;color:#ececec;--chat-input:#202e3a;--chat-border:#263441;--chat-muted:#9aacc0}
 .team-member-usage-popover .terminal-usage-reset{left:auto;right:0;top:100%;max-width:100%}
+.team-session-tokens{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--chat-border)}
+.team-session-tokens h3{font-size:.875rem;margin:0 0 6px}
+.team-session-tokens p{font-size:.75rem;color:var(--chat-muted);line-height:1.5;margin:6px 0;overflow-wrap:anywhere}
+.team-session-tokens>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:8px;font-size:.8125rem}
 :root[data-theme="light"] .team-member-usage-popover{color:#202020;--chat-input:#f4f4f4;--chat-border:#dedede;--chat-muted:#646464}
 .team-header-folder{display:flex;align-items:center;gap:7px;min-width:0;margin-top:6px;color:var(--chat-muted);font-family:Menlo,monospace;font-size:.75rem}
 .team-header-folder>strong{min-width:0}

@@ -1,4 +1,5 @@
 import { cliError } from './cli-errors.js';
+import { rememberAgentTokenSessions } from './session-tokens.js';
 import { promptImages, storeGeneratedImage } from '../workspace/images.js';
 import { createApiConversation } from './api-agent.js';
 import { applyApiCredential } from '../accounts/api-credentials.js';
@@ -285,7 +286,10 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
     const state = JSON.parse(readFileSync(join(job.path, 'state.json'), 'utf8'));
     if (Array.isArray(state.agentSessions) && state.agentSessions.some(agent => agent.sessionId && records[agent.id]?.sessionId !== agent.sessionId)) throw new Error('Thiếu mã phiên agent hoặc không khớp lịch sử. Khôi phục agent-sessions.json trước khi tiếp tục.');
   }
-  if (reset) writeFileSync(file, '{}', { mode: 0o600 });
+  if (reset) {
+    if (existsSync(file)) { let saved; try { saved = JSON.parse(readFileSync(file, 'utf8')); } catch {} if (saved) rememberAgentTokenSessions(job, saved); }
+    writeFileSync(file, '{}', { mode: 0o600 });
+  }
   const runtime = {
     onChange: null, onApproval: null,
     snapshot: () => job.members.map(member => {
@@ -355,6 +359,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
   function persist() {
     // Do not persist a partially initialized record as a resumable conversation.
     const saved = Object.fromEntries(Object.entries(records).filter(([, record]) => record.sessionId));
+    rememberAgentTokenSessions(job, saved);
     writeFileSync(file + '.tmp', JSON.stringify(saved), { mode: 0o600 }); renameSync(file + '.tmp', file);
     runtime.onChange?.();
   }

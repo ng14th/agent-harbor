@@ -6,6 +6,7 @@ import { providers } from '../terminals/terminals.js';
 import { createModelCatalog, efforts } from '../accounts/codex-models.js';
 import { originalTeamAccount, antigravityProfileKey } from './antigravity-profile.js';
 import { createAccountModels } from '../accounts/account-models.js';
+import { readAgentSessionTokens, rememberAgentTokenSessions } from '../agents/session-tokens.js';
 import { createTeamFolders } from './team-folders.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from '../accounts/profile-folders.js';
@@ -447,6 +448,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (removing.has(record.id)) throw Object.assign(new Error('Phiên team đang được xóa.'), { status: 409 });
     return record;
   }
+  async function memberUsage(sessionId, agentId) {
+    const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id);
+    const job = JSON.parse(readFileSync(join(path, 'job.json'), 'utf8'));
+    const member = job.members.find(member => member.id === agentId);
+    if (!member) throw Object.assign(new Error('Không tìm thấy agent trong phiên team.'), { status: 404 });
+    return { sessionId: record.sessionId, agentId, provider: member.provider || 'codex', ...await readAgentSessionTokens({ ...job, path }, agentId) };
+  }
   function touch(sessionId) {
     if (records().some(record => (record.sessionId === sessionId || record.terminalId === sessionId) && removing.has(record.id))) return;
     const record = findRun(sessionId);
@@ -601,6 +609,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
     const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
     if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
+    const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
+    if (existsSync(sessionsFile)) rememberAgentTokenSessions({ ...JSON.parse(original), path: join(dataDir, 'team-runs', record.id) }, JSON.parse(readFileSync(sessionsFile, 'utf8')));
     replaceFiles([{ file, original, content: JSON.stringify(job) }, ...task.updates]);
     store.db.exec('BEGIN');
     try {
@@ -763,5 +773,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { records, completions, memberUsage, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
 }

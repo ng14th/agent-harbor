@@ -41,7 +41,7 @@ test('team title dropdown contains agent actions while status and resume remain 
     assert.match(html, /id="team-header-agents-trigger".*aria-expanded="false"/);
     assert.match(html, /id="team-header-agent-list"[^>]* hidden>/);
     assert.match(html, /data-provider="codex"/); assert.match(html, /data-provider="claude"/); assert.match(html, /Tên tự đặt/);
-    assert.match(html, /class="team-header-member-info">[\s\S]*?<\/small><\/span><\/div><div class="terminal-usage team-member-usage"><button[^>]*class="icon-button team-member-usage-trigger"[^>]*aria-haspopup="dialog"/);
+    assert.match(html, /<button[^>]*class="team-header-member-info"[^>]*aria-haspopup="dialog"[^>]*>[\s\S]*?<\/small><\/span><\/button><div class="terminal-usage team-member-usage"><button[^>]*class="icon-button team-member-usage-trigger"[^>]*aria-haspopup="dialog"/);
     assert.doesNotMatch(html, /team-header-member-trigger|team-header-member-usage/);
     assert.match(html, /class="team-header-folder"><svg data-icon="folder"><\/svg><strong><em title="\/work\/Project &amp; docs"/);
     assert.match(html, /class="chat-run-state composer-queue-status"/);

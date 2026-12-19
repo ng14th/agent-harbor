@@ -9,6 +9,7 @@ function element() {
     children: [], attributes: {}, dataset: {}, style: {}, classList: { add() {} }, offsetWidth: 262, offsetHeight: 240,
     setAttribute(key, value) { this.attributes[key] = value; },
     append(...children) { children.forEach(child => { child.parent = this; this.children.push(child); }); },
+    prepend(...children) { children.forEach(child => { child.parent = this; }); this.children.unshift(...children); },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
     contains(target) { return this === target || this.children.some(child => child.contains(target)); },
     focus() { this.focused = true; },
@@ -19,35 +20,35 @@ function roster(ids) {
   const root = { isConnected: true };
   root.rows = ids.map(id => {
     const info = element(), trigger = element(), ring = element(); ring.append(trigger);
-    return { dataset: { teamMember: id }, info, trigger, ring, get isConnected() { return root.isConnected; }, querySelector: selector => selector === '.team-member-usage-trigger' ? trigger : ring };
+    return { dataset: { teamMember: id }, info, trigger, ring, get isConnected() { return root.isConnected; }, querySelector: selector => selector === '.team-member-usage-trigger' ? trigger : selector === '.team-header-member-info' ? info : ring };
   });
   root.querySelectorAll = () => root.rows;
   return root;
 }
 const text = node => [node?.textContent || '', ...(node?.children || []).map(text)].join(' ');
-function fixture(t, api, onManage) {
+function fixture(t, api, onManage, tokens = async () => ({ inputTokens: null, outputTokens: null })) {
   const previous = globalThis.document, language = getLanguage(), listeners = new Map();
   globalThis.document = {
     body: element(), documentElement: { clientWidth: 390, clientHeight: 640 }, createElement: element,
     addEventListener: (name, callback) => listeners.set(name, callback), removeEventListener: name => listeners.delete(name),
   };
   setLanguage('en');
-  const usage = createTeamMemberUsage(api, onManage);
+  const usage = createTeamMemberUsage(path => path.startsWith('/team-runs/') ? tokens(path) : api(path), onManage);
   t.after(() => { usage.dispose(); setLanguage(language); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
   return { usage, listeners, popup: () => document.body.children[0] };
 }
 
-test('agent names do not open usage; only rings open the shared Terminal popup and late responses stay with their account', async t => {
+test('agent names and rings open usage while late quota responses stay with their account', async t => {
   const calls = [], replies = new Map(), root = roster(['one', 'two']);
   const { usage, popup } = fixture(t, path => { calls.push(path); return new Promise(resolve => replies.set(path, resolve)); });
   usage.bind(root, [{ id: 'one', name: 'Codex agent', provider: 'codex', accountId: 'clone' }, { id: 'two', name: 'Claude agent', provider: 'claude', accountId: 'other/account' }], [{ id: 'clone', rootAccountId: 'parent' }], 'session');
   assert.deepEqual(calls, [], 'a hidden roster does not fetch usage');
   const [one, two] = root.rows;
-  assert.equal(one.info.onclick, undefined); assert.equal(usage.opened, false);
+  assert.equal(typeof one.info.onclick, 'function'); assert.equal(usage.opened, false);
   usage.setOpen(true);
   assert.deepEqual(calls, ['/accounts/parent/usage', '/accounts/other%2Faccount/usage']);
   assert.equal(one.ring.dataset.level, 'unknown');
-  one.trigger.onclick();
+  one.info.onclick();
   assert.equal(popup().attributes.role, 'dialog'); assert.match(text(popup()), /Loading usage/);
   assert.equal(popup().className, 'terminal-usage-popover');
   one.trigger.onclick(); assert.equal(popup(), undefined);
@@ -64,6 +65,27 @@ test('agent names do not open usage; only rings open the shared Terminal popup a
   one.trigger.onclick();
   assert.match(text(popup()), /53% left/); assert.match(text(popup()), /Workspace credits/);
   assert.equal(calls.length, 2, 'fresh usage is reused');
+});
+
+test('token totals belong to the selected member and team session even when agents share one account', async t => {
+  const replies = new Map(), calls = [], root = roster(['one', 'two']);
+  const { usage, popup, listeners } = fixture(t, async () => ({ windows: [] }), undefined, path => { calls.push(path); return new Promise(resolve => replies.set(path, resolve)); });
+  const members = [{ id: 'one', name: 'First', accountId: 'same' }, { id: 'two', name: 'Second', accountId: 'same' }];
+  usage.bind(root, members, [], 'session/one'); usage.setOpen(true);
+  assert.deepEqual(calls, [], 'session totals are read when a member is selected');
+  root.rows[0].info.onclick();
+  root.rows[1].info.onclick();
+  const first = '/team-runs/session%2Fone/agents/one/usage', second = '/team-runs/session%2Fone/agents/two/usage';
+  replies.get(first)({ inputTokens: 999999, outputTokens: 888888 }); await nextTick();
+  assert.doesNotMatch(text(popup()), /999,999|888,888/);
+  replies.get(second)({ inputTokens: 12345, outputTokens: 0 }); await nextTick();
+  assert.match(text(popup()), /Second/); assert.match(text(popup()), /Input tokens 12,345/); assert.match(text(popup()), /Output tokens 0/);
+  let prevented = false; listeners.get('keydown')({ key: 'Escape', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true); assert.equal(root.rows[1].info.focused, true);
+  usage.bind(root, members, [], 'session/two'); root.rows[1].info.onclick();
+  assert.doesNotMatch(text(popup()), /12,345/);
+  replies.get('/team-runs/session%2Ftwo/agents/two/usage')({ inputTokens: 77, outputTokens: 8, partial: true }); await nextTick();
+  assert.match(text(popup()), /Input tokens 77/); assert.match(text(popup()), /incomplete/i);
 });
 
 test('clones share pending usage, refresh after one minute, and closing the roster hides its popup', async t => {

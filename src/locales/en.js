@@ -1264,4 +1264,13 @@ export const english = {
   "Quota Antigravity chỉ có cho tài khoản đăng nhập CLI, không áp dụng API key.": "Antigravity quota requires a signed-in CLI account and does not apply to API keys.",
   "Antigravity CLI chưa được cài trên máy chủ.": "Antigravity CLI is not installed on the server.",
   "Bấm Làm mới quota để đọc trực tiếp từ Codex hoặc Antigravity. Nhiều clone có thể dùng chung quota của tài khoản đăng nhập; không cộng dồn phần trăm quota.": "Refresh quota to read directly from Codex or Antigravity. Clones may share the signed-in account quota; do not add quota percentages.",
+  "Token của agent trong phiên này": "Agent tokens in this session",
+  "Token input": "Input tokens",
+  "Token output": "Output tokens",
+  "Đang đọc token phiên…": "Loading session tokens…",
+  "Chưa đủ transcript; số liệu hiện có có thể thiếu.": "Transcripts are incomplete; these totals may be partial.",
+  "Chưa có số liệu token của phiên này.": "Token counts are unavailable for this session.",
+  "Tổng theo transcript của agent trong phiên team này.": "Totals from this agent’s transcripts in this team session.",
+  "Không tìm thấy agent trong phiên team.": "The agent was not found in this team session.",
+  "Không đọc được token phiên của agent.": "Could not read this agent’s session tokens.",
 };

@@ -40,14 +40,16 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false) {
 }
 
 export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope }) {
-  let history = [];
+  let history = [], tokenUsage = null, tokenUsageIncomplete = false;
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (saved.sessionId !== sessionId || saved.provider !== provider || saved.model !== model || !Array.isArray(saved.history)) throw new Error('Phiên API không khớp cấu hình đã lưu.');
     history = saved.history;
+    tokenUsage = saved.tokenUsage || null;
+    tokenUsageIncomplete = saved.tokenUsageIncomplete === true || !tokenUsage && history.length > 0;
   }
   let controller, closed = false;
-  const persist = () => { mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file + '.tmp', JSON.stringify({ sessionId, provider, model, history }), { mode: 0o600 }); renameSync(file + '.tmp', file); };
+  const persist = () => { mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file + '.tmp', JSON.stringify({ sessionId, provider, model, history, tokenUsage, tokenUsageIncomplete }), { mode: 0o600 }); renameSync(file + '.tmp', file); };
   if (!existsSync(file)) persist();
   return {
     cancel() { controller?.abort(); },
@@ -81,6 +83,16 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const raw = await response.text(); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
         } catch (error) { throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }
+        const usage = provider === 'gemini' ? data.usageMetadata : data.usage;
+        const inputTokens = provider === 'codex' ? usage?.prompt_tokens : provider === 'gemini' ? usage?.promptTokenCount : usage?.input_tokens;
+        const outputTokens = provider === 'codex' ? usage?.completion_tokens : provider === 'gemini' ? usage?.candidatesTokenCount : usage?.output_tokens;
+        if ([inputTokens, outputTokens].every(value => Number.isSafeInteger(value) && value >= 0)) {
+          const extraInput = provider === 'claude' ? [usage.cache_read_input_tokens, usage.cache_creation_input_tokens] : [];
+          const extraOutput = provider === 'gemini' ? [usage.thoughtsTokenCount] : [];
+          const sum = values => values.filter(value => Number.isSafeInteger(value) && value >= 0).reduce((a, b) => a + b, 0);
+          tokenUsage = { inputTokens: (tokenUsage?.inputTokens || 0) + inputTokens + sum(extraInput), outputTokens: (tokenUsage?.outputTokens || 0) + outputTokens + sum(extraOutput), partial: tokenUsageIncomplete };
+          persist();
+        } else { tokenUsageIncomplete = true; persist(); }
         let calls, answer;
         if (provider === 'codex') {
           const message = data.choices?.[0]?.message; if (!message) throw new Error('API không trả về nội dung.');

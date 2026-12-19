@@ -390,6 +390,8 @@ Only enable leader **full access + sudo** when administrator actions are require
 
 ### 8. Usage, quota, and cost
 
+Within a team session, open **Agent list** and click an agent name or quota ring to see its **Input tokens** and **Output tokens** for the current team session. Account quota remains separate. Counts refresh while the popup is open; missing data stays **—** and incomplete history is explicitly marked.
+
 Open **Agent Teams → Usage** and click **Refresh usage**. Antigravity reads live quota through `agy usage --json`, preserving each model group’s five-hour and weekly limits. Reset times appear only when supplied by the CLI; account token totals remain unknown when no source is available. Measurements belong to source accounts and may include activity outside the team. Clones can share an account's quota: **do not add their quota percentages together**. Unavailable data is displayed as unknown, not zero.
 
 ![Usage grouped by source account — simulated values](screenshots/en/20-team-usage.jpg)

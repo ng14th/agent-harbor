@@ -389,6 +389,8 @@ Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần 
 
 ### 8. Usage, quota và chi phí
 
+Trong một phiên team, mở **Danh sách agent** rồi bấm tên agent hoặc vòng quota để xem tổng **Token input** và **Token output** của riêng agent đó trong phiên đang mở. Quota tài khoản vẫn hiển thị riêng. Số liệu tự cập nhật khi hộp Usage đang mở; thiếu dữ liệu hiển thị **—**, lịch sử thiếu được đánh dấu để tránh hiểu nhầm là tổng đầy đủ.
+
 Trong **Agent Teams → Usage**, bấm **Làm mới usage**. Antigravity đọc quota thật bằng `agy usage --json`, hiển thị riêng từng nhóm model với giới hạn 5 giờ/tuần. Mốc reset chỉ hiện khi CLI có trả về; token tài khoản chưa có nguồn sẽ giữ trạng thái chưa xác định. Dữ liệu được gắn với tài khoản nguồn của agent và có thể bao gồm hoạt động ngoài team. Các clone dùng chung tài khoản có thể dùng chung quota; **không cộng các phần trăm quota** để suy ra quota team. Không có số liệu sẽ hiển thị chưa có dữ liệu, không coi là 0.
 
 ![Usage theo từng tài khoản nguồn — số liệu demo](screenshots/vi/20-team-usage.jpg)
