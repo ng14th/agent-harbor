@@ -2,7 +2,20 @@
 module.exports = function harnessDecision(decision, prompt) {
   const checkpoint = [...prompt.matchAll(/SESSION TASK CHECKPOINT[^\n]*\n([^\n]+)/g)].at(-1);
   if (!checkpoint) return decision;
-  const tasks = JSON.parse(checkpoint[1]).tasks;
+  const messages = [];
+  for (const match of prompt.matchAll(/SHARED CONVERSATION[^\n]*first message index (\d+)[^\n]*\n([^\n]+)/g)) {
+    JSON.parse(match[2]).forEach((message, index) => { messages[Number(match[1]) + index] = message; });
+  }
+  let tasks = [];
+  for (const match of prompt.matchAll(/SESSION TASK CHECKPOINT[^\n]*\n([^\n]+)/g)) {
+    const data = JSON.parse(match[1]);
+    if (data.mode !== 'update') tasks = [];
+    for (const task of data.tasks) {
+      if (typeof task.task?.sharedMessageIndex === 'number') task.task = messages[task.task.sharedMessageIndex].text;
+      const index = tasks.findIndex(item => item.id === task.id);
+      if (index < 0) tasks.push(task); else tasks[index] = task;
+    }
+  }
   const failed = tasks.find(task => task.status === 'failed');
   if (failed) return { action: 'incomplete', assignments: [], reviews: [], result: failed.latest.error };
   if (decision.action === 'finish') {

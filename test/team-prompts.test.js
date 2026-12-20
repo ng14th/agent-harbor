@@ -35,7 +35,9 @@ test('checkpoint aliases preserve the complete report exactly once and never ali
   assert.deepEqual(checkpoint.tasks[0].latest.report, { sharedMessageIndex: 1 });
   assert.equal(text.split(report).length - 1, 1); assert.deepEqual(harness, original);
   const resumed = parse(payload.build({ cursor: 2, seeded: true, promptState: payload.promptState }), 'SESSION TASK CHECKPOINT');
-  assert.equal(resumed.tasks[0].latest.report, report, 'old evidence stays complete when it is outside this delta');
+  assert.equal(resumed.mode, 'update'); assert.deepEqual(resumed.tasks, [], 'acknowledged evidence is retained in the native thread');
+  const unacknowledged = parse(payload.build({ cursor: 2, seeded: true }), 'SESSION TASK CHECKPOINT');
+  assert.equal(unacknowledged.mode, 'replace'); assert.deepEqual(unacknowledged.tasks[0].latest.report, { sharedMessageIndex: 1 }, 'resends can reference exact evidence already delivered before this cursor');
   const foreign = make(job, [{ agentId: 'other', kind: 'reply', text: report }], harness);
   assert.equal(parse(foreign.build({ cursor: 0 }), 'SESSION TASK CHECKPOINT').tasks[0].latest.report, report);
   harness.request.tasks[0].attempts[0].report = 'Later report';
@@ -50,4 +52,56 @@ test('worker bootstrap includes consultation, privilege boundaries and exact cri
   assert.match(prompt, /consult_leader/); assert.match(prompt, /high-risk, hard-to-control, or complex/);
   assert.match(prompt, /not a completion report or permission grant/); assert.match(prompt, /Do not run sudo/);
   assert.match(prompt, /ACCEPTANCE CRITERIA: Exact original criteria/); assert.deepEqual(member, before);
+});
+
+test('leader and every worker receive lossless checkpoint updates, while retries and new requests get full ledgers', () => {
+  const task = 'Inspect exact source paths, user constraints and rollback requirements. '.repeat(80);
+  const report = 'All evidence, tool output, limitations and original file references. '.repeat(150);
+  const configured = { ...job, members: [job.members[0], ...['codex', 'claude', 'gemini'].map(provider => ({ id: provider, provider, name: provider, instructions: (provider + ' exact role and permission instructions. ').repeat(80) }))] };
+  const history = [{ agentId: 'user', kind: 'task', text: configured.prompt }, ...configured.members.slice(1).flatMap(member => [
+    { agentId: 'leader', target: member.id, kind: 'assignment', text: task },
+    { agentId: member.id, target: 'leader', kind: 'reply', text: report },
+  ])];
+  const harness = { request: { id: 'request', rounds: 1, tasks: configured.members.slice(1).map(member => ({ id: member.id, memberId: member.id, task, acceptance: 'Preserve every original criterion.', status: 'reported', attempts: [{ task, status: 'reported', report }], review: null })) } };
+  for (const member of configured.members) {
+    const assignment = member.id === 'leader' ? 'Review the evidence.' : { taskId: member.id, task, acceptance: 'Preserve every original criterion.' };
+    const create = () => createTeamPrompt(configured, member, history, assignment, harness);
+    const first = create(), input = first.build({ cursor: 0 });
+    const roster = JSON.parse(input.match(/TEAM: ([^\n]+)/)[1]);
+    assert.deepEqual(roster.find(row => row.id === member.id).instructions, { roleInstructions: true });
+    assert.equal(input.split(member.instructions).length - 1, 1, 'own role is included exactly once');
+    const messages = parse(input, 'SHARED CONVERSATION');
+    for (const row of parse(input, 'SESSION TASK CHECKPOINT').tasks) {
+      const original = harness.request.tasks.find(task => task.id === row.id);
+      assert.equal(messages[row.task.sharedMessageIndex].text, original.task);
+      assert.equal(messages[row.latest.report.sharedMessageIndex].text, original.attempts[0].report);
+      assert.deepEqual(row.latest.task, { taskId: row.id });
+      assert.equal(row.acceptance, original.acceptance);
+    }
+    const saved = { cursor: history.length, seeded: true, promptState: structuredClone(first.promptState) };
+    const stable = create().build(saved);
+    assert.deepEqual(parse(stable, 'SESSION TASK CHECKPOINT').tasks, []);
+    assert.ok(stable.length < input.length / 5);
+    harness.request.tasks[0].review = { passed: false, evidence: 'Missing independent verification.' };
+    const changed = create(), update = parse(changed.build(saved), 'SESSION TASK CHECKPOINT');
+    assert.deepEqual(update.tasks.map(task => task.id), ['codex']);
+    assert.match(update.tasks[0].review.evidence, /independent verification/);
+    assert.deepEqual(parse(changed.build(saved), 'SESSION TASK CHECKPOINT'), update, 'failed sends keep resending all unacknowledged changes');
+    assert.deepEqual(parse(create().build({ ...saved, promptState: { ...saved.promptState, version: 1 } }), 'SESSION TASK CHECKPOINT').tasks.length, 3, 'old protocol stamps cannot omit tasks');
+    const newRequest = createTeamPrompt({ ...configured, requestId: 'next' }, member, history, assignment, { request: { ...harness.request, id: 'next' } });
+    assert.equal(parse(newRequest.build(saved), 'SESSION TASK CHECKPOINT').mode, 'replace');
+    assert.equal(parse(newRequest.build(saved), 'SESSION TASK CHECKPOINT').tasks.length, 3);
+    harness.request.tasks[0].review = null;
+  }
+});
+
+test('checkpoint references respect assignment provenance and preserve unmatched reports', () => {
+  const task = 'Exact original task';
+  const history = [{ agentId: 'other', kind: 'reply', text: task }, { agentId: 'leader', kind: 'assignment', target: 'other', text: task }];
+  const harness = { request: { id: 'request', rounds: 1, tasks: [{ id: 't', memberId: 'worker', task, acceptance: 'Exact acceptance', status: 'blocked', attempts: [{ task, report: 'Question never published in this history' }] }] } };
+  const payload = createTeamPrompt(job, job.members[1], history, { taskId: 't', task, acceptance: 'Exact acceptance' }, harness).build({ cursor: 0 });
+  const checkpoint = parse(payload, 'SESSION TASK CHECKPOINT');
+  assert.equal(checkpoint.tasks[0].task, task);
+  assert.equal(checkpoint.tasks[0].latest.report, 'Question never published in this history');
+  assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });

@@ -382,6 +382,6 @@ test('native workers consult each provider leader and resume the same task befor
       assert.equal(task.status, 'accepted');
     }
     const records = JSON.parse(readFileSync(join(directory, 'team-runs', run.id, 'agent-sessions.json'), 'utf8'));
-    for (const record of Object.values(records)) assert.equal(record.promptState.version, 1);
+    for (const record of Object.values(records)) assert.equal(record.promptState.version, 2);
   }
 });

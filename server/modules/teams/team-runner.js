@@ -147,7 +147,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       const results = await Promise.allSettled(assignments.map(async item => {
         const member = workers.find(worker => worker.id === item.memberId);
         try {
-          const answer = await call(member, `YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\n${item.task}${harness ? `\nTASK ID: ${item.taskId}\nACCEPTANCE CRITERIA: ${item.acceptance}` : ''}`);
+          const answer = await call(member, item);
           const privileged = workerPrivilegeRequest(answer), consultation = privileged ? null : workerConsultation(answer);
           const blocked = privileged || consultation;
           harness?.report(item.taskId, blocked ? 'blocked' : 'reported', answer);

@@ -391,7 +391,7 @@ Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần 
 
 Worker có thể tham khảo leader khi gặp phần việc rủi ro cao, khó kiểm soát hoặc phức tạp cần thêm hướng dẫn. Worker nêu câu hỏi, lý do và phương án đề xuất; runner chuyển thành trao đổi **Tham khảo leader**. Nhiệm vụ ở trạng thái chờ cho đến khi leader giao hướng dẫn tiếp tục; tiêu chí nghiệm thu và quyền thực thi vẫn được kiểm tra. Prompt điều phối mặc định có thêm hướng dẫn này; các prompt tùy chỉnh được giữ nguyên.
 
-Runner giảm ngữ cảnh trùng bằng cách chỉ gửi lại hướng dẫn, roster và nhiệm vụ khi có thay đổi đã xác nhận theo từng phiên native. Báo cáo trùng giữa hội thoại mới và checkpoint được tham chiếu tới bản đầy đủ, không tóm tắt hoặc cắt bằng chứng. Phiên cũ đang chờ tự nâng cấp ở lần gửi tiếp theo và giữ lịch sử native. Hướng dẫn/catalog do CLI tự tạo vẫn có thể chiếm nhiều token input.
+Runner giảm ngữ cảnh trùng bằng cách chỉ gửi lại hướng dẫn, roster và nhiệm vụ khi có thay đổi đã xác nhận theo từng phiên native. Cả leader và worker dùng tham chiếu tới nội dung trùng chính xác giữa vai trò, phân công, hội thoại và checkpoint. Checkpoint chỉ gửi các nhiệm vụ thay đổi sau lượt nhận thành công trong đúng phiên native; lỗi gửi không đánh dấu đã nhận. Nội dung, bằng chứng và tiêu chí nghiệm thu được giữ nguyên, không tóm tắt hoặc cắt bớt. Dòng đang xử lý/duyệt quyền hiển thị logo đúng agent. Phiên cũ đang chờ tự nâng cấp ở lần gửi tiếp theo và giữ lịch sử native. Hướng dẫn/catalog do CLI tự tạo vẫn có thể chiếm nhiều token input.
 
 ### 8. Usage, quota và chi phí
 

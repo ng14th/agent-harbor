@@ -7,11 +7,11 @@ import { renderLeaderSubagents } from '../src/features/teams/leader-subagents.js
 import { subagentSettings, subagentChoices, defaultSubagentSettings } from '../shared/leader-subagent-settings.js';
 import { setLanguage } from '../src/app/i18n.js';
 
-function fixture(t, { enabled = true, badPlan = false, badReport = false, timeoutMs = 1000, settings } = {}) {
+function fixture(t, { enabled = true, badPlan = false, badReport = false, timeoutMs = 1000, settings, context } = {}) {
   const path = mkdtempSync('/tmp/harbor-subagents-'), calls = [], gates = [], snapshots = [], events = [];
   const leader = { id: 'leader', name: 'Leader', provider: 'codex', model: 'configured', effort: 'high', instructions: 'Review the workspace', accessMode: 'full-access', accountId: 'account' };
   const pool = createLeaderApprover({ path, cwd: path, id: 'session', prompt: 'Review source', leaderId: leader.id, members: [leader], fullServerAccess: true, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
-    timeoutMs, onChange: value => snapshots.push(value), event: (...args) => events.push(args),
+    timeoutMs, context, onChange: value => snapshots.push(value), event: (...args) => events.push(args),
     runtimeFactory(job) {
       assert.equal(job.fullServerAccess, false); assert.equal(job.sudoEnvironment, undefined);
       assert.equal(job.members[0].accessMode, 'default');
@@ -91,6 +91,34 @@ test('report helpers provide evidence to the main leader and never mark the task
   const results = await pending;
   assert.equal(results.length, 2); assert.ok(results.every(result => result.passed && result.evidence.includes('not independently')));
   assert.ok(f.calls.filter(call => call.member.selectionOverride).every(call => call.input.includes('main leader makes final task acceptance')));
+});
+
+test('planner and review helpers preserve long reports once, with valid context references and complete neighboring evidence', async t => {
+  const report = 'Exact evidence with "quoted values", file paths and test limitations.\n'.repeat(500);
+  const neighbor = 'Do not lose neighboring user constraints. '.repeat(800);
+  const messages = [{ agentId: 'user', kind: 'steer', text: neighbor }, { agentId: 'one', kind: 'reply', text: report }];
+  const f = fixture(t, { context: () => messages });
+  const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task: 'Inspect ' + id, acceptance: 'Cite complete evidence', report })));
+  await f.flush();
+  const planner = f.calls.find(call => !call.member.selectionOverride);
+  const requests = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]);
+  assert.ok(requests.every(request => request.request.report === report));
+  for (const call of f.calls) {
+    const context = JSON.parse(call.input.match(/RECENT TEAM CONTEXT[^\n]*\n([^\n]+)/)[1]);
+    assert.equal(context[0].text, neighbor, 'large neighboring messages are not sliced mid-JSON');
+    if (call === planner || call.input.includes('Inspect one')) {
+      assert.equal(context[1].text.field, 'report');
+      assert.equal(context[1].text.reviewRequest, requests[0].requestId);
+    } else assert.equal(context[1].text, report, 'another worker report cannot be aliased to this helper request');
+    if (call !== planner) {
+      const request = JSON.parse(call.input.match(/PROPOSED ACTION \/ WORKER REPORT[^\n]*\n([^\n]+)/)[1]);
+      assert.equal(request.report, report);
+      assert.equal(request.acceptance, 'Cite complete evidence');
+    }
+  }
+  f.gates.splice(0).forEach(release => release());
+  assert.ok((await pending).every(result => result.passed));
+  assert.deepEqual(messages[1].text, report, 'the saved conversation is unchanged');
 });
 
 test('review timeouts deny the pending action and release its slot', async t => {

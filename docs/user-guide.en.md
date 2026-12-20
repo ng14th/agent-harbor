@@ -392,7 +392,7 @@ Only enable leader **full access + sudo** when administrator actions are require
 
 Workers can consult the leader before uncertain high-risk, hard-to-control, or complex work. The worker returns a question, reason, and proposed approach; the runner records a **Consult leader** exchange. The task stays blocked until the leader delegates follow-up guidance, and acceptance criteria and execution permissions remain enforced. The default coordination prompt includes this guidance; custom prompts are preserved.
 
-The runner reuses acknowledged native context and sends instructions, roster, and user task again when they change. A report duplicated in new conversation messages and the checkpoint is referenced to its complete message without summarizing evidence. Older idle runners upgrade on the next submission while preserving native history. CLI-generated instructions and skill catalogs can still account for substantial input tokens.
+The runner reuses acknowledged native context and sends instructions, roster, and user task again when they change. Both leaders and workers reference exact duplicate text across roles, assignments, conversation messages and checkpoints. Checkpoints send changed tasks after successful acknowledgement in the same native thread; failed sends do not advance acknowledgements. Full content, evidence and acceptance criteria are preserved without summarization or truncation. Processing and approval indicators show the active agent’s logo. Older idle runners upgrade on the next submission while preserving native history. CLI-generated instructions and skill catalogs can still account for substantial input tokens.
 
 ### 8. Usage, quota, and cost
 

@@ -70,6 +70,12 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.doesNotMatch(html, /chat-copy-message|data-copy-message|Sao chép/);
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
+  for (const [agentId, provider] of [['leader', 'codex'], ['worker', 'gemini']]) {
+    const active = render({ ...run, activity: { agentId, phase: 'working' } });
+    assert.match(active, new RegExp('chat-working[^]*?data-provider="' + provider + '"[^]*?đang xử lý'));
+    const approving = render({ ...run, activity: { agentId, phase: 'approving' } });
+    assert.match(approving, new RegExp('chat-working[^]*?data-provider="' + provider + '"[^]*?đang duyệt quyền thao tác'));
+  }
 });
 
 test('live updates wait for native conversation selection and resume after it is cleared', () => {

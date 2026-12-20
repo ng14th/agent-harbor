@@ -136,7 +136,7 @@ test('prompt acknowledgements persist with native metadata and failed sends do n
   writeFileSync(key, JSON.stringify({ provider: 'codex', apiKey: 'PRIVATE_FIXTURE_KEY' }));
   const member = { id: 'worker', name: 'Worker', provider: 'codex', connectionMode: 'api', model: 'fixture', scope: { values: { HARBOR_API_KEY_FILE: key } } };
   const job = { id: 'session', path, cwd: path, members: [member] };
-  const first = { version: 1, context: 'first', policy: 'first', task: 'first' }, next = { ...first, context: 'next' };
+  const first = { version: 2, context: 'first', policy: 'first', task: 'first', checkpoint: { requestId: 'request', tasks: { t: 'first-evidence' } } }, next = { ...first, context: 'next', checkpoint: { requestId: 'request', tasks: { t: 'new-evidence' } } };
   const response = async () => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: 'Verified report' } }] }) });
   let runtime;
   try {
