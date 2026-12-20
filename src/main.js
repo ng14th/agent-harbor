@@ -10,6 +10,7 @@ import './styles/style.css';
 import './styles/theme.css';
 import './components/session-list-resize.css';
 import './features/terminals/terminal-workspace.css';
+import './features/teams/team-prompt-log.css';
 import './styles/mobile-navigation.css';
 import './features/teams/team-header.css';
 import codexLogo from './assets/ai/codex.svg?raw';

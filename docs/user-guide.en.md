@@ -404,6 +404,10 @@ Open **Agent Teams → Usage** and click **Refresh usage**. Antigravity reads li
 
 Use account **Check** actions to refresh authentication status; supported Codex sources can update quota information. Manually entered API costs/budgets are user reports, not automatic provider billing. Root profiles and their clones are shown in [agent accounts](screenshots/en/08-agent-accounts.jpg).
 
+### Raw prompt log and input tokens
+
+**Agent flow → Raw prompt log** lists actual Harbor dispatches in chronological order. Filter a leader/worker and select a row to inspect the complete text with configured model/effort/access. Steering and isolated leader reviews are included. Direct API entries also show each outgoing model JSON and reported usage when available. Recording begins with turns after the update; logs stay outside agent context. Internal CLI/provider context is not reconstructed. See the [input/cache walkthrough](team-input-tokens.vi.md) (Vietnamese).
+
 ### Code review and local web preview
 
 Every terminal/provider and team session offers **Session images → Code change → Web preview**. Session images, Code change and Web preview open full viewport dialogs with **Back to terminal** and Escape, preserving the running terminal. Controls adapt to desktop and mobile.

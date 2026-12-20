@@ -235,6 +235,18 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
     assert.equal(state.result, `${provider}_TEAM_OK`); assert.equal(state.messages.filter(row => row.kind === 'reply').length, 4);
     assert.deepEqual(state.agentSessions.map(({ id, sessionId, pid }) => ({ id, sessionId, pid })), identities);
     const calls = readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(call => identities.some(row => row.sessionId === call.sessionId));
+    const log = await request(`/team-runs/${id}/prompt-log`);
+    assert.equal(log.status, 200); assert.equal(log.body.entries.length, calls.length);
+    assert.equal((await fetch(`${base}/api/team-runs/${id}/prompt-log`)).status, 401);
+    assert.deepEqual(new Set(log.body.entries.map(entry => entry.provider)), new Set(['codex', 'claude', 'gemini']));
+    for (const entry of log.body.entries) {
+      const detail = await request(`/team-runs/${id}/prompt-log/${entry.id}`);
+      assert.equal(detail.status, 200);
+      assert.ok(calls.some(call => call.sessionId === entry.sessionId && call.prompt === detail.body.prompt));
+      assert.equal(entry.role, entry.agentId === state.leaderId ? 'leader' : 'worker');
+      assert.ok(!state.messages.some(message => message.kind === 'raw_prompt'));
+    }
+    assert.equal((await request(`/team-runs/${id}/prompt-log/00000000-0000-0000-0000-000000000000`)).status, 404);
     for (const identity of identities) {
       const turns = calls.filter(call => call.sessionId === identity.sessionId);
       assert.equal(new Set(turns.map(call => call.pid)).size, 1);

@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { claudeAnswer } from './provider-runs.js';
 import { executionAccess, authorizeAccess, permissionReply } from '../teams/team-access.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/codex-profile.js';
+import { startPromptLog, promptLogPayload } from '../teams/team-prompt-log.js';
 
 const turnTimeout = 30 * 60_000;
 const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
@@ -217,12 +218,13 @@ async function connect(member, record, job, structured, schema, changed, exited,
   } catch (error) { connection.close(); throw error; }
 }
 
-async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null) {
+async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null, dispatch = () => {}) {
   const provider = member.provider || 'codex';
   if (provider === 'codex') {
     let answer = '', turnId, turnError; const generated = [];
     connection.stderr = '';
     return waitForTurn(connection, async () => {
+      dispatch(images);
       const result = await connection.request('turn/start', { threadId: record.sessionId, ...(connection.turnPolicy ? { approvalPolicy: 'never', sandboxPolicy: connection.turnPolicy } : {}), input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id; connection.turnId = turnId; connection.threadId = record.sessionId;
       if (connection.interruptRequested && turnId) await connection.request('turn/interrupt', { threadId: record.sessionId, turnId });
@@ -245,6 +247,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     });
   }
   if (provider === 'claude') return waitForTurn(connection, () => {
+    dispatch(images);
     connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } }))] : prompt } });
   }, (message, finish) => {
     if (message.parent_tool_use_id) return;
@@ -266,6 +269,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     }
   };
   try {
+    dispatch(images);
     const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
     if (result?.stopReason !== 'end_turn') throw connection.failure(`Antigravity: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
     return answer.trim();
@@ -314,7 +318,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: member.skillsPaths || [], readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request));
         live.set(member.id, connection); runtime.onChange?.();
@@ -323,15 +327,22 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       if (requestRevision !== interruptRevision) throw new Error('Lượt xử lý đã tạm dừng.');
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.interruptRequested = false; connection.busy = true; runtime.onChange?.();
-      let answer;
-      try { answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
-        if (!item.savedPath && !item.result) return null;
-        if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
-        const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
-        return storeGeneratedImage(imageRoot, job.id, data);
-      }); }
+      let answer, audit;
+      const metadata = promptMetadata(member, record, structured);
+      connection.auditMetadata = metadata;
+      const dispatch = images => { audit = startPromptLog(job.promptLogPath || job.path, { ...metadata, attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt, structured ? { outputSchema: schema } : null); };
+      try {
+        if (connection.api) { dispatch([]); connection.auditParent = audit.id; }
+        answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
+          if (!item.savedPath && !item.result) return null;
+          if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
+          const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
+          return storeGeneratedImage(imageRoot, job.id, data);
+        }, dispatch);
+        if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
+        audit?.finish('completed');
+      } catch (error) { audit?.finish(connection.interruptRequested ? 'interrupted' : 'failed'); throw error; }
       finally { connection.busy = false; runtime.onChange?.(); }
-      if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
       record.cursor = cursor; record.seeded = true;
       if (promptState) record.promptState = promptState;
       persist();
@@ -354,10 +365,18 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       const connection = live.get(id), record = records[id];
       if (!connection?.busy || connection.closed || record?.provider !== 'codex' || !connection.turnId) return false;
       const images = promptImages(prompt, imageRoot, job.id);
-      await connection.request('turn/steer', { threadId: record.sessionId, expectedTurnId: connection.turnId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))] });
+      const audit = startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'steer', attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt);
+      try {
+        await connection.request('turn/steer', { threadId: record.sessionId, expectedTurnId: connection.turnId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))] });
+        audit.finish('accepted');
+      } catch (error) { audit.finish('failed'); throw error; }
       return true;
     },
   };
+  function promptMetadata(member, record, structured) {
+    const accessMode = executionAccess(member, job, structured);
+    return { agentId: member.id, agentName: member.name || member.id, ownerId: job.promptLogOwner || member.id, role: job.promptLogPurpose ? 'leader-helper' : member.id === job.leaderId ? 'leader' : 'worker', purpose: job.promptLogPurpose || 'turn', provider: member.provider || 'codex', model: member.model || 'default', effort: member.effort || null, accessMode, readOnly: structured && accessMode !== 'full-access', connectionMode: member.connectionMode || 'cli', sessionId: record.sessionId, requestId: runtime.requestId || job.requestId || job.id, cwd: job.cwd, seeded: Boolean(record.seeded), cursor: record.cursor, format: 'harbor-text' };
+  }
   function persist() {
     // Do not persist a partially initialized record as a resumable conversation.
     const saved = Object.fromEntries(Object.entries(records).filter(([, record]) => record.sessionId));

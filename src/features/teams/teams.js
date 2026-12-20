@@ -20,6 +20,7 @@ import { bindTeamCommands } from './team-commands.js';
 import { teamConversationTimeline } from './team-conversation.js';
 import { renderLeaderSubagents } from './leader-subagents.js';
 import { renderSubagentSettings, bindSubagentSettings } from './leader-subagent-settings.js';
+import { createTeamPromptLog } from './team-prompt-log.js';
 
 export function createTeamsView({ initialState, serverId = 'local', api, esc, icon, badge, openDialog, toast, defaultCwd, refreshWorkspace }) {
   const root = document.querySelector('#teams-view');
@@ -43,6 +44,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   let selectedTeamId = localStorage.getItem(teamStorageKey) || '';
   let visible = !root.hidden, stopLive = null, watchedRun = null, stopEdges = null, currentRun = null;
   let flowSelection = { node: 'system:runner', message: null }, liveStatus = 'connecting';
+  const promptLog = createTeamPromptLog({ api, esc, badge, isVisible: () => visible && currentTab === 'flow' && !disposed });
   let agentsPinned = false;
   let promptQueue;
   const editBackups = new Map(initialState?.editBackups);
@@ -601,6 +603,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const scroll = Number.isInteger(flowSelection.message) ? panel.querySelector('.flow-exchange pre')?.scrollTop || 0 : 0;
     stopEdges?.();
     panel.innerHTML = renderTeamFlow(run, runs, flowSelection, esc);
+    promptLog.mount(flow, run, flowSelection.node?.startsWith('agent:') ? flowSelection.node.slice(6) : '');
     panel.querySelector('#flow-run-selector').onchange = event => openRun(event.target.value);
     panel.querySelectorAll('[data-flow-pick]').forEach(button => { button.onclick = () => { flowSelection = { node: button.dataset.flowPick, message: null }; renderFlow(run); }; });
     stopEdges = mountFlowEdges(panel, run);
@@ -950,5 +953,5 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       button: document.querySelector('#browse-team-cwd'), picker: document.querySelector('#team-cwd-picker'),
     });
   }
-  return { get busy() { return voice.active || images.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, drafts: [...drafts], reading: [...reading], progressReplies: [...progressReplies], selected: [...selected], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, deleteRun, listRunGroups, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { voice.stop(); closeSessionMenu(); closeInfo(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose() { disposeSessionResize(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
+  return { get busy() { return voice.active || images.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, drafts: [...drafts], reading: [...reading], progressReplies: [...progressReplies], selected: [...selected], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, deleteRun, listRunGroups, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { voice.stop(); closeSessionMenu(); closeInfo(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose() { disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
 }

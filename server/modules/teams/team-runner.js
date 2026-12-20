@@ -12,11 +12,13 @@ import { createPromptQueue } from '../agents/prompt-queue.js';
 import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit } from './team-harness.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
+import { promptLogVersion } from './team-prompt-log.js';
 
 // Runs inside tmux, independently of the web service and browser connection.
 export async function runTeam(job, history = [], runtime, revision = 0, checkpoint = null) {
   const ownsRuntime = !runtime;
   runtime ||= createAgentSessions(job);
+  runtime.requestId = job.requestId || job.id;
   process.umask(0o077);
   const state = { revision, requestId: job.requestId || job.id, taskPrompt: job.prompt, configurationRevision: job.configurationRevision || null, configurationSupported: true, status: 'running', pauseSupported: true, messages: [...history], result: null, error: null };
   const harness = job.harnessVersion === harnessVersion ? createTeamHarness(job, checkpoint) : null;
@@ -38,7 +40,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.revision = (state.revision || 0) + 1;
     state.configurationSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
-    state.accessPolicyVersion = teamAccessVersion;
+    state.accessPolicyVersion = teamAccessVersion; state.promptLogVersion = promptLogVersion;
     state.promptControlsVersion = 1;
     state.runnerPid = process.pid;
     state.agentSessions = runtime.snapshot();
@@ -207,7 +209,7 @@ export async function runConversation(job) {
     state.revision = (state.revision || 0) + 1;
     state.configurationSupported = true; state.promptControlsVersion = 1; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
-    state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
+    state.promptLogVersion = promptLogVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), statePath);
   }

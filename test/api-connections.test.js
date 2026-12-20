@@ -14,6 +14,7 @@ import { apiKeyName } from '../server/modules/accounts/api-credentials.js';
 import { createApiConversation, workspaceTool } from '../server/modules/agents/api-agent.js';
 import { createMonitor } from '../server/index.js';
 import harnessDecision from './fixtures/team-harness.cjs';
+import { readPromptLog } from '../server/modules/teams/team-prompt-log.js';
 
 const directory = mkdtempSync('/tmp/tm-api-'), home = join(directory, 'home'), calls = [], savedPath = process.env.PATH;
 let mock, base, store, accounts, terminals, sources;
@@ -99,6 +100,14 @@ test('each provider coordinates API-only teams with real HTTP tool calls and dur
     assert.deepEqual(runtime.snapshot().map(member => member.sessionId), ids); runtime.close();
     for (const member of job.members.filter(member => member.id !== job.leaderId)) assert.equal(readFileSync(join(directory, member.provider + '-result.txt'), 'utf8'), member.provider + '_SAVED');
     assert.ok(!readFileSync(join(path, 'agent-sessions.json'), 'utf8').includes('rotated-'));
+    const audit = readPromptLog(path).entries;
+    assert.ok(audit.some(entry => entry.role === 'leader') && audit.some(entry => entry.role === 'worker'));
+    for (const entry of audit.filter(entry => entry.purpose === 'api-call')) {
+      const logged = readPromptLog(path, entry.id), body = JSON.parse(logged.prompt);
+      assert.ok(calls.some(call => call.body && JSON.stringify(call.body) === JSON.stringify(body)));
+      assert.ok(audit.some(parent => parent.id === entry.parentId)); assert.equal(entry.status, 'responded');
+      assert.ok(!logged.prompt.includes('rotated-') && !logged.prompt.includes('fixture-' + entry.provider + '-key'));
+    }
   }
   assert.ok(calls.some(call => call.provider === 'codex' && call.body?.messages?.some(message => message.role === 'tool')));
   assert.ok(calls.some(call => call.provider === 'claude' && call.body?.messages?.some(message => Array.isArray(message.content) && message.content.some(item => item.type === 'tool_result'))));

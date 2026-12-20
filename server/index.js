@@ -838,6 +838,11 @@ export async function createMonitor(options = {}) {
     try { const run = teams.get(req.params.id); res.json({ ...teams.configuration(req.params.id), sudoAuthorized: sudoSessions.has(run?.terminalId || run?.sessionId) && terminals.list().some(session => session.id === (run?.terminalId || run?.sessionId) && session.status === 'running') }); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được cấu hình phiên.' : error.message }); }
   });
+  for (const suffix of ['/prompt-log', '/prompt-log/:entryId']) app.get('/api/team-runs/:id' + suffix, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(teams.promptLog(req.params.id, req.params.entryId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được nhật ký prompt.' : error.message }); }
+  });
   app.get('/api/team-runs/:id/agents/:agentId/usage', async (req, res) => {
     try { res.json(await teams.memberUsage(req.params.id, req.params.agentId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được token phiên của agent.' : error.message }); }

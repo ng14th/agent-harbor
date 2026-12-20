@@ -403,6 +403,10 @@ Trong **Agent Teams → Usage**, bấm **Làm mới usage**. Antigravity đọc 
 
 Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; quota Codex có thể được cập nhật qua nguồn hỗ trợ. Chi phí API/ngân sách nhập tay là số liệu do người dùng cung cấp, không phải hóa đơn tự động của nhà cung cấp. Nhóm tài khoản gốc và clone được minh họa ở [màn hình tài khoản](screenshots/vi/08-agent-accounts.jpg).
 
+### Nhật ký prompt và input token
+
+Trong **Luồng agent → Nhật ký raw prompt**, xem từng prompt Harbor đã gửi theo timeline thực tế, lọc leader/worker và mở nguyên văn kèm model/effort/quyền. Có cả steer và review phụ; API trực tiếp còn hiển thị JSON mỗi lần gọi model và usage khi provider cung cấp. Log bắt đầu từ lượt chạy sau cập nhật, được lưu ngoài context agent. Xem [giải thích input token, cache và giới hạn log CLI](team-input-tokens.vi.md).
+
 ### Review code và xem web local
 
 Trong terminal hoặc phiên team, các mục được xếp **Ảnh trong phiên → Code change → Web preview**, dùng được với mọi provider. Bấm Ảnh trong phiên, Code change hoặc Web preview để mở toàn màn hình; **Quay lại terminal** hoặc Escape trở về phiên đang chạy. Giao diện hỗ trợ desktop và mobile.

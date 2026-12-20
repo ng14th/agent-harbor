@@ -39,7 +39,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false) {
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest }) {
   let history = [], tokenUsage = null, tokenUsageIncomplete = false;
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -78,12 +78,14 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         else { path = '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent'; body = { systemInstruction: { parts: [{ text: instructions }] }, contents: outgoing, generationConfig: { maxOutputTokens: 8192 }, tools: [{ functionDeclarations: selectedTools }] }; }
         if (JSON.stringify(body).length > (imageBudget < 4 ? 8 : 2) * 1024 * 1024) throw new Error('Nội dung API vượt giới hạn dung lượng. Chia yêu cầu thành phần nhỏ hơn.');
         let data;
+        const audit = onRequest?.(body);
         try {
           const response = await fetcher(endpoints[provider] + path, { method: 'POST', headers: apiHeaders(provider, key), body: JSON.stringify(body), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]), redirect: 'error' });
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const raw = await response.text(); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
-        } catch (error) { throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }
+        } catch (error) { audit?.finish(controller.signal.aborted ? 'interrupted' : 'failed'); throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }
         const usage = provider === 'gemini' ? data.usageMetadata : data.usage;
+        audit?.finish('responded', usage);
         const inputTokens = provider === 'codex' ? usage?.prompt_tokens : provider === 'gemini' ? usage?.promptTokenCount : usage?.input_tokens;
         const outputTokens = provider === 'codex' ? usage?.completion_tokens : provider === 'gemini' ? usage?.candidatesTokenCount : usage?.output_tokens;
         if ([inputTokens, outputTokens].every(value => Number.isSafeInteger(value) && value >= 0)) {

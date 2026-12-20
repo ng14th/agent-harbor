@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { join } from 'node:path';
 import { runTeam } from '../server/modules/teams/team-runner.js';
 import { createLeaderApprover } from '../server/modules/teams/team-approval.js';
+import { readPromptLog } from '../server/modules/teams/team-prompt-log.js';
 
 function fixture(t) {
   const path = mkdtempSync('/tmp/harbor-subagents-native-'), profile = join(path, 'profile'), trace = join(path, 'trace'); mkdirSync(profile);
@@ -50,6 +51,10 @@ test('native review subagents use the selected model/effort without changing the
     assert.ok(trace.filter(row => row.event === 'start').every(row => row.sandbox === 'read-only' && !row.sudo));
     assert.equal(readFileSync(join(f.profile, 'config.toml'), 'utf8'), f.config);
     assert.equal(new Set(trace.filter(row => row.event === 'start').map(row => row.session)).size, 3);
+    const audit = readPromptLog(f.job.path).entries;
+    assert.equal(audit.length, 3); assert.ok(audit.every(entry => entry.ownerId === 'leader' && entry.role === 'leader-helper' && entry.readOnly));
+    assert.deepEqual(audit.map(entry => entry.purpose), ['review-plan', 'approval', 'approval']);
+    for (const entry of audit) assert.ok(!JSON.stringify(readPromptLog(f.job.path, entry.id)).includes('not-for-reviewers'));
   } finally { pool.close(); }
 });
 

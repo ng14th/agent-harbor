@@ -1,0 +1,67 @@
+import { ui, locale } from '../../app/i18n.js';
+
+export function createTeamPromptLog({ api, esc, badge, isVisible }) {
+  const root = document.createElement('section'); root.className = 'team-prompt-log';
+  root.innerHTML = ui`<header><div><h3>Nhật ký raw prompt</h3><p>Theo thứ tự gửi thực tế, không theo thứ tự agent trả lời.</p></div><button type="button" class="secondary prompt-log-refresh">Làm mới</button></header><details class="prompt-token-help"><summary>Input token được hình thành như thế nào?</summary><ol><li>Harbor ghép vai trò, điều phối, nhiệm vụ, tin nhắn mới, checkpoint và phân công. Các phần đã được agent ghi nhận có thể dùng lại hoặc tham chiếu.</li><li>CLI/API bổ sung system prompt, định nghĩa công cụ, cấu hình dự án và lịch sử riêng của agent.</li><li>Nội dung file, skill, kết quả công cụ và ảnh chỉ thành input khi thực sự được đưa vào context; có trên ổ đĩa không đồng nghĩa đã tốn token.</li><li>Nhà cung cấp xác định phần cache được tái sử dụng và phần input mới. Cache read vẫn thuộc tổng input; không cộng cache thêm lần nữa.</li><li>Mỗi vòng gọi công cụ có thể tạo thêm một lượt model với lịch sử và kết quả mới. Output của lượt trước có thể thành input của lượt sau.</li></ol><p>Prompt Harbor ghi lại không chứa toàn bộ context nội bộ CLI. Với API trực tiếp, các lần gọi HTTP có thêm bản JSON gửi đi; dữ liệu ảnh base64 được lược khỏi log. Số ký tự không phải số token.</p></details><label class="prompt-log-filter">Agent<select aria-label="Lọc nhật ký theo agent"></select></label><p class="prompt-log-status" role="status"></p><div class="prompt-log-layout"><ol class="prompt-log-timeline" aria-label="Timeline prompt đã gửi"></ol><section class="prompt-log-detail"><p class="prompt-log-meta"></p><pre class="prompt-log-raw" tabindex="0" aria-label="Raw prompt"></pre><details class="prompt-log-usage" hidden><summary>Usage do API báo</summary><pre tabindex="0"></pre></details><details class="prompt-log-payload" hidden><summary>Schema gửi kèm</summary><pre tabindex="0"></pre></details></section></div>`;
+  const filter = root.querySelector('select'), list = root.querySelector('ol.prompt-log-timeline'), status = root.querySelector('.prompt-log-status'), meta = root.querySelector('.prompt-log-meta'), raw = root.querySelector('.prompt-log-raw'), payload = root.querySelector('.prompt-log-payload'), usage = root.querySelector('.prompt-log-usage'), reload = root.querySelector('.prompt-log-refresh');
+  let sessionId, node, run, entries = [], selectedId = null, epoch = 0, detailEpoch = 0, loading = false, fingerprint = '', disposed = false;
+  const labels = () => ({ turn: ui('Lượt agent'), steer: 'Steer', 'api-call': ui('Gọi API'), 'review-plan': ui('Lập kế hoạch review'), review: ui('Kiểm chứng'), approval: ui('Duyệt quyền'), dispatched: ui('Đã gửi · chưa ghi nhận kết thúc'), completed: ui('Hoàn tất'), accepted: ui('Đã nhận'), responded: ui('Đã nhận phản hồi API'), failed: ui('Thất bại'), interrupted: ui('Đã ngắt') });
+  const endpoint = () => '/team-runs/' + encodeURIComponent(sessionId) + '/prompt-log';
+  function renderMeta(entry) {
+    usage.hidden = !entry.usage; usage.querySelector('pre').textContent = entry.usage ? JSON.stringify(entry.usage, null, 2) : '';
+    const role = entry.role === 'leader' ? 'Leader' : entry.role === 'leader-helper' ? ui('Trợ lý review của leader') : 'Worker';
+    meta.textContent = `${entry.agentName} · ${role} · ${entry.provider} · ${entry.model} · ${entry.effort || ui('Mặc định')} · ${entry.accessMode}${entry.readOnly ? ' · read-only' : ''}\n${new Date(entry.at).toLocaleString(locale())} · ${labels()[entry.status] || entry.status} · ${entry.characters.toLocaleString(locale())} ${ui('ký tự')}\nThread/session: ${entry.sessionId || '—'} · Request: ${entry.requestId || '—'}\n${entry.format === 'provider-json' ? ui('JSON gửi tới API; dữ liệu ảnh đã lược bỏ.') : ui('Nguyên văn prompt Harbor gửi; context CLI tự nạp không nằm trong bản ghi này.')}`;
+  }
+  async function select(id) {
+    payload.hidden = usage.hidden = true; selectedId = id; const ticket = ++detailEpoch, scope = epoch;
+    const entry = entries.find(entry => entry.id === id);
+    if (!entry) { meta.textContent = ''; raw.textContent = ''; return; }
+    renderList(); renderMeta(entry); raw.textContent = ui('Đang tải prompt…');
+    try {
+      const result = await api(endpoint() + '/' + encodeURIComponent(id));
+      if (disposed || scope !== epoch || ticket !== detailEpoch) return;
+      raw.textContent = result.prompt; payload.hidden = !result.payload; payload.querySelector('pre').textContent = result.payload ? JSON.stringify(result.payload, null, 2) : ''; raw.scrollTop = 0; raw.scrollLeft = 0;
+      renderMeta(result);
+    } catch (error) { if (!disposed && scope === epoch && ticket === detailEpoch) raw.textContent = error.message; }
+  }
+  function renderList() {
+    const scroll = list.scrollTop, focused = list.contains(document.activeElement) ? document.activeElement.dataset.promptId : null;
+    const visible = entries.filter(entry => !filter.value || entry.agentId === filter.value || entry.ownerId === filter.value);
+    list.innerHTML = visible.map(entry => `<li><button type="button" data-prompt-id="${esc(entry.id)}" aria-pressed="${entry.id === selectedId}" class="${entry.parentId ? 'prompt-log-child' : ''}"><span class="prompt-log-identity">${badge(entry.provider)}<strong>${esc(entry.agentName)}</strong><time>${esc(new Date(entry.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, fractionalSecondDigits: 3 }))}</time></span><span>#${entry.sequence + 1} · ${esc(labels()[entry.purpose] || entry.purpose)} · ${esc(entry.model)}</span><small>${esc(labels()[entry.status] || entry.status)} · ${entry.characters.toLocaleString(locale())} ${ui('ký tự')}</small></button></li>`).join('');
+    list.querySelectorAll('[data-prompt-id]').forEach(button => { button.onclick = () => select(button.dataset.promptId); });
+    list.scrollTop = scroll;
+    if (focused) [...list.querySelectorAll('[data-prompt-id]')].find(button => button.dataset.promptId === focused)?.focus({ preventScroll: true });
+  }
+  async function refresh() {
+    if (disposed || loading || !sessionId || !isVisible() || !root.isConnected) return;
+    const scope = epoch; loading = true; reload.disabled = true;
+    try {
+      const result = await api(endpoint());
+      if (disposed || scope !== epoch) return;
+      const next = JSON.stringify(result.entries);
+      status.textContent = result.entries.length ? ui('Chọn một lượt để xem toàn bộ prompt đã gửi.') : ui('Chưa có log prompt. Bản ghi bắt đầu từ lượt chạy sau khi cập nhật; không dựng lại prompt cũ.');
+      if (next === fingerprint) return;
+      fingerprint = next; entries = result.entries; renderList();
+      if (!selectedId && entries.length) await select(entries.findLast(entry => !filter.value || entry.agentId === filter.value || entry.ownerId === filter.value)?.id);
+      else { const entry = entries.find(entry => entry.id === selectedId); if (entry) renderMeta(entry); }
+    } catch (error) { if (!disposed && scope === epoch) status.textContent = error.message; }
+    finally { if (scope === epoch) { loading = false; reload.disabled = false; } }
+  }
+  filter.onchange = () => { selectedId = null; renderList(); const first = entries.find(entry => !filter.value || entry.agentId === filter.value || entry.ownerId === filter.value); select(first?.id); };
+  reload.onclick = refresh;
+  const timer = setInterval(refresh, 1500);
+  return {
+    mount(container, value, selectedAgent = '') {
+      run = value; root.hidden = !run.sessionId;
+      if (sessionId !== run.sessionId) {
+        sessionId = run.sessionId; epoch++; detailEpoch++; loading = false; fingerprint = ''; entries = []; selectedId = null; meta.textContent = raw.textContent = ''; status.textContent = ui('Đang tải prompt…'); list.replaceChildren(); node = null;
+      }
+      if (node !== selectedAgent) {
+        node = selectedAgent; filter.innerHTML = `<option value="">${ui('Tất cả agent')}</option>` + (run.members || []).map(member => `<option value="${esc(member.id)}">${esc(member.name)}</option>`).join(''); filter.value = selectedAgent; filter.onchange();
+      }
+      if (root.parentElement !== container) container.append(root);
+      void refresh();
+    },
+    dispose() { disposed = true; epoch++; detailEpoch++; clearInterval(timer); root.remove(); },
+  };
+}
