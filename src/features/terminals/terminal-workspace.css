@@ -93,9 +93,10 @@
 :root[data-theme="light"] .socket-state[data-state="hibernated"]{color:#85520c;background:#fff3d9;border-color:#dfbf83}
 :root[data-theme="light"] .socket-state[data-state="connecting"]{color:#28569c;background:#edf3ff;border-color:#a8bfe4}
 :root[data-theme="light"] .socket-state[data-state="disconnected"]{color:#a12828;background:#fff0f0;border-color:#e6b8b8}
-.terminal-title-actions{position:absolute;z-index:10;top:100%;left:24px;width:220px;max-width:calc(100% - 48px);display:grid;gap:4px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px #0004}
-.terminal-title-actions>button{min-height:36px;padding:6px 10px;border-radius:5px;background:transparent;text-align:left;font-size:.8125rem}
-.terminal-title-actions>button:is(:hover,:focus-visible){background:var(--chat-input)}
+.terminal-title-actions{position:absolute;z-index:10;top:100%;left:24px;width:220px;max-width:calc(100% - 48px);display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px #0004}
+.terminal-title-actions>button{min-height:36px;padding:6px 10px;border:1px solid var(--chat-border);border-radius:6px;background:var(--chat-input);text-align:left;font-size:.8125rem;font-weight:600}
+.terminal-title-actions>button:hover{background:var(--chat-border)}
+.terminal-title-actions>button:focus-visible{outline-offset:-2px}
 .terminal-title-actions>#resume-terminal{color:var(--mint)}
 .terminal-title-actions>#hibernate-terminal{color:#e8c58b}
 :root[data-theme="light"] .terminal-title-actions>#hibernate-terminal{color:#85520c}
