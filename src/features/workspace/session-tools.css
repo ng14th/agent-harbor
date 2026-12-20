@@ -56,9 +56,9 @@
 .session-images-viewer .image-caption{max-width:100%;padding:8px 12px;font-size:.75rem;overflow-wrap:anywhere}
 .session-images-viewer :is(.image-error,.image-gallery-empty){grid-column:1/-1}
 .session-document-viewer{width:100vw;width:100dvw;max-width:100vw;max-width:100dvw}
-.session-document-body{flex:1;min-height:0;min-width:0;overflow:auto;padding:16px 20px;font-size:14px;line-height:1.7;overflow-wrap:anywhere;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.session-document-body{flex:1;min-height:0;min-width:0;overflow:auto;padding:16px 20px;font-size:.875rem;line-height:1.7;overflow-wrap:anywhere;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .session-document-body pre{max-width:100%;overflow:auto;white-space:pre;font:12px/1.65 Menlo,Consolas,monospace}
-.session-document-body code,.session-document-body pre code{font-size:12px}
+.session-document-body code,.session-document-body pre code{font-size:.75rem}
 .session-document-body table{display:block;max-width:100%;overflow:auto;font-size:inherit;table-layout:auto}
 .session-document-body :is(th,td){min-width:144px;max-width:320px;vertical-align:top;overflow-wrap:break-word}
 :root[data-theme="light"] .diff-added{color:#17663a}
@@ -69,33 +69,33 @@
 :root[data-theme="light"] .review-file-status.status-M{color:#85520c}
 @media(max-width:720px){
   .session-tool-buttons{padding:8px;gap:6px}
-  .session-tool-buttons .secondary{gap:4px;padding:8px 6px;font-size:.6875rem;border-radius:12px}
+  .session-tool-buttons .secondary{gap:4px;min-height:var(--mobile-control-height);padding:4px;font-size:var(--mobile-detail-text);line-height:1.2;border-radius:9px}
   .main[data-view="terminals"] .session-tool-buttons{padding:6px 8px 0}
-  .session-tool-viewer{font-size:12px}
+  .session-tool-viewer{font-size:.75rem}
   .session-tool-header{gap:8px;padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left))}
-  .session-tool-header>.secondary{font-size:12px;min-height:44px;padding:8px}
+  .session-tool-header>.secondary{font-size:.75rem;min-height:44px;padding:8px}
   .session-tool-header>.session-tool-icon-action{width:44px;min-width:44px;height:44px;padding:0}
   .session-tool-header>.session-tool-icon-action>span{display:none}
-  .session-tool-header strong{font-size:12px}
-  .session-tool-header small{font-size:10px}
-  .session-tool-help,.session-review-status{padding:6px 10px;font-size:11px}
+  .session-tool-header strong{font-size:.75rem}
+  .session-tool-header small{font-size:.625rem}
+  .session-tool-help,.session-review-status{padding:6px 10px;font-size:.6875rem}
   .session-review-status{padding-top:0}
-  .session-diff{padding:12px;font-size:12px}
+  .session-diff{padding:12px;font-size:.75rem}
   .review-scope-controls{padding:8px 10px;gap:8px}
-  .review-scope-controls label{font-size:11px}
+  .review-scope-controls label{font-size:.6875rem}
   .review-scope-controls select{font-size:16px;min-height:44px}
   .review-file-layout{flex-direction:column}
-  .review-file-tree{width:100%;max-width:none;max-height:min(24dvh,180px);border-right:0;border-bottom:1px solid var(--line);font-size:12px}
+  .review-file-tree{width:100%;max-width:none;max-height:min(24dvh,180px);border-right:0;border-bottom:1px solid var(--line);font-size:.75rem}
   .review-file-tree .review-file{min-height:44px}
   .session-review-actions{flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom))}
   .session-review-actions textarea{font-size:16px}
-  .session-review-actions>div>*{flex:1;min-height:44px;font-size:12px}
+  .session-review-actions>div>*{flex:1;min-height:44px;font-size:.75rem}
   .session-preview-controls{padding:6px 8px 10px;gap:4px}
   .session-preview-controls input{font-size:16px;min-height:44px;padding:8px}
   .session-images-viewer .image-gallery{padding:12px}
   .session-images-viewer .image-gallery-list{gap:12px}
-  .session-images-viewer .image-caption{font-size:11px}
-  .session-document-body{padding:12px;font-size:12px}
+  .session-images-viewer .image-caption{font-size:.6875rem}
+  .session-document-body{padding:12px;font-size:.75rem}
   .session-document-body :is(h1,h2,h3,h4,h5,h6){line-height:1.4;overflow-wrap:anywhere}
-  .session-document-body h1{font-size:20px}.session-document-body h2{font-size:17px}.session-document-body h3{font-size:15px}
+  .session-document-body h1{font-size:1.25rem}.session-document-body h2{font-size:1.0625rem}.session-document-body h3{font-size:.9375rem}
 }

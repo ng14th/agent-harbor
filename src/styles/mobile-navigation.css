@@ -1,16 +1,24 @@
 #mobile-menu-toggle,#mobile-nav,#mobile-nav-backdrop{display:none}
 .team-mobile-menu{display:none}
+.language-control{display:contents}
 
 @media(max-width:720px){
-  .workspace{--mobile-bottom-space:max(16px,env(safe-area-inset-bottom));--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+  :root{font-size:15px;--mobile-control-text:.875rem;--mobile-detail-text:.8125rem;--mobile-control-height:38px}
+  button:is(.primary,.secondary){min-height:var(--mobile-control-height);padding:6px 12px;font-size:var(--mobile-control-text)}
+  .workspace{--mobile-bottom-space:max(12px,env(safe-area-inset-bottom));--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
   .workspace:not(.terminal-workspace):not(:has(>.main[data-view="teams"])){padding-bottom:var(--mobile-bottom-space)}
+  .workspace .page-content{padding:20px 14px 0}
+  .workspace .page-title,.workspace .stats{margin-bottom:18px}
   .workspace,.terminal-workspace{display:block}
   .workspace>.sidebar,.terminal-workspace>.sidebar{display:none}
   .main[data-view="terminals"]{height:var(--workspace-content-height)}
-  .main .topbar,.main[data-view="terminals"] .topbar{height:54px;min-height:54px;padding:0 12px}
-  .topbar-right{width:100%;gap:8px}
+  .main .topbar,.main[data-view="terminals"] .topbar{height:48px;min-height:48px;padding:0 10px}
+  .topbar-right{width:100%;gap:6px}
   .topbar-right .server-controls{order:0;flex:1;min-width:0}
-  .topbar-right .server-controls select{width:100%;max-width:none;min-width:0}
+  .topbar-right :is(.server-controls,.language-control){position:relative;height:36px}
+  .topbar-right .language-control{display:block;flex:none;width:6.5rem}
+  /* Match the other controls visually while keeping the native select at 16px for Safari focus. */
+  .topbar-right :is(.server-controls select,.language-select){--select-scale:.82;position:absolute;top:0;left:0;width:calc(100% / var(--select-scale));height:calc(100% / var(--select-scale));min-width:0;max-width:none;min-height:0;padding:6px 28px 6px 10px;background-position:right 10px center;transform:scale(var(--select-scale));transform-origin:top left}
   .topbar-right #manage-servers,.topbar-right .mobile-logout{display:none}
   .topbar-right .theme-toggle{order:1}
   #mobile-menu-toggle{order:-1;display:grid;place-items:center;width:40px;height:40px;flex-shrink:0;color:var(--muted)}
@@ -25,16 +33,13 @@
   #team-mobile-menu button svg{width:17px;height:17px}
   #team-mobile-menu button[aria-current="page"],#team-mobile-menu button:hover{background:#1b2d29;color:var(--mint)}
   :root[data-theme="light"] #team-mobile-menu button[aria-current="page"],:root[data-theme="light"] #team-mobile-menu button:hover{background:#e1f3eb;color:#075e47}
-  .main[data-view="teams"] .team-settings-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .main[data-view="teams"] .team-settings-actions button{min-width:0;padding:8px 4px;font-size:.72rem;white-space:nowrap}
-  .main[data-view="teams"] #shared-provider-form .directory-input #shared-provider-path{flex:0 0 auto;width:100%;height:42px;min-height:42px}
   #mobile-nav-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:40;background:#0009}
   #mobile-nav:not([hidden]){position:fixed;inset:0 auto 0 0;z-index:41;display:flex;flex-direction:column;width:min(340px,calc(100vw - 44px));max-height:100dvh;padding:max(14px,env(safe-area-inset-top)) 12px max(14px,env(safe-area-inset-bottom));overflow:hidden;background:#10151d;border-right:1px solid var(--line);box-shadow:12px 0 30px #0005;color:#dce3ed}
   .mobile-nav-heading{display:flex;align-items:center;justify-content:space-between;padding:2px 10px 12px;border-bottom:1px solid var(--line)}
   .mobile-nav-heading strong{font-size:1rem}
   #mobile-nav-close{width:36px;height:36px}
-  #mobile-nav-apps{display:grid;gap:3px;padding:12px 0;border-bottom:1px solid var(--line)}
-  #mobile-nav-apps button,#mobile-nav-sessions button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:9px 12px;text-align:left;border-radius:9px;background:transparent;color:#b7c5d6;font-size:.875rem}
+  #mobile-nav-apps{display:grid;gap:3px;padding:8px 0;border-bottom:1px solid var(--line)}
+  #mobile-nav-apps button,#mobile-nav-sessions button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 10px;text-align:left;border-radius:9px;background:transparent;color:#b7c5d6;font-size:.875rem}
   #mobile-nav-apps button[aria-current="page"],#mobile-nav-sessions .mobile-nav-session.active{background:#1b2d29;color:var(--mint)}
   #mobile-nav-apps button:hover,#mobile-nav-sessions button:hover{background:#1c2935}
   .mobile-nav-history{flex:1;min-height:0;overflow:auto;padding:13px 0;overscroll-behavior:contain}
@@ -162,11 +167,11 @@
   .main[data-view="teams"] .chat-turn{margin-bottom:22px}
   .main[data-view="teams"] .chat-user-message{margin-bottom:14px;max-width:96%}
   .main[data-view="teams"] .chat-user-message>span{margin-bottom:4px}
-  .main[data-view="teams"] .chat-user-message>div{padding:8px 10px;border-radius:12px 12px 4px 12px;font-size:.8125rem;line-height:1.6}
+  .main[data-view="teams"] .chat-user-message>div{padding:8px 10px;border-radius:12px 12px 4px 12px;font-size:var(--mobile-control-text);line-height:1.6}
   .main[data-view="teams"] .chat-assistant-message{margin-top:14px}
   .main[data-view="teams"] .chat-assistant-message>header{gap:7px;margin-bottom:10px;font-size:.75rem}
   .main[data-view="teams"] .chat-assistant-mark{width:24px;height:24px;border-radius:6px}
-  .main[data-view="teams"] .chat-markdown{font-size:.8125rem;line-height:1.6}
+  .main[data-view="teams"] .chat-markdown{font-size:var(--mobile-control-text);line-height:1.6}
   .main[data-view="teams"] .chat-markdown p{margin-bottom:10px}
   .main[data-view="teams"] .chat-markdown :is(h1,h2,h3,h4,h5,h6){margin:16px 0 8px}
   .main[data-view="teams"] .chat-markdown h1{font-size:1.125rem}
@@ -183,14 +188,14 @@
   .main[data-view="teams"] .chat-agent-exchanges section{padding:10px}
   .main[data-view="teams"] .chat-working{padding:10px 2px;gap:8px;font-size:.75rem}
   .main[data-view="teams"] .team-chat-bottom{padding:4px 6px}
-  .main[data-view="teams"] .team-composer-row{padding:4px;border-radius:24px}
+  .main[data-view="teams"] .team-composer-row{padding:2px;border-radius:24px}
   .main[data-view="teams"] .chat-composer textarea{padding:9px 6px;max-height:100px}
   .main[data-view="teams"] .chat-composer-hint{margin-top:4px;font-size:.625rem}
-  .main[data-view="teams"]{height:var(--workspace-content-height);padding-bottom:calc(64px + var(--mobile-bottom-space));position:relative}
+  .main[data-view="teams"]{height:var(--workspace-content-height);padding-bottom:calc(54px + var(--mobile-bottom-space));position:relative}
   .main[data-view="teams"] .team-layout{grid-template-columns:minmax(0,1fr)}
-  .main[data-view="teams"] .team-tab-sidebar{display:flex;position:absolute;top:auto;bottom:var(--mobile-bottom-space);left:8px;right:8px;z-index:20;height:54px;padding:4px;border:1px solid var(--line);border-radius:27px;background:var(--panel);box-shadow:0 4px 20px #0004}
+  .main[data-view="teams"] .team-tab-sidebar{display:flex;position:absolute;top:auto;bottom:var(--mobile-bottom-space);left:8px;right:8px;z-index:20;height:46px;padding:2px;border:1px solid var(--line);border-radius:23px;background:var(--panel);box-shadow:0 4px 20px #0004}
   .main[data-view="teams"] .team-tabs{flex-direction:row;gap:0;width:100%}
-  .main[data-view="teams"] .team-tabs [role="tab"]{flex:1;width:auto;min-width:0;height:44px;padding:10px;border-radius:22px}
+  .main[data-view="teams"] .team-tabs [role="tab"]{flex:1;width:auto;min-width:0;height:40px;min-height:40px;padding:8px;border-radius:20px}
   .main[data-view="teams"] #team-tab-sessions{-webkit-touch-callout:none;user-select:none;touch-action:manipulation}
   .main[data-view="teams"] .team-tab-sidebar :is([role="tab"],.team-select-control)::after{display:none}
   .main[data-view="teams"] .team-session-toolbar{display:none;position:absolute;bottom:calc(100% + 10px);left:0;z-index:21;width:max-content;max-width:calc(100vw - 24px);padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 6px 24px #0005}
@@ -209,17 +214,24 @@
   .main[data-view="teams"] .team-empty-state .terminal-empty .secondary{min-height:44px;margin-top:16px}
   :root[data-compact-workspace] .main[data-view="teams"] .team-empty-state .empty-terminal-icon{display:none}
   :root[data-compact-workspace] .main[data-view="teams"] .team-empty-state .terminal-empty{padding:12px 16px}
-  .main[data-view="teams"] .team-settings-actions{gap:8px;padding:4px}
-  .main[data-view="teams"] .team-settings-actions button{min-height:44px;white-space:normal;line-height:1.4}
-  .main[data-view="teams"] .team-configuration-grid{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:12px}
-  .main[data-view="teams"] .team-configuration-grid>.team-skills-form{padding:12px}
-  .main[data-view="teams"] .team-skills-form>label{margin:0 0 10px;font-size:.8125rem;line-height:1.5}
-  .main[data-view="teams"] .team-skills-form .directory-input{gap:8px}
-  .main[data-view="teams"] .team-skills-form button.secondary{min-height:44px;white-space:normal}
-  .main[data-view="teams"] .team-skills-form>button[type="submit"]{width:100%;margin-top:10px}
-  .main[data-view="teams"] .team-skills-form .directory-help{margin-block:10px 0;font-size:.75rem;line-height:1.5}
+  .main[data-view="teams"] :is(.team-select-control,.team-selector #new-team-folder){min-height:var(--mobile-control-height)}
+  .main[data-view="teams"] #teams-view>.team-selector .team-select-control select{min-height:0}
+  .main[data-view="teams"] .team-selector #new-team-folder{width:var(--mobile-control-height);padding:0}
+  .main[data-view="teams"] .team-select-value{padding-left:10px}
+  #team-panel-settings>.team-library{padding:12px}
+  .main[data-view="teams"] .team-settings-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:0}
+  .main[data-view="teams"] .team-settings-actions button{min-width:0;padding:2px 4px;white-space:normal;line-height:1.2}
+  .main[data-view="teams"] .team-configuration-grid{grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px}
+  .main[data-view="teams"] .team-configuration-grid>.team-skills-form{padding:10px}
+  .main[data-view="teams"] .team-skills-form>label{margin:0 0 6px;font-size:var(--mobile-control-text);line-height:1.4}
+  .main[data-view="teams"] .team-configuration-grid :is(input,select){min-height:var(--mobile-control-height);padding-block:6px}
+  .main[data-view="teams"] .team-skills-form :is(button.secondary,.shared-skill-row code){font-size:var(--mobile-control-text)}
+  .main[data-view="teams"] .team-skills-form button.secondary{min-height:var(--mobile-control-height);padding:6px 10px;white-space:normal;line-height:1.25}
+  .main[data-view="teams"] .team-skills-form .shared-skill-row{padding:4px 6px 4px 8px}
+  .main[data-view="teams"] .team-skills-form>button[type="submit"]{width:100%;margin-top:8px}
+  .main[data-view="teams"] .team-skills-form .directory-help{margin-block:8px 0;font-size:var(--mobile-detail-text);line-height:1.5}
   .main[data-view="teams"] .team-skills-form .error:empty{display:none}
-  .main[data-view="teams"] .team-skills-form #shared-provider-path{margin:0}
+  .main[data-view="teams"] .team-skills-form #shared-provider-path{width:100%;margin:0}
 }
 @media(min-width:761px){
   .main[data-view="teams"] .team-session-toolbar{display:none}
