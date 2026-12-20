@@ -26,12 +26,15 @@ class Element {
   showModal() { this.open = true; }
   close() { this.open = false; }
   requestSubmit() { return this.onsubmit?.({ preventDefault() {} }); }
+  focus() {}
 }
 
 function fixture(t, api, saved = new Map()) {
   const previous = new Map(['document', 'localStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const body = new Element('body'); body.root = true;
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { body, createElement: tag => new Element(tag), createDocumentFragment: () => new Element('fragment'), querySelectorAll: selector => body.querySelectorAll(selector) } });
+  const document = new EventTarget();
+  Object.assign(document, { body, createElement: tag => new Element(tag), createDocumentFragment: () => new Element('fragment'), querySelectorAll: selector => body.querySelectorAll(selector) });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) } });
   setLanguage('en'); resetImageCaches();
   const tools = createSessionTools({ api, serverId: 'local' }), root = new Element('section'); body.append(root);
@@ -90,13 +93,16 @@ test('switching session closes its old viewer and releases only its preview gran
   assert.equal(calls.filter(path => path.endsWith('/preview')).length, 1);
 });
 
-test('Session images opens a fullscreen gallery and reloads without expanding the toolbar', async t => {
+test('Session images opens a fullscreen gallery and closes the session tools menu', async t => {
   let lists = 0;
   const app = fixture(t, async path => path.startsWith('/images?') ? (++lists, { images: [{ source: 'harbor-image:demo', name: 'demo.png', kind: 'workspace', version: String(lists) }] }) : { name: 'demo.png', dataUrl: 'data:image/png;base64,demo' });
-  assert.equal(app.root.querySelector('details'), undefined);
+  const menu = app.root.querySelector('details');
+  assert.equal(menu.querySelector('summary').getAttribute('aria-label'), 'Session tools');
+  assert.equal(Boolean(menu.open), false);
+  menu.open = true;
   app.actions[0].onclick(); await nextTick();
   const dialog = app.body.querySelector('dialog'); assert.ok(dialog.className.includes('session-images-viewer')); assert.equal(dialog.open, true);
-  assert.equal(dialog.querySelector('details').open, true); assert.equal(dialog.querySelectorAll('img').length, 1); assert.equal(app.root.querySelector('details'), undefined);
+  assert.equal(dialog.querySelector('details').open, true); assert.equal(dialog.querySelectorAll('img').length, 1); assert.equal(menu.open, false);
   await dialog.querySelector('header').querySelectorAll('button')[1].onclick(); await nextTick(); assert.equal(lists, 2);
   dialog.querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
 });

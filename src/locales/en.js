@@ -932,6 +932,7 @@ export const english = {
   "Ảnh kết quả": "Output images",
   "Ảnh quá lớn, hãy giảm kích thước trước khi gửi.": "This image is too large. Resize it before sending.",
   "Ảnh trong phiên": "Session images",
+  "Công cụ phiên": "Session tools",
   "Ảnh trong phiên (": "Session images (",
   "Ảnh trong thư mục": "Images in directory",
   "Ảnh đã được dọn khi kết thúc phiên": "Images were cleaned up when the session ended",

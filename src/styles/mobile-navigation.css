@@ -158,7 +158,7 @@
   .main[data-view="teams"] .team-chat-header{min-height:0;padding:6px 8px;gap:2px}
   .main[data-view="teams"] .team-chat-header h2{font-size:.8125rem}
   .main[data-view="teams"] .team-chat-header p{margin-top:1px;max-width:100%;font-size:.625rem}
-  .main[data-view="teams"] .team-chat-header>div:last-child{gap:10px}
+  .main[data-view="teams"] .team-chat-header>.team-header-actions{gap:10px}
   .main[data-view="teams"] .team-conversation{padding:10px 8px 12px;scrollbar-gutter:auto}
   .main[data-view="teams"] .chat-turn{margin-bottom:22px}
   .main[data-view="teams"] .chat-user-message{margin-bottom:14px;max-width:96%}

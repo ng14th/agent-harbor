@@ -1,4 +1,4 @@
-.main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:12px 22px;background:var(--session-header-background)}
+.main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:center;gap:8px;padding:12px 22px;background:var(--session-header-background)}
 .main[data-view="teams"] .team-conversation{margin:6px 16px 0;border:1px solid var(--session-frame);border-radius:10px;background:var(--session-surface)}
 :root[data-theme="light"] .main[data-view="teams"] .team-run-detail{background:var(--bg)}
 :root[data-theme="light"] .main[data-view="teams"] .team-conversation{border-color:var(--session-frame)}
@@ -103,14 +103,15 @@
 .main[data-view="teams"] .team-run-item strong>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font:inherit;color:inherit}
 .team-run-item strong>svg{flex-shrink:0;margin-top:3px}
 @media(max-width:720px){
-  .main[data-view="teams"] .team-chat-header{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;justify-content:stretch;width:100%;min-width:0;padding:8px;gap:8px}
+  .main[data-view="teams"] .team-chat-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;justify-content:stretch;width:100%;min-width:0;padding:8px;gap:8px}
+  .team-chat-header>.team-session-tools{grid-column:2;grid-row:1}
   .team-header-info{width:100%;min-width:0}
   .main[data-view="teams"] h2.team-header-title{font-size:.9375rem}
   .team-title-trigger>svg{width:26px;height:26px}
   .team-header-agents{position:static}
   .team-header-agents::after{display:none}
   .team-header-agent-list{top:calc(100% + 4px);left:8px;right:auto;max-width:calc(100% - 16px)}
-  .main[data-view="teams"] .team-chat-header>.team-header-actions{display:flex;flex-wrap:wrap;align-self:stretch;justify-content:flex-start;gap:6px;width:100%;min-width:0;max-width:100%;margin:0;overflow:visible}
+  .main[data-view="teams"] .team-chat-header>.team-header-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-self:stretch;justify-content:flex-start;gap:6px;width:100%;min-width:0;max-width:100%;margin:0;overflow:visible}
   .main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action{padding:5px 8px;font-size:var(--mobile-detail-text)}
   .main[data-view="teams"] .team-header-actions>:is(#chat-end-session,#chat-delete-session){flex:1 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
   .main[data-view="teams"] .chat-run-state{justify-content:center;flex:0 0 auto;max-width:100%;min-height:32px;height:auto;padding:5px 10px;white-space:normal;overflow-wrap:anywhere;font-size:var(--mobile-detail-text)}

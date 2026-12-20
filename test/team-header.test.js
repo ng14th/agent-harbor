@@ -56,6 +56,7 @@ test('team title dropdown contains agent actions while status and resume remain 
     assert.match(html, /id="team-info-trigger" class="team-title-trigger" aria-expanded="false" aria-controls="team-info-options"/);
     const mainActions = html.slice(html.indexOf('<div class="team-header-actions">'));
     assert.equal((mainActions.match(/<button\b/g) || []).length, 2, 'Pause or Resume and End session remain beside the status on web and mobile');
+    assert.match(mainActions, /id="chat-delete-session".*<aside class="session-tools team-session-tools"><\/aside><\/header>/);
     assert.match(mainActions, /role="status"/);
     assert.doesNotMatch(mainActions, /team-info-trigger|team-header-agents-trigger|chat-show-flow|team-edit-session/);
     assert.ok(mainActions.indexOf('role="status"') < mainActions.indexOf('id="chat-end-session"'));

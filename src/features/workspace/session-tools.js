@@ -4,11 +4,12 @@ import { renderMarkdown } from '../../components/chat-content.js';
 import { renderReviewFileTree } from './review-file-tree.js';
 
 export function createSessionTools({ api, serverId = 'local' }) {
-  let viewer, previewToken, generation = 0, boundSession;
+  let viewer, previewToken, generation = 0, boundSession, menu;
   function releasePreview() {
     if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
   }
   function close() {
+    if (menu) menu.open = false;
     generation++;
     releasePreview();
     viewer?.close(); viewer?.remove(); viewer = null;
@@ -177,27 +178,47 @@ export function createSessionTools({ api, serverId = 'local' }) {
     reload.onclick = () => { frame.src = frame.src; };
     if (input.value) form.requestSubmit();
   }
+  const dismissMenu = event => { if (menu?.open && !menu.contains(event.target)) menu.open = false; };
+  const escapeMenu = event => {
+    if (event.key !== 'Escape' || !menu?.open || !menu.isConnected || menu.closest('[hidden]')) return;
+    event.preventDefault(); menu.open = false; menu.querySelector('summary').focus();
+  };
+  document.addEventListener('pointerdown', dismissMenu, true);
+  document.addEventListener('keydown', escapeMenu, true);
   return {
-    close, dispose: close,
+    close,
+    dispose() {
+      close();
+      document.removeEventListener('pointerdown', dismissMenu, true);
+      document.removeEventListener('keydown', escapeMenu, true);
+      menu?.remove(); menu = null;
+    },
     showDocument, bindDocuments,
     bind(root, session) {
-      if (!root) return;
       if (boundSession !== session?.id) { close(); boundSession = session?.id; }
-      let actions = root.querySelector('.session-tool-buttons');
-      if (!session) { actions?.remove(); return; }
-      if (!actions) { actions = document.createElement('div'); actions.className = 'session-tool-buttons'; root.append(actions); }
+      if (!root || !session) { menu?.remove(); menu = null; return; }
       const sessionKey = JSON.stringify([session.id, session.name, session.cwd]);
-      if (actions.dataset.sessionKey === sessionKey) return;
-      actions.dataset.sessionKey = sessionKey;
-      actions.replaceChildren();
-      const images = button('Ảnh trong phiên'), changes = button('Code change'), preview = button('Web preview');
+      if (menu?.dataset.sessionKey === sessionKey) {
+        if (root.querySelector('.session-tools-menu') !== menu) root.append(menu);
+        return;
+      }
+      menu?.remove();
+      menu = document.createElement('details'); menu.className = 'session-tools-menu'; menu.dataset.sessionKey = sessionKey;
+      const trigger = document.createElement('summary'); trigger.className = 'session-tools-trigger';
+      trigger.setAttribute('aria-label', ui('Công cụ phiên')); trigger.title = ui('Công cụ phiên');
+      trigger.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+      const actions = document.createElement('div'); actions.className = 'session-tool-buttons';
+      const items = [['Ảnh trong phiên', showImages], ['Code change', showChanges], ['Web preview', showPreview]];
       const symbols = ['<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>', '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
-      [images, changes, preview].forEach((control, index) => {
-        const label = document.createElement('span'); label.textContent = control.textContent; control.setAttribute('aria-label', label.textContent); control.title = label.textContent;
+      items.forEach(([text, openTool], index) => {
+        const control = button(text, 'session-tool-action');
+        const label = document.createElement('span'); label.textContent = control.textContent;
         control.setAttribute('aria-haspopup', 'dialog');
         control.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[index]}</svg>`; control.append(label);
+        control.onclick = () => { menu.open = false; trigger.focus(); openTool(session); };
+        actions.append(control);
       });
-      images.onclick = () => showImages(session); changes.onclick = () => showChanges(session); preview.onclick = () => showPreview(session); actions.append(images, changes, preview);
+      menu.append(trigger, actions); root.append(menu);
     },
   };
 }

@@ -10,17 +10,17 @@ const section = (start, end) => source.slice(source.indexOf(start), source.index
 const row = (id, kind, provider = 'codex') => ({ id, kind, provider, name: id, cwd: '/work', status: 'running' });
 function fixture(sessions, selected = null) {
   setLanguage('en');
-  const nodes = new Map(), removed = [], headers = [];
+  const nodes = new Map(), removed = [], headers = [], toolBindings = [];
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
   const context = vm.createContext({
     ui, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
     names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
     document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
-    sessionTools: { bind() {} }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
+    sessionTools: { bind(host, session) { toolBindings.push([host, session]); } }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
     disposeTerminal() { context.mountedId = null; },
   });
   vm.runInContext(section('const terminalSessions =', 'const marks =') + section('const collapsedTerminalFolders =', 'function openMobileNavigation()') + section('function renderStats()', 'function sendTerminalInput('), context);
-  return { context, node, removed, headers };
+  return { context, node, removed, headers, toolBindings };
 }
 
 test('Terminal navigation and counters exclude team runtimes while retaining agent, shell and login sessions', () => {
@@ -31,7 +31,7 @@ test('Terminal navigation and counters exclude team runtimes while retaining age
   assert.doesNotMatch(f.node('#sessions').innerHTML, /team-runtime/);
   assert.equal(f.node('#total-count').textContent, 3); assert.equal(f.node('#nav-count').textContent, 3); assert.equal(f.node('#count-codex').textContent, 2);
   assert.equal(f.context.selected, null); assert.equal(f.context.mountedId, null); assert.deepEqual(f.removed, ['selected-terminal']);
-  assert.equal(f.node('#terminal-session-tools').hidden, true); assert.deepEqual(f.headers, []);
+  assert.deepEqual(f.toolBindings, [[null, null]]); assert.deepEqual(f.headers, []);
   assert.equal(f.context.overview.sessions.length, 4, 'account locks retain the complete backend session list');
 });
 
