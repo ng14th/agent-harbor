@@ -31,7 +31,7 @@ export function rememberAgentTokenSessions(job, records) {
   writeFileSync(historyFile(job) + '.tmp', JSON.stringify([...saved, ...added]), { mode: 0o600 });
   renameSync(historyFile(job) + '.tmp', historyFile(job));
 }
-async function findTranscript(root, sessionId, depth) {
+export async function findTranscript(root, sessionId, depth) {
   let entries;
   try { entries = await readdir(root, { withFileTypes: true }); } catch { return null; }
   for (const entry of entries) if (entry.isFile() && (entry.name === sessionId + '.jsonl' || entry.name.endsWith('-' + sessionId + '.jsonl'))) return join(root, entry.name);

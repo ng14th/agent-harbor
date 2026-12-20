@@ -205,7 +205,9 @@ test('activity hooks ignore subagents, record no prompts, preserve notification 
     assert.deepEqual(readActivity(launch.file + '.notify.json'), ['/usr/bin/true']);
     const hook = new URL('../server/modules/terminals/terminal-activity-hook.js', import.meta.url).pathname;
     const id = '12345678-1234-4234-8234-123456789abc';
-    const send = (provider, data) => execFileSync(process.execPath, [hook, provider, launch.file, ...(provider === 'codex' ? [JSON.stringify(data)] : [])], { input: JSON.stringify(data), encoding: 'utf8' });
+    mkdirSync(join(directory, 'sessions'));
+    writeFileSync(join(directory, 'sessions', `${id}.jsonl`), JSON.stringify({ type: 'session_meta', payload: { id, source: 'cli' } }) + '\n');
+    const send = (provider, data) => execFileSync(process.execPath, [hook, provider, launch.file, ...(provider === 'codex' ? [JSON.stringify(data)] : [])], { input: JSON.stringify(data), encoding: 'utf8', env: { ...process.env, CODEX_HOME: directory } });
     send('claude', { hook_event_name: 'UserPromptSubmit', session_id: id, prompt: 'private test prompt' });
     assert.equal(readActivity(launch.file).busy, true);
     assert.equal(readActivity(launch.file).ready, true);
@@ -226,6 +228,47 @@ test('activity hooks ignore subagents, record no prompts, preserve notification 
     assert.equal(api.env.HARBOR_API_SESSION_ID, id);
     assert.equal(readActivity(api.file).busy, false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('Codex completions from subagents and threads without transcripts leave the foreground terminal busy', t => {
+  const profile = mkdtempSync('/tmp/tm-codex-subagent-hooks-');
+  t.after(() => rmSync(profile, { recursive: true, force: true }));
+  const { file } = activityLaunch(join(profile, 'runtime'), 'codex', profile, false);
+  const transcriptDir = join(profile, 'sessions', '2026', '12', '20');
+  mkdirSync(transcriptDir, { recursive: true });
+  const root = '12345678-1234-4234-8234-123456789abc', child = '22345678-1234-4234-8234-123456789abc', other = '32345678-1234-4234-8234-123456789abc', unknown = '42345678-1234-4234-8234-123456789abc';
+  const modernChild = '52345678-1234-4234-8234-123456789abc';
+  const subagent = { subagent: { thread_spawn: { parent_thread_id: root } } };
+  for (const payload of [
+    { id: root, source: 'cli', thread_source: 'user' },
+    { id: child, source: subagent },
+    { id: modernChild, source: 'cli', thread_source: subagent },
+    { id: other, source: 'cli' },
+  ]) {
+    writeFileSync(join(transcriptDir, `rollout-2026-12-20T13-44-47-${payload.id}.jsonl`), JSON.stringify({ type: 'session_meta', payload }) + '\n');
+  }
+  const hook = new URL('../server/modules/terminals/terminal-activity-hook.js', import.meta.url);
+  const notify = id => execFileSync(process.execPath, [hook.pathname, 'codex', file, JSON.stringify({ type: 'agent-turn-complete', 'thread-id': id })], { env: { ...process.env, CODEX_HOME: profile } });
+  writeActivity(file, { ...readActivity(file), busy: true, sessionId: child });
+  const pending = readActivity(file);
+  notify(child);
+  assert.deepEqual(readActivity(file), pending, 'an old activity file may already have saved a child thread');
+  notify(unknown);
+  assert.deepEqual(readActivity(file), pending, 'a completion without a transcript cannot clear busy on the first turn');
+  notify(root);
+  const finished = readActivity(file);
+  assert.equal(finished.busy, false);
+  assert.equal(finished.sessionId, root);
+  assert.equal(finished.completedTurns.length, 1);
+  writeActivity(file, { ...finished, busy: true });
+  const working = readActivity(file);
+  notify(child);
+  notify(modernChild);
+  notify(unknown);
+  assert.deepEqual(readActivity(file), working);
+  notify(other);
+  assert.equal(readActivity(file).sessionId, other, 'the user can still switch to another foreground thread');
+  assert.equal(readActivity(file).busy, false);
 });
 
 test('Antigravity terminals wait for positive conversation activity before hibernating', () => {
