@@ -6,6 +6,8 @@ import { openStore } from '../server/infrastructure/store.js';
 import { createAccounts } from '../server/modules/accounts/accounts.js';
 import { createUsage } from '../server/modules/accounts/usage.js';
 import { createAntigravityUsageReader } from '../server/modules/accounts/antigravity-usage.js';
+import { createMonitor } from '../server/index.js';
+import { createServer } from 'node:net';
 
 function fixture(t) {
   const root = mkdtempSync('/tmp/harbor-agy-usage-'), command = join(root, 'agy');
@@ -83,4 +85,31 @@ test('a stalled quota process is terminated at the timeout', async t => {
   const f = fixture(t); writeFileSync(join(f.home, 'mode'), 'timeout');
   await assert.rejects(createAntigravityUsageReader(f.accounts, 300)(f.account), /Không đọc được quota Antigravity/);
   const pid = f.requests().at(-1).pid; assert.throws(() => process.kill(pid, 0));
+});
+
+test('an Antigravity terminal queries live quota before status line data arrives and then follows its active model', async t => {
+  const root = mkdtempSync('/tmp/harbor-agy-terminal-');
+  const reserve = createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
+  const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
+  const monitor = await createMonitor({ port, dataDir: root, usageHome: root, noVite: true });
+  await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
+  t.after(async () => { for (const session of monitor.terminals.list()) monitor.terminals.remove(session.id); await monitor.close(); rmSync(root, { recursive: true, force: true }); });
+  const account = monitor.accounts.create({ name: 'Terminal quota', provider: 'gemini' });
+  const command = join(root, 'agy-quota');
+  writeFileSync(command, `#!${process.execPath}
+console.log(JSON.stringify({status:'SUCCESS',command:{name:'usage',data:{groups:[{name:'Gemini Models',buckets:[{window:'5h',remaining_fraction:.8}]}]}}}));`, { mode: 0o700 });
+  monitor.accounts.cliCommand = () => command;
+  const selection = monitor.accounts.modelSelection(account);
+  monitor.accounts.setModelSelection(account, { model: 'gemini-4-neon-high', effort: 'high' }, selection.revision);
+  const session = monitor.terminals.create({ name: 'Quota', provider: 'gemini', accountId: account.id, cwd: root }, 'agent', { command: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'] });
+  const origin = `http://127.0.0.1:${port}`, cookie = 'tm_session=' + monitor.store.login().token;
+  const read = async () => {
+    const response = await fetch(`${origin}/api/sessions/${session.id}/usage`, { headers: { Origin: origin, Cookie: cookie, Connection: 'close' } });
+    assert.equal(response.status, 200); return response.json();
+  };
+  const first = await read();
+  assert.equal(first.windows[0].remainingPercent, 80); assert.equal(first.model, 'gemini-4-neon-high');
+  monitor.terminals.activity = () => ({ usage: { model: 'claude-opus-5-5-high', windows: [{ group: 'Claude and GPT models', label: '5 giờ', remainingPercent: 25 }] } });
+  const active = await read();
+  assert.equal(active.windows[0].remainingPercent, 25); assert.equal(active.model, 'claude-opus-5-5-high');
 });

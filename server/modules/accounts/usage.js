@@ -100,7 +100,7 @@ export function createUsage(store, home = homedir(), accounts) {
         cache.set(account.id, cached);
       }
       const current = live.get(account.id);
-      result.push({ provider: account.provider, accountId: account.id, accountName: account.name, ...cached.data, ...(current?.since === since ? current.data : {}), quotaError, manual: store.get(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`) });
+      result.push({ provider: account.provider, accountId: account.id, accountName: account.name, ...(account.provider === 'gemini' ? { model: accounts?.modelSelection(account).model } : {}), ...cached.data, ...(current?.since === since ? current.data : {}), quotaError, manual: store.get(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`) });
     }
     return result;
   };

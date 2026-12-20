@@ -1,9 +1,11 @@
 import { ui } from '../../app/i18n.js';
 import { quotaLevel, usageRing, createUsagePopover } from '../../components/usage-indicator.js';
+import { antigravityQuotaGroup } from '../../../shared/antigravity-quota.js';
 
 
-export function terminalQuota(usage, now = Date.now()) {
-  const windows = (usage?.windows || []).filter(window => Number.isFinite(window.remainingPercent) && window.remainingPercent >= 0 && window.remainingPercent <= 100 && !window.expired && (!window.resetAt || Date.parse(window.resetAt) > now));
+export function terminalQuota(usage, now = Date.now(), model = usage?.model) {
+  const group = usage?.provider === 'gemini' || usage?.source?.startsWith('Antigravity') ? antigravityQuotaGroup(model) : null;
+  const windows = (usage?.windows || []).filter(window => (!group || window.group === group) && Number.isFinite(window.remainingPercent) && window.remainingPercent >= 0 && window.remainingPercent <= 100 && !window.expired && (!window.resetAt || Date.parse(window.resetAt) > now));
   const manual = !windows.length && Number.isFinite(usage?.manual?.remainingPercent) && usage.manual.remainingPercent >= 0 && usage.manual.remainingPercent <= 100 && (!usage.manual.resetAt || Date.parse(usage.manual.resetAt) > now) ? usage.manual : null;
   const remaining = windows.length ? Math.min(...windows.map(window => window.remainingPercent)) : manual?.remainingPercent ?? null;
   return { remaining, windows, manual, level: quotaLevel(remaining) };

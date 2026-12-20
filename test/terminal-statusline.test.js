@@ -6,6 +6,30 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { statuslineUsage } from '../server/modules/terminals/terminal-statusline.js';
 import { activityLaunch, readActivity, writeActivity } from '../server/modules/terminals/terminal-activity.js';
+import { terminalQuota } from '../src/features/terminals/terminal-usage.js';
+import { usageRing } from '../src/components/usage-indicator.js';
+
+test('Antigravity bucket IDs render both usage arcs for the active model group', () => {
+  const quota = {
+    'gemini-5h': { remaining_fraction: .81 }, 'gemini-weekly': { remaining_fraction: .94 },
+    '3p-5h': { remaining_fraction: .12 }, '3p-weekly': { remaining_fraction: .5 },
+  };
+  for (const [model, group, expected] of [
+    ['gemini-4-neon-high', 'Gemini Models', [81, 94]],
+    ['Gemini Neon (High)', 'Gemini Models', [81, 94]],
+    ['claude-opus-5-5-low', 'Claude and GPT models', [12, 50]],
+    ['GPT OSS', 'Claude and GPT models', [12, 50]],
+  ]) {
+    const data = statuslineUsage('gemini', { model: { id: model }, quota });
+    assert.equal(data.model, model);
+    assert.deepEqual(data.windows.map(row => [row.group, row.label]), [[group, '5 giờ'], [group, '7 ngày']]);
+    assert.deepEqual(data.windows.map(row => row.remainingPercent), expected);
+    const ring = usageRing(terminalQuota(data));
+    for (const remaining of expected) assert.ok(ring.includes(`stroke-dasharray="${remaining} 100"`));
+  }
+  const data = statuslineUsage('gemini', { model: { id: 'gemini-4-neon-high' }, quota: { 'gemini-5h': { disabled: true, remaining_fraction: 1 }, '3p-5h': { remaining_fraction: .4 } } });
+  assert.deepEqual(data.windows, []);
+});
 
 test('status lines read real Claude and Antigravity quota and reject missing or expired values', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');

@@ -22,12 +22,14 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     const agent = mounted.agents.find(agent => agent.id === activeId);
     if (!agent) { close(); return; }
     const entry = cache.get(agent.accountId);
+    const tokenKey = JSON.stringify([mounted.sessionId, agent.id]), tokens = tokenCache.get(tokenKey);
+    const configuration = tokens?.data?.configuration;
     const focusedControl = popup?.contains(document.activeElement) ? document.activeElement.dataset.usageControl : null;
     const scrollTop = popup?.dataset.agentId === agent.id ? popup.scrollTop : 0;
     const roleOpen = popup?.dataset.agentId === agent.id && popup.querySelector('.team-member-role')?.open;
     const next = createUsagePopover({
       usage: entry?.data, error: agent.accountId ? entry?.error : ui('Agent chưa có tài khoản để đọc usage.'),
-      loading: pending.has(agent.accountId), provider: agent.provider, quota: terminalQuota(entry?.data), id: 'team-member-usage-popover', modal: true,
+      loading: pending.has(agent.accountId), provider: agent.provider, quota: terminalQuota(entry?.data, undefined, configuration?.model || agent.model), id: 'team-member-usage-popover', modal: true,
       onManage: () => { close(); onManage?.(agent.accountId); },
     });
     next.dataset.agentId = agent.id;
@@ -42,8 +44,6 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     dismissButton.dataset.usageControl = 'close'; dismissButton.setAttribute('aria-label', ui('Đóng')); dismissButton.title = ui('Đóng'); dismissButton.onclick = dismiss;
     dismissButton.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
     header.append(identity, dismissButton);
-    const tokenKey = JSON.stringify([mounted.sessionId, agent.id]), tokens = tokenCache.get(tokenKey);
-    const configuration = tokens?.data?.configuration;
     const context = document.createElement('p'); context.className = 'team-member-session-name';
     context.textContent = tokens?.data?.sessionName ? ui`Phiên: ${tokens.data.sessionName}` : ui('Cấu hình của phiên đang mở');
     const info = document.createElement('dl'); info.className = 'team-member-session-info';
@@ -109,7 +109,7 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
     rows().forEach(row => {
       const agent = mounted.agents.find(agent => agent.id === row.dataset.teamMember);
       if (!agent) return;
-      const quota = terminalQuota(cache.get(agent.accountId)?.data), button = trigger(row);
+      const quota = terminalQuota(cache.get(agent.accountId)?.data, undefined, tokenCache.get(JSON.stringify([mounted.sessionId, agent.id]))?.data?.configuration?.model || agent.model), button = trigger(row);
       row.querySelector('.team-member-usage').dataset.level = quota.level;
       button.innerHTML = usageRing(quota);
       button.setAttribute('aria-label', ui('Usage của agent') + ': ' + agent.name);

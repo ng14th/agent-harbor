@@ -27,6 +27,19 @@ test('manual quota is a labeled fallback; a current provider measurement takes p
   assert.equal(quota.remaining, 75); assert.equal(quota.manual, null);
 });
 
+test('Antigravity account quota follows the selected model and a team member can use its session model', () => {
+  const data = { provider: 'gemini', model: 'gemini-4-neon-high', windows: [
+    { group: 'Gemini Models', label: '5 giờ', remainingPercent: 80 },
+    { group: 'Gemini Models', label: '7 ngày', remainingPercent: 90 },
+    { group: 'Claude and GPT models', label: '5 giờ', remainingPercent: 10 },
+    { group: 'Claude and GPT models', label: '7 ngày', remainingPercent: 60 },
+  ] };
+  assert.equal(terminalQuota(data).remaining, 80);
+  assert.equal(terminalQuota(data, undefined, 'claude-opus-5-5-high').remaining, 10);
+  assert.equal(terminalQuota({ ...data, model: 'default' }).windows.length, 4);
+  assert.equal(terminalQuota({ ...data, windows: data.windows.slice(2) }).remaining, null);
+});
+
 function element() {
   return { children: [], attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, append(...children) { this.children.push(...children); }, focus() { this.focused = true; } };
 }
