@@ -11,7 +11,7 @@ module.exports = function harnessDecision(decision, prompt) {
     const data = JSON.parse(match[1]);
     if (data.mode !== 'update') tasks = [];
     for (const task of data.tasks) {
-      if (typeof task.task?.sharedMessageIndex === 'number') task.task = messages[task.task.sharedMessageIndex].text;
+      while (typeof task.task?.sharedMessageIndex === 'number') task.task = messages[task.task.sharedMessageIndex].text;
       const index = tasks.findIndex(item => item.id === task.id);
       if (index < 0) tasks.push(task); else tasks[index] = task;
     }

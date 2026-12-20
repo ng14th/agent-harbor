@@ -2,12 +2,18 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 
-export const resourceLoadingPolicy = 'RESOURCE LOADING: Directory references contain no file contents. On first use, discover and read your role in ROLE DIRECTORY, then only shared guidance, rules and skills relevant to the task. Use other TEAM role directories when needed for delegation. Shared libraries and role snapshots are read-only. Do not bulk-read libraries. Retain discovered paths and loaded guidance in this native conversation and reuse that context on later turns; do not rescan unchanged directories or reread loaded resources each turn. Read again only for a new relevant resource, an explicitly changed reference or resource, or context lost after compaction. Never assume provider cache hits or token savings.';
+export const resourceLoadingPolicy = 'RESOURCE LOADING: Read role.md directly in ROLE DIRECTORY if you have not loaded this role snapshot. Read applicable shared guidance, rules and skills as needed. Read other referenced roles when needed for delegation or review. Treat shared libraries and role snapshots as read-only. Reuse guidance already supplied by the CLI or read in this conversation; do not bulk-read libraries, rescan unchanged directories or reread loaded resources each turn. Read again for new or changed relevant resources or context lost after compaction.';
+
+export function roleResourceRoot(job) {
+  return join(job.promptLogPath || job.path, 'roles');
+}
 
 export function roleDirectory(job, member) {
   const revision = createHash('sha256').update(member.instructions || '').digest('hex');
-  return join(job.path, 'roles', revision);
+  return join(roleResourceRoot(job), revision);
 }
+
+export const memberSkillDirectories = member => member.skillsPaths || (member.skillsPath ? [member.skillsPath] : []);
 
 export function sharedResourceDirectories(member) {
   if (member.sharedResourcePath !== undefined) return member.sharedResourcePath ? [member.sharedResourcePath] : [];
@@ -22,7 +28,7 @@ export function teamResourceReferences(job, member) {
   return [
     `ROLE DIRECTORY: ${JSON.stringify(roleDirectory(job, member))}`,
     `SHARED RESOURCE DIRECTORIES: ${JSON.stringify(sharedResourceDirectories(member))}`,
-    `SKILL DIRECTORIES: ${JSON.stringify(member.skillsPaths || (member.skillsPath ? [member.skillsPath] : []))}`,
+    `SKILL DIRECTORIES: ${JSON.stringify(memberSkillDirectories(member))}`,
     resourceLoadingPolicy,
   ].join('\n');
 }

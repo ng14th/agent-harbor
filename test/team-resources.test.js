@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { prepareTeamRoleResources, roleDirectory, sharedResourceDirectories } from '../server/modules/teams/team-resources.js';
+import { memberSkillDirectories, prepareTeamRoleResources, roleDirectory, sharedResourceDirectories } from '../server/modules/teams/team-resources.js';
 import { createTeamPrompt } from '../server/modules/teams/team-prompts.js';
 import { workspaceTool } from '../server/modules/agents/api-agent.js';
 import { createImageStore } from '../server/modules/workspace/images.js';
 
-test('role snapshots and resource directories replace inline Markdown and acknowledged turns reuse context', t => {
+test('the role file is read directly and review helpers reuse the parent snapshot', t => {
   const root = mkdtempSync('/tmp/harbor-resource-context-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const shared = join(root, 'shared'), skills = join(root, 'skills'); mkdirSync(shared); mkdirSync(skills);
@@ -23,7 +23,11 @@ test('role snapshots and resource directories replace inline Markdown and acknow
     const first = createTeamPrompt(job, member, [], 'Work', null), prompt = first.build({});
     assert.ok(prompt.includes(directory)); assert.ok(prompt.includes(shared)); assert.ok(prompt.includes(skills));
     assert.doesNotMatch(prompt, /PRIVATE_ROLE_INSTRUCTIONS|LONG_SHARED_GUIDE|SKILL\.md|AGENTS\.md|RTK\.md|custom-guidance\.md/);
-    assert.match(prompt, /do not rescan unchanged directories/); assert.match(prompt, /context lost after compaction/);
+    assert.match(prompt, /Read role\.md directly/); assert.match(prompt, /rescan unchanged directories/); assert.match(prompt, /context lost after compaction/);
+    const helper = { ...job, path: join(job.path, 'leader-subagents', member.id), promptLogPath: job.path, members: [member] };
+    prepareTeamRoleResources(helper);
+    assert.equal(roleDirectory(helper, member), directory);
+    assert.equal(existsSync(join(helper.path, 'roles')), false);
     assert.ok(prompt.length < 9000);
     const saved = { seeded: true, cursor: 0, promptState: first.promptState };
     const next = createTeamPrompt({ ...job, prompt: 'Next task', requestId: 'next' }, member, [], 'Continue', null).build(saved);
@@ -35,6 +39,22 @@ test('role snapshots and resource directories replace inline Markdown and acknow
     assert.equal(readFileSync(file, 'utf8'), member.instructions, 'the running role snapshot stays immutable');
     assert.match(createTeamPrompt(updated, changed, [], 'Continue', null).build(saved), /ROLE DIRECTORY/);
   }
+});
+
+test('missing resource roots do not block other reads and old skills paths still resolve', t => {
+  const root = mkdtempSync('/tmp/harbor-stale-resources-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'workspace'), live = join(root, 'live'), missing = join(root, 'missing');
+  mkdirSync(cwd); mkdirSync(live);
+  writeFileSync(join(live, 'SKILL.md'), 'LIVE SKILL');
+  writeFileSync(join(cwd, 'source.js'), 'WORKSPACE');
+  const skills = memberSkillDirectories({ skillsPath: live });
+  assert.deepEqual(skills, [live]);
+  assert.deepEqual(memberSkillDirectories({ skillsPaths: [], skillsPath: live }), []);
+  for (const [path, content] of [[join(live, 'SKILL.md'), 'LIVE SKILL'], [join(cwd, 'source.js'), 'WORKSPACE']]) {
+    assert.equal(workspaceTool('read_file', { path }, cwd, [missing, ...skills], false, [missing]), content);
+  }
+  assert.match(workspaceTool('write_file', { path: join(live, 'SKILL.md'), content: 'Changed' }, cwd, skills), /denied/);
 });
 
 test('legacy shared guidance yields only source directories without replaying its Markdown', () => {

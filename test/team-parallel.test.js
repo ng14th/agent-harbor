@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runTeam } from '../server/modules/teams/team-runner.js';
-import { roleDirectory } from '../server/modules/teams/team-resources.js';
+import { roleDirectory, roleResourceRoot } from '../server/modules/teams/team-resources.js';
 
 const assignments = [{ memberId: 'frontend', task: 'Build UI' }, { memberId: 'backend', task: 'Build storage' }];
 const delegate = (items = assignments) => JSON.stringify({ action: 'delegate', assignments: items, result: '' });
@@ -90,7 +90,7 @@ test('leader receives role references and starts both workers before either fini
   const runtime = { snapshot: () => [], async request(member, build, cursor, structured, schema) {
     const prompt = build({ seeded: false, cursor: 0 });
     if (member.id === 'leader') {
-      assert.deepEqual(JSON.parse(prompt.match(/TEAM: ([^\n]+)/)[1]).map(({ id, name, roleDirectory }) => ({ id, name, roleDirectory })), job.members.filter(member => member.id !== job.leaderId).map(member => ({ id: member.id, name: member.name, roleDirectory: roleDirectory(job, member) })));
+      assert.deepEqual(JSON.parse(prompt.match(/TEAM: ([^\n]+)/)[1]).map(({ id, name, roleDirectory }) => ({ id, name, roleDirectory: join(roleResourceRoot(job), roleDirectory) })), job.members.filter(member => member.id !== job.leaderId).map(member => ({ id: member.id, name: member.name, roleDirectory: roleDirectory(job, member) })));
       assert.doesNotMatch(prompt, /Frontend specialist|Database specialist/);
       assert.ok(schema.properties.assignments);
       if (++leaderCalls === 1) return delegate();

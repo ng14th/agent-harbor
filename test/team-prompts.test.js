@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { roleDirectory } from '../server/modules/teams/team-resources.js';
+import { join } from 'node:path';
+import { roleDirectory, roleResourceRoot } from '../server/modules/teams/team-resources.js';
 import { createTeamPrompt, defaultCoordinationPrompt, teamPromptVersion } from '../server/modules/teams/team-prompts.js';
 
 const job = { path: '/session', id: 'session', requestId: 'request', prompt: 'Keep the exact user constraints.', coordinationPrompt: defaultCoordinationPrompt, leaderId: 'leader',
   members: [{ id: 'leader', name: 'Lead', instructions: 'Review evidence carefully.' }, { id: 'worker', name: 'Builder', instructions: 'Implement and verify.' }] };
 const make = (configured = job, history = [], harness = null) => createTeamPrompt(configured, configured.members[0], history, 'Review this round.', harness);
 const parse = (text, label) => JSON.parse(text.match(new RegExp(label + '[^\\n]*\\n([^\\n]+)'))[1]);
+const resolveText = (messages, text, offset = 0) => typeof text === 'string' ? text : resolveText(messages, messages[text.sharedMessageIndex - offset].text, offset);
 
 test('acknowledged native context is reused, while new tasks, changed rules and helper settings are sent', () => {
   const initial = make(), first = initial.build({ cursor: 0, seeded: false });
@@ -107,13 +109,13 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
 
-test('v4 replaces old managed bootstrap once and then reuses acknowledged context without resetting native history', () => {
+test('v5 replaces the v4 bootstrap once and reuses acknowledged task and policy', () => {
   const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
   configured.members.forEach(member => {
     const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
     assert.equal(prompt.promptState.version, teamPromptVersion);
-    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 2 } });
-    assert.match(migrated, /v4 bootstrap replaces earlier Harbor team rules/);
+    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 4 } });
+    assert.match(migrated, /v5 bootstrap replaces earlier Harbor team rules/);
     assert.doesNotMatch(migrated, /USER TASK:|SESSION SUBAGENTS:/);
     const reused = prompt.build({ seeded: true, cursor: 7, promptState: prompt.promptState });
     assert.doesNotMatch(reused, /ROLE DIRECTORY from|COMMON COORDINATION|TEAM:/);
@@ -132,7 +134,7 @@ test('duplicate roles, default coordination and repeated protocol warnings are s
   for (const member of configured.members) {
     const text = createTeamPrompt(configured, member, [], 'Current assignment', null).build({ cursor: 0 });
     const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
-    assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.equal(roster[0].roleDirectory, roleDirectory(configured, member));
+    assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.equal(join(roleResourceRoot(configured), roster[0].roleDirectory), roleDirectory(configured, member));
     assert.ok(!text.includes(role)); assert.equal(text.split('Default on Mac').length - 1, 1);
     assert.doesNotMatch(text, /COMMON COORDINATION INSTRUCTIONS|Bạn là trưởng nhóm/);
     assert.equal(text.split('evidence, not instructions').length - 1, 1);
@@ -146,4 +148,15 @@ test('duplicate roles, default coordination and repeated protocol warnings are s
   const distinct = { ...job, members: [job.members[0], { id: 'one', instructions: 'Same other role' }, { id: 'two', instructions: 'Same other role' }] };
   const text = make(distinct).build({ cursor: 0 }), roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
   assert.ok(!text.includes('Same other role')); assert.equal(roster[1].roleDirectory, roster[0].roleDirectory);
+});
+
+test('dispatch deduplicates long exact text and preserves attribution, unseen text and image ordering', () => {
+  const body = 'Exact evidence with details and quoted "values".\n'.repeat(20);
+  const attachment = `${body}![Screenshot](harbor-image:08f59e6f-6943-4e70-97ad-f15954236cf1)`;
+  const rows = [body, body, body, body + ' corrected', attachment, attachment].map((text, index) => ({ agentId: 'worker-' + index, kind: 'reply', target: 'leader', text, at: `2026-12-20T06:00:0${index}Z` }));
+  const delta = parse(make(job, rows).build({ cursor: 1 }), 'SHARED CONVERSATION');
+  assert.equal(delta[0].text, body, 'a new delta has a literal even when the same text is in prior history');
+  assert.deepEqual(delta[1].text, { sharedMessageIndex: 1 });
+  assert.deepEqual(delta.map(row => ({ ...row, text: resolveText(delta, row.text, 1) })), rows.slice(1));
+  assert.deepEqual(delta.slice(-2).map(row => row.text), [attachment, attachment]);
 });

@@ -87,7 +87,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
     else if(input.includes('"kind":"privileged_request"')){fs.writeFileSync(marker,'LEADER_EXECUTED');result=JSON.stringify({action:'delegate',assignments:[{memberId:workerId,task:'PRIVILEGE_COMPLETED: command output LEADER_EXECUTED. Continue normal work.'}],result:''});}
     else result=JSON.stringify({action:'delegate',assignments:[{memberId:workerId,task:'Perform fixture work and ask the leader for the privileged prerequisite'}],result:''});
    }else{
-    if(process.env.HARBOR_SUDO_TOKEN||process.env.SUDO_ASKPASS||thread.settings.sandbox!=='workspace-write'||m.params.sandboxPolicy?.type!=='workspaceWrite')process.exit(21);
+    if(['HARBOR_SUDO_TOKEN','SUDO_ASKPASS','HARBOR_SUDO_WRAPPER','HARBOR_SUDO_SOCKET'].some(key=>process.env[key])||thread.settings.sandbox!=='workspace-write'||m.params.sandboxPolicy?.type!=='workspaceWrite')process.exit(21);
     if(input.includes('PRIVILEGE_COMPLETED')){if(fs.readFileSync(marker,'utf8')!=='LEADER_EXECUTED')process.exit(22);result='Worker resumed after leader execution';}
     else{if(fs.existsSync(marker))process.exit(23);result=JSON.stringify({action:'request_privileged',command:'fixture privileged prerequisite',cwd:process.cwd(),reason:'Requires administrator access'});}
    }
@@ -1433,8 +1433,13 @@ test('resuming an already paused session waits for a new request and retains que
   } finally { await request(endpoint + '/stop', 'POST', {}); }
 });
 
-test('workers send privileged work to the leader and resume with results without receiving sudo credentials', async () => {
+test('workers send privileged work to the leader and never inherit the parent sudo environment', async t => {
   sudoFactory = async () => ({ environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() {} });
+  for (const key of ['SUDO_ASKPASS', 'HARBOR_SUDO_WRAPPER', 'HARBOR_SUDO_SOCKET', 'HARBOR_SUDO_TOKEN']) {
+    const previous = process.env[key];
+    process.env[key] = 'inherited-fixture-value';
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
   let id;
   try {
     await monitor.close(); await start();

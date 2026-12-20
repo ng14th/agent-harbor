@@ -1,5 +1,17 @@
 # Agent Harbor v1.2.0 — Required native runtimes
 
+## Team input and caching
+
+Team agents share immutable role snapshots and reference long duplicate text in
+Harbor prompts. Direct Claude team API calls request ephemeral prompt caching on
+tool loops and recent follow-ups. Existing conversations retain their native
+threads and resume with the new bootstrap. For behavior and measurements, see
+[Team input tokens](https://github.com/ng14th/agent-harbor/blob/v1.2.0/docs/team-input-tokens.md) or
+[the Vietnamese guide](https://github.com/ng14th/agent-harbor/blob/v1.2.0/docs/team-input-tokens.vi.md).
+
+If you already run v1.2.0 from a Git checkout, run `agent-harbor update` to pull
+this revision. The version indicator stays at v1.2.0.
+
 ## Installation and updates
 
 `agent-harbor install` detects the operating system and CPU architecture, downloads

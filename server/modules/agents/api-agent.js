@@ -20,6 +20,10 @@ const tools = [
   { name: 'list_directory', description: 'List one workspace or shared resource directory.', parameters },
   { name: 'write_file', description: 'Write a UTF-8 workspace file. Parent directories must already exist.', parameters: { ...parameters, required: ['path', 'content'] } },
 ];
+const liveRoots = paths => paths.flatMap(path => {
+  try { return [realpathSync(path)]; } catch { return []; }
+});
+
 export function workspaceTool(name, args, cwd, skills = [], readOnly = false, resources = [], attachments = {}) {
   try {
     if (!args || typeof args.path !== 'string' || args.path.includes('\0')) throw new Error();
@@ -27,8 +31,8 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
     if (!['read_file', 'list_directory', 'write_file'].includes(name) || write && readOnly) throw new Error();
     const target = write ? join(realpathSync(dirname(requested)), requested.split('/').at(-1)) : realpathSync(requested);
     if ([apiKeyName, 'auth.json', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_ed25519'].includes(target.split('/').at(-1)) || target.includes('/ssh-secrets/')) throw new Error();
-    const roots = write ? [root] : [root, ...skills.map(path => realpathSync(path))];
-    const resourceRoots = write ? [] : resources.map(path => realpathSync(path));
+    const roots = write ? [root] : [root, ...liveRoots(skills)];
+    const resourceRoots = write ? [] : liveRoots(resources);
     const resourcePath = (path, listing = false) => resourceRoots.some(directory => {
       const rel = relative(directory, path);
       if (rel.startsWith('..') || rel.startsWith('/')) return false;
@@ -52,7 +56,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, teamPromptCaching = false }) {
   let history = [], tokenUsage = null, tokenUsageIncomplete = false;
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -87,13 +91,20 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           return { ...message, content: [{ type: 'text', text }, ...images.map(image => provider === 'codex' ? { type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data.toString('base64') } } : { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } })] };
         }).reverse();
         if (provider === 'codex') { path = '/chat/completions'; body = { model, messages: [{ role: 'system', content: instructions }, ...outgoing], max_completion_tokens: 8192, store: false, tools: selectedTools.map(tool => ({ type: 'function', function: tool })) }; }
-        else if (provider === 'claude') { path = '/messages'; body = { model, system: instructions, messages: outgoing, max_tokens: 8192, tools: selectedTools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) }; }
+        else if (provider === 'claude') {
+          path = '/messages';
+          const age = Date.now() - Date.parse(tokenUsage?.lastCall?.observedAt);
+          // Avoid paying to write a cold cache on isolated first turns or long-idle resumption.
+          const cache = teamPromptCaching && (turn > 0 || history.length > 0 && age >= 0 && age < 5 * 60_000);
+          body = { model, system: instructions, messages: outgoing, max_tokens: 8192, tools: selectedTools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })), ...(cache ? { cache_control: { type: 'ephemeral' } } : {}) };
+        }
         else { path = '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent'; body = { systemInstruction: { parts: [{ text: instructions }] }, contents: outgoing, generationConfig: { maxOutputTokens: 8192 }, tools: [{ functionDeclarations: selectedTools }] }; }
-        if (JSON.stringify(body).length > (imageBudget < 4 ? 8 : 2) * 1024 * 1024) throw new Error('Nội dung API vượt giới hạn dung lượng. Chia yêu cầu thành phần nhỏ hơn.');
+        const payload = JSON.stringify(body);
+        if (payload.length > (imageBudget < 4 ? 8 : 2) * 1024 * 1024) throw new Error('Nội dung API vượt giới hạn dung lượng. Chia yêu cầu thành phần nhỏ hơn.');
         let data;
         const audit = onRequest?.(body);
         try {
-          const response = await fetcher(endpoints[provider] + path, { method: 'POST', headers: apiHeaders(provider, key), body: JSON.stringify(body), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]), redirect: 'error' });
+          const response = await fetcher(endpoints[provider] + path, { method: 'POST', headers: apiHeaders(provider, key), body: payload, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]), redirect: 'error' });
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const raw = await response.text(); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
         } catch (error) { audit?.finish(controller.signal.aborted ? 'interrupted' : 'failed'); throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }

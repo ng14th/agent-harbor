@@ -11,7 +11,7 @@ import { claudeAnswer } from './provider-runs.js';
 import { executionAccess, authorizeAccess, permissionReply } from '../teams/team-access.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/codex-profile.js';
 import { startPromptLog, promptLogPayload } from '../teams/team-prompt-log.js';
-import { prepareTeamRoleResources, sharedResourceDirectories } from '../teams/team-resources.js';
+import { memberSkillDirectories, prepareTeamRoleResources, roleResourceRoot, sharedResourceDirectories } from '../teams/team-resources.js';
 
 const turnTimeout = 30 * 60_000;
 const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
@@ -20,6 +20,8 @@ const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/
 class Connection {
   constructor(member, args, cwd, onExit) {
     const env = { ...process.env, LANG: 'en_US.UTF-8', NO_COLOR: '1' };
+    // Only the scope of an explicitly authorized team leader supplies session sudo.
+    for (const key of ['SUDO_ASKPASS', 'HARBOR_SUDO_WRAPPER', 'HARBOR_SUDO_SOCKET', 'HARBOR_SUDO_TOKEN']) delete env[key];
     for (const key of member.scope.unset) delete env[key];
     Object.assign(env, member.scope.values);
     applyApiCredential(env);
@@ -320,7 +322,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [...(member.skillsPaths || []), join(job.promptLogPath || job.path, 'roles')], resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [...memberSkillDirectories(member), roleResourceRoot(job)], resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request));
         live.set(member.id, connection); runtime.onChange?.();

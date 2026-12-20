@@ -126,7 +126,8 @@ test('API token usage survives reconnects and counts only actual provider respon
     const sessionId = provider + '-api', file = join(f.job.path, 'api-' + sessionId + '.json'), credentialFile = join(f.root, provider + '-key.json');
     json(credentialFile, { provider, apiKey: 'PRIVATE_FIXTURE_KEY' });
     let calls = 0;
-    const fetcher = async () => {
+    const fetcher = async (_url, { body }) => {
+      assert.equal(JSON.parse(body).cache_control, undefined, 'standalone requests keep their original cache behavior');
       calls++;
       const data = provider === 'codex' ? { choices: [{ message: { content: 'Done' } }], usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 40 }, completion_tokens: 20 } } : provider === 'claude' ? { content: [{ type: 'text', text: 'Done' }], usage: { input_tokens: 10, cache_read_input_tokens: 20, cache_creation_input_tokens: 30, output_tokens: 20 } } : { candidates: [{ content: { parts: [{ text: 'Done' }] } }], usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 40, candidatesTokenCount: 15, thoughtsTokenCount: 5 } };
       return { ok: true, text: async () => JSON.stringify(data) };
@@ -151,6 +152,33 @@ test('API token usage survives reconnects and counts only actual provider respon
       assert.equal(partial.cachedInputTokens, null); assert.equal(partial.lastCall.cachedInputTokens, 40);
     }
   }
+});
+
+test('Claude team requests opt in to ephemeral caching during tools and recent follow-ups only', async t => {
+  const f = fixture(t), file = join(f.job.path, 'claude-cache.json'), credentialFile = join(f.root, 'key.json');
+  json(credentialFile, { provider: 'claude', apiKey: 'PRIVATE_FIXTURE_KEY' });
+  writeFileSync(join(f.root, 'guide.md'), 'Exact tool evidence');
+  const bodies = [];
+  const options = { provider: 'claude', model: 'fixture', file, credentialFile, sessionId: 'team-api', cwd: f.root, teamPromptCaching: true, fetcher: async (_url, { body }) => {
+    bodies.push(JSON.parse(body));
+    const content = bodies.length === 1 ? [{ type: 'tool_use', id: 'tool-1', name: 'read_file', input: { path: 'guide.md' } }] : [{ type: 'text', text: 'Done' }];
+    return { ok: true, text: async () => JSON.stringify({ content, usage: { input_tokens: 10, cache_creation_input_tokens: 30, cache_read_input_tokens: 20, output_tokens: 1 } }) };
+  } };
+  let api = createApiConversation(options);
+  assert.equal(await api.request('Read the exact guide.'), 'Done');
+  api.close();
+  api = createApiConversation(options);
+  await api.request('Recent follow-up'); api.close();
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved.tokenUsage.cachedInputTokens, 60);
+  saved.tokenUsage.lastCall.observedAt = '2020-01-01T00:00:00.000Z';
+  json(file, saved);
+  api = createApiConversation(options);
+  await api.request('After cache expiry'); api.close();
+  assert.deepEqual(bodies.map(body => body.cache_control), [undefined, { type: 'ephemeral' }, { type: 'ephemeral' }, undefined]);
+  assert.deepEqual(bodies[2].messages.slice(0, 3), bodies[1].messages);
+  assert.deepEqual(bodies[1].messages.at(-1).content, [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'Exact tool evidence' }]);
+  assert.ok(JSON.parse(readFileSync(file, 'utf8')).history.every(message => !message.cache_control));
 });
 
 test('an API response missing usage invalidates stale last-call and cache totals without inventing zero', async t => {

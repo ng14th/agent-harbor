@@ -7,10 +7,10 @@ import { renderLeaderSubagents } from '../src/features/teams/leader-subagents.js
 import { subagentSettings, subagentChoices, defaultSubagentSettings } from '../shared/leader-subagent-settings.js';
 import { setLanguage } from '../src/app/i18n.js';
 
-function fixture(t, { enabled = true, badPlan = false, badReport = false, timeoutMs = 1000, settings, context } = {}) {
+function fixture(t, { enabled = true, badPlan = false, badReport = false, timeoutMs = 1000, settings, context, prompt = 'Review source' } = {}) {
   const path = mkdtempSync('/tmp/harbor-subagents-'), calls = [], gates = [], snapshots = [], events = [];
   const leader = { id: 'leader', name: 'Leader', provider: 'codex', model: 'configured', effort: 'high', instructions: 'Review the workspace', accessMode: 'full-access', accountId: 'account' };
-  const pool = createLeaderApprover({ path, cwd: path, id: 'session', prompt: 'Review source', leaderId: leader.id, members: [leader], fullServerAccess: true, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
+  const pool = createLeaderApprover({ path, cwd: path, id: 'session', prompt, leaderId: leader.id, members: [leader], fullServerAccess: true, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
     timeoutMs, context, onChange: value => snapshots.push(value), event: (...args) => events.push(args),
     runtimeFactory(job) {
       assert.equal(job.fullServerAccess, false); assert.equal(job.sudoEnvironment, undefined);
@@ -119,6 +119,27 @@ test('planner and review helpers preserve long reports once, with valid context 
   f.gates.splice(0).forEach(release => release());
   assert.ok((await pending).every(result => result.passed));
   assert.deepEqual(messages[1].text, report, 'the saved conversation is unchanged');
+});
+
+test('review prompts reuse only the matching original task and worker assignment', async t => {
+  const prompt = 'User task with exact limits. '.repeat(20), task = 'Inspect source with exact acceptance constraints. '.repeat(20);
+  const messages = [
+    { agentId: 'user', kind: 'task', text: prompt },
+    { agentId: 'user', kind: 'steer', text: prompt },
+    { agentId: 'leader', kind: 'assignment', target: 'one', text: task },
+    { agentId: 'leader', kind: 'assignment', target: 'other', text: task },
+  ];
+  const f = fixture(t, { prompt, context: () => messages });
+  const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task, acceptance: 'Exact acceptance', report: 'Result' })));
+  await f.flush();
+  const planner = f.calls.find(call => !call.member.selectionOverride);
+  const [first] = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]);
+  for (const call of f.calls) {
+    const context = JSON.parse(call.input.match(/RECENT TEAM CONTEXT[^\n]*\n([^\n]+)/)[1]);
+    assert.deepEqual(context.map(row => row.text), [{ userTask: true }, prompt, call === planner || call.input.includes('Inspect one') ? { reviewRequest: first.requestId, field: 'task' } : task, task]);
+  }
+  f.gates.splice(0).forEach(release => release());
+  assert.ok((await pending).every(result => result.passed));
 });
 
 test('review timeouts deny the pending action and release its slot', async t => {
