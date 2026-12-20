@@ -1,5 +1,10 @@
 # Verification — 2026-12-04
 
+## Team composer long placeholder alignment — 2026-12-20
+
+- A long running-state placeholder was included in the textarea's `scrollHeight`, expanding an empty mobile composer from 44 to 69px at 390px width and 95px at 320px. The team textarea now keeps placeholder text on one clipped line while empty. Actual messages retain wrapping, automatic growth, scrolling and the existing height limits.
+- 16 Chromium/WebKit composer cases passed at 320/390/768/1280px in both themes, using the production styles and current auto-resize formula. Verified Vietnamese/English and oversized placeholders, equal 44px empty field/control heights, aligned controls within the viewport, typed multiline growth and shrink after clearing. Mobile WebKit screenshot inspected. This was an isolated composer fixture, not a physical-device test.
+
 ## Question-scoped Code change tree — 2026-12-20
 
 - The viewer now selects a question or the latest commit and shows a folder/file tree with Git status, line counts, rename sources and binary metadata. Only the selected file's diff is fetched. Before/after Git trees bracket Harbor queue execution; completed question diffs stay frozen across later edits and commits. Snapshots use private indexes and pinned refs, preserving the real index and project files. Deletion waits for in-flight terminal snapshots before clearing their metadata/refs; pending capture marks the terminal busy to prevent idle hibernation.

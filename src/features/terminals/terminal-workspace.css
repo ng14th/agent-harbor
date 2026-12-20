@@ -6,6 +6,7 @@
 .chat-composer .team-composer-row{position:relative;gap:4px}
 .chat-composer .team-composer-row>.image-input{margin:0;flex-shrink:0}
 .chat-composer .team-composer-row>textarea{flex:1;min-width:0}
+.chat-composer .team-composer-row>textarea:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-composer .team-composer-row>.primary{width:44px;height:44px;min-height:44px}
 .chat-composer .team-composer-row:has(.image-drafts:not(:empty)){padding-top:116px}
 .terminal-workspace{height:var(--workspace-height,100dvh);min-height:0;overflow:hidden}
