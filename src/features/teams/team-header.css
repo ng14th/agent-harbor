@@ -1,4 +1,6 @@
 .main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:12px 22px}
+.main[data-view="teams"] .chat-user-message .chat-markdown>:first-child{margin-top:0}
+.main[data-view="teams"] .chat-user-message .chat-markdown>:last-child{margin-bottom:0}
 .team-header-info{flex:1 1 240px;min-width:0}
 .team-header-title{display:flex;align-items:center;gap:10px;min-width:0;min-height:32px}
 .team-header-actions>.chat-run-state{flex-shrink:0;white-space:nowrap}

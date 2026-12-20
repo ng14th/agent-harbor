@@ -844,3 +844,10 @@ Result: 167 related tests passed across the command groups below, with the two i
 - 27 related tests passed across review/API, UI and i18n. Covers staged/unstaged/new/binary/symlink files, already-committed changes, read-only shared diffs, queued approval races, unchanged real index/project files, retained shared flags after sibling removal, and authenticated local/SSH access.
 - 12 Chromium/WebKit cases passed at 320/390/1280px in both themes using the actual 80-file diff. Verified exact escaped text, added/removed/heading colors, horizontal/vertical scrolling, reload, hidden review actions and Back. Physical iPhone testing was not performed.
 - Production build and `git diff --check` passed; Vite retains its existing chunk-size warning.
+
+
+## Team user-message bubble spacing — 2026-12-20
+
+- Reproduced a mobile CSS override that restored 10px bottom margin on the last paragraph inside a user bubble: measured top inset 9px, bottom inset 19px in WebKit at 390px. Scoped first/last Markdown block margins to zero within team user messages; paragraph spacing inside the message and assistant styles remain unchanged.
+- 12 Chromium/WebKit cases passed at 320/390/1280px in both themes, covering seven message types (short/long text, line breaks, multiple paragraphs, list, heading and code block). Verified balanced top/bottom insets, no horizontal bubble overflow and retained internal paragraph spacing.
+- Production build and `git diff --check` passed with the existing Vite chunk-size warning. No backend restart or model requests are needed for this CSS change.
