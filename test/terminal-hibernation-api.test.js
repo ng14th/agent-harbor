@@ -42,6 +42,16 @@ test('authenticated HTTP/WS lifecycle retains attachments during hibernation and
     assert.equal(resumed.status, 200); assert.equal(resumed.body.id, id);
     assert.equal((await request(`/sessions/${id}/resume`, 'POST', {})).status, 400);
     await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal((await request(`/sessions/${id}/hibernate`, 'POST', {}, false)).status, 401);
+    const forbidden = await fetch(origin + `/api/sessions/${id}/hibernate`, { method: 'POST', headers: { Origin: 'https://untrusted.invalid', Cookie: cookie } });
+    assert.equal(forbidden.status, 403);
+    assert.equal((await request('/sessions/missing/hibernate', 'POST', {})).status, 404);
+    const sleeping = await request(`/sessions/${id}/hibernate`, 'POST', {});
+    assert.equal(sleeping.status, 200); assert.equal(sleeping.body.status, 'hibernated');
+    assert.ok(existsSync(file.body.path));
+    assert.equal((await request(`/sessions/${id}/hibernate`, 'POST', {})).status, 200);
+    assert.equal((await request(`/sessions/${id}/resume`, 'POST', {})).body.id, id);
+    await new Promise(resolve => setTimeout(resolve, 200));
     monitor.sweepTerminals(); clock += hibernateAfter;
     monitor.sweepTerminals(); assert.equal(monitor.terminals.list()[0].status, 'hibernated');
     clock += removeAfter - hibernateAfter;

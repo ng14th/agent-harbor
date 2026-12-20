@@ -795,3 +795,11 @@ Result: 167 related tests passed across the command groups below, with the two i
 - A deterministic before/after fixture with one worker report reduced Harbor-authored prompt characters from 32,073 to 22,267 (30.6%). The leader received the complete report once instead of twice and both runs required acceptance. This measures application payload characters, not billed tokens or live model answer quality; CLI instruction/catalog overhead remains.
 - The existing `test/team-flow.test.js` case “waking a team abandons a suspended fetch...” fails with `Cannot read properties of undefined (reading 'open')` on clean HEAD as well. Consultation flow tests and other flow cases are checked separately; the unrelated wake-up test is unchanged.
 - The existing `test/teams.test.js` case “workers send privileged work to the leader...” also fails on clean HEAD (`null` versus `LEADER_PRIVILEGED_FLOW_OK`). The remaining teams/lifecycle tests pass with that case excluded; native privilege-boundary tests are run separately.
+
+
+### Explicit terminal hibernation and idle heartbeat regression — 2026-12-20
+
+- Native activity revisions ignore quota/status-only polling timestamps while busy/ready/session/completion transitions remain activity. Stable screen redraws do not renew idle time; new screen contents, actual input, busy transitions, shell jobs, unknown state and final destructive rechecks remain protected.
+- `test/terminal-hibernation.test.js` reproduces status heartbeats between asynchronous sampling and commit, identical repaint output, changed native output, busy transitions, exact native resume IDs and process release.
+- The authenticated manual hibernate API uses the same checkpoint/save/kill path, preserves attachments, sends the lifecycle event, revokes sudo and rejects active/ready queued work. Resume keeps the original terminal ID. HTTP/WS and Origin/auth tests are included.
+- 75 relevant tests passed across lifecycle/activity, hibernation HTTP/WS, prompt controls, terminal I/O/sudo, composer/navigation and localization suites. A browser fixture checked the actual terminal header and sleep/resume handlers in Chromium and WebKit at widths 320, 390 and 1280, in light/dark themes: one action row, visible Hibernate/Resume states and busy-error recovery.

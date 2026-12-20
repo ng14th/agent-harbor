@@ -97,6 +97,7 @@ local port, not request headers. The main listener does not inherit this excepti
 | POST | /api/accounts/:id/logout | Authenticated | Requires `{ confirmed: true }`. Blocks running sessions (409). Calls the provider logout command, including `agy logout` for Antigravity. Never logs out other profiles |
 | DELETE | /api/sessions/:id | Authenticated | Stops this managed tmux session and removes metadata; 404 for unknown id |
 | GET | /api/sessions/:id/history | Authenticated | Saved terminal output `{output}` for an ordinary terminal; 404 for unknown/Team id |
+| POST | /api/sessions/:id/hibernate | Authenticated, Origin checked | Hibernates an idle ordinary terminal immediately, preserving its ID/history/attachments; 409 for busy/unknown state or ready queued work; sends the usual lifecycle event and revokes session sudo |
 | POST | /api/sessions/:id/resume | Authenticated, Origin checked | Explicitly resumes a hibernated ordinary terminal with its existing ID; validates account and running-session limits |
 | GET | /api/usage | Authenticated | Per-account quota snapshots and token metrics with accountId/name, source and observation time; missing values are null |
 | PUT | /api/usage/:provider | Authenticated | Manual report `{ accountId?, remainingPercent, resetAt, apiCostUsd, apiBudgetUsd }`; account must match provider, nullable values, source always manual |

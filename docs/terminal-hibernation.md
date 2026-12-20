@@ -10,7 +10,7 @@ Các phiên đăng nhập, đăng xuất, kiểm tra, cài đặt giữ nguyên.
 
 Server kiểm tra mỗi 30 giây. Mốc 24 giờ tính từ hoạt động cuối, không tính lại
 từ lúc ngủ đông. Thao tác nhập được chấp nhận, output của pane tmux và trạng thái
-agent đang làm việc cập nhật thời gian hoạt động. Đóng trình duyệt không ngăn
+agent đang làm việc cập nhật thời gian hoạt động. Với agent, server so sánh nội dung màn hình và trạng thái công việc: cập nhật quota/status định kỳ hoặc vẽ lại cùng nội dung không đặt lại mốc nhàn rỗi. Đóng trình duyệt không ngăn
 việc theo dõi output. Poll HTTP, heartbeat và resize không được tính là nhập liệu.
 
 Shell chỉ được coi là nhàn rỗi khi còn ở shell và không có tiến trình con,
@@ -18,6 +18,12 @@ kể cả tác vụ nền hoặc lệnh `sleep` không phát output. Với agent
 trạng thái hoàn tất từ hook của nhà cung cấp và ID hội thoại cụ thể. Trạng thái
 đang làm việc, chờ tương tác hoặc không xác định được giữ chạy. Server kiểm tra
 lại trước khi đóng để bảo vệ tác vụ vừa bắt đầu.
+
+## Ngủ đông chủ động
+
+Bấm **Ngủ đông** ở đầu phiên terminal trên web/mobile để giải phóng RAM trước mốc 15 phút. Phiên phải nhàn rỗi và agent phải có ID hội thoại hợp lệ để khôi phục. Nếu đang xử lý hoặc còn yêu cầu sẵn sàng chạy, hãy hoàn tất hoặc tạm dừng yêu cầu trước. Phiên Team và terminal đăng nhập/cài đặt dùng vòng đời riêng nên không có nút này.
+
+Thao tác lưu lịch sử, đóng tiến trình và thông báo tới các trình duyệt đang xem. Mã phiên và đính kèm được giữ; quyền sudo theo phiên bị thu hồi như khi tự ngủ đông. Thời hạn lưu 24 giờ được tính lại từ thao tác ngủ đông chủ động.
 
 ## Mở lại
 
@@ -42,7 +48,7 @@ Hook bị tắt hoặc CLI không báo hoàn tất cũng giữ phiên chạy.
 Cấu hình hook chỉ được truyền cho Terminal Agent; không sửa hồ sơ gốc và không
 thêm hook vào Team. Hook chỉ lưu ID, trạng thái và thời điểm, không lưu prompt.
 Claude nhận settings riêng và Codex chuyển tiếp notify đã cấu hình trong hồ sơ.
-Terminal Antigravity CLI tiếp tục chạy khi nhàn rỗi vì chưa có hook theo từng phiên.
+Terminal Antigravity CLI dùng status line theo phiên để xác nhận nhàn rỗi; thiếu trạng thái hoặc ID hội thoại thì tiếp tục chạy.
 Các daemon dùng chung hoặc tiến trình ngoài phiên không bị chủ động đóng.
 
 Trạng thái ngủ đông và thời gian hoạt động được lưu trong SQLite; lịch sử màn
@@ -52,6 +58,7 @@ truy cập giới hạn. Khởi động lại server không tự đánh thức p
 ## API
 
 - `GET /api/sessions/:id/history`: đọc màn hình lưu, yêu cầu đăng nhập.
+- `POST /api/sessions/:id/hibernate`: ngủ đông chủ động, yêu cầu đăng nhập và Origin hợp lệ; trả 409 khi phiên chưa nhàn rỗi/không có checkpoint hoặc còn yêu cầu đang xử lý.
 - `POST /api/sessions/:id/resume`: mở lại phiên `kind=agent` đang ngủ đông;
   giữ giới hạn 32 phiên chạy, khóa tài khoản và kiểm tra hồ sơ hiện hành.
 - Overview có `status=hibernated`, `canResume` và `lastActiveAt` cho terminal thường.

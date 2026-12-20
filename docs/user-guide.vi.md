@@ -283,6 +283,8 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 ![Làm việc trong một phiên agent — phản hồi demo](screenshots/vi/13-agent-session.jpg)
 
+**Ngủ đông** ở đầu terminal giúp giải phóng RAM khi phiên đã nhàn rỗi; nếu agent đang xử lý, hãy hoàn tất hoặc tạm dừng yêu cầu trước. Phiên cũng tự ngủ đông sau 15 phút nhàn rỗi. Bấm **Tiếp tục phiên** để mở lại cùng hội thoại và lịch sử. Trạng thái và bộ lọc dùng nhãn **Ngủ đông** để phân biệt với tạm dừng một yêu cầu.
+
 Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
 
 Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng bộ trực tiếp lên terminal. Khi agent đang chạy, yêu cầu tiếp theo được giữ ở ô nhập và gửi vào hàng đợi bằng Enter. Hai nút “Sửa yêu cầu” và “Hủy lệnh” nằm cạnh nhau; trạng thái tạm dừng/đang xử lý có nhãn màu nổi bật. Thanh này tự ẩn khi công việc hoàn tất và không còn yêu cầu chờ.

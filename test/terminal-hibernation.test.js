@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { openStore } from '../server/infrastructure/store.js';
 import { createTerminals } from '../server/modules/terminals/terminals.js';
 import { hibernateAfter, removeAfter } from '../server/modules/terminals/terminal-lifecycle.js';
-import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from '../server/modules/terminals/terminal-activity.js';
+import { activityLaunch, activityRevision, readActivity, writeActivity, createSubmissionDetector } from '../server/modules/terminals/terminal-activity.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -25,6 +25,13 @@ test('Codex submission tracking ignores pasted newlines across any packet bounda
   assert.equal(submitted(paste + '\r'), true);
   assert.equal(submitted('\r' + paste), true);
   assert.equal(submitted('plain submission\n'), true);
+});
+
+test('idle activity revisions ignore status polling but retain busy, session and completed-turn changes', () => {
+  const state = { busy: false, ready: true, hasConversation: true, sessionId: 'thread', completedTurns: [{ at: 1 }], updatedAt: 1 };
+  const revision = activityRevision(state);
+  assert.equal(activityRevision({ ...state, updatedAt: 999, usage: { windows: [{ remainingPercent: 20 }] } }), revision);
+  for (const change of [{ busy: true }, { sessionId: 'other' }, { ready: false }, { completedTurns: [{ at: 2 }] }]) assert.notEqual(activityRevision({ ...state, ...change }), revision);
 });
 async function until(check) {
   for (let i = 0; i < 100; i++) { if (check()) return; await wait(30); }
@@ -123,7 +130,45 @@ test('native busy/unknown states are protected and a completed conversation resu
     assert.ok(command.includes('--resume') && command.includes(conversation));
     assert.ok(!command.includes('--last'));
     assert.throws(() => f.terminals.resume(team.id));
+    assert.throws(() => f.terminals.hibernate(team.id), { status: 404 });
     assert.equal(f.terminals.list().find(row => row.id === team.id).pid, teamPid);
+  } finally { f.close(); }
+});
+
+test('idle status heartbeats and identical terminal redraws do not postpone automatic hibernation', async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.directory, 'worker.js'), 'console.log("fixture-ready"); setInterval(() => process.stdout.write("\\x1b[?25l\\x1b[?25h"), 80);');
+    const session = f.create('claude');
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('fixture-ready'));
+    const file = f.state(session.id).activityFile;
+    const idle = { sessionId: '12345678-1234-4234-8234-123456789abc', busy: false, ready: true, hasConversation: true };
+    writeActivity(file, idle); f.terminals.sweepIdle();
+    await wait(1100); f.advance(hibernateAfter);
+    writeActivity(file, { ...idle, usage: { windows: [{ remainingPercent: 33 }] } });
+    const sampled = await f.terminals.prepareIdle();
+    writeActivity(file, { ...idle, usage: { windows: [{ remainingPercent: 32 }] } });
+    assert.deepEqual(f.terminals.sweepIdle(sampled), [{ id: session.id, action: 'hibernate' }]);
+    assert.equal(f.terminals.list()[0].status, 'hibernated');
+  } finally { f.close(); }
+});
+
+test('real native output and busy transitions still postpone hibernation after an idle observation', async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.directory, 'worker.js'), 'console.log("fixture-ready"); let n=0; setInterval(() => console.log("native-progress-" + ++n), 100);');
+    const session = f.create('claude');
+    await until(() => f.tmux(['capture-pane', '-p', '-t', session.id]).includes('fixture-ready'));
+    const file = f.state(session.id).activityFile;
+    const idle = { sessionId: '12345678-1234-4234-8234-123456789abc', busy: false, ready: true, hasConversation: true };
+    writeActivity(file, idle); f.terminals.sweepIdle();
+    await wait(250); f.advance(hibernateAfter);
+    assert.deepEqual(f.terminals.sweepIdle(), []);
+    const sampled = await f.terminals.prepareIdle();
+    writeActivity(file, { ...idle, busy: true });
+    f.advance(hibernateAfter); assert.deepEqual(f.terminals.sweepIdle(sampled), []);
+    assert.equal(f.terminals.list()[0].status, 'running');
+    assert.throws(() => f.terminals.hibernate(session.id), { status: 409 });
   } finally { f.close(); }
 });
 

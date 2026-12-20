@@ -137,8 +137,7 @@ export async function createMonitor(options = {}) {
   const loopback = address => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
   const networkAllowed = req => clientAllowed(req.socket.remoteAddress) || Boolean(localPort && req.socket.localPort === localPort && loopback(req.socket.localAddress) && loopback(req.socket.remoteAddress));
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
-  function sweepTerminals(prepared) {
-    const events = [...terminals.sweepIdle(prepared), ...teams.sweepIdle()];
+  function publishLifecycle(events) {
     for (const event of events) {
       if (['hibernate', 'stop'].includes(event.action)) { revokeSudo(event.id); }
       if (event.action === 'remove') { revokeSudo(event.id); images.clear(event.id); }
@@ -148,6 +147,9 @@ export async function createMonitor(options = {}) {
       }
     }
     return events;
+  }
+  function sweepTerminals(prepared) {
+    return publishLifecycle([...terminals.sweepIdle(prepared), ...teams.sweepIdle()]);
   }
   let idleScan, closing = false;
   function scanIdle() {
@@ -729,6 +731,19 @@ export async function createMonitor(options = {}) {
     const session = terminals.list().find(row => row.id === req.params.id && row.kind === 'agent');
     if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
     res.json({ output: terminals.history(session.id) });
+  });
+  app.post('/api/sessions/:id/hibernate', (req, res) => {
+    try {
+      const session = terminals.list().find(row => row.id === req.params.id && row.kind === 'agent');
+      if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+      if (session.provider !== 'shell' && session.status === 'running') {
+        const prompts = terminalPrompts.get(session.id);
+        if (prompts.active || prompts.processing || prompts.pausing || !prompts.paused && !prompts.waiting && prompts.items.some(item => !item.editing && !item.error)) return res.status(409).json({ error: 'Hoàn tất hoặc tạm dừng yêu cầu trước khi ngủ đông.' });
+      }
+      const sleeping = terminals.hibernate(session.id);
+      publishLifecycle([{ id: session.id, action: 'hibernate' }]);
+      res.json(sleeping);
+    } catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không lưu được terminal để ngủ đông. Thử lại sau.' : error.message }); }
   });
   app.post('/api/sessions/:id/resume', (req, res) => {
     const all = terminals.list(), session = all.find(row => row.id === req.params.id && row.kind === 'agent');

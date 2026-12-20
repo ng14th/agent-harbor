@@ -9,6 +9,12 @@ export function readActivity(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
 }
 
+// Quota/status refreshes are observations, not new work. Keep lifecycle races
+// tied to state transitions and completed turns rather than polling timestamps.
+export function activityRevision(state) {
+  return state ? JSON.stringify([state.sessionId, state.busy, state.ready, state.hasConversation, state.completedTurns?.length, state.completedTurns?.at(-1)?.at]) : null;
+}
+
 export function writeActivity(file, state) {
   if (!file) return;
   const temporary = file + '.' + randomUUID();

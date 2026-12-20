@@ -89,7 +89,7 @@
 .terminal-workspace .terminal-actions{width:100%;display:flex;gap:6px;min-width:0;flex-wrap:nowrap;align-items:stretch}
 .terminal-workspace .terminal-actions>:is(.socket-state,button.terminal-action){flex:1 1 0;min-width:0;min-height:36px;justify-content:center;text-align:center}
 .terminal-workspace .terminal-actions>#terminal-session-info{order:1}
-.terminal-workspace .terminal-actions>#resume-terminal{order:2;color:var(--mint)}
+.terminal-workspace .terminal-actions>:is(#resume-terminal,#hibernate-terminal){order:2;color:var(--mint)}
 .terminal-workspace .terminal-actions>#stop{order:3}
 .terminal-workspace .terminal-actions>#stop{color:#f1a2a2}
 :root[data-theme="light"] .terminal-workspace .terminal-actions>#stop{color:#a12828}
@@ -187,7 +187,7 @@
   .terminal-workspace .terminal-actions>:is(.socket-state,button.terminal-action){flex:1 1 0;min-width:0;min-height:40px;justify-content:center;text-align:center}
   .terminal-workspace .terminal-actions>button.terminal-action{padding:5px 6px;font-size:.6875rem;white-space:normal}
   .terminal-workspace .terminal-actions>#terminal-session-info{order:1}
-  .terminal-workspace .terminal-actions>#resume-terminal{order:2}
+  .terminal-workspace .terminal-actions>:is(#resume-terminal,#hibernate-terminal){order:2}
   .terminal-workspace .terminal-actions>#stop{order:3}
   .main[data-view="terminals"] .terminal-directory{padding:0 8px 3px;font-size:.625rem}
   .main[data-view="terminals"] #terminal{padding:4px 4px 4px 6px}

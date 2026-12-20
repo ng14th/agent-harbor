@@ -2,14 +2,14 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
 import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
-import { activityLaunch, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
+import { activityLaunch, activityRevision, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
 import { terminalSudoBridge, writeTerminalSudoGrant } from './terminal-sudo.js';
 import { subagentSettings } from '../../../shared/leader-subagent-settings.js';
@@ -43,6 +43,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   const lifecycle = store.get('terminalLifecycle') || {};
   const persist = () => store.set('terminalLifecycle', lifecycle);
   const lifecycleDir = id => join(directory, 'terminal-lifecycle', id);
+  const outputRevision = output => createHash('sha256').update(output.trim()).digest('hex');
   const historyFile = id => join(lifecycleDir(id), 'history.txt');
   for (const row of store.db.prepare("SELECT id FROM terminals WHERE kind='agent'").all()) {
     lifecycle[row.id] ||= { phase: 'running', lastActiveAt: now() };
@@ -304,18 +305,20 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
           catch { observations.delete(session.id); continue; }
         }
         const activity = observation.state?.activityFile ? readActivity(observation.state.activityFile) : null;
-        observation.hook = activity?.updatedAt;
+        observation.hook = activityRevision(activity);
+        observation.output = outputRevision(output);
         observation.idle = terminalIdle(session, pane, processes, output, activity);
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, sessions.length) }, sample));
     return { healthy, active, observations };
   }
-  function sweepIdle(prepared) {
+  function sweepIdle(prepared, hibernateId) {
     const active = prepared ? prepared.active : live(), events = [];
     if (!(prepared ? prepared.healthy : discoveryHealthy)) return events;
     const processes = prepared ? null : processTree();
     for (const session of store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all()) {
+      if (hibernateId && session.id !== hibernateId) continue;
       const observed = prepared?.observations.get(session.id);
       if (prepared && (!observed || observed.state !== lifecycle[session.id] ||
         observed.phase !== lifecycle[session.id]?.phase || observed.updated !== lifecycle[session.id]?.lastActiveAt)) continue;
@@ -327,29 +330,34 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
         const activity = state.activityFile ? readActivity(state.activityFile) : null;
         let output = '';
         if (observed) {
-          if (observed.hook !== activity?.updatedAt) { state.lastActiveAt = now(); continue; }
+          if (observed.hook !== activityRevision(activity)) { state.lastActiveAt = now(); continue; }
         } else {
           try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
         }
         // window_activity is updated by tmux even when no browser is attached.
         const changed = state.observedActivity !== undefined && pane.activity !== state.observedActivity;
         state.observedActivity = pane.activity;
-        const hookChanged = activity?.updatedAt && state.observedHook !== activity.updatedAt;
-        state.observedHook = activity?.updatedAt;
+        const content = session.provider === 'shell' ? null : observed ? observed.output : outputRevision(output);
+        const contentChanged = state.observedOutput !== undefined && state.observedOutput !== content;
+        state.observedOutput = content;
+        const hook = activityRevision(activity), hookChanged = hook && state.observedHook !== hook;
+        state.observedHook = hook;
         idle = observed ? observed.idle : terminalIdle(session, pane, processes, output, activity);
-        if (!idle || changed || hookChanged) state.lastActiveAt = now();
+        if (!idle || hookChanged || (session.provider === 'shell' ? changed : contentChanged)) state.lastActiveAt = now();
         // Only hibernate a native CLI when its own hook identified the conversation.
         if (session.provider !== 'shell' && (!activity || !/^[a-f\d-]{36}$/i.test(activity.sessionId || ''))) idle = false;
         if (idle) { state.checkpoint = activity; state.cwd = session.provider === 'shell' ? pane.path || session.cwd : session.cwd; }
       }
-      const action = idleAction(session, state, now(), idle);
+      const action = hibernateId ? state.phase === 'running' && idle ? 'hibernate' : null : idleAction(session, state, now(), idle);
       if (!action) continue;
       // Recheck before a destructive action: an agent may have started work while we captured its screen.
       if (pane?.running) {
         const latest = live().get(session.id), activity = state.activityFile ? readActivity(state.activityFile) : null;
         let output = '';
         try { output = run(['capture-pane', '-p', '-J', '-S', '-80', '-t', session.id]); } catch { continue; }
-        if (!discoveryHealthy || !latest || latest.pid !== pane.pid || latest.activity !== pane.activity || activity?.updatedAt !== state.observedHook || !terminalIdle(session, latest, processTree(), output, activity)) { state.lastActiveAt = now(); continue; }
+        if (!discoveryHealthy || !latest || latest.pid !== pane.pid) continue;
+        if (activityRevision(activity) !== state.observedHook || !terminalIdle(session, latest, processTree(), output, activity)) { state.lastActiveAt = now(); continue; }
+        if (session.provider === 'shell' ? latest.activity !== pane.activity : outputRevision(output) !== state.observedOutput) { state.lastActiveAt = now(); continue; }
       }
       if (prepared && !pane?.running) {
         // A missing/stopped pane may have resumed during the asynchronous read.
@@ -376,6 +384,14 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     persist();
     return events;
+  }
+  function hibernate(id) {
+    const session = list().find(row => row.id === id && row.kind === 'agent');
+    if (!session) throw Object.assign(new Error('Không tìm thấy phiên.'), { status: 404 });
+    if (session.status === 'hibernated') return session;
+    if (session.status !== 'running' || session.statusKnown === false || !sweepIdle(undefined, id).some(event => event.action === 'hibernate')) throw Object.assign(new Error('Chưa thể ngủ đông. Đợi agent hoàn tất hoặc tạm dừng lệnh; phiên cần có lịch sử khôi phục hợp lệ.'), { status: 409 });
+    lifecycle[id].lastActiveAt = now(); persist();
+    return list().find(row => row.id === id);
   }
   function restart(id, launch) {
     const session = store.db.prepare('SELECT * FROM terminals WHERE id=?').get(id);
@@ -457,5 +473,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, hibernate, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

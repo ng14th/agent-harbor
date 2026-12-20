@@ -61,6 +61,7 @@ test('terminal prompts queue while busy, retain image ownership, edit/delete saf
   const id = await terminal(), endpoint = '/sessions/' + id + '/prompts';
   assert.equal((await call(endpoint, 'GET', undefined, false)).status, 401);
   const held = entry('HOLD original'); assert.equal((await call(endpoint, 'POST', held)).status, 202);
+  assert.equal((await call(`/sessions/${id}/hibernate`, 'POST', {})).status, 409, 'busy work and its queue cannot be hibernated');
   const image = (await call('/images', 'POST', { scopeId: id, name: 'sample.png', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=' })).body;
   const queued = { ...entry('with image'), attachments: [image] };
   assert.equal((await call(endpoint, 'POST', queued)).status, 202);
