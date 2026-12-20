@@ -7,10 +7,10 @@ import { renderLeaderSubagents } from '../src/features/teams/leader-subagents.js
 import { subagentSettings, subagentChoices, defaultSubagentSettings } from '../shared/leader-subagent-settings.js';
 import { setLanguage } from '../src/app/i18n.js';
 
-function fixture(t, { enabled = true, badPlan = false, badReport = false, timeoutMs = 1000, settings, context, prompt = 'Review source' } = {}) {
+function fixture(t, { enabled = true, fullServerAccess = false, badPlan = false, badReport = false, timeoutMs = 1000, settings, context, prompt = 'Review source' } = {}) {
   const path = mkdtempSync('/tmp/harbor-subagents-'), calls = [], gates = [], snapshots = [], events = [];
   const leader = { id: 'leader', name: 'Leader', provider: 'codex', model: 'configured', effort: 'high', instructions: 'Review the workspace', accessMode: 'full-access', accountId: 'account' };
-  const pool = createLeaderApprover({ path, cwd: path, id: 'session', prompt, leaderId: leader.id, members: [leader], fullServerAccess: true, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
+  const pool = createLeaderApprover({ path, cwd: path, id: 'session', prompt, leaderId: leader.id, members: [leader], fullServerAccess, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
     timeoutMs, context, onChange: value => snapshots.push(value), event: (...args) => events.push(args),
     runtimeFactory(job) {
       assert.equal(job.fullServerAccess, false); assert.equal(job.sudoEnvironment, undefined);
@@ -33,6 +33,16 @@ function fixture(t, { enabled = true, badPlan = false, badReport = false, timeou
   const flush = async () => { await tick(); await tick(); };
   return { pool, approve, calls, gates, snapshots, events, flush };
 }
+
+test('full server access keeps worker approvals with the configured leader even when review helpers are enabled', async t => {
+  const f = fixture(t, { fullServerAccess: true, settings: { model: 'fast', effort: 'low' } });
+  const pending = [f.approve('one'), f.approve('two')];
+  await f.flush(); f.gates.shift()();
+  await f.flush(); f.gates.shift()();
+  assert.deepEqual(await Promise.all(pending), [true, true]);
+  assert.deepEqual(f.calls.map(({ member }) => [member.id, member.model, member.effort]), Array(2).fill(['leader', 'configured', 'high']));
+  assert.ok(f.calls.every(call => call.input.includes('PROPOSED ACTION / WORKER REPORT')));
+});
 
 test('opt-in leader planning chooses valid models and effort, uses isolated sessions and caps reviews at three', async t => {
   const f = fixture(t), requests = Array.from({ length: 5 }, (_, i) => f.approve('worker-' + i));

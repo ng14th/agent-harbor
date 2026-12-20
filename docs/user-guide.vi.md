@@ -341,7 +341,7 @@ Trong **Cấu hình team & agent**:
 - **Chỉnh sửa agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra. Tất cả nhà cung cấp có nút **Model và effort** trong Tài khoản agents. Antigravity cho chọn tại cả Tài khoản và Team; đổi ở một nơi sẽ cập nhật cùng cấu hình đã lưu. Effort theo model đang chọn. Cấu hình tài khoản áp dụng cho terminal riêng mới/khôi phục; cấu hình team áp dụng cho phiên team mới, hội thoại team hiện có giữ cấu hình đã lưu. Cảnh báo dùng chung và đường dẫn gốc hiển thị trong Thông tin agent. Thành viên clone cũ được chuyển sang dùng hồ sơ nguồn trong cấu hình team; tạo phiên team mới để áp dụng cho các phiên từng dùng clone.
 - **Skills:** thêm các thư mục skills, rồi bấm **Áp dụng skills cho tất cả agents**.
 - **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
-- **Quyền:** Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển yêu cầu phê duyệt cho trưởng nhóm. Chỉ bật quyền phù hợp với công việc.
+- Worker ở chế độ Mặc định chuyển các yêu cầu cấp quyền từ CLI cho leader. Ask leader dùng thêm chế độ công cụ chặt hơn nếu CLI hỗ trợ. Khi bật toàn quyền máy chủ cho phiên, chỉ leader nhận toàn quyền và sudo. Phê duyệt của worker có phạm vi thao tác hoặc lượt được yêu cầu.
 
 ![Skills, nguồn dùng chung và thành viên team](screenshots/vi/15-team-settings.jpg)
 

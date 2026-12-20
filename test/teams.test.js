@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parse as parseToml } from 'smol-toml';
 import { createMonitor } from '../server/index.js';
 import { createPromptQueue } from '../server/modules/agents/prompt-queue.js';
+import { teamAccessVersion } from '../server/modules/teams/team-access.js';
 import { fileURLToPath } from 'node:url';
 
 const directory = mkdtempSync('/tmp/tm-teams-');
@@ -87,7 +88,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
     else if(input.includes('"kind":"privileged_request"')){fs.writeFileSync(marker,'LEADER_EXECUTED');result=JSON.stringify({action:'delegate',assignments:[{memberId:workerId,task:'PRIVILEGE_COMPLETED: command output LEADER_EXECUTED. Continue normal work.'}],result:''});}
     else result=JSON.stringify({action:'delegate',assignments:[{memberId:workerId,task:'Perform fixture work and ask the leader for the privileged prerequisite'}],result:''});
    }else{
-    if(['HARBOR_SUDO_TOKEN','SUDO_ASKPASS','HARBOR_SUDO_WRAPPER','HARBOR_SUDO_SOCKET'].some(key=>process.env[key])||thread.settings.sandbox!=='workspace-write'||m.params.sandboxPolicy?.type!=='workspaceWrite')process.exit(21);
+    if(['HARBOR_SUDO_TOKEN','SUDO_ASKPASS','HARBOR_SUDO_WRAPPER','HARBOR_SUDO_SOCKET'].some(key=>process.env[key])||thread.settings.sandbox!=='workspace-write'||m.params.sandboxPolicy?.type!=='workspaceWrite'||m.params.approvalPolicy!=='on-request')process.exit(21);
     if(input.includes('PRIVILEGE_COMPLETED')){if(fs.readFileSync(marker,'utf8')!=='LEADER_EXECUTED')process.exit(22);result='Worker resumed after leader execution';}
     else{if(fs.existsSync(marker))process.exit(23);result=JSON.stringify({action:'request_privileged',command:'fixture privileged prerequisite',cwd:process.cwd(),reason:'Requires administrator access'});}
    }
@@ -1278,7 +1279,7 @@ test('full-access team sessions verify passwords, keep them out of saved state, 
     const oldState = JSON.parse(readFileSync(stateFile, 'utf8')); delete oldState.accessPolicyVersion; writeFileSync(stateFile, JSON.stringify(oldState));
     const pid = state.runnerPid;
     assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).status, 200);
-    await until(async () => { const updated = (await request(`/team-runs/${id}`)).body; return updated.status === 'idle' && updated.accessPolicyVersion === 2; });
+    await until(async () => { const updated = (await request(`/team-runs/${id}`)).body; return updated.status === 'idle' && updated.accessPolicyVersion === teamAccessVersion; });
     const upgraded = (await request(`/team-runs/${id}`)).body;
     assert.notEqual(upgraded.runnerPid, pid); assert.deepEqual(upgraded.messages, state.messages);
     const before = closed;

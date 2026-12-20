@@ -239,6 +239,6 @@ test('member token API requires authentication and keeps separate team sessions 
   const secondFile = join(f.root, 'server', 'team-runs', 'two', 'job.json'), secondJob = JSON.parse(readFileSync(secondFile));
   secondJob.fullServerAccess = true; secondJob.members[0].accessMode = 'full-access'; json(secondFile, secondJob);
   const worker = (await request('/team-runs/session-two/agents/codex/usage')).body;
-  assert.equal(worker.configuration.accessMode, 'default', 'session sudo only grants full access to the leader');
+  assert.equal(worker.configuration.accessMode, 'ask-leader', 'session sudo only grants full access to the leader');
   assert.equal(worker.configuration.readOnly, false); assert.equal(worker.inputTokens, 101);
 });

@@ -9,6 +9,7 @@ import { createMonitor } from '../server/index.js';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { teamPromptVersion, teamPromptFormatVersion } from '../server/modules/teams/team-prompts.js';
+import { teamAccessVersion } from '../server/modules/teams/team-access.js';
 
 const directory = mkdtempSync('/tmp/tm-mixed-');
 const bin = join(directory, 'bin'), savedPath = process.env.PATH;
@@ -50,7 +51,7 @@ function respond(id,text,leader,done){
  if(!home||provider!=='gemini'&&!home.includes('/auth')||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
  if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);
  if(provider==='gemini'&&(args[0]!=='acp'||thread.mode!==expected))process.exit(10);
- if(provider==='claude'&&args[args.indexOf('--permission-prompts')+1]!=='none')process.exit(12);
+ if(provider==='claude'&&(leader?args[args.indexOf('--permission-prompts')+1]!=='none':args[args.indexOf('--permission-prompt-tool')+1]!=='stdio'))process.exit(12);
  if(args.some(a=>/bypass|yolo/.test(a)))process.exit(11);
  fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,pid:process.pid,sessionId:id,prompt:text})+'\\n');
  const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)[1];
@@ -264,7 +265,7 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
   }
 });
 
-test('a formatting-only idle upgrade keeps current context acknowledgements and every native conversation', async () => {
+test('idle prompt format and access upgrades keep context acknowledgements and native conversations', async () => {
   const id = await launch('codex'), before = await idle(id);
   const record = monitor.store.get('teamRuns').find(row => row.sessionId === id);
   const file = join(directory, 'team-runs', record.id, 'state.json');
@@ -280,6 +281,18 @@ test('a formatting-only idle upgrade keeps current context acknowledgements and 
     const turns = calls.filter(call => call.sessionId === identity.sessionId);
     assert.equal(turns.filter(call => call.prompt.includes('ROLE DIRECTORY:')).length, 1);
   }
+  const oldAccess = { ...JSON.parse(readFileSync(file, 'utf8')), accessPolicyVersion: teamAccessVersion - 1 };
+  writeFileSync(file, JSON.stringify(oldAccess));
+  const followUp = 'Continue after access update';
+  assert.equal((await request(`/team-runs/${id}/prompts`, 'POST', { text: followUp, prompt: followUp })).status, 202);
+  await until(async () => {
+    const value = (await request(`/team-runs/${id}`)).body;
+    return value.status === 'idle' && value.messages.filter(row => row.kind === 'task').length === 3;
+  });
+  const upgraded = (await request(`/team-runs/${id}`)).body;
+  assert.equal(upgraded.accessPolicyVersion, teamAccessVersion);
+  assert.notEqual(upgraded.runnerPid, after.runnerPid);
+  assert.deepEqual(upgraded.agentSessions.map(row => row.sessionId), before.agentSessions.map(row => row.sessionId));
   await request(`/sessions/${after.sessionId}`, 'DELETE');
 });
 

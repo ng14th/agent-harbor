@@ -8,9 +8,9 @@ import { createAgentSessions } from '../server/modules/agents/agent-sessions.js'
 import { createApiConversation } from '../server/modules/agents/api-agent.js';
 import { runTeam } from '../server/modules/teams/team-runner.js';
 
-test('legacy access stays default, full access is explicit, and the leader decides its own Ask leader requests', () => {
+test('default workers route approvals to the leader and the leader decides its own Ask leader requests', () => {
   const job = { leaderId: 'leader' };
-  assert.equal(executionAccess({ id: 'worker' }, job, false), 'default');
+  assert.equal(executionAccess({ id: 'worker' }, job, false), 'ask-leader');
   assert.equal(executionAccess({ id: 'worker', accessMode: 'ask-leader' }, job, false), 'ask-leader');
   assert.equal(executionAccess({ id: 'leader', accessMode: 'ask-leader' }, job, true), 'full-access');
   assert.equal(executionAccess({ id: 'leader', accessMode: 'default' }, job, true), 'default');
@@ -63,14 +63,14 @@ const send=m=>console.log(JSON.stringify(m));let pending='',turn,session='fixtur
 function complete(allowed){if(allowed)fs.writeFileSync(artifact,'APPROVED');
  if(provider==='claude')send({type:'result',session_id:claudeId,result:allowed?'allowed':'denied'});
  if(provider==='codex'){send({method:'item/completed',params:{threadId:session,item:{type:'agentMessage',text:allowed?'allowed':'denied'}}});send({method:'turn/completed',params:{threadId:session,turn:{id:'turn',status:'completed'}}});}
- if(provider==='gemini'){send({method:'session/update',params:{sessionId:session,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:allowed?'allowed':'denied'}}}});send({id:turn,result:{stopReason:'end_turn'}});}
+ if(provider==='gemini'){if(allowed||!process.env.FIXTURE_EMPTY_ON_DENIAL)send({method:'session/update',params:{sessionId:session,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:allowed?'allowed':'denied'}}}});send({id:turn,result:{stopReason:'end_turn'}});}
 }
 process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
  if(m.method==='initialize')send({id:m.id,result:provider==='gemini'?{protocolVersion:1}: {}});
  if(m.method==='thread/start'){fs.writeFileSync(trace,JSON.stringify({args,settings:m.params}));send({id:m.id,result:{thread:{id:session}}});}
  if(m.method==='session/new')send({id:m.id,result:{sessionId:session,modes:{currentModeId:'default'}}});
  if(m.method==='session/set_mode'){fs.writeFileSync(trace,JSON.stringify({args,mode:m.params.modeId}));send({id:m.id,result:{}});}
- if(m.method==='turn/start'){send({id:m.id,result:{turn:{id:'turn'}}});send({id:900,method:'item/commandExecution/requestApproval',params:{threadId:session,command:'write fixture artifact'}});}
+ if(m.method==='turn/start'){const cfg=JSON.parse(fs.readFileSync(trace));cfg.turn=m.params;fs.writeFileSync(trace,JSON.stringify(cfg));send({id:m.id,result:{turn:{id:'turn'}}});send({id:900,method:'item/commandExecution/requestApproval',params:{threadId:session,command:'write fixture artifact'}});}
  if(m.method==='session/prompt'){turn=m.id;send({id:900,method:'session/request_permission',params:{sessionId:session,toolCall:{title:'Write fixture artifact'},options:[{kind:'allow_always',optionId:'always'},{kind:'allow_once',optionId:'once'}]}});}
  if(m.type==='user')send({type:'control_request',request_id:'permission',request:{subtype:'can_use_tool',tool_name:'Bash',input:{command:'write fixture artifact'}}});
  if(m.type==='control_response')complete(m.response.response.behavior==='allow');
@@ -81,21 +81,38 @@ for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} native t
   const root = mkdtempSync('/tmp/tm-permissions-');
   try {
     const command = join(root, provider); writeFileSync(command, cliFixture, { mode: 0o700 });
-    for (const [i, [mode, approved, isLeader]] of [['default', false, false], ['ask-leader', false, false], ['ask-leader', true, false], ['full-access', true, false], ['ask-leader', true, true]].entries()) {
+    const cases = [
+      ['default', false, false, false], ['default', true, false, true],
+      ['ask-leader', false, false, true], ['ask-leader', true, false, true],
+      ['full-access', true, false, true], ['full-access', true, false, false], ['default', true, true, true],
+    ];
+    for (const [i, [mode, approved, isLeader, fullServerAccess]] of cases.entries()) {
       const path = join(root, String(i)); mkdirSync(path);
       const artifact = join(path, 'artifact'), trace = join(path, 'trace.json');
       const member = { id: isLeader ? 'leader' : 'worker', name: provider, provider, accessMode: mode, command, model: 'default', args: [], scope: { unset: [], values: { FIXTURE_ARTIFACT: artifact, FIXTURE_TRACE: trace } } };
-      const runtime = createAgentSessions({ id: 'fixture', path, cwd: root, leaderId: 'leader', members: [member] });
+      const emptyOnDenial = provider === 'gemini' && mode === 'ask-leader' && !approved;
+      if (emptyOnDenial) member.scope.values.FIXTURE_EMPTY_ON_DENIAL = '1';
+      const runtime = createAgentSessions({ id: 'fixture', path, cwd: root, leaderId: 'leader', members: [member], fullServerAccess });
       let requests = 0;
       runtime.onApproval = async () => { requests++; assert.equal(existsSync(artifact), false); return approved; };
       try {
-        const result = await runtime.request(member, () => 'Perform fixture action', 0, false, {});
-        assert.equal(result, approved ? 'allowed' : 'denied'); assert.equal(existsSync(artifact), approved);
-        assert.equal(requests, mode === 'ask-leader' && !isLeader ? 1 : 0);
+        const pending = runtime.request(member, () => 'Perform fixture action', 0, false, {});
+        if (emptyOnDenial) await assert.rejects(pending, /thao tác không được phê duyệt/);
+        else assert.equal(await pending, approved ? 'allowed' : 'denied');
+        assert.equal(existsSync(artifact), approved);
+        const full = isLeader || mode === 'full-access' && !fullServerAccess;
+        assert.equal(requests, full ? 0 : 1);
         const config = JSON.parse(readFileSync(trace, 'utf8'));
-        const full = mode === 'full-access' || isLeader;
-        if (provider === 'codex') { assert.equal(config.settings.sandbox, full ? 'danger-full-access' : mode === 'ask-leader' ? 'read-only' : 'workspace-write'); assert.equal(config.settings.approvalPolicy, mode === 'ask-leader' && !isLeader ? 'untrusted' : 'never'); }
-        if (provider === 'claude') assert.equal(config.args[config.args.indexOf('--permission-mode') + 1], full ? 'bypassPermissions' : mode === 'ask-leader' ? 'default' : 'acceptEdits');
+        if (provider === 'codex') {
+          assert.equal(config.settings.sandbox, full ? 'danger-full-access' : mode === 'ask-leader' ? 'read-only' : 'workspace-write');
+          assert.equal(config.settings.approvalPolicy, full ? 'never' : 'on-request');
+          assert.equal(config.turn.approvalPolicy, config.settings.approvalPolicy);
+          if (!full) assert.equal(config.settings.approvalsReviewer, 'user');
+        }
+        if (provider === 'claude') {
+          assert.equal(config.args[config.args.indexOf('--permission-mode') + 1], full ? 'bypassPermissions' : mode === 'ask-leader' ? 'default' : 'acceptEdits');
+          assert.equal(config.args[config.args.indexOf('--permission-prompt-tool') + 1], 'stdio');
+        }
         if (provider === 'gemini') {
           assert.equal(config.args[0], 'acp');
           assert.equal(config.args.includes('--dangerously-skip-permissions'), full);
@@ -147,8 +164,8 @@ process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{buffer+=chunk;
       const path = join(root, String(approved)); mkdirSync(path);
       const artifact = join(path, 'artifact'), trace = join(path, 'trace'), prompt = join(path, 'review-prompt');
       const member = { provider: 'codex', command, args: [], model: 'fixture', instructions: 'Review and execute only this task', scope: { unset: [], values: { ARTIFACT: artifact, TRACE: trace, REVIEW_PROMPT: prompt, APPROVE: approved ? '1' : '0' } } };
-      const members = [{ ...member, id: 'leader', name: 'Leader', accessMode: 'default' }, { ...member, id: 'worker', name: 'Worker', accessMode: 'ask-leader' }];
-      const result = await runTeam({ id: 'fixture', path, cwd: root, leaderId: 'leader', members, prompt: 'Write fixture result', coordinationPrompt: 'Review relevant actions' });
+      const members = [{ ...member, id: 'leader', name: 'Leader', accessMode: 'default' }, { ...member, id: 'worker', name: 'Worker', accessMode: approved ? 'default' : 'ask-leader' }];
+      const result = await runTeam({ id: 'fixture', path, cwd: root, leaderId: 'leader', members, fullServerAccess: true, prompt: 'Write fixture result', coordinationPrompt: 'Review relevant actions' });
       assert.equal(result.status, 'completed'); assert.equal(existsSync(artifact), approved);
       const kinds = result.messages.map(message => message.kind);
       assert.ok(kinds.indexOf('approval_request') < kinds.indexOf('approval_decision'));
@@ -156,7 +173,7 @@ process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{buffer+=chunk;
       assert.match(result.messages.find(message => message.kind === 'approval_decision').text, approved ? /Cho phép/ : /Từ chối/);
       assert.match(readFileSync(prompt, 'utf8'), /write fixture result/);
       const settings = readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse);
-      assert.equal(settings.length, 3); assert.ok(settings.every(setting => setting.sandbox === 'read-only'));
+      assert.deepEqual(settings.map(setting => setting.sandbox), ['danger-full-access', approved ? 'workspace-write' : 'read-only', 'read-only']);
       assert.equal(settings[2].approvalPolicy, 'never');
     }
   } finally { rmSync(root, { recursive: true, force: true }); }

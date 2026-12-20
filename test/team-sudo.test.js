@@ -64,7 +64,7 @@ test('session sudo uses authenticated askpass, does not persist passwords, and r
 test('session privileges belong to the leader while workers retain workspace access', () => {
   for (const accessMode of ['default', 'ask-leader', 'full-access']) {
     const member = { id: 'worker', accessMode };
-    assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, false), 'default');
+    assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, false), 'ask-leader');
     assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, true), 'default');
     assert.equal(member.accessMode, accessMode);
     assert.equal(executionAccess({ id: 'leader', accessMode }, { fullServerAccess: true, leaderId: 'leader' }, true), 'full-access');

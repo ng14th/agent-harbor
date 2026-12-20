@@ -56,7 +56,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
   const workers = job.members.filter(member => member.id !== job.leaderId);
   const leader = job.members.find(member => member.id === job.leaderId);
-  const approvals = createLeaderApprover(job, { onChange: snapshot => { state.leaderSubagents = snapshot; save(); }, context: () => state.messages.slice(-12), event: (kind, member, summary, decision) => {
+  const approvals = createLeaderApprover(job, { runtimeFactory: runtime.createReviewRuntime, onChange: snapshot => { state.leaderSubagents = snapshot; save(); }, context: () => state.messages.slice(-12), event: (kind, member, summary, decision) => {
     if (kind === 'request') {
       activity(leader, 'approving');
       message(member.id, 'approval_request', `Xin trưởng nhóm phê duyệt: ${summary}`, leader.id);

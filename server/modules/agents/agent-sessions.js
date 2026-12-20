@@ -155,18 +155,25 @@ function waitForTurn(connection, send, receive) {
 async function connect(member, record, job, structured, schema, changed, exited, approve) {
   const provider = member.provider || 'codex';
   const access = executionAccess(member, job, structured);
+  const asksLeader = access === 'ask-leader';
+  const explicitApproval = asksLeader && member.accessMode === 'ask-leader';
   const restricted = structured && access !== 'full-access';
   const model = member.model && member.model !== 'default' ? ['--model', member.model] : [];
   let args;
   if (provider === 'codex') {
     const profile = member.scope?.values?.CODEX_HOME ? codexProfile(member.scope.values.CODEX_HOME) : null;
     args = [...member.args, ...(profile?.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'];
-  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : access === 'ask-leader' ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(access === 'ask-leader' ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : explicitApproval ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(explicitApproval ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
   else if (provider === 'gemini') args = ['acp', ...(access === 'full-access' ? ['--dangerously-skip-permissions'] : [])];
   else throw new Error('Loại agent không được hỗ trợ.');
   const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
   connection.fullAccess = access === 'full-access';
-  connection.turnPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : job.fullServerAccess ? restricted ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd], networkAccess: true } : null;
+  const readOnly = explicitApproval || restricted;
+  const approvalPolicy = asksLeader ? 'on-request' : 'never';
+  if (provider === 'codex' && (connection.fullAccess || asksLeader)) {
+    const sandboxPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : readOnly ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd], networkAccess: false };
+    connection.turnPolicy = { approvalPolicy, sandboxPolicy };
+  }
   const fileChanges = new Map();
   const patchKey = params => JSON.stringify([params.threadId, params.turnId, params.itemId || params.item?.id]);
   connection.onMessage = async message => {
@@ -186,14 +193,20 @@ async function connect(member, record, job, structured, schema, changed, exited,
       const approved = await authorizeAccess(access, request => approve(member, request), request);
       return !connection.closed && connection.busy && approved;
     });
-    if (reply) { if (!connection.closed) connection.send(reply); return; }
+    if (reply) {
+      if (!connection.closed) {
+        if (provider === 'gemini' && message.method === 'session/request_permission') connection.receiveTurn?.(message, reply);
+        connection.send(reply);
+      }
+      return;
+    }
     connection.receiveTurn?.(message);
   };
   try {
     if (provider === 'codex') {
       await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
       connection.send({ method: 'initialized' });
-      const settings = { cwd: job.cwd, approvalPolicy: access === 'ask-leader' ? 'untrusted' : 'never', ...(access === 'ask-leader' ? { approvalsReviewer: 'user' } : {}), sandbox: access === 'full-access' ? 'danger-full-access' : access === 'ask-leader' || restricted ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
+      const settings = { cwd: job.cwd, approvalPolicy, ...(asksLeader ? { approvalsReviewer: 'user' } : {}), sandbox: connection.fullAccess ? 'danger-full-access' : readOnly ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
       const result = await connection.request(record.sessionId ? 'thread/resume' : 'thread/start', { ...settings, ...(record.sessionId ? { threadId: record.sessionId, excludeTurns: true } : { ephemeral: false }) });
       if (!sessionId(result?.thread?.id) || record.sessionId && result.thread.id !== record.sessionId) throw new Error('Codex không khôi phục đúng thread đã lưu.');
       record.sessionId = result.thread.id;
@@ -213,7 +226,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
         if (!option || !configValues(option).some(value => value.value === member.effort)) throw new Error('Antigravity không hỗ trợ thinking level đã chọn cho model này.');
         await connection.request('session/set_config_option', { sessionId: record.sessionId, configId: option.id, value: member.effort });
       }
-      const modeId = access === 'full-access' || access === 'ask-leader' ? 'default' : structured ? 'plan' : 'accept-edits';
+      const modeId = connection.fullAccess || explicitApproval ? 'default' : structured ? 'plan' : 'accept-edits';
       if (result.modes?.currentModeId !== modeId) await connection.request('session/set_mode', { sessionId: record.sessionId, modeId });
     }
     changed();
@@ -228,7 +241,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     connection.stderr = '';
     return waitForTurn(connection, async () => {
       dispatch(images);
-      const result = await connection.request('turn/start', { threadId: record.sessionId, ...(connection.turnPolicy ? { approvalPolicy: 'never', sandboxPolicy: connection.turnPolicy } : {}), input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
+      const result = await connection.request('turn/start', { threadId: record.sessionId, ...connection.turnPolicy, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id; connection.turnId = turnId; connection.threadId = record.sessionId;
       if (connection.interruptRequested && turnId) await connection.request('turn/interrupt', { threadId: record.sessionId, turnId });
     }, (message, finish) => {
@@ -263,10 +276,12 @@ async function turn(connection, member, record, prompt, structured, schema, imag
       else finish(null, claudeAnswer(message, structured));
     }
   });
-  let answer = '';
-  connection.receiveTurn = message => {
+  let answer = '', permissionDenied = false;
+  connection.receiveTurn = (message, reply) => {
     const params = message.params;
-    if (message.method === 'session/update' && params?.sessionId === record.sessionId && params.update?.sessionUpdate === 'agent_message_chunk' && params.update.content?.type === 'text') {
+    if (params?.sessionId !== record.sessionId) return;
+    if (message.method === 'session/request_permission' && reply?.result?.outcome?.outcome === 'cancelled') permissionDenied = true;
+    if (message.method === 'session/update' && params.update?.sessionUpdate === 'agent_message_chunk' && params.update.content?.type === 'text') {
       answer += params.update.content.text;
       if (answer.length > 64 * 1024) connection.close(new Error('Antigravity: phản hồi vượt 64 KiB.'));
     }
@@ -275,7 +290,9 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     dispatch(images);
     const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
     if (result?.stopReason !== 'end_turn') throw connection.failure(`Antigravity: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
-    return answer.trim();
+    const text = answer.trim();
+    if (!text) throw new Error(permissionDenied ? 'Antigravity: thao tác không được phê duyệt và CLI kết thúc lượt mà không trả lời.' : 'Antigravity: CLI kết thúc lượt mà không trả lời.');
+    return text;
   } finally { connection.receiveTurn = null; }
 }
 
@@ -300,6 +317,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
   }
   const runtime = {
     onChange: null, onApproval: null,
+    createReviewRuntime: reviewJob => createAgentSessions(reviewJob, { apiFetch }),
     snapshot: () => job.members.map(member => {
       const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
       return { id: member.id, provider: member.provider || 'codex', sessionId: id, pid: connection && !connection.closed ? connection.child?.pid || null : null, command: connection?.command || null, transport: connection?.transport || null, status: connection?.closed ? 'stopped' : connection ? connection.busy ? 'running' : 'ready' : id ? 'saved' : 'not-started' };

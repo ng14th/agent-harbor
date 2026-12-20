@@ -38,7 +38,9 @@ const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, pr
     if (req.method === 'GET') { res.end('{"data":[],"models":[]}'); return; }
     const messages = body.messages || body.contents, text = messages.map(textOf).join('\n'), leader = !JSON.stringify(body.tools).includes('write_file');
     let answer, tool;
-    if (leader) {
+    if (leader && text.includes('PROPOSED ACTION / WORKER REPORT')) {
+      answer = JSON.stringify({ approved: true, reason: 'Approved the exact fixture file write' });
+    } else if (leader) {
       const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]), ownId = JSON.parse(text.match(/You are agent ("[^"]+")/)[1]);
       const conversation = [...text.matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => JSON.parse(match[1]));
       const latest = conversation.slice(conversation.findLastIndex(message => message.kind === 'task'));
@@ -93,6 +95,7 @@ test('each provider coordinates API-only teams with real HTTP tool calls and dur
     const job = { id: randomUUID(), harnessVersion: 1, path, cwd: directory, leaderId: leader.id, prompt: 'First API task', coordinationPrompt: 'Delegate and summarize', members: sources.map(account => ({ id: account.id, name: account.name, path: accounts.configPath(account), provider: account.provider, connectionMode: 'api', instructions: 'Complete the assigned fixture work.', model: account.model, scope: accounts.environment(account), args: [] })) };
     let runtime = createAgentSessions(job, { apiFetch: providerFetch });
     const first = await runTeam(job, [], runtime); assert.equal(first.result, leader.provider + '_API_TEAM_OK'); assert.equal(first.messages.filter(message => message.kind === 'reply').length, 2);
+    assert.equal(first.messages.filter(message => message.kind === 'approval_decision' && message.text.startsWith('Cho phép')).length, 2);
     const ids = runtime.snapshot().map(member => member.sessionId); assert.ok(runtime.snapshot().every(member => member.pid === null && member.transport === 'HTTPS JSON'));
     runtime.close(); runtime = createAgentSessions(job, { apiFetch: providerFetch });
     const next = await runTeam({ ...job, prompt: 'Follow-up API task' }, first.messages, runtime, first.revision, first.harness); assert.equal(next.result, leader.provider + '_API_TEAM_OK');

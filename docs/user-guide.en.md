@@ -342,7 +342,7 @@ Use the settings tab to configure:
 - **Edit agent**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks. All providers expose **Model and effort** in Agent accounts. Antigravity allows selection in both Agent accounts and Team; either screen updates the same saved selection. Efforts follow the selected model. Account settings apply to new/restored individual terminals; team settings apply to new team sessions, while existing team conversations keep their saved snapshot. Agent information shows the sharing warning and original path. Existing cloned members resolve to their source in the team configuration; create a new team session to apply this to conversations that previously used clones.
 - **Skills:** add skill directories and apply them with **Apply skills to all agents**.
 - **Shared resources:** choose a provider and its Codex/Claude/Antigravity resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
-- **Permissions:** Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approval requests to the leader. Choose permissions appropriate for the task.
+- Default workers send CLI permission requests to the leader. Ask leader also uses the stricter tool policy where available. When session full server access is enabled, only the leader gets full access and session sudo. Worker tool approvals apply to the requested action or turn.
 
 ![Skills, shared resources, and team members](screenshots/en/15-team-settings.jpg)
 

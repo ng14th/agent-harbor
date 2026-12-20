@@ -42,18 +42,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   return { job, profile, config, trace: () => readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse) };
 }
 
-test('native review subagents use the selected model/effort without changing the leader profile or inheriting sudo', async t => {
+test('native approvals in full-server sessions use the leader model and effort in a read-only session', async t => {
   const f = fixture(t), pool = createLeaderApprover({ ...f.job, fullServerAccess: true, sudoEnvironment: { HARBOR_SUDO_TOKEN: 'not-for-reviewers' } });
   try {
     assert.deepEqual(await Promise.all(['one', 'two'].map(id => pool.approve({ id, name: id }, { command: 'Read file ' + id }))), [true, true]);
     const trace = f.trace();
-    assert.deepEqual(trace.filter(row => row.kind === 'approval').map(row => [row.model, row.effort]).sort(), [['fast', 'low'], ['strong', 'high']]);
+    assert.deepEqual(trace.filter(row => row.kind === 'approval').map(row => [row.model, row.effort]), [['configured', 'high'], ['configured', 'high']]);
     assert.ok(trace.filter(row => row.event === 'start').every(row => row.sandbox === 'read-only' && !row.sudo));
     assert.equal(readFileSync(join(f.profile, 'config.toml'), 'utf8'), f.config);
-    assert.equal(new Set(trace.filter(row => row.event === 'start').map(row => row.session)).size, 3);
+    assert.equal(new Set(trace.filter(row => row.event === 'start').map(row => row.session)).size, 2);
     const audit = readPromptLog(f.job.path).entries;
-    assert.equal(audit.length, 3); assert.ok(audit.every(entry => entry.ownerId === 'leader' && entry.role === 'leader-helper' && entry.readOnly));
-    assert.deepEqual(audit.map(entry => entry.purpose), ['review-plan', 'approval', 'approval']);
+    assert.equal(audit.length, 2); assert.ok(audit.every(entry => entry.ownerId === 'leader' && entry.agentId === 'leader' && entry.role === 'leader-helper' && entry.readOnly));
+    assert.deepEqual(audit.map(entry => entry.purpose), ['approval', 'approval']);
     for (const entry of audit) assert.ok(!JSON.stringify(readPromptLog(f.job.path, entry.id)).includes('not-for-reviewers'));
   } finally { pool.close(); }
 });
