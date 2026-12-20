@@ -69,7 +69,8 @@ test('API agents can discover shared guidance and rules while credentials and un
   const root = mkdtempSync('/tmp/harbor-api-resources-'), cwd = join(root, 'workspace'), shared = join(root, 'shared'), roles = join(root, 'roles');
   for (const path of [cwd, shared, roles, join(shared, 'skills/demo'), join(shared, 'rules'), join(shared, 'config/rules')]) mkdirSync(path, { recursive: true });
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(shared, 'custom-guide.md'), 'GENERAL GUIDANCE');
+  const guide = 'GENERAL GUIDANCE\r\nTARGET SECTION\r\nREMAINING GUIDANCE';
+  writeFileSync(join(shared, 'custom-guide.md'), guide);
   writeFileSync(join(shared, 'rules', 'style.md'), 'STYLE RULE');
   writeFileSync(join(shared, 'config/rules', 'team.md'), 'TEAM RULE');
   writeFileSync(join(shared, 'auth.json'), 'PRIVATE AUTH');
@@ -80,13 +81,20 @@ test('API agents can discover shared guidance and rules while credentials and un
   const call = (name, path, content) => workspaceTool(name, { path, content }, cwd, [roles], false, [shared]);
   const listing = call('list_directory', shared);
   assert.match(listing, /custom-guide.md|rules\/|skills\//); assert.doesNotMatch(listing, /auth|config.toml|escape/);
-  assert.equal(call('read_file', join(shared, 'custom-guide.md')), 'GENERAL GUIDANCE');
+  const guidePath = join(shared, 'custom-guide.md');
+  const read = (path, range) => workspaceTool('read_file', { path, ...range }, cwd, [roles], true, [shared]);
+  assert.equal(call('read_file', guidePath), guide);
+  assert.equal(read(guidePath, { start_line: 2, end_line: 2 }), 'TARGET SECTION\r\n');
+  assert.equal(read(guidePath, { start_line: 3 }), 'REMAINING GUIDANCE');
+  assert.equal(read(guidePath, { end_line: 1 }), 'GENERAL GUIDANCE\r\n');
+  for (const range of [{ start_line: 0 }, { end_line: 1.5 }, { start_line: 3, end_line: 1 }]) assert.match(read(guidePath, range), /denied/);
   assert.equal(call('read_file', join(shared, 'rules/style.md')), 'STYLE RULE');
   assert.equal(call('read_file', join(shared, 'config/rules/team.md')), 'TEAM RULE');
   assert.equal(call('read_file', join(roles, 'role.md')), 'ROLE SNAPSHOT');
   for (const path of ['auth.json', 'config.toml', 'escape.md']) assert.match(call('read_file', join(shared, path)), /denied/);
+  assert.match(read(join(shared, 'escape.md'), { end_line: 1 }), /denied/);
   assert.match(call('write_file', join(shared, 'custom-guide.md'), 'CHANGED'), /denied/);
-  assert.equal(readFileSync(join(shared, 'custom-guide.md'), 'utf8'), 'GENERAL GUIDANCE');
+  assert.equal(readFileSync(guidePath, 'utf8'), guide);
 });
 
 test('API file reads accept only attachments belonging to their team session', t => {

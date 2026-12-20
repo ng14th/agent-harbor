@@ -16,7 +16,11 @@ export async function verifyApiKey(provider, key, fetcher = fetch) {
 }
 const parameters = { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path'], additionalProperties: false };
 const tools = [
-  { name: 'read_file', description: 'Read a UTF-8 file inside the workspace or explicitly shared role, guidance, skill or rule resources.', parameters },
+  { name: 'read_file', description: 'Read a UTF-8 workspace file or shared resource. Request only the relevant lines when their range is known.', parameters: { ...parameters, properties: {
+    ...parameters.properties,
+    start_line: { type: 'integer', description: 'First line to read, counting from 1. Defaults to the start of the file.' },
+    end_line: { type: 'integer', description: 'Last line to read, inclusive. Defaults to the end of the file.' },
+  } } },
   { name: 'list_directory', description: 'List one workspace or shared resource directory.', parameters },
   { name: 'write_file', description: 'Write a UTF-8 workspace file. Parent directories must already exist.', parameters: { ...parameters, required: ['path', 'content'] } },
 ];
@@ -52,21 +56,27 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
       try { return resourcePath(realpathSync(join(target, entry.name)), entry.isDirectory()); } catch { return false; }
     }).slice(0, 500).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n');
     if (!statSync(target).isFile() || statSync(target).size > 128 * 1024) throw new Error();
-    return readFileSync(target, 'utf8');
+    const { start_line: start = 1, end_line: end = Number.MAX_SAFE_INTEGER } = args;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) throw new Error();
+    const text = readFileSync(target, 'utf8');
+    if (args.start_line === undefined && args.end_line === undefined) return text;
+    return text.split(/(?<=\n)|(?<=\r)(?!\n)/).slice(start - 1, end).join('');
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
 export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, teamPromptCaching = false }) {
-  let history = [], tokenUsage = null, tokenUsageIncomplete = false;
+  const useClaudeCache = teamPromptCaching && provider === 'claude';
+  let history = [], tokenUsage = null, tokenUsageIncomplete = false, lastClaudeRequestStartedAt;
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (saved.sessionId !== sessionId || saved.provider !== provider || saved.model !== model || !Array.isArray(saved.history)) throw new Error('Phiên API không khớp cấu hình đã lưu.');
     history = saved.history;
     tokenUsage = saved.tokenUsage || null;
     tokenUsageIncomplete = saved.tokenUsageIncomplete === true || !tokenUsage && history.length > 0;
+    if (useClaudeCache && Number.isSafeInteger(saved.lastClaudeRequestStartedAt)) lastClaudeRequestStartedAt = saved.lastClaudeRequestStartedAt;
   }
   let controller, closed = false;
-  const persist = () => { mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file + '.tmp', JSON.stringify({ sessionId, provider, model, history, tokenUsage, tokenUsageIncomplete }), { mode: 0o600 }); renameSync(file + '.tmp', file); };
+  const persist = () => { mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file + '.tmp', JSON.stringify({ sessionId, provider, model, history, tokenUsage, tokenUsageIncomplete, lastClaudeRequestStartedAt }), { mode: 0o600 }); renameSync(file + '.tmp', file); };
   if (!existsSync(file)) persist();
   return {
     cancel() { controller?.abort(); },
@@ -90,12 +100,13 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           if (provider === 'gemini') return { ...message, parts: [{ text }, ...images.map(image => ({ inlineData: { mimeType: image.mime, data: image.data.toString('base64') } }))] };
           return { ...message, content: [{ type: 'text', text }, ...images.map(image => provider === 'codex' ? { type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data.toString('base64') } } : { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } })] };
         }).reverse();
+        const startedAt = Date.now();
         if (provider === 'codex') { path = '/chat/completions'; body = { model, messages: [{ role: 'system', content: instructions }, ...outgoing], max_completion_tokens: 8192, store: false, tools: selectedTools.map(tool => ({ type: 'function', function: tool })) }; }
         else if (provider === 'claude') {
           path = '/messages';
-          const age = Date.now() - Date.parse(tokenUsage?.lastCall?.observedAt);
-          // Avoid paying to write a cold cache on isolated first turns or long-idle resumption.
-          const cache = teamPromptCaching && (turn > 0 || history.length > 0 && age >= 0 && age < 5 * 60_000);
+          // Claude measures its TTL from the start of the prior request.
+          const age = startedAt - lastClaudeRequestStartedAt;
+          const cache = useClaudeCache && (turn > 0 || history.length > 0) && age >= 0 && age < 5 * 60_000;
           body = { model, system: instructions, messages: outgoing, max_tokens: 8192, tools: selectedTools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })), ...(cache ? { cache_control: { type: 'ephemeral' } } : {}) };
         }
         else { path = '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent'; body = { systemInstruction: { parts: [{ text: instructions }] }, contents: outgoing, generationConfig: { maxOutputTokens: 8192 }, tools: [{ functionDeclarations: selectedTools }] }; }
@@ -108,6 +119,7 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const raw = await response.text(); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
         } catch (error) { audit?.finish(controller.signal.aborted ? 'interrupted' : 'failed'); throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }
+        if (useClaudeCache) lastClaudeRequestStartedAt = startedAt;
         const usage = provider === 'gemini' ? data.usageMetadata : data.usage;
         audit?.finish('responded', usage);
         const inputTokens = provider === 'codex' ? usage?.prompt_tokens : provider === 'gemini' ? usage?.promptTokenCount : usage?.input_tokens;

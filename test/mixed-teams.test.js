@@ -268,7 +268,7 @@ test('a formatting-only idle upgrade keeps current context acknowledgements and 
   const id = await launch('codex'), before = await idle(id);
   const record = monitor.store.get('teamRuns').find(row => row.sessionId === id);
   const file = join(directory, 'team-runs', record.id, 'state.json');
-  const saved = JSON.parse(readFileSync(file, 'utf8')); delete saved.promptFormatVersion;
+  const saved = JSON.parse(readFileSync(file, 'utf8')); saved.promptFormatVersion = teamPromptFormatVersion - 1;
   writeFileSync(file, JSON.stringify(saved));
   assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue after formatting update' })).status, 202);
   await until(async () => { const value = (await request(`/team-runs/${id}`)).body; return value.status === 'idle' && value.messages.filter(row => row.kind === 'task').length === 2; });

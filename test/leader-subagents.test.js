@@ -95,25 +95,33 @@ test('report helpers provide evidence to the main leader and never mark the task
 
 test('planner and review helpers preserve long reports once, with valid context references and complete neighboring evidence', async t => {
   const report = 'Exact evidence with "quoted values", file paths and test limitations.\n'.repeat(500);
+  const task = 'Inspect the source and verify the cited behavior. '.repeat(20);
   const neighbor = 'Do not lose neighboring user constraints. '.repeat(800);
   const messages = [{ agentId: 'user', kind: 'steer', text: neighbor }, { agentId: 'one', kind: 'reply', text: report }];
   const f = fixture(t, { context: () => messages });
-  const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task: 'Inspect ' + id, acceptance: 'Cite complete evidence', report })));
+  const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task, acceptance: 'Cite complete evidence for ' + id, report })));
   await f.flush();
   const planner = f.calls.find(call => !call.member.selectionOverride);
-  const requests = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]);
-  assert.ok(requests.every(request => request.request.report === report));
+  const [first, second] = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]);
+  assert.equal(first.request.report, report);
+  assert.equal(first.request.task, task);
+  assert.equal(second.request.report?.sameAsRequestId, first.requestId);
+  assert.deepEqual(second.request.task, { sameAsRequestId: first.requestId });
+  assert.equal(planner.input.split(JSON.stringify(report)).length - 1, 1);
+  assert.equal(first.request.acceptance, 'Cite complete evidence for one');
+  assert.equal(second.request.acceptance, 'Cite complete evidence for two');
   for (const call of f.calls) {
     const context = JSON.parse(call.input.match(/RECENT TEAM CONTEXT[^\n]*\n([^\n]+)/)[1]);
     assert.equal(context[0].text, neighbor, 'large neighboring messages are not sliced mid-JSON');
     if (call === planner || call.input.includes('Inspect one')) {
       assert.equal(context[1].text.field, 'report');
-      assert.equal(context[1].text.reviewRequest, requests[0].requestId);
+      assert.equal(context[1].text.reviewRequest, first.requestId);
     } else assert.equal(context[1].text, report, 'another worker report cannot be aliased to this helper request');
     if (call !== planner) {
       const request = JSON.parse(call.input.match(/PROPOSED ACTION \/ WORKER REPORT[^\n]*\n([^\n]+)/)[1]);
       assert.equal(request.report, report);
-      assert.equal(request.acceptance, 'Cite complete evidence');
+      assert.equal(request.task, task);
+      assert.equal(request.acceptance, 'Cite complete evidence for ' + (call.input.includes('Inspect one') ? 'one' : 'two'));
     }
   }
   f.gates.splice(0).forEach(release => release());
@@ -123,6 +131,7 @@ test('planner and review helpers preserve long reports once, with valid context 
 
 test('review prompts reuse only the matching original task and worker assignment', async t => {
   const prompt = 'User task with exact limits. '.repeat(20), task = 'Inspect source with exact acceptance constraints. '.repeat(20);
+  const report = 'See attached evidence. '.repeat(20) + '![Evidence](harbor-image:08f59e6f-6943-4e70-97ad-f15954236cf1)';
   const messages = [
     { agentId: 'user', kind: 'task', text: prompt },
     { agentId: 'user', kind: 'steer', text: prompt },
@@ -130,10 +139,11 @@ test('review prompts reuse only the matching original task and worker assignment
     { agentId: 'leader', kind: 'assignment', target: 'other', text: task },
   ];
   const f = fixture(t, { prompt, context: () => messages });
-  const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task, acceptance: 'Exact acceptance', report: 'Result' })));
+  const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task, acceptance: 'Exact acceptance', report })));
   await f.flush();
   const planner = f.calls.find(call => !call.member.selectionOverride);
-  const [first] = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]);
+  const requests = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]), [first] = requests;
+  assert.ok(requests.every(item => item.request.report === report), 'inline attachments stay in every request that includes them');
   for (const call of f.calls) {
     const context = JSON.parse(call.input.match(/RECENT TEAM CONTEXT[^\n]*\n([^\n]+)/)[1]);
     assert.deepEqual(context.map(row => row.text), [{ userTask: true }, prompt, call === planner || call.input.includes('Inspect one') ? { reviewRequest: first.requestId, field: 'task' } : task, task]);

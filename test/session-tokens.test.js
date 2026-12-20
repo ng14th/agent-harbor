@@ -154,15 +154,20 @@ test('API token usage survives reconnects and counts only actual provider respon
   }
 });
 
-test('Claude team requests opt in to ephemeral caching during tools and recent follow-ups only', async t => {
+test('Claude team requests opt in to ephemeral caching while the prior request start is recent', async t => {
   const f = fixture(t), file = join(f.job.path, 'claude-cache.json'), credentialFile = join(f.root, 'key.json');
   json(credentialFile, { provider: 'claude', apiKey: 'PRIVATE_FIXTURE_KEY' });
-  writeFileSync(join(f.root, 'guide.md'), 'Exact tool evidence');
+  writeFileSync(join(f.root, 'guide.md'), 'Omitted introduction\nExact tool evidence\nOmitted appendix');
   const bodies = [];
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const options = { provider: 'claude', model: 'fixture', file, credentialFile, sessionId: 'team-api', cwd: f.root, teamPromptCaching: true, fetcher: async (_url, { body }) => {
     bodies.push(JSON.parse(body));
-    const content = bodies.length === 1 ? [{ type: 'tool_use', id: 'tool-1', name: 'read_file', input: { path: 'guide.md' } }] : [{ type: 'text', text: 'Done' }];
-    return { ok: true, text: async () => JSON.stringify({ content, usage: { input_tokens: 10, cache_creation_input_tokens: 30, cache_read_input_tokens: 20, output_tokens: 1 } }) };
+    const content = bodies.length === 1 ? [{ type: 'tool_use', id: 'tool-1', name: 'read_file', input: { path: 'guide.md', start_line: 2, end_line: 2 } }] : [{ type: 'text', text: 'Done' }];
+    return { ok: true, text: async () => {
+      if (bodies.length === 3) now += 3 * 60_000;
+      return JSON.stringify({ content, usage: { input_tokens: 10, cache_creation_input_tokens: bodies.length === 2 ? 30 : 0, cache_read_input_tokens: bodies.length === 3 ? 20 : 0, output_tokens: 1 } });
+    } };
   } };
   let api = createApiConversation(options);
   assert.equal(await api.request('Read the exact guide.'), 'Done');
@@ -170,14 +175,17 @@ test('Claude team requests opt in to ephemeral caching during tools and recent f
   api = createApiConversation(options);
   await api.request('Recent follow-up'); api.close();
   const saved = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(saved.tokenUsage.cachedInputTokens, 60);
-  saved.tokenUsage.lastCall.observedAt = '2020-01-01T00:00:00.000Z';
-  json(file, saved);
+  assert.equal(saved.tokenUsage.cachedInputTokens, 20);
+  now += 2 * 60_000;
   api = createApiConversation(options);
   await api.request('After cache expiry'); api.close();
   assert.deepEqual(bodies.map(body => body.cache_control), [undefined, { type: 'ephemeral' }, { type: 'ephemeral' }, undefined]);
   assert.deepEqual(bodies[2].messages.slice(0, 3), bodies[1].messages);
-  assert.deepEqual(bodies[1].messages.at(-1).content, [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'Exact tool evidence' }]);
+  assert.deepEqual(bodies[1].messages.at(-1).content, [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'Exact tool evidence\n' }]);
+  const read = bodies[0].tools.find(tool => tool.name === 'read_file').input_schema;
+  assert.equal(read.properties.start_line.type, 'integer');
+  assert.equal(read.properties.end_line.type, 'integer');
+  assert.deepEqual(read.required, ['path']);
   assert.ok(JSON.parse(readFileSync(file, 'utf8')).history.every(message => !message.cache_control));
 });
 
