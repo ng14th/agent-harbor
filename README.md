@@ -112,7 +112,7 @@ For development, use `npm ci`, then `npm run install:native` (or `npm run build:
 
 ## Versions and updates
 
-Current release: [v1.2.0 — Required Native Runtimes](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.0). [Release notes](docs/release/native-required.md).
+The current release is [v1.2.1](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.1). [Release notes](docs/release/v1.2.1.md).
 
 Versioning starts at **1.0.0**, using `MAJOR.MINOR.PATCH`. `package.json` supplies
 the server, browser build, and `agent-harbor --version` version.

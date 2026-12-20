@@ -96,8 +96,10 @@ jobs:
           cd release/native
           sha256sum * > SHA256SUMS
           cd ../..
+          notes="docs/release/$RELEASE_TAG.md"
+          if [ ! -f "$notes" ]; then notes=docs/release/native-required.md; fi
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Agent Harbor $RELEASE_TAG" --notes-file docs/release/native-required.md
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Agent Harbor $RELEASE_TAG" --notes-file "$notes"
           fi
           gh release upload "$RELEASE_TAG" release/native/* --clobber
-          gh release edit "$RELEASE_TAG" --draft=false --latest --notes-file docs/release/native-required.md
+          gh release edit "$RELEASE_TAG" --draft=false --latest --notes-file "$notes"
