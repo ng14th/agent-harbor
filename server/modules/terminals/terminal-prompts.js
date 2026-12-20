@@ -1,10 +1,13 @@
 import { createPromptQueue, promptEntry } from '../agents/prompt-queue.js';
+import { beginQuestionReview, endQuestionReview } from '../workspace/question-reviews.js';
 
 export function createTerminalPrompts(store, terminals, accounts) {
   const tracked = new Set(store.db.prepare("SELECT key FROM settings WHERE key LIKE 'prompt-queue:tm-%'").all().map(row => row.key.slice('prompt-queue:'.length)));
   const working = new Map();
-  const pausing = new Set();
+  const pausing = new Map();
+  const closing = new Set();
   function session(id) {
+    if (closing.has(id)) throw Object.assign(new Error('Đang xoá phiên.'), { status: 409 });
     const row = terminals.list().find(row => row.id === id);
     if (!row || row.kind !== 'agent' || row.provider === 'shell') throw Object.assign(new Error('Không tìm thấy terminal agent.'), { status: 404 });
     return row;
@@ -16,18 +19,25 @@ export function createTerminalPrompts(store, terminals, accounts) {
     return { ...state, recent: undefined, supported, ready, draftStreaming: true, pausing: pausing.has(row.id), processing: !state.paused && Boolean(state.active || activity?.busy === true), canSteer: ready && accounts.get(row.accountId)?.connectionMode !== 'api', available: row.status === 'running' };
   }
   async function deliver(row, item, steer = false) {
+    if (closing.has(row.id)) return;
     const queue = createPromptQueue(store, row.id);
-    try { await terminals.submitPrompt(row, item.prompt, steer); queue.delivered(item); }
-    catch (error) { queue.fail(item.id, error); if (!steer) terminals.markBusy(row.id, false); }
+    try {
+      if (!steer) terminals.markBusy?.(row.id, true);
+      await beginQuestionReview(store, { key: row.id, cwd: row.cwd }, item);
+      if (closing.has(row.id)) { if (!steer) terminals.markBusy?.(row.id, false); return; }
+      await terminals.submitPrompt(row, item.prompt, steer); queue.delivered(item);
+    }
+    catch (error) { await endQuestionReview(store, { key: row.id, cwd: row.cwd }, item.id, 'failed'); queue.fail(item.id, error); if (!steer) terminals.markBusy(row.id, false); }
   }
   async function drain(id, supplied) {
+    if (closing.has(id)) return;
     if (working.has(id)) return working.get(id);
     const task = (async () => {
       let row;
       try { row = supplied || session(id); } catch { tracked.delete(id); return; }
       if (row.status !== 'running') return;
       const queue = createPromptQueue(store, id), state = queue.read(), activity = terminals.activity(id);
-      if (state.active && activity?.busy === false && activity.updatedAt > state.active.startedAt) queue.finish(state.active.id);
+      if (state.active && activity?.busy === false && activity.updatedAt > state.active.startedAt) { await endQuestionReview(store, { key: row.id, cwd: row.cwd }, state.active.id); queue.finish(state.active.id); }
       if (activity?.busy === true || !snapshot(row).ready) return;
       const item = queue.take();
       if (item) await deliver(row, item);
@@ -52,6 +62,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       if (input.streamedCharacters) {
         promptEntry(input);
         await working.get(id);
+        session(id);
         const saved = queue.read(), received = saved.active?.id === input.id || saved.items.some(item => item.id === input.id) || saved.recent.includes(input.id);
         // Clear the live input on the server before it pastes the queued request.
         // Retrying an accepted request must not erase another terminal input.
@@ -69,6 +80,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       if (!snapshot(row).canSteer) throw Object.assign(new Error('Phiên này chưa hỗ trợ steer trực tiếp.'), { status: 409 });
       await working.get(id);
+      session(id);
       const queue = createPromptQueue(store, id);
       if (queue.read().paused) {
         queue.resumeWith(itemId, revision); tracked.add(id);
@@ -81,16 +93,19 @@ export function createTerminalPrompts(store, terminals, accounts) {
     async pause(id, edit = false, cancel = false) {
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       const row = session(id), queue = createPromptQueue(store, id); queue.pause(Boolean(queue.read().active || terminals.activity(id)?.busy === true));
-      pausing.add(id);
+      let finish;
+      pausing.set(id, new Promise(resolve => { finish = resolve; }));
       try {
         await working.get(id);
+        session(id);
         const state = queue.read(), restore = state.active || state.last;
         await terminals.interruptPrompt(row);
+        if (state.active) await endQuestionReview(store, { key: row.id, cwd: row.cwd }, state.active.id, cancel ? 'cancelled' : 'paused');
         if (state.active) queue.finish(state.active.id);
         if (cancel) queue.cancelCurrent();
         pausing.delete(id);
         return { ...snapshot(row), ...(edit ? { restore } : {}) };
-      } finally { pausing.delete(id); }
+      } finally { pausing.delete(id); finish(); }
     },
     async resume(id) {
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
@@ -100,7 +115,16 @@ export function createTerminalPrompts(store, terminals, accounts) {
       if (state.needsContinuation && !state.items.some(item => !item.editing && !item.error)) queue.add({ text: 'Tiếp tục từ chỗ đã dừng.', prompt: 'Continue from where you stopped. Keep the work already completed and finish the current task.', attachments: [] });
       tracked.add(id); await drain(id, row); return snapshot(row);
     },
-    removeSession(id) { tracked.delete(id); createPromptQueue(store, id).clear(); },
+    async removeSession(id, remove) {
+      closing.add(id);
+      try {
+        await working.get(id);
+        await pausing.get(id);
+        const removed = remove();
+        if (removed) { tracked.delete(id); createPromptQueue(store, id).clear(); }
+        return removed;
+      } finally { closing.delete(id); }
+    },
     input(id, data) {
       if (!tracked.has(id) || !['\x1b', '\x03'].includes(data)) return;
       const queue = createPromptQueue(store, id), state = queue.read();

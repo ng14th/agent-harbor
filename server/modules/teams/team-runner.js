@@ -11,6 +11,7 @@ import { openStore } from '../../infrastructure/store.js';
 import { createPromptQueue } from '../agents/prompt-queue.js';
 import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit } from './team-harness.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
+import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
 
 // Runs inside tmux, independently of the web service and browser connection.
 export async function runTeam(job, history = [], runtime, revision = 0, checkpoint = null) {
@@ -36,7 +37,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   function save() {
     state.revision = (state.revision || 0) + 1;
     state.configurationSupported = true;
-    state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion;
+    state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
     state.accessPolicyVersion = teamAccessVersion;
     state.promptControlsVersion = 1;
     state.runnerPid = process.pid;
@@ -205,7 +206,7 @@ export async function runConversation(job) {
   function save() {
     state.revision = (state.revision || 0) + 1;
     state.configurationSupported = true; state.promptControlsVersion = 1; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
-    state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.accessPolicyVersion = teamAccessVersion;
+    state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
     state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), statePath);
@@ -218,7 +219,9 @@ export async function runConversation(job) {
       if (item !== null) {
         const history = state?.messages || [];
         state = { ...state, status: 'running' }; queue.delivered(item);
+        await beginQuestionReview(queueStore, { key: job.id, cwd: job.cwd }, { ...item, id: item.continuationOf || item.id });
         state = await runTeam({ ...job, prompt: item.prompt, requestId: item.continuationOf || item.id }, history, runtime, state.revision || 0, state.harness);
+        await endQuestionReview(queueStore, { key: job.id, cwd: job.cwd }, item.continuationOf || item.id, state.status === 'completed' ? 'completed' : state.status);
         runtime.onChange = save; queue.finish(item.id); item = null;
         if (state.status === 'stopped' || stopped) break;
       }

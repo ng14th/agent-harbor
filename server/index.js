@@ -552,7 +552,7 @@ export async function createMonitor(options = {}) {
     res.json(session);
   });
   app.get('/api/session-tools/:id/changes', async (req, res) => {
-    try { res.json(await reviews.snapshot(req.params.id)); }
+    try { res.json(await reviews.snapshot(req.params.id, { mode: req.query.mode, questionId: req.query.questionId, file: req.query.file })); }
     catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được thay đổi Git trong thư mục phiên.' }); }
   });
   app.get('/api/session-tools/:id/document', async (req, res) => {
@@ -720,11 +720,10 @@ export async function createMonitor(options = {}) {
       } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
     }
     const run = teams.get(req.params.id);
-    if (!terminals.remove(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    if (!(run ? terminals.remove(id) : await terminalPrompts.removeSession(id, () => terminals.remove(id)))) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
     revokeSudo(req.params.id);
     images.clear(run?.id || req.params.id);
     if (run) teams.promptQueue(run.sessionId).clear();
-    else terminalPrompts.removeSession(req.params.id);
     res.json({ ok: true, imageScopeIds: [...new Set([req.params.id, run?.sessionId, run?.terminalId].filter(Boolean))] });
   });
   app.get('/api/sessions/:id/history', (req, res) => {

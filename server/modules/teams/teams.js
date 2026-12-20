@@ -19,6 +19,7 @@ import { stringify as stringifyToml } from 'smol-toml';
 import { createPromptQueue } from '../agents/prompt-queue.js';
 import { teamAgentName } from '../../../shared/agent-names.js';
 import { clearSessionReviews } from '../workspace/workspace-review.js';
+import { questionReviewVersion } from '../workspace/question-reviews.js';
 import { teamFirstQuestion } from '../../../shared/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { harnessVersion } from './team-harness.js';
@@ -640,7 +641,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -711,7 +712,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
+    if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || record.fullServerAccess && current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
     try { resume(sessionId); }
@@ -729,7 +730,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
     if (current.promptControlsVersion !== 1 && !['idle', 'stopped', 'hibernated'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || current.status === 'idle' && (current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || current.status === 'idle' && (current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     ensurePromptRunner(sessionId);

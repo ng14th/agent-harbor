@@ -1,6 +1,7 @@
 import { ui } from '../../app/i18n.js';
 import { refreshImageGallery } from './images.js';
 import { renderMarkdown } from '../../components/chat-content.js';
+import { renderReviewFileTree } from './review-file-tree.js';
 
 export function createSessionTools({ api, serverId = 'local' }) {
   let viewer, previewToken, generation = 0, boundSession;
@@ -73,47 +74,84 @@ export function createSessionTools({ api, serverId = 'local' }) {
     const { dialog, header, content, current } = open('Code change', session);
     dialog.classList.add('session-diff-viewer');
     const reload = button('Làm mới', 'secondary', 'refresh'); header.append(reload);
-    const help = document.createElement('p'); help.className = 'session-tool-help'; help.textContent = ui('Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.');
+    const controls = document.createElement('div'); controls.className = 'review-scope-controls';
+    const scopeLabel = document.createElement('label'), mode = document.createElement('select');
+    scopeLabel.textContent = ui('Phạm vi thay đổi'); mode.setAttribute('aria-label', ui('Phạm vi thay đổi'));
+    for (const [value, label] of [['question', 'Theo câu hỏi'], ['commit', 'Commit mới nhất']]) {
+      const option = document.createElement('option'); option.value = value; option.textContent = ui(label); mode.append(option);
+    }
+    mode.value = 'question'; scopeLabel.append(mode);
+    const questionLabel = document.createElement('label'), question = document.createElement('select');
+    questionLabel.textContent = ui('Câu hỏi trong phiên'); question.setAttribute('aria-label', ui('Câu hỏi trong phiên')); questionLabel.append(question);
+    controls.append(scopeLabel, questionLabel);
+    const help = document.createElement('p'); help.className = 'session-tool-help';
     const status = document.createElement('p'); status.className = 'session-review-status'; status.setAttribute('role', 'status');
+    const layout = document.createElement('div'); layout.className = 'review-file-layout';
+    const tree = document.createElement('nav'); tree.className = 'review-file-tree'; tree.setAttribute('aria-label', ui('Danh sách file đã sửa'));
+    const panel = document.createElement('section'); panel.className = 'review-file-panel';
+    const filename = document.createElement('p'); filename.className = 'review-file-heading';
     const diff = document.createElement('pre'); diff.className = 'session-diff'; diff.tabIndex = 0; diff.setAttribute('aria-label', ui('Nội dung diff'));
+    panel.append(filename, diff); layout.append(tree, panel);
     const footer = document.createElement('footer'); footer.className = 'session-review-actions';
     const note = document.createElement('textarea'); note.rows = 2; note.maxLength = 4000; note.placeholder = ui('Ghi chú review (không bắt buộc)'); note.setAttribute('aria-label', note.placeholder);
     const actions = document.createElement('div'), approve = button('Approve', 'primary'), reject = button('Từ chối', 'secondary danger-text');
-    actions.append(reject, approve); footer.append(note, actions); content.append(help, status, diff, footer);
-    let snapshot, busy = false;
-    const updateButtons = () => { reload.disabled = busy; approve.disabled = reject.disabled = busy || !snapshot?.diff || Boolean(snapshot?.sharedWorkspace); footer.hidden = Boolean(snapshot?.sharedWorkspace); };
+    actions.append(reject, approve); footer.append(note, actions); content.append(controls, help, status, layout, footer);
+    let snapshot, busy = false, request = 0, selectedQuestion = '', selectedFile = '', firstLoad = true;
+    const updateButtons = () => { reload.disabled = busy; approve.disabled = reject.disabled = busy || !snapshot?.diff || Boolean(snapshot?.sharedWorkspace); footer.hidden = Boolean(snapshot?.sharedWorkspace) || !snapshot?.files?.length; questionLabel.hidden = mode.value !== 'question'; };
     function decisionStatus(decision) {
+      if (snapshot?.fileError) { status.textContent = snapshot.fileError; return; }
       if (snapshot?.sharedWorkspace) {
-        status.textContent = (snapshot.diff ? '' : ui('Chưa có thay đổi.') + ' ') + ui('Workspace dùng chung: diff có thể gồm thay đổi từ phiên khác. Chỉ xem; Approve/Từ chối bị khóa.');
+        status.textContent = (snapshot.files.length ? '' : ui('Chưa có thay đổi.') + ' ') + ui('Workspace dùng chung: diff có thể gồm thay đổi từ phiên khác. Chỉ xem; Approve/Từ chối bị khóa.');
         return;
       }
-      status.textContent = decision ? (decision.decision === 'approved' ? ui('Đã approve') : ui('Đã từ chối')) + ' · ' + new Date(decision.at).toLocaleString() : snapshot?.diff ? ui('Chờ review') : ui('Chưa có thay đổi.');
+      status.textContent = decision ? (decision.decision === 'approved' ? ui('Đã approve') : ui('Đã từ chối')) + ' · ' + new Date(decision.at).toLocaleString() : snapshot?.files.length ? ui('Chờ review') : ui(mode.value === 'question' ? snapshot?.unavailable ? 'Chưa có mốc thay đổi cho câu hỏi này.' : 'Câu hỏi này chưa có thay đổi file.' : snapshot?.commit ? 'Commit này không thay đổi file trong thư mục phiên.' : 'Chưa có commit mới trong phiên.');
     }
     async function load() {
+      const ticket = ++request, selectedMode = mode.value;
       busy = true; snapshot = null; updateButtons(); status.textContent = ui('Đang tải diff…');
+      const query = new URLSearchParams({ mode: selectedMode });
+      if (selectedMode === 'question' && selectedQuestion) query.set('questionId', selectedQuestion);
+      if (selectedFile) query.set('file', selectedFile);
       try {
-        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes');
-        if (!current()) return;
-        snapshot = result; diff.replaceChildren();
-        help.textContent = ui(result.sharedWorkspace ? 'Thay đổi Git của workspace kể từ mốc phiên; có thể gồm thay đổi từ phiên khác.' : 'Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.') + (result.since ? ' · ' + new Date(result.since).toLocaleString() : '');
+        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes?' + query);
+        if (!current() || ticket !== request) return;
+        if (!Array.isArray(result.files)) throw new Error(ui('Máy chủ chưa hỗ trợ diff theo câu hỏi/commit. Cập nhật máy chủ.'));
+        if (firstLoad && result.unavailable && selectedMode === 'question') {
+          firstLoad = false; mode.value = 'commit'; selectedFile = ''; return load();
+        }
+        firstLoad = false; snapshot = result; selectedFile = result.selectedFile || ''; if (selectedMode === 'question') selectedQuestion = result.questionId || ''; diff.replaceChildren();
+        question.replaceChildren();
+        for (const [index, row] of (result.questions || []).entries()) {
+          const option = document.createElement('option'); option.value = row.id;
+          option.textContent = `${index + 1}. ${row.label || ui('Không có tiêu đề')} · ${new Date(row.startedAt).toLocaleTimeString()}`;
+          question.append(option);
+        }
+        question.disabled = !result.questions?.length; question.value = result.questionId || selectedQuestion;
+        const selected = result.questions?.find(row => row.id === result.questionId);
+        help.textContent = selectedMode === 'commit' ? result.commit ? ui('Commit mới nhất') + ` · ${result.commit.hash.slice(0, 8)} · ${result.commit.subject}` : ui('Chưa có commit mới trong phiên.') : selected ? ui('Thay đổi trong câu hỏi đã chọn') + ' · ' + new Date(selected.startedAt).toLocaleString() + (selected.status === 'running' ? ' · ' + ui('Đang xử lý…') : '') : ui('Các câu hỏi cũ chưa có mốc Git riêng. Có thể xem commit mới nhất.');
+        renderReviewFileTree(tree, result.files, selectedFile, path => { selectedFile = path; load(); });
+        filename.textContent = selectedFile || ui('Chưa có file thay đổi.');
         const fragment = document.createDocumentFragment();
         for (const line of result.diff.split('\n')) {
           const row = document.createElement('span'); row.className = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-removed' : /^(diff |@@|index )/.test(line) ? 'diff-heading' : ''; row.textContent = line; fragment.append(row);
         }
-        diff.append(fragment); note.value = result.decision?.note || ''; decisionStatus(result.decision);
-      } catch (error) { if (current()) { diff.textContent = ''; status.textContent = error.message; } }
-      finally { busy = false; if (current()) updateButtons(); }
+        diff.append(fragment); diff.scrollTop = 0; note.value = result.decision?.note || ''; decisionStatus(result.decision);
+      } catch (error) { if (current() && ticket === request) { tree.replaceChildren(); diff.textContent = ''; filename.textContent = ''; status.textContent = error.message; } }
+      finally { if (current() && ticket === request) { busy = false; updateButtons(); } }
     }
     async function decide(decision) {
       if (busy || !snapshot?.diff || snapshot.sharedWorkspace) return;
+      const reviewed = snapshot, ticket = ++request;
       busy = true; updateButtons();
       try {
-        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes', { method: 'POST', body: JSON.stringify({ revision: snapshot.revision, decision, note: note.value }) });
-        if (current()) { snapshot.decision = result; decisionStatus(result); }
-      } catch (error) { if (current()) { status.textContent = error.message; snapshot = null; } }
-      finally { busy = false; if (current()) updateButtons(); }
+        const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes', { method: 'POST', body: JSON.stringify({ revision: reviewed.revision, decision, note: note.value, mode: reviewed.mode, questionId: reviewed.questionId || undefined, file: selectedFile || undefined }) });
+        if (current() && ticket === request) { reviewed.decision = result; decisionStatus(result); }
+      } catch (error) { if (current() && ticket === request) { status.textContent = error.message; snapshot = null; } }
+      finally { if (current() && ticket === request) { busy = false; updateButtons(); } }
     }
-    reload.onclick = load; approve.onclick = () => decide('approved'); reject.onclick = () => decide('rejected'); load();
+    mode.onchange = () => { selectedQuestion = ''; selectedFile = ''; load(); };
+    question.onchange = () => { selectedQuestion = question.value; selectedFile = ''; load(); };
+    reload.onclick = () => { selectedFile = ''; return load(); }; approve.onclick = () => decide('approved'); reject.onclick = () => decide('rejected'); load();
   }
   function showPreview(session) {
     const { dialog, content, current } = open('Web preview', session);

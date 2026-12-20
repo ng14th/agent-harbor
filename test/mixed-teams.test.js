@@ -7,6 +7,7 @@ import { WebSocket } from 'ws';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const directory = mkdtempSync('/tmp/tm-mixed-');
 const bin = join(directory, 'bin'), savedPath = process.env.PATH;
@@ -52,6 +53,7 @@ function respond(id,text,leader,done){
  if(args.some(a=>/bypass|yolo/.test(a)))process.exit(11);
  fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,pid:process.pid,sessionId:id,prompt:text})+'\\n');
  const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)[1];
+ if(!leader&&task.startsWith('QUESTION_REVIEW_'))fs.writeFileSync(path.join(process.cwd(),'review.txt'),task+'\\n');
  if(!leader&&task==='HOLD_WORKER'){fs.writeFileSync(path.join(process.cwd(),'mixed-held-pid'),String(process.pid));return;}
  if(!leader&&task==='CONSULT_RISKY'&&!thread.consulted){thread.consulted=true;save();done(JSON.stringify({action:'consult_leader',question:'Which rollback approach should I use?',reason:'High-risk complex operation',recommendation:'Inspect dependencies first'}),false);return;}
  if(!leader&&provider==='claude'&&task==='FAIL_CLAUDE'){done(null,true);return;}
@@ -158,9 +160,9 @@ test('create and append native providers with independent credentials, editable 
   agents = (await request(`/agents?teamId=${team.id}`)).body.agents;
 });
 
-async function launch(provider, prompt = 'Complete mixed fixture') {
+async function launch(provider, prompt = 'Complete mixed fixture', cwd = directory) {
   const leader = agents.find(row => row.provider === provider);
-  const result = await request('/team-runs', 'POST', { name: 'Mixed run', teamId: team.id, cwd: directory, prompt, coordinationPrompt: 'Delegate to each worker then summarize.', leaderId: leader.id, agentIds: agents.map(row => row.id) });
+  const result = await request('/team-runs', 'POST', { name: 'Mixed run', teamId: team.id, cwd, prompt, coordinationPrompt: 'Delegate to each worker then summarize.', leaderId: leader.id, agentIds: agents.map(row => row.id) });
   assert.equal(result.status, 201, JSON.stringify(result.body));
   assert.equal(result.body.session.provider, provider);
   return result.body.session.id;
@@ -266,6 +268,25 @@ test('a formatting-only idle upgrade keeps v2 context acknowledgements and every
     assert.equal(turns.filter(call => call.prompt.includes('ROLE INSTRUCTIONS from')).length, 1);
   }
   await request(`/sessions/${after.sessionId}`, 'DELETE');
+});
+
+test('team question snapshots bracket execution and keep earlier question diffs after follow-ups', async () => {
+  const cwd = join(directory, 'review-workspace'); mkdirSync(cwd);
+  const git = (...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test');
+  writeFileSync(join(cwd, '.gitignore'), 'mixed-calls.jsonl\nimage-inputs.jsonl\n'); git('add', '.'); git('commit', '-qm', 'Initial');
+  const id = await launch('codex', 'QUESTION_REVIEW_ONE', cwd); await idle(id);
+  let response = await request(`/session-tools/${id}/changes?mode=question`);
+  assert.equal(response.status, 200, JSON.stringify(response.body)); const first = response.body;
+  assert.equal(first.questions.length, 1); assert.deepEqual(first.files.map(file => file.path), ['review.txt']);
+  assert.match(first.diff, /\+QUESTION_REVIEW_ONE/);
+  await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'QUESTION_REVIEW_TWO' });
+  await until(async () => { const value = (await request(`/team-runs/${id}`)).body; return value.status === 'idle' && value.messages.filter(row => row.kind === 'task').length === 2; });
+  response = await request(`/session-tools/${id}/changes?mode=question`);
+  assert.equal(response.body.questions.length, 2); assert.match(response.body.diff, /-QUESTION_REVIEW_ONE/); assert.match(response.body.diff, /\+QUESTION_REVIEW_TWO/);
+  const old = await request(`/session-tools/${id}/changes?mode=question&questionId=${first.questionId}`);
+  assert.equal(old.body.diff, first.diff);
+  await request(`/sessions/${id}`, 'DELETE');
 });
 
 test('a missing native conversation reports resume failure instead of starting a replacement', async () => {

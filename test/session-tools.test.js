@@ -197,6 +197,14 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
       const snapshot = await call(endpoint + '/changes', 'GET', undefined, serverId); assert.equal(snapshot.status, 200); assert.match(snapshot.body.diff, /\+review me/);
       assert.equal((await call(endpoint + '/changes', 'POST', { revision: snapshot.body.revision, decision: 'approved' }, serverId)).status, 200);
       assert.equal((await call(endpoint + '/changes', 'GET', undefined, serverId)).body.decision.decision, 'approved');
+      git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'Scoped review ' + serverId);
+      writeFileSync(join(cwd, 'later-' + serverId + '.txt'), 'not committed\n');
+      const commit = await call(endpoint + '/changes?mode=commit&file=file.txt', 'GET', undefined, serverId);
+      assert.equal(commit.status, 200); assert.equal(commit.body.mode, 'commit');
+      assert.ok(commit.body.files.some(file => file.path === 'file.txt')); assert.ok(!commit.body.files.some(file => file.path === 'later-' + serverId + '.txt'));
+      assert.match(commit.body.diff, /\+review me/);
+      const missingQuestion = await call(endpoint + '/changes?mode=question', 'GET', undefined, serverId);
+      assert.equal(missingQuestion.status, 200); assert.equal(missingQuestion.body.unavailable, true); assert.deepEqual(missingQuestion.body.files, []);
       const preview = await call(endpoint + '/preview', 'POST', { url: `http://localhost:${webPort}/` }, serverId); assert.equal(preview.status, 200, JSON.stringify(preview));
       const response = await fetch(base + preview.body.url);
       assert.equal(response.status, 200); assert.equal(response.headers.get('set-cookie'), null); assert.equal(response.headers.get('x-frame-options'), null);

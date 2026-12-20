@@ -140,11 +140,12 @@ test('shared Code change renders literal diff, labels workspace scope and preven
   const calls = [];
   const app = fixture(t, async (path, options) => {
     calls.push({ path, options });
-    return { diff: 'diff --git a/test.js b/test.js\n-old\n+<script>literal</script>', sharedWorkspace: true, revision: 'fixture', since: 1 };
+    return { mode: 'question', questionId: 'q', questions: [{ id: 'q', label: 'Review this question', startedAt: 1, status: 'completed' }], files: [{ path: 'src/test.js', status: 'M', additions: 1, deletions: 1 }], selectedFile: 'src/test.js', diff: 'diff --git a/test.js b/test.js\n-old\n+<script>literal</script>', sharedWorkspace: true, revision: 'fixture', since: 1 };
   });
   app.actions[1].onclick(); await nextTick();
   const dialog = app.body.querySelector('dialog'), footer = dialog.querySelector('footer');
-  assert.match(dialog.querySelector('.session-tool-help').textContent, /Workspace Git changes/);
+  assert.match(dialog.querySelector('.session-tool-help').textContent, /Changes within the selected question/);
+  assert.equal(dialog.querySelector('.review-file-tree').querySelector('summary').textContent, 'src');
   assert.match(dialog.querySelector('.session-review-status').textContent, /Shared workspace.*Read only/);
   assert.equal(dialog.querySelector('.session-diff').querySelectorAll('span').at(-1).textContent, '+<script>literal</script>');
   assert.equal(footer.hidden, true);
@@ -152,4 +153,51 @@ test('shared Code change renders literal diff, labels workspace scope and preven
   assert.equal(calls.length, 1); assert.equal(calls[0].options, undefined);
   await dialog.querySelector('header').querySelectorAll('button')[1].onclick();
   assert.equal(calls.length, 2); assert.equal(footer.hidden, true);
+});
+
+test('Code change falls back to the latest commit when old questions lack snapshots, and selects one file at a time', async t => {
+  const calls = [];
+  const files = [{ path: 'src/a.js', status: 'M', additions: 2, deletions: 1 }, { path: 'src/b.js', status: 'A', additions: 1, deletions: 0 }];
+  const app = fixture(t, async path => {
+    calls.push(path); const query = new URL('http://fixture' + path).searchParams;
+    if (query.get('mode') === 'question') return { mode: 'question', files: [], questions: [], diff: '', unavailable: true };
+    const selectedFile = query.get('file') || files[0].path;
+    return { mode: 'commit', files, questions: [], selectedFile, commit: { hash: '1234567890', subject: 'Only latest commit' }, diff: '+' + selectedFile, revision: 'commit' };
+  });
+  app.actions[1].onclick(); await nextTick();
+  const dialog = app.body.querySelector('dialog');
+  assert.equal(calls.length, 2); assert.match(calls[1], /mode=commit/);
+  assert.match(dialog.querySelector('.session-tool-help').textContent, /Latest commit · 12345678 · Only latest commit/);
+  assert.equal(dialog.querySelector('.review-file-heading').textContent, 'src/a.js');
+  dialog.querySelector('.review-file-tree').querySelectorAll('button')[1].onclick(); await nextTick();
+  assert.match(calls.at(-1), /file=src%2Fb.js/);
+  assert.equal(dialog.querySelector('.review-file-heading').textContent, 'src/b.js');
+  assert.equal(dialog.querySelector('.session-diff').querySelector('span').textContent, '+src/b.js');
+});
+
+test('Code change refuses an older server full-session diff instead of labeling it as a question diff', async t => {
+  const app = fixture(t, async () => ({ diff: '+unscoped old changes', revision: 'old' }));
+  app.actions[1].onclick(); await nextTick();
+  const dialog = app.body.querySelector('dialog');
+  assert.match(dialog.querySelector('.session-review-status').textContent, /Update the server/);
+  assert.equal(dialog.querySelector('.session-diff').textContent, '');
+});
+
+test('a late approval response stays with its question when the viewer switches to the latest commit', async t => {
+  let finish, posted;
+  const file = { path: 'a.js', status: 'M', additions: 1, deletions: 1 };
+  const app = fixture(t, async (path, options) => {
+    if (options?.method === 'POST') { posted = JSON.parse(options.body); return new Promise(resolve => { finish = resolve; }); }
+    if (path.includes('mode=commit')) return { mode: 'commit', files: [file], selectedFile: file.path, questions: [], commit: { hash: 'commit123', subject: 'Latest only' }, diff: '+latest commit', revision: 'commit' };
+    return { mode: 'question', questionId: 'q1', questions: [{ id: 'q1', label: 'First', startedAt: 1 }], files: [file], selectedFile: file.path, diff: '+first question', revision: 'question' };
+  });
+  app.actions[1].onclick(); await nextTick();
+  const dialog = app.body.querySelector('dialog');
+  const approval = dialog.querySelector('footer').querySelectorAll('button')[1].onclick();
+  const mode = dialog.querySelector('select'); mode.value = 'commit'; mode.onchange(); await nextTick();
+  finish({ decision: 'approved', at: 1 }); await approval;
+  assert.equal(posted.questionId, 'q1'); assert.equal(posted.revision, 'question');
+  assert.match(dialog.querySelector('.session-tool-help').textContent, /Latest only/);
+  assert.doesNotMatch(dialog.querySelector('.session-review-status').textContent, /Approved/);
+  assert.equal(dialog.querySelector('.session-diff').querySelector('span').textContent, '+latest commit');
 });

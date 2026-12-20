@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
-import { captureSessionReview, markSharedSessionReviews } from '../workspace/workspace-review.js';
+import { captureSessionReview, markSharedSessionReviews, clearSessionReviews } from '../workspace/workspace-review.js';
 import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
 import { activityLaunch, activityRevision, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
@@ -225,8 +225,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   function setSudoGrant(id, environment) { writeTerminalSudoGrant(lifecycleDir(id), environment); }
   function remove(id) {
-    if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return false;
+    const row = store.db.prepare('SELECT kind FROM terminals WHERE id=?').get(id);
+    if (!row) return false;
     if (live().has(id)) run(['kill-session', '-t', id]);
+    if (row.kind === 'agent') clearSessionReviews(store, [id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
     pendingOverview = null;
     imageNames.delete(id);
