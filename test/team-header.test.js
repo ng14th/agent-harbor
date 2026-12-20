@@ -1,3 +1,4 @@
+import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,13 +44,13 @@ test('team title dropdown contains agent actions while status and resume remain 
     assert.match(html, /data-provider="codex"/); assert.match(html, /data-provider="claude"/); assert.match(html, /Tên tự đặt/);
     assert.match(html, /<button[^>]*class="team-header-member-info"[^>]*aria-haspopup="dialog"[^>]*>[\s\S]*?<\/small><\/span><\/button><div class="terminal-usage team-member-usage"><button[^>]*class="icon-button team-member-usage-trigger"[^>]*aria-haspopup="dialog"/);
     assert.doesNotMatch(html, /team-header-member-trigger|team-header-member-usage/);
-    assert.match(html, /class="team-header-folder"><svg data-icon="folder"><\/svg><strong><em title="\/work\/Project &amp; docs"/);
+    assert.doesNotMatch(html, /team-header-folder|\/work\/Project/, 'the session folder is not shown in the header');
     assert.match(html, /class="chat-run-state composer-queue-status"/);
     for (const id of ['team-header-agents-trigger', 'team-edit-session', 'chat-show-flow', 'chat-end-session', 'chat-delete-session']) {
       const button = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))[0];
       assert.match(button, /class="secondary team-action/);
     }
-    const options = html.slice(html.indexOf('<div id="team-info-options"'), html.indexOf('<div class="team-header-folder"'));
+    const options = html.slice(html.indexOf('<div id="team-info-options"'), html.indexOf('<div id="team-leader-subagents"'));
     for (const id of ['team-header-agents-trigger', 'chat-show-flow', 'team-edit-session']) assert.ok(options.includes(`id="${id}"`));
     assert.ok(html.indexOf('id="team-info-trigger"') < html.indexOf('id="team-info-options"'));
     assert.match(html, /id="team-info-trigger" class="team-title-trigger" aria-expanded="false" aria-controls="team-info-options"/);
@@ -124,7 +125,7 @@ test('desktop session list searches current names and opens one session without 
   const run = { sessionId: 'one', name: 'rrr <title>', teamId: 'alpha', cwd: '/work/Project & docs', firstQuestion: 'ggg <question>', status: 'hibernated', members: [] };
   const list = { querySelectorAll: () => [] }, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { deleteTeamRun: 'one' } }, opened = [], deleted = [];
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
+    ui, esc, teamSessionTitle, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
     matchesAgentName: (name, query) => name.includes(query), openRun: id => opened.push(id), create() {},
     root: { querySelector: selector => selector === '#team-session-search' ? search : selector === '#team-run-list' ? list : null, querySelectorAll: selector => selector === '[data-team-run]' ? [button] : selector === '[data-delete-team-run]' ? [remove] : [] },
   });
@@ -132,7 +133,7 @@ test('desktop session list searches current names and opens one session without 
   assert.equal((list.innerHTML.match(/data-team-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
   assert.doesNotMatch(list.innerHTML, /team-session-group|data-icon="users"|Team &lt;Alpha&gt;|data-team-run="two"/);
-  assert.match(list.innerHTML, /team-session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span>Project &amp; docs<\/span><\/summary><div class="team-folder-runs">.*data-team-run="one"/);
+  assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><\/summary><div class="session-folder-runs">.*data-team-run="one"/);
   assert.doesNotMatch(list.innerHTML, /team-question|aria-expanded|ggg &lt;question&gt;/);
   button.onclick(); button.onclick(); assert.deepEqual(opened, ['one', 'one']);
   assert.match(list.innerHTML, /data-delete-team-run="one"[^>]*><svg data-icon="close"/);
@@ -160,10 +161,10 @@ test('mobile session list opens the saved conversation directly and closes navig
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   const navigation = main.slice(main.indexOf('function renderMobileNavigation()'), main.indexOf('function changeView('));
   const run = { sessionId: 'one', name: 'rrr <title>', firstQuestion: 'ggg <question>', status: 'hibernated', stateLabel: 'Tạm dừng' };
-  const list = {}, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileDeleteRun: 'one' } }, opened = [], deleted = [];
+  const list = { id: 'mobile-nav-sessions', querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileDeleteRun: 'one' } }, opened = [], deleted = [];
   let closed = 0;
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
+    ui, esc, teamSessionTitle, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', selectedServer: 'local', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
     teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), deleteRun: id => deleted.push(id) },
     changeView: value => assert.equal(value, 'teams'), closeMobileNavigation: () => closed++,
     document: {
@@ -171,14 +172,16 @@ test('mobile session list opens the saved conversation directly and closes navig
       querySelectorAll: selector => selector === '[data-mobile-run]' ? [button] : selector === '[data-mobile-delete-run]' ? [remove] : [],
     },
   });
-  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + navigation + '\nrenderMobileNavigation();', context);
+  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + main.slice(main.indexOf('const collapsedTerminalFolders ='), main.indexOf('function openMobileNavigation()')) + navigation + '\nrenderMobileNavigation();', context);
   assert.equal((list.innerHTML.match(/data-mobile-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /data-mobile-terminal="paused-terminal" data-session-state="paused"/);
   assert.match(list.innerHTML, /data-mobile-terminal="sleeping-terminal" data-session-state="hibernated"/);
   assert.match(list.innerHTML, /data-mobile-terminal="stopped-terminal" data-session-state="stopped"/);
+  assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/home\/Project<\/em><\/span><\/summary><div class="session-folder-runs">(?:(?!<\/details>).)*data-mobile-terminal="paused-terminal"(?:(?!<\/details>).)*data-mobile-terminal="sleeping-terminal"/);
+  assert.match(list.innerHTML, /<strong>Project<\/strong><em>C:\\work\\Project<\/em>/);
   assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
   assert.match(list.innerHTML, /mobile-team-group[^>]*aria-label="Team &lt;Alpha&gt;".*mobile-team-sessions.*data-mobile-run="one"/);
-  assert.match(list.innerHTML, /mobile-team-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span>Project &amp; docs<\/span><\/summary><div class="mobile-team-folder-runs">.*data-mobile-run="one"/);
+  assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><\/summary><div class="session-folder-runs">.*data-mobile-run="one"/);
   assert.match(list.innerHTML, /Empty team/);
   assert.doesNotMatch(list.innerHTML, /mobile-question|mobile-nav-questions|aria-expanded|ggg &lt;question&gt;/);
   await button.onclick(); assert.deepEqual(opened, ['one']); assert.equal(closed, 1);
@@ -244,7 +247,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
 
 test('session groups use team identity, include empty teams and legacy runs, and search team names or first questions', () => {
   const context = vm.createContext({
-    ui, teamSessionTitle, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
+    ui, teamSessionTitle, sessionFolderName, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
     teamFolders: [{ id: 'alpha', name: 'Shared name' }, { id: 'beta', name: 'Shared name' }, { id: 'legacy', name: 'Legacy' }, { id: 'empty', name: 'Empty' }],
     allRuns: [{ sessionId: 'one', teamId: 'alpha', firstQuestion: 'First Alpha', status: 'idle' }, { sessionId: 'two', teamId: 'beta', firstQuestion: 'First Beta' }, { sessionId: 'old', firstQuestion: 'Old request' }, { sessionId: 'gone', teamId: 'removed', firstQuestion: 'Hidden' }],
   });
@@ -260,7 +263,7 @@ test('session groups use team identity, include empty teams and legacy runs, and
 
 test('folders group by full working path within each team and remain searchable', () => {
   const context = vm.createContext({
-    ui, teamSessionTitle, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
+    ui, teamSessionTitle, sessionFolderName, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
     teamFolders: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
     allRuns: [
       { sessionId: 'one', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'First request', status: 'idle' },
@@ -291,7 +294,7 @@ test('desktop and mobile group toggles retain independent team and folder expans
   const desktop = [{ dataset: { teamRunGroup: teamKey }, open: true, isConnected: true }, { dataset: { teamRunGroup: folderKey }, open: true, isConnected: true }];
   const mobile = [{ dataset: { mobileTeamGroup: folderKey }, open: false }];
   const context = vm.createContext({
-    ui, teamSessionTitle, collapsedRunGroups, matchesAgentName: (name, query) => name.includes(query), states: {},
+    ui, teamSessionTitle, sessionFolderName, collapsedRunGroups, matchesAgentName: (name, query) => name.includes(query), states: {},
     teamFolders: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
     allRuns: [{ sessionId: 'one', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'First request' }, { sessionId: 'two', teamId: 'beta', cwd: '/work/Project', firstQuestion: 'Other request' }],
     root: { querySelectorAll: selector => { assert.equal(selector, 'details[data-team-run-group]'); return desktop; } },

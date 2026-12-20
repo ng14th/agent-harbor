@@ -1,6 +1,6 @@
-.main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:12px 22px}
+.main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:12px 22px;background:var(--session-header-background)}
 .main[data-view="teams"] .team-conversation{margin:6px 16px 0;border:1px solid var(--session-frame);border-radius:10px;background:var(--session-surface)}
-:root[data-theme="light"] .main[data-view="teams"] :is(.team-run-detail,.team-chat-header){background:var(--bg)}
+:root[data-theme="light"] .main[data-view="teams"] .team-run-detail{background:var(--bg)}
 :root[data-theme="light"] .main[data-view="teams"] .team-conversation{border-color:var(--session-frame)}
 .main[data-view="teams"] .chat-user-message .chat-markdown>:first-child{margin-top:0}
 .main[data-view="teams"] .chat-user-message .chat-markdown>:last-child{margin-bottom:0}
@@ -72,9 +72,6 @@
   .team-member-usage-heading>.team-member-usage-close{width:44px;height:44px}
   .team-member-usage-popover .terminal-usage-limit[tabindex]{min-height:44px}
 }
-.team-header-folder{display:flex;align-items:center;gap:7px;min-width:0;margin-top:6px;color:var(--chat-muted);font-family:Menlo,monospace;font-size:.75rem}
-.team-header-folder>strong{min-width:0}
-.team-header-folder em{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .leader-subagents{margin-top:8px;font-size:.75rem;line-height:1.5;max-width:100%;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .leader-subagents>summary{cursor:pointer;color:var(--mint)}
 .main[data-view="teams"] .leader-subagents p{max-width:none;white-space:normal;overflow:visible;text-overflow:clip;margin:6px 0}
@@ -113,7 +110,6 @@
   .team-header-agents{position:static}
   .team-header-agents::after{display:none}
   .team-header-agent-list{top:calc(100% + 4px);left:8px;right:auto;max-width:calc(100% - 16px)}
-  .team-header-folder{font-size:var(--mobile-detail-text)}
   .main[data-view="teams"] .team-chat-header>.team-header-actions{display:flex;flex-wrap:wrap;align-self:stretch;justify-content:flex-start;gap:6px;width:100%;min-width:0;max-width:100%;margin:0;overflow:visible}
   .main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action{padding:5px 8px;font-size:var(--mobile-detail-text)}
   .main[data-view="teams"] .team-header-actions>:is(#chat-end-session,#chat-delete-session){flex:1 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
@@ -126,17 +122,6 @@
 .team-run-delete:is(:hover,:focus-visible){color:#f1a2a2;background:#f1a2a218}
 :root[data-theme="light"] .team-run-delete:is(:hover,:focus-visible){color:#a12828;background:#fff0f0}
 
-.team-session-folder>summary{cursor:pointer;list-style:none;border-radius:5px}
-.team-session-folder>summary::-webkit-details-marker{display:none}
-.team-session-folder>summary::before{content:'›';width:10px;flex-shrink:0;text-align:center}
-.team-session-folder[open]>summary::before{transform:rotate(90deg)}
-.team-session-folder>summary:hover{background:var(--line)}
-.team-session-folder>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
-.team-folder-runs{margin-left:8px;padding-left:8px;border-left:1px solid var(--line)}
-.team-session-folder{min-width:0;margin-bottom:8px}
-.team-session-folder>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 4px;font-size:.75rem;font-weight:500;color:var(--muted)}
-.team-session-folder>summary>svg{flex-shrink:0}
-.team-session-folder>summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .team-session-footer{flex-shrink:0;align-items:flex-start;padding:12px}
 .team-session-footer>svg{flex-shrink:0;margin-top:2px}
 

@@ -83,7 +83,7 @@
   .session-diff{padding:12px;font-size:.75rem}
   .review-scope-controls{padding:8px 10px;gap:8px}
   .review-scope-controls label{font-size:.6875rem}
-  .review-scope-controls select{font-size:16px;min-height:44px}
+  .review-scope-controls select{min-height:var(--mobile-control-height);padding-block:6px}
   .review-file-layout{flex-direction:column}
   .review-file-tree{width:100%;max-width:none;max-height:min(24dvh,180px);border-right:0;border-bottom:1px solid var(--line);font-size:.75rem}
   .review-file-tree .review-file{min-height:44px}

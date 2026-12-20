@@ -61,6 +61,55 @@ test('touch scrolls normal history and sends wheel events to tmux/alternate appl
   } finally { if (previous === undefined) delete globalThis.WheelEvent; else globalThis.WheelEvent = previous; }
 });
 
+test('a quick swipe coasts through normal scrollback, then stops at an edge or a new touch', () => {
+  const frames = new Map();
+  let nextFrame = 0, reducedMotion = false;
+  const animation = {
+    requestAnimationFrame: callback => { frames.set(++nextFrame, callback); return nextFrame; },
+    cancelAnimationFrame: id => frames.delete(id),
+    matchMedia: () => ({ matches: reducedMotion }),
+  };
+  const previous = Object.fromEntries(Object.keys(animation).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  Object.assign(globalThis, animation);
+  const { element, terminal, binding } = selectionFixture();
+  try {
+    terminal.modes.mouseTrackingMode = 'none';
+    const buffer = Object.assign(terminal.buffer.active, { type: 'normal', viewportY: 10, baseY: 100 });
+    terminal.scrollLines = lines => { buffer.viewportY = Math.max(0, Math.min(buffer.baseY, buffer.viewportY + lines)); };
+    function swipe(end = 'touchend') {
+      fire(element, 'touchstart', [touch(100)], { timeStamp: 0 });
+      fire(element, 'touchmove', [touch(140)], { timeStamp: 20 });
+      fire(element, end, [], { timeStamp: 22 });
+    }
+    function frame(at) {
+      const [[id, callback]] = frames;
+      frames.delete(id); callback(at);
+    }
+    swipe();
+    assert.equal(buffer.viewportY, 8);
+    frame(42); assert.ok(buffer.viewportY < 8);
+    for (let at = 62; frames.size && at < 600; at += 20) frame(at);
+    assert.equal(buffer.viewportY, 0);
+    assert.equal(frames.size, 0);
+    buffer.viewportY = 50;
+    swipe(); assert.equal(frames.size, 1);
+    fire(element, 'touchstart', [touch(100)], { timeStamp: 30 });
+    assert.equal(frames.size, 0);
+    swipe('touchcancel'); assert.equal(frames.size, 0);
+    reducedMotion = true;
+    swipe(); assert.equal(frames.size, 0);
+    reducedMotion = false;
+    swipe(); assert.equal(frames.size, 1);
+  } finally {
+    binding.dispose();
+    for (const [key, descriptor] of Object.entries(previous)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+  assert.equal(frames.size, 0);
+});
+
 test('tap, horizontal swipe, multitouch and cancelled gestures do not scroll', () => {
   const element = new Element();
   bindTerminalTouch({ element, scrollLines() { assert.fail('Unexpected scroll'); } });

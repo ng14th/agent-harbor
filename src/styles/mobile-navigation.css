@@ -4,6 +4,7 @@
 
 @media(max-width:720px){
   :root{font-size:15px;--mobile-control-text:.875rem;--mobile-detail-text:.8125rem;--mobile-control-height:38px}
+  select{font-size:var(--mobile-control-text)!important;min-height:var(--mobile-control-height);padding-block:6px}
   button:is(.primary,.secondary){min-height:var(--mobile-control-height);padding:6px 12px;font-size:var(--mobile-control-text)}
   .workspace{--mobile-bottom-space:max(12px,env(safe-area-inset-bottom));--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
   .workspace:not(.terminal-workspace):not(:has(>.main[data-view="teams"])){padding-bottom:var(--mobile-bottom-space)}
@@ -12,13 +13,13 @@
   .workspace,.terminal-workspace{display:block}
   .workspace>.sidebar,.terminal-workspace>.sidebar{display:none}
   .main[data-view="terminals"]{height:var(--workspace-content-height)}
-  .main .topbar,.main[data-view="terminals"] .topbar{height:48px;min-height:48px;padding:0 10px}
+  .main .topbar{height:48px;min-height:48px;padding:0 10px}
   .topbar-right{width:100%;gap:6px}
   .topbar-right .server-controls{order:0;flex:1;min-width:0}
   .topbar-right :is(.server-controls,.language-control){position:relative;height:36px}
   .topbar-right .language-control{display:block;flex:none;width:6.5rem}
   /* Match the other controls visually while keeping the native select at 16px for Safari focus. */
-  .topbar-right :is(.server-controls select,.language-select){--select-scale:.82;position:absolute;top:0;left:0;width:calc(100% / var(--select-scale));height:calc(100% / var(--select-scale));min-width:0;max-width:none;min-height:0;padding:6px 28px 6px 10px;background-position:right 10px center;transform:scale(var(--select-scale));transform-origin:top left}
+  .topbar-right :is(.server-controls select,.language-select){--select-scale:.82;position:absolute;top:0;left:0;width:calc(100% / var(--select-scale));height:calc(100% / var(--select-scale));min-width:0;max-width:none;min-height:0;padding:6px 28px 6px 10px;font-size:16px!important;background-position:right 10px center;transform:scale(var(--select-scale));transform-origin:top left}
   .topbar-right #manage-servers,.topbar-right .mobile-logout{display:none}
   .topbar-right .theme-toggle{order:1}
   #mobile-menu-toggle{order:-1;display:grid;place-items:center;width:40px;height:40px;flex-shrink:0;color:var(--muted)}
@@ -55,23 +56,19 @@
   #mobile-nav-sessions button strong{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #mobile-nav-sessions button small{font-size:.75rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mobile-team-group{margin-top:8px}
-  .mobile-team-group>summary,.mobile-team-folder>summary{cursor:pointer;list-style:none;border-radius:5px;min-height:44px}
-  .mobile-team-group>summary::-webkit-details-marker,.mobile-team-folder>summary::-webkit-details-marker{display:none}
-  .mobile-team-group>summary::before,.mobile-team-folder>summary::before{content:'›';width:10px;flex-shrink:0;text-align:center}
-  .mobile-team-group[open]>summary::before,.mobile-team-folder[open]>summary::before{transform:rotate(90deg)}
-  .mobile-team-group>summary:focus-visible,.mobile-team-folder>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+  .mobile-team-group>summary{cursor:pointer;list-style:none;border-radius:5px;min-height:44px}
+  .mobile-team-group>summary::-webkit-details-marker{display:none}
+  .mobile-team-group>summary::before{content:'›';width:10px;flex-shrink:0;text-align:center}
+  .mobile-team-group[open]>summary::before{transform:rotate(90deg)}
+  .mobile-team-group>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
   .mobile-team-group>summary{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:.875rem;color:var(--text)}
   .mobile-team-group>summary>svg{flex-shrink:0;color:var(--mint)}
   .mobile-team-group>summary>span{min-width:0;overflow-wrap:anywhere}
-  .mobile-team-sessions,.mobile-team-folder-runs{margin-left:12px;padding-left:8px;border-left:1px solid var(--line)}
-  .mobile-team-folder{min-width:0;margin-bottom:8px}
-  .mobile-team-folder>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 4px;font-size:.8125rem;font-weight:500;color:var(--muted)}
-  .mobile-team-folder>summary>svg{flex-shrink:0}
-  .mobile-team-folder>summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mobile-team-sessions{margin-left:12px;padding-left:8px;border-left:1px solid var(--line)}
   .mobile-team-sessions>p{padding:8px 12px;font-size:.8125rem;color:var(--muted)}
   .mobile-nav-run{display:flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:9px;min-width:0}
   #mobile-nav-sessions .mobile-nav-run>.mobile-nav-session{flex:1;min-width:0;width:auto;border:0;box-shadow:none;background:transparent;color:inherit}
-  #mobile-nav-sessions>.mobile-nav-session{border:1px solid transparent}
+  #mobile-nav-sessions [data-mobile-terminal]{border:1px solid transparent}
   #mobile-nav-sessions .mobile-team-run-delete{flex-shrink:0;justify-content:center;width:44px;padding:8px;color:#f1a2a2}
   :root[data-theme="light"] #mobile-nav-sessions .mobile-team-run-delete{color:#a12828}
   .mobile-nav-questions{margin:0 0 5px 35px;padding-left:8px;border-left:1px solid var(--line)}
@@ -87,7 +84,6 @@
 
 /* Keep team navigation against the outer edge, like the main icon rail. */
 .main[data-view="teams"]{display:flex;flex-direction:column;height:var(--workspace-height,100dvh);overflow:hidden}
-.main[data-view="teams"] .topbar{flex-shrink:0}
 .main[data-view="teams"] .page-content{display:flex;flex-direction:column;flex:1;min-height:0;width:100%;max-width:none;padding:0}
 .main[data-view="teams"] #teams-view{display:flex;flex-direction:column;flex:1;min-height:0}
 .main[data-view="teams"] .page-title{padding:16px 20px;margin:0}
@@ -217,7 +213,7 @@
   .main[data-view="teams"] :is(.team-select-control,.team-selector #new-team-folder){min-height:var(--mobile-control-height)}
   .main[data-view="teams"] #teams-view>.team-selector .team-select-control select{min-height:0}
   .main[data-view="teams"] .team-selector #new-team-folder{width:var(--mobile-control-height);padding:0}
-  .main[data-view="teams"] .team-select-value{padding-left:10px}
+  .main[data-view="teams"] .team-select-value{padding-left:10px;font-size:var(--mobile-control-text)}
   #team-panel-settings>.team-library{padding:12px}
   .main[data-view="teams"] .team-settings-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:0}
   .main[data-view="teams"] .team-settings-actions button{min-width:0;padding:2px 4px;white-space:normal;line-height:1.2}

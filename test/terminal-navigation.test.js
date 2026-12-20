@@ -1,3 +1,4 @@
+import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,15 +11,15 @@ const row = (id, kind, provider = 'codex') => ({ id, kind, provider, name: id, c
 function fixture(sessions, selected = null) {
   setLanguage('en');
   const nodes = new Map(), removed = [], headers = [];
-  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { hidden: false, addEventListener() {} }); return nodes.get(selector); };
+  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
   const context = vm.createContext({
-    ui, overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
+    ui, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
     names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
     document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
     sessionTools: { bind() {} }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
     disposeTerminal() { context.mountedId = null; },
   });
-  vm.runInContext(section('const terminalSessions =', 'const marks =') + section('function renderStats()', 'function sendTerminalInput('), context);
+  vm.runInContext(section('const terminalSessions =', 'const marks =') + section('const collapsedTerminalFolders =', 'function openMobileNavigation()') + section('function renderStats()', 'function sendTerminalInput('), context);
   return { context, node, removed, headers };
 }
 
@@ -41,6 +42,31 @@ test('only team runtimes produce the regular empty Terminal workspace and a team
   f.context.overview.sessions.push(row('agent', 'agent')); f.context.query = 'team-runtime';
   vm.runInContext('renderSessions();', f.context);
   assert.doesNotMatch(f.node('#sessions').innerHTML, /data-session=/);
+});
+
+test('terminal folders group by full path and preserve their expansion when searching', () => {
+  const sessions = [
+    { ...row('one', 'agent'), cwd: '/work/Project' },
+    { ...row('two', 'agent'), cwd: '/work/Project' },
+    { ...row('three', 'agent'), cwd: '/other/Project' },
+  ];
+  const f = fixture(sessions);
+  const list = f.node('#sessions');
+  vm.runInContext('renderSessions();', f.context);
+  assert.equal((list.innerHTML.match(/<details class="session-folder"/g) || []).length, 2);
+  assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/work\/Project<\/em>.*data-session="one".*data-session="two".*<\/details>/);
+  assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/other\/Project<\/em>.*data-session="three"/);
+
+  list.querySelectorAll = () => [{ open: false, dataset: { terminalFolder: JSON.stringify(['local', 'sessions', '/work/Project']) } }];
+  f.context.query = 'one';
+  vm.runInContext('renderSessions();', f.context);
+  assert.match(list.innerHTML, /<details class="session-folder"\s+open/);
+  assert.doesNotMatch(list.innerHTML, /data-session="two"/);
+  list.querySelectorAll = () => [];
+  f.context.query = '';
+  vm.runInContext('renderSessions();', f.context);
+  assert.doesNotMatch(list.innerHTML.match(/<details[^>]+aria-label="\/work\/Project">/)[0], /\bopen\b/);
+  assert.match(list.innerHTML.match(/<details[^>]+aria-label="\/other\/Project">/)[0], /\bopen\b/);
 });
 
 test('a regular selected terminal remains available when teams are running alongside it', () => {
