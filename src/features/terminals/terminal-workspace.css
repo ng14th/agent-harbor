@@ -3,11 +3,11 @@
 /* The terminal view keeps its output and composer inside one viewport. */
 .chat-composer{--chat-bg:#131b24;--chat-side:#0e141c;--chat-input:#202e3a;--chat-border:#435464;--chat-text:#dce3ed;--chat-muted:#9aacc0;max-width:none}
 :root[data-theme="light"] .chat-composer{--chat-bg:#fff;--chat-side:#eef3f8;--chat-input:#edf5f2;--chat-border:#bdd4ca;--chat-text:#243247;--chat-muted:#52647a}
-.chat-composer .team-composer-row{position:relative;gap:4px}
+.chat-composer .team-composer-row{position:relative;gap:4px;border-radius:30px}
 .chat-composer .team-composer-row>.image-input{margin:0;flex-shrink:0}
 .composer-text-field{display:grid;flex:1;min-width:0}
 .chat-composer .composer-text-field>textarea:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chat-composer .team-composer-row>.primary{width:44px;height:44px;min-height:44px}
+.chat-composer .team-composer-row>.primary{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-radius:50%;line-height:1}
 .chat-composer .team-composer-row:has(.image-drafts:not(:empty)){padding-top:116px}
 .terminal-workspace{height:var(--workspace-height,100dvh);min-height:0;overflow:hidden}
 /* xterm's hidden input must not inherit the height of regular form textareas. */
