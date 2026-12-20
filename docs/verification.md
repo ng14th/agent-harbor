@@ -815,3 +815,12 @@ Result: 167 related tests passed across the command groups below, with the two i
 - Deterministic before/after prompt measurements compare the previous commit with this change, using one leader, three provider workers, complete reports, a review and a later unchanged checkpoint. Short context: leader 13,073 → 9,681 characters (25.9%), workers 12,364–12,372 → 8,975–8,980 (27.4%). Detailed roles/tasks/evidence: leader 64,457 → 31,306 (51.4%), workers 65,913–65,934 → 30,591–30,596 (53.6%). These are Harbor-authored prompt characters, not measured total/billed token savings or a live-model quality comparison. Native CLI system/tool catalogs and previously consumed tokens remain separate.
 - 18 responsive Chromium/WebKit cases passed at 320/390/1280px for all three logos, processing/approval states, long escaped names, Vietnamese/English and light/dark themes, with no horizontal overflow. Physical Windows/iPhone browser testing was not performed.
 - Production build passed with the existing Vite chunk-size warning.
+
+
+## Terminal Pause session labels and process release — 2026-12-20
+
+- Terminal action, paused session status and filter now say **Tạm dừng phiên / Pause session**. Footer, resume notice and related server errors use pause terminology; the established `hibernated` storage/API identifiers remain compatible. A paused status takes precedence over a socket that has not closed yet.
+- The action retains the existing resource-release path: persist output/native conversation metadata, close tmux/CLI, reopen only the saved conversation on explicit resume. Busy/unknown work is protected; finish or pause the current request before pausing the whole session. Prompt editing controls retain their existing behavior.
+- 34 tests passed across terminal lifecycle/hibernation API, prompt controls, navigation and i18n. A new real-tmux regression verifies both the CLI PID and pane PID exit after manual pause, the pane cannot be attached, history survives runtime recreation, and resume uses the exact native ID and original session creation time. Authentication, Origin, attachments, busy guards and expiry checks remain covered.
+- 12 Chromium/WebKit cases passed at 320/390/1280px in both themes, including Vietnamese/English labels, paused status while socket closure is pending, single-row controls, error recovery and resume.
+- Production build and `git diff --check` passed; Vite retains its existing chunk-size warning.

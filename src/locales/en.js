@@ -1288,4 +1288,11 @@ export const english = {
   "Tổng theo transcript của agent trong phiên team này.": "Totals from this agent’s transcripts in this team session.",
   "Không tìm thấy agent trong phiên team.": "The agent was not found in this team session.",
   "Không đọc được token phiên của agent.": "Could not read this agent’s session tokens.",
+  "Tạm dừng phiên": "Pause session",
+  "Tạm dừng phiên khi nhàn rỗi để giải phóng RAM và tiến trình, giữ lịch sử để tiếp tục.": "Pause the idle session to release RAM and processes while preserving history for resuming.",
+  "Đã tạm dừng phiên để giải phóng RAM và tiến trình. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.": "Session paused to release RAM and processes. Choose Resume session to reopen. Shell restores the directory, but loses in-memory variables. Sessions are deleted after 24 hours of inactivity.",
+  "Chưa thể tạm dừng phiên. Đợi agent hoàn tất hoặc tạm dừng lệnh; phiên cần có lịch sử khôi phục hợp lệ.": "Cannot pause the session yet. Wait for the agent to finish or pause its command; valid resume history is required.",
+  "Hoàn tất hoặc tạm dừng yêu cầu trước khi tạm dừng phiên.": "Finish or pause the request before pausing the session.",
+  "Không lưu được terminal để tạm dừng phiên. Thử lại sau.": "Could not save the terminal before pausing the session. Try again.",
+  "Phiên không ở trạng thái tạm dừng.": "The session is not paused.",
 };

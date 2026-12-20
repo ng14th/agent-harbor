@@ -288,7 +288,7 @@ Example request: “Read README and app.js, explain the structure, and propose o
 
 The agent terminal header has a quota ring. Green means over 60% remaining, yellow over 20% through 60%, and red 20% or less. Hover or tap for individual quota windows; the ring uses the lowest current remaining percentage. Visible headers refresh once per minute; click the icon to refresh immediately. Missing or expired quota stays gray. Codex reads scoped account rate limits; supported Claude and Antigravity versions supply quota through their session status line after activity. Manual fallback values retain their source label.
 
-**Hibernate** in the terminal header frees RAM once the session is idle; finish or pause running requests first. Sessions also hibernate automatically after 15 idle minutes. **Resume session** reopens the same conversation and history. The status and filter use **Hibernate** to distinguish it from pausing a request.
+**Pause session** above the terminal saves history, then stops its CLI and tmux session to release RAM and processes. If the agent is busy, finish or pause the current request first. Sessions also pause automatically after 15 idle minutes. The button, state and filter share the **Pause session** label. Choose **Resume session** to reopen the exact saved conversation. Shell restores only its directory; in-memory variables are not retained.
 
 New Antigravity CLI terminals request **Auto mode** with the terminal sandbox enabled. Antigravity uses Default mode where Auto mode is unavailable. New Codex and Claude terminals start with **Full access**.
 

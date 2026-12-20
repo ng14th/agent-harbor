@@ -108,6 +108,8 @@ agents and persisted metadata. Machine reboots do not preserve processes. Extern
 processes are discovery only, without a fabricated attach capability. No arbitrary
 executable or shell fragment is accepted by the session creation API.
 
+The UI calls the idle resource-release operation and its `hibernated` state **Pause session**. It saves terminal output and native conversation metadata, then closes the tmux session and CLI process to free RAM. API/status identifiers remain compatible.
+
 Ordinary Terminal Agent/Shell sessions hibernate after 15 verified idle minutes
 and are removed like Stop session after 24 idle hours. Team/authentication
 terminals are excluded. Overview may report `status:"hibernated"`, `canResume`

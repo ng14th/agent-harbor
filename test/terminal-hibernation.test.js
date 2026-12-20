@@ -85,6 +85,30 @@ test('real tmux hibernates without viewers, frees the pane process, restores cwd
   } finally { f.close(); }
 });
 
+test('manually pausing a native session releases its CLI and pane processes and resumes the exact conversation', async () => {
+  const f = fixture();
+  try {
+    const pidFile = join(f.directory, 'cli-pid');
+    writeFileSync(join(f.directory, 'worker.js'), `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); console.log('fixture-ready'); setInterval(() => {}, 1000);`);
+    const session = f.create('claude');
+    await until(() => existsSync(pidFile) && f.tmux(['capture-pane', '-p', '-t', session.id]).includes('fixture-ready'));
+    const cliPid = Number(readFileSync(pidFile, 'utf8')), panePid = f.terminals.list()[0].pid;
+    const conversation = '12345678-1234-4234-8234-123456789abc';
+    writeActivity(f.state(session.id).activityFile, { sessionId: conversation, busy: false, ready: true, hasConversation: true });
+    assert.equal(f.terminals.hibernate(session.id).status, 'hibernated');
+    for (const pid of new Set([cliPid, panePid])) await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    assert.equal(f.terminals.list()[0].attachable, false);
+    assert.match(f.terminals.history(session.id), /fixture-ready/);
+    assert.throws(() => f.tmux(['has-session', '-t', session.id]));
+    f.reload();
+    assert.equal(f.terminals.resume(session.id).id, session.id);
+    await until(() => Number(readFileSync(pidFile, 'utf8')) !== cliPid);
+    const command = f.tmux(['display-message', '-p', '-t', session.id, '#{pane_start_command}']);
+    assert.ok(command.includes('--resume') && command.includes(conversation));
+    assert.equal(f.terminals.list()[0].createdAt, session.createdAt);
+  } finally { f.close(); }
+});
+
 test('quiet shell jobs and detached output remain running; input refreshes the idle deadline', async () => {
   const f = fixture();
   try {

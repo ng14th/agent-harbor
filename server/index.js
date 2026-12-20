@@ -738,12 +738,12 @@ export async function createMonitor(options = {}) {
       if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
       if (session.provider !== 'shell' && session.status === 'running') {
         const prompts = terminalPrompts.get(session.id);
-        if (prompts.active || prompts.processing || prompts.pausing || !prompts.paused && !prompts.waiting && prompts.items.some(item => !item.editing && !item.error)) return res.status(409).json({ error: 'Hoàn tất hoặc tạm dừng yêu cầu trước khi ngủ đông.' });
+        if (prompts.active || prompts.processing || prompts.pausing || !prompts.paused && !prompts.waiting && prompts.items.some(item => !item.editing && !item.error)) return res.status(409).json({ error: 'Hoàn tất hoặc tạm dừng yêu cầu trước khi tạm dừng phiên.' });
       }
       const sleeping = terminals.hibernate(session.id);
       publishLifecycle([{ id: session.id, action: 'hibernate' }]);
       res.json(sleeping);
-    } catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không lưu được terminal để ngủ đông. Thử lại sau.' : error.message }); }
+    } catch (error) { res.status(error.status || 400).json({ error: error.message.startsWith('Command failed') ? 'Không lưu được terminal để tạm dừng phiên. Thử lại sau.' : error.message }); }
   });
   app.post('/api/sessions/:id/resume', (req, res) => {
     const all = terminals.list(), session = all.find(row => row.id === req.params.id && row.kind === 'agent');

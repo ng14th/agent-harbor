@@ -283,7 +283,7 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 ![Làm việc trong một phiên agent — phản hồi demo](screenshots/vi/13-agent-session.jpg)
 
-**Ngủ đông** ở đầu terminal giúp giải phóng RAM khi phiên đã nhàn rỗi; nếu agent đang xử lý, hãy hoàn tất hoặc tạm dừng yêu cầu trước. Phiên cũng tự ngủ đông sau 15 phút nhàn rỗi. Bấm **Tiếp tục phiên** để mở lại cùng hội thoại và lịch sử. Trạng thái và bộ lọc dùng nhãn **Ngủ đông** để phân biệt với tạm dừng một yêu cầu.
+**Tạm dừng phiên** ở đầu terminal lưu lịch sử rồi dừng tiến trình CLI và phiên tmux để giải phóng RAM; nếu agent đang xử lý, hãy hoàn tất hoặc tạm dừng yêu cầu trước. Phiên cũng tự tạm dừng sau 15 phút nhàn rỗi. Nút, trạng thái và bộ lọc dùng chung nhãn **Tạm dừng phiên**. Bấm **Tiếp tục phiên** để mở lại đúng hội thoại đã lưu. Với Shell, chỉ thư mục được khôi phục; biến trong bộ nhớ không được giữ.
 
 Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
 

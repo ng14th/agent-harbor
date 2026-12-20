@@ -272,7 +272,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   function resume(id) {
     const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
     const state = lifecycle[id];
-    if (!session || state?.phase !== 'hibernated') throw new Error('Phiên không ở trạng thái ngủ đông.');
+    if (!session || state?.phase !== 'hibernated') throw new Error('Phiên không ở trạng thái tạm dừng.');
     if (live().has(id) || !discoveryHealthy) throw new Error('Không xác minh được trạng thái terminal. Thử lại sau.');
     if (session.provider === 'gemini' && state.binding?.mode !== 'api' && state.binding?.cli !== providers.gemini.command) throw new Error('Terminal này dùng Gemini CLI cũ. Tạo terminal mới để dùng Antigravity CLI.');
     if (state.binding) {
@@ -389,7 +389,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const session = list().find(row => row.id === id && row.kind === 'agent');
     if (!session) throw Object.assign(new Error('Không tìm thấy phiên.'), { status: 404 });
     if (session.status === 'hibernated') return session;
-    if (session.status !== 'running' || session.statusKnown === false || !sweepIdle(undefined, id).some(event => event.action === 'hibernate')) throw Object.assign(new Error('Chưa thể ngủ đông. Đợi agent hoàn tất hoặc tạm dừng lệnh; phiên cần có lịch sử khôi phục hợp lệ.'), { status: 409 });
+    if (session.status !== 'running' || session.statusKnown === false || !sweepIdle(undefined, id).some(event => event.action === 'hibernate')) throw Object.assign(new Error('Chưa thể tạm dừng phiên. Đợi agent hoàn tất hoặc tạm dừng lệnh; phiên cần có lịch sử khôi phục hợp lệ.'), { status: 409 });
     lifecycle[id].lastActiveAt = now(); persist();
     return list().find(row => row.id === id);
   }
