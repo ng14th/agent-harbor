@@ -41,7 +41,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install stable Rust
+        id: rust
+        continue-on-error: true
+        uses: dtolnay/rust-toolchain@stable
+      - name: Retry stable Rust installation
+        if: steps.rust.outcome == 'failure'
+        uses: dtolnay/rust-toolchain@stable
       - name: Check release version and runner target
         shell: bash
         env:
