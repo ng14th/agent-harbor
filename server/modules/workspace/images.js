@@ -25,6 +25,15 @@ export function readUploadedImage(root, scope, id) {
   if (realpathSync(path) !== path) throw new Error('Đường dẫn ảnh không hợp lệ.');
   return { ...imageFile(path), path, name: meta.name, source: 'harbor-image:' + id };
 }
+export function isScopedAttachmentFile(root, scope, file) {
+  if (!root || !scope) return false;
+  try {
+    const folder = dirname(file), id = basename(folder), directory = realpathSync(root);
+    if (!uuid.test(id) || dirname(folder) !== directory) return false;
+    const meta = JSON.parse(readFileSync(join(directory, id + '.json'), 'utf8'));
+    return meta.scope === scope && meta.ext === 'file' && join(folder, meta.name) === file && realpathSync(file) === file;
+  } catch { return false; }
+}
 export function promptImages(text, root, scope) {
   const ids = [...new Set([...String(text).matchAll(/harbor-image:([0-9a-f-]{36})/g)].map(match => match[1]))];
   return root && scope ? ids.slice(-4).flatMap(id => { try { return [readUploadedImage(root, scope, id)]; } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }) : [];

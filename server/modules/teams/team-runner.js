@@ -213,7 +213,7 @@ export async function runConversation(job) {
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), statePath);
   }
-  if (!state) queue.add({ id: job.id, text: job.prompt, prompt: job.prompt, attachments: [] }, { limit: 6000 });
+  if (!state) queue.add({ id: job.id, text: job.prompt, prompt: job.prompt, attachments: job.attachments || [] }, { limit: 6000 });
   else if (queue.read().active) { queue.finish(queue.read().active.id); queue.pause(true); }
   let item = state ? null : queue.take();
   try {

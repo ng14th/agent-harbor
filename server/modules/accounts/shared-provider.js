@@ -11,8 +11,7 @@ function smallText(file) {
 export function inspectSharedProvider(provider, source) {
   if (provider === 'codex') return inspectSharedCodex(source);
   if (!source) return { args: [], instructions: '' };
-  const names = [...(provider === 'claude' ? ['CLAUDE.md'] : ['AGENTS.md', 'GEMINI.md']), 'RTK.md'];
-  return { args: [], instructions: names.filter(name => existsSync(join(source, name))).map(name => `SHARED ${name} (${join(source, name)}):\n${smallText(join(source, name))}`).join('\n\n') };
+  return { args: [], instructions: `SHARED RESOURCE DIRECTORY: ${JSON.stringify(realpathSync(source))}` };
 }
 
 export function prepareSharedProvider(provider, source, profile, { skillsPaths = [], instructions = false } = {}) {

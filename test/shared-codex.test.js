@@ -25,7 +25,7 @@ test('shared Codex loads plugin/rule/skill assets and instructions while keeping
     const result = prepareSharedCodex(source, home);
     assert.equal(parse(result.args.find(arg => arg.startsWith('plugins='))).plugins['demo@local'].enabled, true);
     assert.ok(!JSON.stringify(result).includes('SOURCE_SECRET')); assert.ok(!JSON.stringify(result).includes('DO_NOT_INHERIT'));
-    assert.match(result.instructions, /Shared coding instructions/); assert.match(result.instructions, /prefix shell commands with rtk/);
+    assert.ok(result.instructions.includes(source)); assert.doesNotMatch(result.instructions, /Shared coding instructions|prefix shell commands with rtk|AGENTS\.md|RTK\.md/);
     for (const path of ['plugins/cache', '.tmp/marketplaces', 'skills']) assert.equal(realpathSync(join(home, path)), realpathSync(join(source, path)));
     assert.equal(readFileSync(join(home, 'rules/agent-harbor-default.rules'), 'utf8'), '# SHARED_RULE');
     assert.equal(readFileSync(join(home, 'rules/default.rules'), 'utf8'), '# PRIVATE_RULE');
@@ -64,7 +64,7 @@ test('invalid shared config leaves existing links/auth intact and a resource-onl
     assert.throws(() => prepareSharedCodex(source, home), /config.toml/);
     assert.equal(realpathSync(join(home, 'plugins/cache')), realpathSync(join(source, 'plugins/cache')));
     const empty = join(root, 'empty'); mkdirSync(empty);
-    assert.deepEqual(inspectSharedCodex(empty), { args: [], instructions: '' });
+    assert.deepEqual(inspectSharedCodex(empty), { args: [], instructions: `SHARED RESOURCE DIRECTORY: ${JSON.stringify(realpathSync(empty))}` });
     assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), 'PRIVATE_AUTH');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

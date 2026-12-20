@@ -1,6 +1,6 @@
-import { promptImages, storeGeneratedImage } from '../workspace/images.js';
+import { promptImages, storeGeneratedImage, isScopedAttachmentFile } from '../workspace/images.js';
 import { readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync, statSync, mkdirSync, lstatSync } from 'node:fs';
-import { resolve, join, dirname } from 'node:path';
+import { resolve, join, dirname, relative } from 'node:path';
 import { apiKeyName, readApiCredential } from '../accounts/api-credentials.js';
 
 const endpoints = { codex: 'https://api.openai.com/v1', claude: 'https://api.anthropic.com/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
@@ -16,11 +16,11 @@ export async function verifyApiKey(provider, key, fetcher = fetch) {
 }
 const parameters = { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path'], additionalProperties: false };
 const tools = [
-  { name: 'read_file', description: 'Read a UTF-8 file inside workspace or an explicitly shared skill directory.', parameters },
-  { name: 'list_directory', description: 'List one workspace or shared-skills directory.', parameters },
+  { name: 'read_file', description: 'Read a UTF-8 file inside the workspace or explicitly shared role, guidance, skill or rule resources.', parameters },
+  { name: 'list_directory', description: 'List one workspace or shared resource directory.', parameters },
   { name: 'write_file', description: 'Write a UTF-8 workspace file. Parent directories must already exist.', parameters: { ...parameters, required: ['path', 'content'] } },
 ];
-export function workspaceTool(name, args, cwd, skills = [], readOnly = false) {
+export function workspaceTool(name, args, cwd, skills = [], readOnly = false, resources = [], attachments = {}) {
   try {
     if (!args || typeof args.path !== 'string' || args.path.includes('\0')) throw new Error();
     const root = realpathSync(cwd), requested = resolve(root, args.path), write = name === 'write_file';
@@ -28,18 +28,31 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false) {
     const target = write ? join(realpathSync(dirname(requested)), requested.split('/').at(-1)) : realpathSync(requested);
     if ([apiKeyName, 'auth.json', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_ed25519'].includes(target.split('/').at(-1)) || target.includes('/ssh-secrets/')) throw new Error();
     const roots = write ? [root] : [root, ...skills.map(path => realpathSync(path))];
-    if (!roots.some(path => target === path || target.startsWith(path + '/'))) throw new Error();
+    const resourceRoots = write ? [] : resources.map(path => realpathSync(path));
+    const resourcePath = (path, listing = false) => resourceRoots.some(directory => {
+      const rel = relative(directory, path);
+      if (rel.startsWith('..') || rel.startsWith('/')) return false;
+      if (!rel) return listing;
+      if (!rel.includes('/') && rel.toLowerCase().endsWith('.md')) return true;
+      return ['skills', 'rules', 'commands', 'agents', 'antigravity-cli/skills', 'config/rules'].some(asset => rel === asset || rel.startsWith(asset + '/') || listing && asset.startsWith(rel + '/'));
+    });
+    const inside = roots.some(path => target === path || target.startsWith(path + '/'));
+    const attached = name === 'read_file' && isScopedAttachmentFile(attachments.root, attachments.scope, target);
+    if (!inside && !resourcePath(target, name === 'list_directory') && !attached) throw new Error();
     if (write) {
       if (typeof args.content !== 'string' || Buffer.byteLength(args.content) > 256 * 1024 || lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error();
       writeFileSync(target, args.content, { mode: 0o600 }); return 'Saved ' + args.path;
     }
-    if (name === 'list_directory') return readdirSync(target, { withFileTypes: true }).slice(0, 500).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n');
+    if (name === 'list_directory') return readdirSync(target, { withFileTypes: true }).filter(entry => {
+      if (inside) return true;
+      try { return resourcePath(realpathSync(join(target, entry.name)), entry.isDirectory()); } catch { return false; }
+    }).slice(0, 500).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n');
     if (!statSync(target).isFile() || statSync(target).size > 128 * 1024) throw new Error();
     return readFileSync(target, 'utf8');
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest }) {
   let history = [], tokenUsage = null, tokenUsageIncomplete = false;
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -132,7 +145,7 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           let args; try { args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args; } catch {}
           const approved = call.name !== 'write_file' || !authorizeWrite || await authorizeWrite({ method: 'write_file', path: args?.path, content: args?.content });
           if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
-          results.push({ ...call, output: approved ? workspaceTool(call.name, args, cwd, skills, readOnly) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.' });
+          results.push({ ...call, output: approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.' });
         }
         if (provider === 'codex') messages.push(...results.map(call => ({ role: 'tool', tool_call_id: call.id, content: call.output })));
         else if (provider === 'claude') messages.push({ role: 'user', content: results.map(call => ({ type: 'tool_result', tool_use_id: call.id, content: call.output })) });

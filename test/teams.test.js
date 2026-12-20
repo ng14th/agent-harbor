@@ -69,10 +69,12 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method==='turn/start'){
   const thread=sessions[m.params.threadId],prompt=m.params.input[0].text,leader=!!m.params.outputSchema;
   thread.history+=prompt+'\\n';save();const input=thread.history;
-  if(!input.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
+  const roleDirectory=JSON.parse([...input.matchAll(/ROLE DIRECTORY: ([^\\n]+)/g)].at(-1)[1]);
+  if(thread.roleDirectory!==roleDirectory){thread.role=fs.readFileSync(path.join(roleDirectory,'role.md'),'utf8');thread.roleDirectory=roleDirectory;save();}
+  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
   if(thread.settings.model!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
-  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('RTK_SHARED_FIXTURE'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
+  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('Shared Codex'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
   let result='Fixture worker result';
@@ -487,6 +489,45 @@ test('stopping a team kills its current Codex process and retains a stopped tran
   await request(`/sessions/${created.body.session.id}`, 'DELETE');
   await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
   assert.equal((await request(`/team-runs/${created.body.session.id}`)).body.status, 'stopped');
+});
+
+test('team creation scopes images and files before dispatching the first task and cleans failed uploads', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
+  const attachments = [
+    { name: 'screenshot.png', dataUrl: 'data:image/png;base64,' + png },
+    { name: 'notes.txt', file: true, dataUrl: 'data:text/plain;base64,' + Buffer.from('first-task resource'.repeat(5000)).toString('base64') },
+  ];
+  const images = join(directory, 'images'), before = readdirSync(images).sort();
+  const failed = await request('/team-runs', 'POST', { ...payload(), attachments: [attachments[0], { name: 'broken.png', dataUrl: 'invalid' }] });
+  assert.equal(failed.status, 400); assert.deepEqual(readdirSync(images).sort(), before);
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), attachments: Array(5).fill(attachments[0]) })).status, 400);
+  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'INITIAL_ATTACHMENTS_FIXTURE', attachments });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.session.id, recordId = created.body.run.id;
+  let saved;
+  try {
+    const job = JSON.parse(readFileSync(join(directory, 'team-runs', recordId, 'job.json'), 'utf8'));
+    saved = job.attachments;
+    assert.equal(saved.length, 2);
+    assert.equal(readFileSync(saved[0].path).toString('base64'), png);
+    assert.equal(readFileSync(saved[1].path, 'utf8'), 'first-task resource'.repeat(5000));
+    for (const item of saved) {
+      const uuid = item.source.split(':')[1];
+      assert.equal(JSON.parse(readFileSync(join(images, uuid + '.json'), 'utf8')).scope, recordId);
+      assert.ok(job.prompt.includes(item.path));
+    }
+    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
+    const queue = createPromptQueue(monitor.store, 'team:' + recordId).read();
+    assert.deepEqual(queue.last.attachments, saved);
+    const log = (await request(`/team-runs/${id}/prompt-log`)).body;
+    const entries = log.entries || log;
+    assert.ok(entries.length > 0);
+    const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(row => row.prompt.includes('INITIAL_ATTACHMENTS_FIXTURE'));
+    assert.ok(calls.length > 0);
+    assert.ok(calls[0].prompt.includes(saved[0].source)); assert.ok(calls[0].prompt.includes(saved[1].path));
+    assert.ok((await request(`/images?scopeId=${id}`)).body.images.some(image => image.source === saved[0].source));
+  } finally { await request(`/team-runs/${id}`, 'DELETE'); }
+  for (const item of saved || []) assert.equal(existsSync(item.path), false);
 });
 
 test('ending a team run retains history, queue and attachments and resumes after restart', async () => {
@@ -950,7 +991,7 @@ test('multiple skills and shared Codex settings persist and reach real runner pr
     assert.ok(calls.some(call => call.shared && call.extraSkills));
     const jobFile = join(directory, 'team-runs', run.run.id, 'job.json'), job = readFileSync(jobFile);
     for (const member of JSON.parse(job).members) {
-      assert.equal(member.skillsPaths.length, 2); assert.match(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
+      assert.equal(member.skillsPaths.length, 2); assert.ok(member.sharedInstructions.includes(realpathSync(common))); assert.doesNotMatch(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
       assert.ok(member.args.some(arg => arg.startsWith('plugins=')));
       assert.ok(!JSON.stringify(member).includes('COMMON_AUTH_MUST_NOT_COPY'));
     }

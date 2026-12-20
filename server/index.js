@@ -197,6 +197,7 @@ export async function createMonitor(options = {}) {
   app.use(['/api/images', '/api/files'], express.json({ limit: '2mb' }));
   app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
   app.use('/api/team-runs/:id/prompts', express.json({ limit: '160kb' }));
+  app.post('/api/team-runs', express.json({ limit: '6mb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
   app.use('/api/sessions', express.json({ limit: '320kb' }));
   app.use('/api/session-tools/:id/preview-resource', express.json({ limit: '2mb' }));
@@ -670,7 +671,7 @@ export async function createMonitor(options = {}) {
     try {
       const activity = terminals.activity(row.id);
       if (activity?.usage?.windows?.length) return res.json({ accountId, provider: row.provider, ...activity.usage });
-      const refresh = row.provider === 'codex' && !accountLocks.has(accountId);
+      const refresh = ['codex', 'gemini'].includes(row.provider) && !accountLocks.has(accountId);
       res.json((await usage(accountId, refresh))[0] || { windows: [] });
     } catch (error) { res.status(400).json({ error: error.message }); }
   });

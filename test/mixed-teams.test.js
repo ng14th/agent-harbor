@@ -251,7 +251,7 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
     for (const identity of identities) {
       const turns = calls.filter(call => call.sessionId === identity.sessionId);
       assert.equal(new Set(turns.map(call => call.pid)).size, 1);
-      assert.equal(turns.filter(call => call.prompt.includes('ROLE INSTRUCTIONS')).length, 1);
+      assert.equal(turns.filter(call => call.prompt.includes('ROLE DIRECTORY:')).length, 1);
       assert.ok(turns.slice(1).every(call => !call.prompt.includes('Complete mixed fixture"')));
     }
     await request(`/sessions/${id}`, 'DELETE');
@@ -278,7 +278,7 @@ test('a formatting-only idle upgrade keeps current context acknowledgements and 
   const calls = readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   for (const identity of before.agentSessions) {
     const turns = calls.filter(call => call.sessionId === identity.sessionId);
-    assert.equal(turns.filter(call => call.prompt.includes('ROLE INSTRUCTIONS from')).length, 1);
+    assert.equal(turns.filter(call => call.prompt.includes('ROLE DIRECTORY:')).length, 1);
   }
   await request(`/sessions/${after.sessionId}`, 'DELETE');
 });

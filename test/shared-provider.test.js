@@ -75,7 +75,7 @@ for (const provider of ['claude', 'gemini']) test(`${provider} shares assets and
     writeFileSync(join(home, 'auth.json'), 'PRIVATE_AUTH'); writeFileSync(join(home, 'settings.json'), 'PRIVATE_SETTINGS');
     writeFileSync(join(home, 'skills/private/SKILL.md'), 'PRIVATE_SKILL');
     const result = prepareSharedProvider(provider, source, profile);
-    assert.match(result.instructions, /SHARED_GUIDE/); assert.doesNotMatch(JSON.stringify(result), /SECRET/);
+    assert.ok(result.instructions.includes(realpathSync(source))); assert.doesNotMatch(result.instructions, /SHARED_GUIDE|CLAUDE\.md|GEMINI\.md/); assert.doesNotMatch(JSON.stringify(result), /SECRET/);
     assert.equal(realpathSync(join(home, 'skills/demo')), realpathSync(join(source, 'skills/demo')));
     assert.equal(realpathSync(join(home, 'commands')), realpathSync(join(source, 'commands')));
     assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), 'PRIVATE_AUTH');
@@ -101,7 +101,7 @@ test('new team jobs use each provider source and an existing job snapshot stays 
     }
     const result = f.teams.start({ name: 'Fixture', cwd: f.root, prompt: 'Test', coordinationPrompt: 'Coordinate', agentIds: ['codex0', 'claude2', 'gemini3'], leaderId: 'codex0' }, new Set());
     const file = join(f.root, 'team-runs', result.run.id, 'job.json'), original = readFileSync(file, 'utf8');
-    for (const member of JSON.parse(original).members) assert.match(member.sharedInstructions, new RegExp('GUIDE_' + member.provider));
+    for (const member of JSON.parse(original).members) { assert.ok(member.sharedInstructions.includes(realpathSync(join(f.root, 'shared-' + member.provider)))); assert.doesNotMatch(member.sharedInstructions, /GUIDE_/); }
     f.teams.setSkills({ provider: 'gemini', sharedGeminiPath: '' });
     assert.equal(readFileSync(file, 'utf8'), original);
   } finally { rmSync(f.root, { recursive: true, force: true }); }

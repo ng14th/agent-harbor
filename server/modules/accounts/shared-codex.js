@@ -24,7 +24,7 @@ export function inspectSharedCodex(path) {
   const inline = value => typeof value === 'object' ? `{ ${Object.entries(value).map(([key, data]) => `${JSON.stringify(key)} = ${inline(data)}`).join(', ')} }` : JSON.stringify(value);
   if (Object.keys(plugins).length) args.push('-c', `plugins=${inline(plugins)}`);
   if (Object.keys(marketplaces).length) args.push('-c', `marketplaces=${inline(marketplaces)}`);
-  const instructions = ['AGENTS.md', 'RTK.md'].filter(name => existsSync(join(path, name))).map(name => `SHARED ${name} (${join(path, name)}):\n${smallText(join(path, name))}`).join('\n\n');
+  const instructions = `SHARED RESOURCE DIRECTORY: ${JSON.stringify(path)}`;
   return { args, instructions };
 }
 
