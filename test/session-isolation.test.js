@@ -10,7 +10,7 @@ import { createMonitor } from '../server/index.js';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
 const listen = async server => { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return server.address().port; };
 
-test('two sessions sharing cwd cannot inherit each other images or global diff; preview grants stay distinct', async () => {
+test('two sessions sharing cwd isolate images and preview grants and block review decisions', async () => {
   const root = mkdtempSync('/tmp/tm-isolation-'), cwd = join(root, 'workspace'); mkdirSync(cwd);
   const pages = [createServer((_req, res) => res.end('FIRST_SESSION')), createServer((_req, res) => res.end('SECOND_SESSION'))];
   let monitor;
@@ -31,7 +31,14 @@ test('two sessions sharing cwd cannot inherit each other images or global diff; 
     assert.deepEqual(other.map(image => image.name), ['second.png']);
     assert.notEqual((await call('/images/read?scopeId=' + second.id + '&source=' + encodeURIComponent(upload.body.source))).status, 200);
     assert.notEqual((await call('/images/read?scopeId=' + second.id + '&source=first.png')).status, 200);
-    for (const session of [first, second]) assert.equal((await call('/session-tools/' + session.id + '/changes')).status, 409);
+    for (const session of [first, second]) {
+      const endpoint = '/session-tools/' + session.id + '/changes';
+      const review = await call(endpoint);
+      assert.equal(review.status, 200);
+      assert.equal(review.body.sharedWorkspace, true);
+      assert.equal(review.body.decision, null);
+      assert.equal((await call(endpoint, 'POST', { revision: review.body.revision, decision: 'approved' })).status, 409);
+    }
     const grants = [];
     for (const [index, session] of [first, second].entries()) {
       const preview = await call('/session-tools/' + session.id + '/preview', 'POST', { url: 'http://localhost:' + ports[index] + '/' });

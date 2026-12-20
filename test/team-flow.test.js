@@ -88,6 +88,8 @@ test('live watcher reports stale data on failure and resumes with a new connecti
 
 test('waking a team abandons a suspended fetch and reconciles fresh state without replaying the old response', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const saved = new Map(['WebSocket', 'location', 'window', 'document'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const window = new EventTarget(), document = new EventTarget(); document.hidden = false;
   for (const [key, value] of Object.entries({ WebSocket: FakeSocket, location: { href: 'https://terminal.example/' }, window, document })) Object.defineProperty(globalThis, key, { value, configurable: true });
@@ -97,6 +99,7 @@ test('waking a team abandons a suspended fetch and reconciles fresh state withou
     stop = watchTeamRun('tm-resume', (_path, options) => new Promise(resolve => pending.push({ resolve, signal: options.signal })), run => received.push(run.revision), () => {});
     FakeSocket.instances[0].open(); assert.equal(pending.length, 1);
     document.hidden = true; document.dispatchEvent(new Event('visibilitychange'));
+    now += 45_000;
     document.hidden = false; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('pageshow'));
     t.mock.timers.tick(100); FakeSocket.instances[1].open();
     assert.equal(pending.length, 2); assert.equal(pending[0].signal.aborted, true);
