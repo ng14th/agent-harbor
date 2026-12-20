@@ -528,7 +528,15 @@ function fitTerminal() {
   if (!fit || !terminal || view !== 'terminals') return;
   try {
     terminal.options.fontSize = terminalFontSize();
-    fit.fit();
+    const dimensions = fit.proposeDimensions();
+    const screen = terminal.element.querySelector('.xterm-screen');
+    const screenWidth = screen.offsetWidth;
+    const availableWidth = parseFloat(getComputedStyle(terminal.element.parentElement).width);
+    if (dimensions && screenWidth > 0 && availableWidth > 0) {
+      // FitAddon still reserves scrollbar space even after the scrollbar is hidden.
+      const cols = Math.max(2, Math.floor(availableWidth * terminal.cols / screenWidth));
+      terminal.resize(cols, dimensions.rows);
+    }
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
   } catch {}
 }

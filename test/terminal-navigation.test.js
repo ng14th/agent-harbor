@@ -95,3 +95,20 @@ test('terminal composer, queue and control footer only appear for a selected Ter
   vm.runInContext('renderSessions();', f.context);
   assertHidden(true);
 });
+
+test('terminal fitting uses the full content width after hiding its scrollbar', () => {
+  const frame = {}, sent = [];
+  const terminal = {
+    cols: 50, rows: 24, options: {},
+    element: { parentElement: frame, querySelector: () => ({ offsetWidth: 360 }) },
+    resize(cols, rows) { this.cols = cols; this.rows = rows; },
+  };
+  const context = vm.createContext({
+    terminal, fit: { proposeDimensions: () => ({ cols: 50, rows: 41 }) }, view: 'terminals',
+    getComputedStyle: node => node === frame ? { width: '378px' } : null,
+    terminalFontSize: () => 12, WebSocket: { OPEN: 1 },
+    socket: { readyState: 1, send: data => sent.push(JSON.parse(data)) },
+  });
+  vm.runInContext(section('function fitTerminal()', 'function selectSession(') + '\nfitTerminal();', context);
+  assert.deepEqual(sent, [{ type: 'resize', cols: 52, rows: 41 }]);
+});
