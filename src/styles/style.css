@@ -402,6 +402,17 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 
 .terminal-sudo-settings, [data-terminal-sudo-password] { display: grid; gap: 12px; }
 
+.team-task-composer>label{margin:0}
+.team-task-attachments{padding:14px;border:1px dashed var(--line);border-radius:10px}
+.team-task-attachments>strong{font-size:.875rem}
+.team-task-attachments>.directory-help{margin:6px 0 12px;line-height:1.6}
+.team-task-attachments .image-input{margin:0}
+.team-task-attachments .image-toolbar{gap:8px}
+.team-task-attachments .image-toolbar .secondary{min-height:40px;padding:8px 14px;font-size:.8125rem;background:var(--panel);color:var(--text)}
+.team-task-attachments .image-input-status{flex-basis:100%;font-size:.75rem;color:var(--muted)}
+.team-task-attachments .image-input-status:empty{display:none}
+.team-task-attachments .image-drafts:empty{display:none}
+
 /* Keep new-terminal identity and account fields together in a compact panel. */
 #modal:has(.terminal-create-details){height:fit-content;min-height:0;max-height:calc(100dvh - 32px);padding:20px}
 #dialog-form.session-config-form:has(.terminal-create-details){height:auto;min-height:0;gap:12px}

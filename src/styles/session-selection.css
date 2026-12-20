@@ -14,3 +14,5 @@
 .main[data-view="teams"] .team-run-row>.team-run-item.active{background:transparent}
 :root #mobile-nav-sessions .mobile-nav-run>.mobile-nav-session.active{background:transparent;color:inherit;box-shadow:none}
 #mobile-nav-sessions .mobile-nav-session small{color:var(--session-accent)}
+
+.session-card:is([data-session-state="hibernated"],[data-session-state="paused"],[data-session-state="pausing"]) .session-state-label{color:var(--session-accent)}

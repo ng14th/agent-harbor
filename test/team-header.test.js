@@ -68,7 +68,7 @@ test('team title dropdown contains agent actions while status and resume remain 
   }
 });
 
-test('agent roster opens on hover, pins on click, and dismisses outside or with Escape', () => {
+test('agent roster toggles only on click and dismisses outside or with Escape', () => {
   const panel = { hidden: true }, trigger = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, focus() { this.focused = true; } };
   const popover = { contains: node => node === trigger || node === panel };
   const info = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, focus() { this.focused = true; } };
@@ -76,11 +76,13 @@ test('agent roster opens on hover, pins on click, and dismisses outside or with 
   const nodes = { '#team-header-agent-list': panel, '#team-header-agents-trigger': trigger, '.team-header-agents': popover, '#team-info-trigger': info, '.team-header-more': menu };
   const root = { querySelector: selector => nodes[selector] };
   const context = vm.createContext({ root, detail: root, document: { activeElement: null }, agentsOpen: false, infoOpen: false, availableAccounts: [], run: { members: [], sessionId: 'team' }, memberUsage: { close() {}, setOpen() {}, contains: () => false, bind() {} }, tabSidebar: { contains: () => true, classList: { contains: () => false } }, closeSessionMenu() {} });
-  vm.runInContext('let agentsPinned = false;\n' + section('  function setAgentsOpen(', '  function openSessionMenu(') + section('    const agentPopover =', "    detail.querySelector('#team-edit-session')") + section('  const dismissSessionMenu =', "  document.addEventListener('pointerdown', dismissSessionMenu)"), context);
+  vm.runInContext(section('  function setAgentsOpen(', '  function openSessionMenu(') + section('    const agentPopover =', "    detail.querySelector('#team-edit-session')") + section('  const dismissSessionMenu =', "  document.addEventListener('pointerdown', dismissSessionMenu)"), context);
   info.onclick(); assert.equal(menu.dataset.open, 'true'); assert.equal(info.attributes['aria-expanded'], 'true');
-  popover.onpointerenter(); assert.equal(panel.hidden, false); assert.equal(trigger.attributes['aria-expanded'], 'true');
-  popover.onpointerleave(); assert.equal(panel.hidden, true);
-  popover.onpointerenter(); trigger.onclick(); popover.onpointerleave(); assert.equal(panel.hidden, false, 'click keeps the roster open after the pointer leaves');
+  assert.equal(popover.onpointerenter, undefined); assert.equal(popover.onpointerleave, undefined);
+  assert.equal(panel.hidden, true);
+  trigger.onclick(); assert.equal(panel.hidden, false); assert.equal(trigger.attributes['aria-expanded'], 'true');
+  trigger.onclick(); assert.equal(panel.hidden, true); assert.equal(trigger.attributes['aria-expanded'], 'false');
+  trigger.onclick(); assert.equal(panel.hidden, false);
   vm.runInContext('dismissSessionMenu({ target: {} })', context); assert.equal(panel.hidden, true);
   assert.equal(menu.dataset.open, 'false');
   info.onclick(); trigger.onclick(); vm.runInContext("escapeSessionMenu({ key: 'Escape' })", context);
@@ -89,9 +91,8 @@ test('agent roster opens on hover, pins on click, and dismisses outside or with 
   vm.runInContext("escapeSessionMenu({ key: 'Escape' })", context);
   assert.equal(menu.dataset.open, 'false'); assert.equal(info.focused, true);
   trigger.onclick(); trigger.onclick(); assert.equal(panel.hidden, true);
-  popover.onpointerenter();
+  trigger.onclick();
   context.memberUsage.opened = true; context.memberUsage.contains = () => true;
-  popover.onpointerleave(); assert.equal(panel.hidden, false, 'an open usage popup keeps the roster available');
   popover.onfocusout({ relatedTarget: {} }); assert.equal(panel.hidden, false);
   vm.runInContext('dismissSessionMenu({ target: {} })', context); assert.equal(panel.hidden, false, 'popup controls remain clickable outside the scrolling roster');
   vm.runInContext("escapeSessionMenu({ key: 'Escape', defaultPrevented: true })", context); assert.equal(panel.hidden, false, 'Escape consumed by usage does not close the roster too');
@@ -377,8 +378,9 @@ test('an expired sudo grant exposes an enabled required password field when sess
     let body;
     const context = vm.createContext({
       ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
+      taskImages: null, createImageInput: () => ({ bind() {} }),
       openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
-      document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: () => [] },
+      document: { querySelector: selector => nodes[selector] || { querySelector: () => ({}), addEventListener() {} }, querySelectorAll: () => [] },
     });
     vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ name: 'Saved team', cwd: '/project', agentIds: ['leader', 'worker'], leaderId: 'leader', fullServerAccess: true, sudoAuthorized: ${sudoAuthorized}, coordinationPrompt: 'Coordinate' }, 'saved-session');`, context);
     assert.match(body, /type="password" name="sudoPassword"/);
@@ -411,7 +413,8 @@ test('running configuration exposes task and subagent sections and submits only 
   let dialog;
   const calls = [];
   const settings = { maxConcurrent: 5, model: 'selected', effort: 'high' };
-  const context = vm.createContext({ ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), document: { querySelector: () => ({}) }, openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
+  const context = vm.createContext({ ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
+    taskImages: null, createImageInput: () => ({ bind() {}, snapshot: () => [] }), document: { querySelector: () => ({ querySelector: () => ({}), addEventListener() {} }) },
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return {}; }, refreshWorkspace: async () => {}, toast() {},
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
@@ -424,4 +427,33 @@ test('running configuration exposes task and subagent sections and submits only 
   assert.deepEqual(calls, [true, false].map(enabled => ({ path: '/team-runs/team%2Fsession/leader-subagents', body: { enabled, settings, revision: 'revision-one' } })));
   await dialog.submit({ leaderSubagentsEnabled: 'on', taskPrompt: 'Updated task' });
   assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', taskPrompt: 'Updated task', taskRevision: 'task-one' });
+});
+
+test('the new-team task binds the attachment composer and sends local resources with the initial start request', async () => {
+  let dialog, binding, onClose, disposed = false;
+  const calls = [], drafts = [{ source: 'draft:local', name: 'screen.png', dataUrl: 'data:image/png;base64,fixture' }, { source: 'draft:file', file: true, name: 'notes.txt', dataUrl: 'data:text/plain;base64,notes' }];
+  const attachments = { pending: false, snapshot: () => drafts, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
+  const leader = { value: 'one' }, nodes = {
+    '#modal': { addEventListener: (_name, handler) => { onClose = handler; } },
+    '#dialog-form': { querySelector: () => ({}) }, '#team-session-leader': leader,
+    '#team-full-server-access': { checked: false }, '#team-sudo-fields': { setAttribute() {} }, '#dialog-form [name="sudoPassword"]': {},
+  };
+  const context = vm.createContext({
+    ui, esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
+    icon: () => '', badge: () => '', library: { agents: [{ id: 'one', name: 'Leader' }, { id: 'two', name: 'Worker' }] }, selected: new Set(), selectedTeamId: 'team', providerNames: {}, defaultCwd: () => '/project',
+    document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: selector => selector.includes(':checked') ? [{ value: 'one' }, { value: 'two' }] : [] },
+    openDialog: (_title, body, _button, submit) => { dialog = { body, submit }; }, bindFolderPicker() {},
+    api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return { session: { id: 'new-session' } }; },
+    voice: { stop() {} }, activeRun: 'existing-session', runVersion: '', selectTab() {}, refreshWorkspace: async () => {}, toast() {},
+  });
+  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + '\nsessionDialog();', context);
+  assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
+  assert.equal(binding[2].filePicker, true); assert.equal(binding[2].attachmentMenu, undefined); assert.equal(calls.length, 0);
+  const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', leaderId: 'one' };
+  attachments.pending = true;
+  await assert.rejects(dialog.submit(fields), /đính kèm|attachments/i); assert.equal(calls.length, 0);
+  attachments.pending = false; await dialog.submit(fields);
+  assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
+  assert.deepEqual(calls[0].body.attachments, drafts.map(({ source, ...item }) => item));
+  assert.equal(context.activeRun, 'new-session'); onClose(); assert.equal(disposed, true);
 });

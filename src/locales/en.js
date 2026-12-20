@@ -339,6 +339,8 @@ export const english = {
   "Dán nội dung JSON vào đây": "Paste JSON content here",
   "Sao chép lệnh hoặc mở terminal của Agent Harbor để hoàn tất đăng nhập": "Copy the command or open an Agent Harbor terminal to complete sign-in",
   "Dán ảnh bằng Ctrl+V / Cmd+V · tối đa 4 ảnh": "Paste images with Ctrl+V / Cmd+V · up to 4 images",
+  "Ảnh và tệp": "Images and files",
+  "Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 4 đính kèm.": "Paste images into the task field or use the buttons below. Up to 4 attachments.",
   "Dùng Tạo folder mới trong bộ duyệt để tự đặt tên folder.": "Use Create folder in the browser to name a new folder.",
   "Dùng chung": "Shared",
   "Dùng chung plugins, rules, skills và hướng dẫn AGENTS.md / RTK.md.": "Shares plugins, rules, skills, and AGENTS.md / RTK.md instructions.",

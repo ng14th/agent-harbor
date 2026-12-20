@@ -13,7 +13,7 @@ class Element {
   contains(node) { return this === node || this.children.some(child => child.contains(node)); }
   click() { this.clicked = true; }
 }
-function fixture(t, { menu = false, slow = false } = {}) {
+function fixture(t, { menu = false, slow = false, filePicker = false } = {}) {
   const previous = { document: globalThis.document, FileReader: globalThis.FileReader };
   const readers = [], document = { createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
   globalThis.document = document;
@@ -23,13 +23,28 @@ function fixture(t, { menu = false, slow = false } = {}) {
   let scope = 'original';
   const calls = [], input = new Element(), root = new Element();
   const images = createImageInput(async (path, options) => { calls.push({ path, ...JSON.parse(options.body) }); return { source: 'harbor-image:saved' }; }, () => scope);
-  images.bind(input, root, { attachmentMenu: menu });
+  images.bind(input, root, { attachmentMenu: menu, filePicker });
   const toolbar = menu ? root.children[0].children[1] : root.children[0];
   const add = toolbar.children[0], choose = menu ? root.children[1] : toolbar.children[1];
   t.after(() => { images.dispose(); for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
   return { images, input, root, choose, add, readers, calls, setScope: value => { scope = value; images.render(); } };
 }
 const file = (type = 'image/png', name = 'Ảnh Windows & Linux.png') => ({ type, name, size: 20 });
+
+test('separate attachment buttons keep image paste and file selection in the original task draft', async t => {
+  const f = fixture(t, { filePicker: true }), toolbar = f.root.children[0];
+  const fileButton = toolbar.children[2], fileChooser = toolbar.children[3];
+  assert.equal(toolbar.className, 'image-toolbar'); assert.equal(f.root.children.some(child => child.className === 'attachment-menu'), false);
+  assert.match(f.add.textContent, /Thêm ảnh/); assert.match(fileButton.textContent, /Thêm tệp/);
+  f.input.onpaste({ preventDefault() {}, clipboardData: { files: [file()] } }); await tick();
+  fileButton.onclick(); assert.equal(fileChooser.clicked, true);
+  f.setScope('other'); fileChooser.files = [file('text/plain', 'notes.txt')]; fileChooser.value = 'selected'; fileChooser.onchange(); await tick();
+  assert.equal(fileChooser.value, ''); assert.equal(f.images.hasImages, false); assert.equal(f.calls.length, 0);
+  f.setScope('original');
+  const drafts = f.images.snapshot(); assert.equal(drafts.length, 2); assert.equal(drafts[1].file, true);
+  await f.images.prepare('original', drafts);
+  assert.deepEqual(f.calls.map(call => [call.path, call.scopeId]), [['/images', 'original'], ['/files', 'original']]);
+});
 
 for (const menu of [false, true]) test(`file image chooser ${menu ? 'team' : 'terminal'} accepts empty MIME and resets after cancel/reselection`, async t => {
   const f = fixture(t, { menu });

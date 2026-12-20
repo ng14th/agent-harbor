@@ -1,6 +1,7 @@
 import { clientId } from '../../app/client-id.js';
 import { ui } from '../../app/i18n.js';
 import { pasteComposerText } from '../../components/composer-paste.js';
+import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
 const previews = new Map();
 const scopeGenerations = new Map();
 let previewGeneration = 0;
@@ -57,7 +58,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     add.disabled = !scope || uploading.has(scope);
     if (fileButton) fileButton.disabled = add.disabled;
     if (menu && !scope) menu.open = false;
-    status.textContent = uploading.has(scope) ? ui('Đang xử lý đính kèm…') : menu ? '' : ui('Dán ảnh bằng Ctrl+V / Cmd+V · tối đa 4 ảnh'); list.replaceChildren();
+    status.textContent = uploading.has(scope) ? ui('Đang xử lý đính kèm…') : menu || fileButton ? '' : ui('Dán ảnh bằng Ctrl+V / Cmd+V · tối đa 4 ảnh'); list.replaceChildren();
     for (const item of items()) {
       const card = document.createElement('span'); card.className = 'image-draft';
       if (item.file) { const label = document.createElement('span'); label.className = 'attachment-file'; label.textContent = item.name; card.append(label); }
@@ -136,43 +137,43 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       drafts.set(scope, restored); render();
     },
     prompt(text, images = items()) {
-      const fallback = images.some(image => image.source.startsWith('harbor-file:')) ? ui('Hãy xem và phân tích tệp đính kèm.') : ui('Hãy xem và phân tích ảnh đính kèm.');
-      return (text.trim() ? text : fallback) + (images.length ? '\n\n' + images.map(image => {
-        if (image.source.startsWith('harbor-file:')) return ui('Tệp đính kèm: ') + JSON.stringify(image.name) + ui('\nHãy mở tệp tại đường dẫn: ') + JSON.stringify(image.path);
-        return ui('![Ảnh đính kèm](') + image.source + ui(')\nHãy mở ảnh tại đường dẫn: ') + JSON.stringify(image.path);
-      }).join('\n') : '');
+      return attachmentPrompt(text, images, ui);
     },
     clear(scope, sent) { drafts.set(scope, (drafts.get(scope) || []).filter(image => !sent.some(item => item.source === image.source))); render(); },
     render,
-    bind(input, root, { attachmentMenu = false } = {}) {
+    bind(input, root, { attachmentMenu = false, filePicker = false } = {}) {
       unbindMenu?.();
       root.replaceChildren();
       const toolbar = document.createElement('div'); toolbar.className = 'image-toolbar';
       const add = document.createElement('button'); add.type = 'button'; add.className = 'secondary'; add.textContent = ui('＋ Ảnh');
       const choose = document.createElement('input'); choose.type = 'file'; choose.accept = 'image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.jfif,.webp,.gif'; choose.multiple = true; choose.hidden = true;
       const status = document.createElement('span'), list = document.createElement('div'); list.className = 'image-drafts';
-      let menu, fileButton, imageScope, fileScope, imageVersion, fileVersion;
+      let menu, fileButton, file, imageScope, fileScope, imageVersion, fileVersion;
+      if (attachmentMenu || filePicker) {
+        fileButton = document.createElement('button'); fileButton.type = 'button'; fileButton.className = 'secondary'; fileButton.textContent = ui('⊕  Thêm tệp');
+        file = document.createElement('input'); file.type = 'file'; file.multiple = true; file.hidden = true;
+        fileButton.onclick = () => { fileScope = getScope(); fileVersion = version(fileScope); if (menu) menu.open = false; file.click(); };
+        file.onchange = () => { if (fileVersion === version(fileScope)) upload([...(file.files || [])], true, fileScope); file.value = ''; };
+        status.className = 'image-input-status'; status.setAttribute('role', 'status');
+        add.textContent = ui('▧  Thêm ảnh');
+      }
       if (attachmentMenu) {
         menu = document.createElement('details'); menu.className = 'attachment-menu';
         const toggle = document.createElement('summary'); toggle.setAttribute('aria-label', ui('Thêm ảnh hoặc tệp')); toggle.title = ui('Thêm ảnh hoặc tệp');
         toggle.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
         const options = document.createElement('div'); options.className = 'attachment-menu-items';
         add.className = ''; add.textContent = ui('▧  Thêm ảnh');
-        fileButton = document.createElement('button'); fileButton.type = 'button'; fileButton.textContent = ui('⊕  Thêm tệp');
-        const file = document.createElement('input'); file.type = 'file'; file.multiple = true; file.hidden = true;
-        fileButton.onclick = () => { fileScope = getScope(); fileVersion = version(fileScope); menu.open = false; file.click(); };
-        file.onchange = () => { if (fileVersion === version(fileScope)) upload([...(file.files || [])], true, fileScope); file.value = ''; };
+        fileButton.className = '';
         options.append(add, fileButton); menu.append(toggle, options, file); root.append(menu);
         const outside = event => { if (!menu.contains(event.target)) menu.open = false; };
         document.addEventListener('click', outside);
         menu.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); menu.open = false; toggle.focus(); } };
         unbindMenu = () => document.removeEventListener('click', outside);
-        status.className = 'image-input-status'; status.setAttribute('role', 'status');
       }
       add.onclick = () => { imageScope = getScope(); imageVersion = version(imageScope); if (menu) menu.open = false; choose.click(); }; choose.onchange = () => { if (imageVersion === version(imageScope)) upload([...(choose.files || [])], false, imageScope); choose.value = ''; };
       input.onpaste = event => { if (input.isConnected !== false && !paste(event)) pasteComposerText(input, event); };
       if (menu) root.append(choose, status, list);
-      else { toolbar.append(add, choose, status); root.append(toolbar, list); }
+      else { toolbar.append(add, choose); if (fileButton) toolbar.append(fileButton, file); toolbar.append(status); root.append(toolbar, list); }
       mounted = { root, list, add, status, menu, fileButton }; render();
     },
   };
