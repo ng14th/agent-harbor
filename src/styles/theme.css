@@ -1,8 +1,9 @@
 
+:root{--session-surface:#0a111b;--session-frame:#42566e}
 .theme-toggle{white-space:nowrap;flex-shrink:0}
 .login-panel{position:relative}
 .login-panel>.theme-toggle{position:absolute;top:24px;right:24px}
-:root[data-theme="light"]{color-scheme:light;color:#243247;background:#f4f7fb;--bg:#f4f7fb;--panel:#fff;--line:#d5deea;--muted:#52647a;--mint:#087858;--mint-bg:#e1f3eb}
+:root[data-theme="light"]{color-scheme:light;color:#243247;background:#f4f7fb;--bg:#f4f7fb;--panel:#fff;--line:#d5deea;--muted:#52647a;--mint:#087858;--mint-bg:#e1f3eb;--session-surface:#ffffff;--session-frame:#9aadc4}
 :root[data-theme="light"] :is(.sidebar,.topbar,.team-sessions,.team-questions,.terminal-input-form,.host-mini){background:#eef3f8;border-color:var(--line)}
 :root[data-theme="light"] :is(.main,.page-content,.workspace){background:var(--bg)}
 :root[data-theme="light"] :is(.stat-card,.session-panel,.terminal-panel,.account-card,.usage-card,.host-card,.host-notes article,.team-chat-workspace,.team-chat-header,.team-conversation,.team-run-detail,.flow-node,.flow-inspector,.flow-exchange,.chat-agent-exchanges,.folder-picker,.server-profile-list article,dialog){background:#fff;border-color:var(--line);color:#243247}

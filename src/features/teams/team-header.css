@@ -1,4 +1,7 @@
 .main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:12px 22px}
+.main[data-view="teams"] .team-conversation{margin:6px 16px 0;border:1px solid var(--session-frame);border-radius:10px;background:var(--session-surface)}
+:root[data-theme="light"] .main[data-view="teams"] :is(.team-run-detail,.team-chat-header){background:var(--bg)}
+:root[data-theme="light"] .main[data-view="teams"] .team-conversation{border-color:var(--session-frame)}
 .main[data-view="teams"] .chat-user-message .chat-markdown>:first-child{margin-top:0}
 .main[data-view="teams"] .chat-user-message .chat-markdown>:last-child{margin-bottom:0}
 .team-header-info{flex:1 1 240px;min-width:0}
@@ -64,6 +67,7 @@
 .team-member-usage-popover>.terminal-usage-manage{width:100%;min-height:44px;margin:12px 0 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);text-align:center;font-size:.8125rem;font-weight:600}
 .team-member-usage-popover>.terminal-usage-manage:is(:hover,:focus-visible){border-color:var(--mint);color:var(--mint)}
 @media(max-width:720px){
+  .main[data-view="teams"] .team-conversation{margin:4px 6px 0;border-radius:8px}
   .terminal-usage-popover.team-member-usage-popover{padding:14px}
   .team-member-usage-heading>.team-member-usage-close{width:44px;height:44px}
   .team-member-usage-popover .terminal-usage-limit[tabindex]{min-height:44px}

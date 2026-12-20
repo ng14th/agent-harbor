@@ -1,8 +1,10 @@
 import { ui } from './i18n.js';
-const darkTerminal = { background: '#131b24', foreground: '#ececec', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' };
-const lightTerminal = { background: '#ffffff', foreground: '#243247', cursor: '#087858', selectionBackground: '#cce8dd', black: '#243247', red: '#991b1b', green: '#166534', yellow: '#854d0e', blue: '#1e40af', magenta: '#86198f', cyan: '#155e75', white: '#475569', brightBlack: '#475569', brightRed: '#991b1b', brightGreen: '#166534', brightYellow: '#854d0e', brightBlue: '#1e40af', brightMagenta: '#86198f', brightCyan: '#155e75', brightWhite: '#243247' };
+const darkTerminal = { foreground: '#ececec', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' };
+const lightTerminal = { foreground: '#243247', cursor: '#087858', selectionBackground: '#cce8dd', black: '#243247', red: '#991b1b', green: '#166534', yellow: '#854d0e', blue: '#1e40af', magenta: '#86198f', cyan: '#155e75', white: '#475569', brightBlack: '#475569', brightRed: '#991b1b', brightGreen: '#166534', brightYellow: '#854d0e', brightBlue: '#1e40af', brightMagenta: '#86198f', brightCyan: '#155e75', brightWhite: '#243247' };
 export function terminalTheme() {
-  return document.documentElement.dataset.theme === 'light' ? lightTerminal : darkTerminal;
+  const root = document.documentElement;
+  const palette = root.dataset.theme === 'light' ? lightTerminal : darkTerminal;
+  return { ...palette, background: getComputedStyle(root).getPropertyValue('--session-surface').trim() };
 }
 export function createThemeToggle(onChange) {
   let saved;
