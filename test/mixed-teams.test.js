@@ -249,6 +249,25 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
   }
 });
 
+test('a formatting-only idle upgrade keeps v2 context acknowledgements and every native conversation', async () => {
+  const id = await launch('codex'), before = await idle(id);
+  const record = monitor.store.get('teamRuns').find(row => row.sessionId === id);
+  const file = join(directory, 'team-runs', record.id, 'state.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8')); delete saved.promptFormatVersion;
+  writeFileSync(file, JSON.stringify(saved));
+  assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue after formatting update' })).status, 202);
+  await until(async () => { const value = (await request(`/team-runs/${id}`)).body; return value.status === 'idle' && value.messages.filter(row => row.kind === 'task').length === 2; });
+  const after = (await request(`/team-runs/${id}`)).body;
+  assert.equal(after.promptPolicyVersion, 2); assert.equal(after.promptFormatVersion, 1);
+  assert.deepEqual(after.agentSessions.map(row => row.sessionId), before.agentSessions.map(row => row.sessionId));
+  const calls = readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  for (const identity of before.agentSessions) {
+    const turns = calls.filter(call => call.sessionId === identity.sessionId);
+    assert.equal(turns.filter(call => call.prompt.includes('ROLE INSTRUCTIONS from')).length, 1);
+  }
+  await request(`/sessions/${after.sessionId}`, 'DELETE');
+});
+
 test('a missing native conversation reports resume failure instead of starting a replacement', async () => {
   const id = await launch('gemini');
   const before = await idle(id), native = before.agentSessions.find(row => row.provider === 'codex');

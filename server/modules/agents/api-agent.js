@@ -90,9 +90,17 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           const extraInput = provider === 'claude' ? [usage.cache_read_input_tokens, usage.cache_creation_input_tokens] : [];
           const extraOutput = provider === 'gemini' ? [usage.thoughtsTokenCount] : [];
           const sum = values => values.filter(value => Number.isSafeInteger(value) && value >= 0).reduce((a, b) => a + b, 0);
-          tokenUsage = { inputTokens: (tokenUsage?.inputTokens || 0) + inputTokens + sum(extraInput), outputTokens: (tokenUsage?.outputTokens || 0) + outputTokens + sum(extraOutput), partial: tokenUsageIncomplete };
+          const reportedCache = provider === 'codex' ? usage.prompt_tokens_details?.cached_tokens : provider === 'claude' ? usage.cache_read_input_tokens ?? 0 : usage.cachedContentTokenCount;
+          const cachedInputTokens = Number.isSafeInteger(reportedCache) && reportedCache >= 0 && reportedCache <= inputTokens + sum(extraInput) ? reportedCache : null;
+          const lastCall = { inputTokens: inputTokens + sum(extraInput), outputTokens: outputTokens + sum(extraOutput), cachedInputTokens, uncachedInputTokens: cachedInputTokens === null ? null : inputTokens + sum(extraInput) - cachedInputTokens, observedAt: new Date().toISOString() };
+          const totalCache = cachedInputTokens !== null && (!tokenUsage || Number.isSafeInteger(tokenUsage.cachedInputTokens)) && !tokenUsageIncomplete ? (tokenUsage?.cachedInputTokens || 0) + cachedInputTokens : null;
+          tokenUsage = { inputTokens: (tokenUsage?.inputTokens || 0) + lastCall.inputTokens, outputTokens: (tokenUsage?.outputTokens || 0) + lastCall.outputTokens, cachedInputTokens: totalCache, lastCall, partial: tokenUsageIncomplete };
           persist();
-        } else { tokenUsageIncomplete = true; persist(); }
+        } else {
+          tokenUsageIncomplete = true;
+          if (tokenUsage) tokenUsage = { ...tokenUsage, cachedInputTokens: null, lastCall: null, partial: true };
+          persist();
+        }
         let calls, answer;
         if (provider === 'codex') {
           const message = data.choices?.[0]?.message; if (!message) throw new Error('API không trả về nội dung.');

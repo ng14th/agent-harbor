@@ -44,6 +44,7 @@
 .team-member-role pre{max-height:180px;margin:6px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;line-height:1.6;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere}
 .team-session-tokens{padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid var(--line)}
 .team-session-tokens h4{font-size:.75rem;font-weight:500;margin:0 0 8px;color:var(--muted)}
+.team-session-tokens dl+h4{margin-top:14px}
 .team-session-tokens dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
 .team-session-tokens dl>div{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .team-session-tokens dt{font-size:.75rem;color:var(--muted)}

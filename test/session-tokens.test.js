@@ -63,6 +63,54 @@ test('native sessions accumulate once across reconfiguration and unknown transcr
   assert.equal((await readAgentSessionTokens(f.job, 'codex')).inputTokens, 400, 'invalid IDs cannot select unrelated transcripts');
 });
 
+test('native cache accounting and the latest model call remain separate from cumulative input', async t => {
+  const f = fixture(t), at = '2099-01-01T01:00:00Z';
+  const codex = { ...event(300, 40), timestamp: at };
+  codex.payload.info.total_token_usage.cached_input_tokens = 200;
+  codex.payload.info.last_token_usage = { input_tokens: 180, cached_input_tokens: 140, output_tokens: 12 };
+  jsonl(f.codex('codex-native'), [codex, codex]);
+  const result = await readAgentSessionTokens(f.job, 'codex');
+  assert.equal(result.inputTokens, 300); assert.equal(result.cachedInputTokens, 200); assert.equal(result.uncachedInputTokens, 100);
+  assert.deepEqual(result.lastCall, { inputTokens: 180, outputTokens: 12, cachedInputTokens: 140, uncachedInputTokens: 40, observedAt: '2099-01-01T01:00:00.000Z' });
+  jsonl(join(f.root, 'gemini', '.gemini', 'antigravity-cli', 'brain', 'gemini-native', '.system_generated', 'logs', 'transcript.jsonl'), [
+    { source: 'MODEL', step_index: 1, input_tokens: 200, cache_read_tokens: 150, output_tokens: 20, created_at: at },
+    { source: 'MODEL', step_index: 1, input_tokens: 200, cache_read_tokens: 150, output_tokens: 25, created_at: at },
+    { source: 'MODEL', step_index: 3, input_tokens: 40, cache_read_tokens: 300, output_tokens: 10, created_at: '2099-01-01T01:01:00Z' },
+  ]);
+  const anti = await readAgentSessionTokens(f.job, 'gemini');
+  assert.equal(anti.inputTokens, 690, 'Antigravity fresh input and cache reads are separate counters');
+  assert.equal(anti.cachedInputTokens, 450); assert.equal(anti.uncachedInputTokens, 240);
+  assert.deepEqual(anti.lastCall, { inputTokens: 340, outputTokens: 10, cachedInputTokens: 300, uncachedInputTokens: 40, observedAt: '2099-01-01T01:01:00.000Z' });
+  jsonl(join(f.root, 'claude', 'projects', 'workspace', 'claude-native.jsonl'), [
+    { type: 'assistant', sessionId: 'claude-native', timestamp: at, message: { id: 'one', usage: { input_tokens: 10, cache_read_input_tokens: 20, cache_creation_input_tokens: 30, output_tokens: 5 } } },
+    { type: 'assistant', sessionId: 'claude-native', timestamp: at, message: { id: 'one', usage: { input_tokens: 10, cache_read_input_tokens: 20, cache_creation_input_tokens: 30, output_tokens: 8 } } },
+  ]);
+  const claude = await readAgentSessionTokens(f.job, 'claude');
+  assert.equal(claude.inputTokens, 60); assert.equal(claude.cachedInputTokens, 20);
+  assert.equal(claude.lastCall.uncachedInputTokens, 40); assert.equal(claude.lastCall.outputTokens, 8);
+});
+
+test('missing cache or per-call usage is unknown and a newer total cannot retain a stale last call', async t => {
+  const f = fixture(t), first = event(100, 10);
+  first.payload.info.last_token_usage = { input_tokens: 100, output_tokens: 10, cached_input_tokens: 50 };
+  jsonl(f.codex('codex-native'), [first, event(300, 40)]);
+  const result = await readAgentSessionTokens(f.job, 'codex');
+  assert.equal(result.inputTokens, 300); assert.equal(result.cachedInputTokens, null);
+  assert.equal(result.uncachedInputTokens, null); assert.equal(result.lastCall, null);
+});
+
+test('the last call across native replacements uses timestamps and never guesses from reference ordering', async t => {
+  const f = fixture(t);
+  const sample = (input, timestamp) => { const item = event(input, 10); item.timestamp = timestamp; item.payload.info.last_token_usage = { input_tokens: input, output_tokens: 10, cached_input_tokens: 20 }; return item; };
+  jsonl(f.codex('codex-native'), [sample(100, '2099-01-01T01:00:00Z')]);
+  rememberAgentTokenSessions(f.job, f.records);
+  f.records.codex.sessionId = 'codex-next'; json(join(f.job.path, 'agent-sessions.json'), f.records);
+  jsonl(f.codex('codex-next'), [sample(200, '2099-01-01T02:00:00Z')]);
+  assert.equal((await readAgentSessionTokens(f.job, 'codex')).lastCall.inputTokens, 200);
+  jsonl(f.codex('codex-native'), [sample(100, undefined)]);
+  assert.equal((await readAgentSessionTokens(f.job, 'codex')).lastCall, null);
+});
+
 test('a Codex transcript belonging to a different native thread is never counted', async t => {
   const f = fixture(t);
   jsonl(f.codex('codex-native'), [
@@ -80,7 +128,7 @@ test('API token usage survives reconnects and counts only actual provider respon
     let calls = 0;
     const fetcher = async () => {
       calls++;
-      const data = provider === 'codex' ? { choices: [{ message: { content: 'Done' } }], usage: { prompt_tokens: 100, completion_tokens: 20 } } : provider === 'claude' ? { content: [{ type: 'text', text: 'Done' }], usage: { input_tokens: 10, cache_read_input_tokens: 20, cache_creation_input_tokens: 30, output_tokens: 20 } } : { candidates: [{ content: { parts: [{ text: 'Done' }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 15, thoughtsTokenCount: 5 } };
+      const data = provider === 'codex' ? { choices: [{ message: { content: 'Done' } }], usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 40 }, completion_tokens: 20 } } : provider === 'claude' ? { content: [{ type: 'text', text: 'Done' }], usage: { input_tokens: 10, cache_read_input_tokens: 20, cache_creation_input_tokens: 30, output_tokens: 20 } } : { candidates: [{ content: { parts: [{ text: 'Done' }] } }], usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 40, candidatesTokenCount: 15, thoughtsTokenCount: 5 } };
       return { ok: true, text: async () => JSON.stringify(data) };
     };
     const options = { provider, model: 'fixture', credentialFile, file, sessionId, cwd: f.root, fetcher };
@@ -91,13 +139,36 @@ test('API token usage survives reconnects and counts only actual provider respon
     json(join(job.path, 'agent-sessions.json'), { [provider]: { provider, connectionMode: 'api', sessionId } });
     const usage = await readAgentSessionTokens(job, provider);
     assert.equal(usage.inputTokens, provider === 'claude' ? 120 : 200); assert.equal(usage.outputTokens, 40);
+    assert.equal(usage.cachedInputTokens, provider === 'claude' ? 40 : 80);
+    assert.equal(usage.lastCall.cachedInputTokens, provider === 'claude' ? 20 : 40);
+    assert.equal(usage.lastCall.inputTokens, provider === 'claude' ? 60 : 100);
+    assert.equal(usage.lastCall.outputTokens, 20);
     if (provider === 'codex') {
       const legacy = JSON.parse(readFileSync(file)); delete legacy.tokenUsage; delete legacy.tokenUsageIncomplete; json(file, legacy);
       api = createApiConversation(options); await api.request('Legacy follow-up'); api.close();
       const partial = await readAgentSessionTokens(job, provider);
       assert.equal(partial.inputTokens, 100); assert.equal(partial.partial, true, 'old API history without usage must not be presented as a full total');
+      assert.equal(partial.cachedInputTokens, null); assert.equal(partial.lastCall.cachedInputTokens, 40);
     }
   }
+});
+
+test('an API response missing usage invalidates stale last-call and cache totals without inventing zero', async t => {
+  const f = fixture(t), sessionId = 'codex-api', file = join(f.job.path, 'api-' + sessionId + '.json'), credentialFile = join(f.root, 'api-key.json');
+  json(credentialFile, { provider: 'codex', apiKey: 'PRIVATE_FIXTURE_KEY' });
+  const member = { id: 'codex', provider: 'codex', connectionMode: 'api' }, job = { path: f.job.path, members: [member] };
+  json(join(job.path, 'agent-sessions.json'), { codex: { provider: 'codex', connectionMode: 'api', sessionId } });
+  let calls = 0;
+  const api = createApiConversation({ provider: 'codex', model: 'fixture', credentialFile, file, sessionId, cwd: f.root, fetcher: async () => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: 'Done' } }], ...(++calls === 2 ? {} : { usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 40 }, completion_tokens: 20 } }) }) }) });
+  t.after(() => api.close());
+  await api.request('First'); await api.request('Missing usage');
+  const missing = await readAgentSessionTokens(job, 'codex');
+  assert.equal(missing.inputTokens, 100); assert.equal(missing.outputTokens, 20);
+  assert.equal(missing.partial, true); assert.equal(missing.cachedInputTokens, null); assert.equal(missing.lastCall, null);
+  await api.request('Reported usage again');
+  const resumed = await readAgentSessionTokens(job, 'codex');
+  assert.equal(resumed.inputTokens, 200); assert.equal(resumed.cachedInputTokens, null);
+  assert.equal(resumed.partial, true); assert.equal(resumed.lastCall.cachedInputTokens, 40);
 });
 
 test('member token API requires authentication and keeps separate team sessions isolated', async t => {

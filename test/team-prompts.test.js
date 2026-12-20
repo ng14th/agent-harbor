@@ -105,3 +105,17 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.equal(checkpoint.tasks[0].latest.report, 'Question never published in this history');
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
+
+test('compact wire formatting reuses deployed v2 acknowledgements without resending roles', () => {
+  const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
+  const previousContexts = ['f19a6bd6cc6569c0441f88139daca4c0ba03dd54d1dda9fb5dda7430a4893d97', '0d87309e563c0daf5c3c9585cb3ba38c7bc7fb3c235e87560783ac866152af76'];
+  configured.members.forEach((member, index) => {
+    const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
+    assert.equal(prompt.promptState.context, previousContexts[index], 'same logical rules retain the already-deployed signature');
+    const reused = prompt.build({ seeded: true, cursor: 0, promptState: { ...prompt.promptState, context: previousContexts[index] } });
+    assert.doesNotMatch(reused, /ROLE INSTRUCTIONS from|COMMON COORDINATION|TEAM:/);
+    assert.match(prompt.build({ cursor: 0 }), /Exact refs:/);
+    const changed = createTeamPrompt(configured, { ...member, instructions: member.instructions + '\nNew exact user rule.' }, [], 'Review.', null);
+    assert.match(changed.build({ seeded: true, cursor: 0, promptState: prompt.promptState }), /New exact user rule/);
+  });
+});

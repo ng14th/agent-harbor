@@ -92,17 +92,20 @@ test('token totals belong to the selected member and team session even when agen
   const first = '/team-runs/session%2Fone/agents/one/usage', second = '/team-runs/session%2Fone/agents/two/usage';
   replies.get(first)({ inputTokens: 999999, outputTokens: 888888 }); await nextTick();
   assert.doesNotMatch(text(popup()), /999,999|888,888/);
-  replies.get(second)({ sessionName: 'Saved session', inputTokens: 12345, outputTokens: 0, configuration: { role: 'member', model: 'saved-model', effort: 'high', accessMode: 'ask-leader' } }); await nextTick();
+  replies.get(second)({ sessionName: 'Saved session', inputTokens: 12345, outputTokens: 0, lastCall: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 80, uncachedInputTokens: 20 }, configuration: { role: 'member', model: 'saved-model', effort: 'high', accessMode: 'ask-leader' } }); await nextTick();
   assert.match(text(popup()), /Second/); assert.match(text(popup()), /Input tokens 12,345/); assert.match(text(popup()), /Output tokens 0/);
   assert.match(text(popup()), /Role Member/); assert.match(text(popup()), /Model saved-model/);
   assert.match(text(popup()), /Effort high/); assert.match(text(popup()), /Permissions Ask leader/);
   assert.match(text(popup()), /Session: Saved session/); assert.match(text(popup()), /Shared account quota/);
+  assert.match(text(popup()).replace(/\s+/g, ' '), /Latest model call Input tokens 100 Output tokens 10 Input read from cache 80 Input outside cache 20/);
+  assert.match(text(popup()), /Session tokens accumulate across calls/);
   let prevented = false; listeners.get('keydown')({ key: 'Escape', preventDefault() { prevented = true; } });
   assert.equal(prevented, true); assert.equal(root.rows[1].info.focused, true);
   usage.bind(root, members, [], 'session/two'); root.rows[1].info.onclick();
   assert.doesNotMatch(text(popup()), /12,345/);
   replies.get('/team-runs/session%2Ftwo/agents/two/usage')({ inputTokens: 77, outputTokens: 8, partial: true }); await nextTick();
   assert.match(text(popup()), /Input tokens 77/); assert.match(text(popup()), /incomplete/i);
+  assert.doesNotMatch(text(popup()), /Latest model call/);
 });
 
 test('clones share pending usage, refresh after one minute, and closing the roster hides its popup', async t => {

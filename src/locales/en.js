@@ -1295,4 +1295,8 @@ export const english = {
   "Hoàn tất hoặc tạm dừng yêu cầu trước khi tạm dừng phiên.": "Finish or pause the request before pausing the session.",
   "Không lưu được terminal để tạm dừng phiên. Thử lại sau.": "Could not save the terminal before pausing the session. Try again.",
   "Phiên không ở trạng thái tạm dừng.": "The session is not paused.",
+  "Lượt gọi model gần nhất": "Latest model call",
+  "Input đọc từ cache": "Input read from cache",
+  "Input ngoài cache": "Input outside cache",
+  "Token phiên là tổng tích lũy qua các lượt, gồm ngữ cảnh, lịch sử và input cache được CLI báo cáo; không phải riêng prompt cuối.": "Session tokens accumulate across calls, including context, history and CLI-reported cached input; they are not just the last prompt.",
 };

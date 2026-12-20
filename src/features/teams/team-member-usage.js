@@ -70,8 +70,19 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
       row.append(heading, amount); totals.append(row);
     }
     section.append(title, totals);
+    const latest = tokens?.data?.lastCall;
+    if (latest) {
+      const heading = document.createElement('h4'); heading.textContent = ui('Lượt gọi model gần nhất');
+      const values = document.createElement('dl'); values.className = 'team-agent-last-call';
+      for (const [label, value] of [['Token input', latest.inputTokens], ['Token output', latest.outputTokens], ['Input đọc từ cache', latest.cachedInputTokens], ['Input ngoài cache', latest.uncachedInputTokens]]) {
+        const row = document.createElement('div'), term = document.createElement('dt'), amount = document.createElement('dd');
+        term.textContent = ui(label); amount.textContent = Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString(locale()) : '—';
+        row.append(term, amount); values.append(row);
+      }
+      section.append(heading, values);
+    }
     const note = document.createElement('p');
-    note.textContent = tokens?.error || ui(tokenPending.has(tokenKey) ? 'Đang đọc token phiên…' : tokens?.data?.partial ? 'Chưa đủ transcript; số liệu hiện có có thể thiếu.' : tokens?.data?.inputTokens == null ? 'Chưa có số liệu token của phiên này.' : 'Chỉ tính agent này trong phiên team; input gồm ngữ cảnh và lịch sử gửi lại.');
+    note.textContent = tokens?.error || ui(tokenPending.has(tokenKey) ? 'Đang đọc token phiên…' : tokens?.data?.partial ? 'Chưa đủ transcript; số liệu hiện có có thể thiếu.' : tokens?.data?.inputTokens == null ? 'Chưa có số liệu token của phiên này.' : 'Token phiên là tổng tích lũy qua các lượt, gồm ngữ cảnh, lịch sử và input cache được CLI báo cáo; không phải riêng prompt cuối.');
     const quotaTitle = document.createElement('h4'); quotaTitle.className = 'team-member-quota-title'; quotaTitle.textContent = ui('Quota tài khoản dùng chung');
     section.append(note); next.prepend(header, context, info, role, section, quotaTitle);
     next.classList.add('team-member-usage-popover');
