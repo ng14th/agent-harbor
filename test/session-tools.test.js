@@ -78,9 +78,8 @@ test('review handles a repository without commits and refuses oversized changes'
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
-test('a shared workspace refuses an unattributed global diff instead of presenting it as session changes', async () => {
+test('a runtime shared flag blocks decisions before capturing an ambiguous baseline', async () => {
   const review = createWorkspaceReview({ get() {}, set() { assert.fail('Must not save an ambiguous approval'); } }, () => ({ key: 'first', cwd: '/unused', sharedWorkspace: true }));
-  await assert.rejects(review.snapshot('first'), { status: 409 });
   await assert.rejects(review.decide('first', { decision: 'approved', revision: 'global' }), { status: 409 });
 });
 
@@ -116,9 +115,35 @@ test('deleting a shared-workspace sibling never reattributes its edits to the re
     markSharedSessionReviews(store, [{ id: 'first', cwd }, { id: 'second', cwd }]);
     writeFileSync(join(cwd, 'file.txt'), 'second session edit\n');
     const remaining = createWorkspaceReview(store, id => id === 'first' ? { key: 'first', cwd } : null);
-    await assert.rejects(remaining.snapshot('first'), { status: 409 });
+    const result = await remaining.snapshot('first');
+    assert.match(result.diff, /\+second session edit/); assert.equal(result.sharedWorkspace, true); assert.equal(result.decision, null);
+    for (const decision of ['approved', 'rejected']) await assert.rejects(remaining.decide('first', { revision: result.revision, decision }), { status: 409 });
     const newSession = createWorkspaceReview(store, () => ({ key: 'new', cwd }));
     assert.equal((await newSession.snapshot('new')).diff, '');
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('shared-workspace snapshots retain committed changes and block queued approvals after sharing begins', async () => {
+  const cwd = mkdtempSync('/tmp/tm-review-shared-diff-');
+  try {
+    repository(cwd);
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value) };
+    const session = { key: 'first', cwd };
+    captureSessionReview(store, session);
+    writeFileSync(join(cwd, 'file.txt'), 'committed session change\n'); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'Session changes');
+    const index = readFileSync(join(cwd, '.git', 'index'));
+    const review = createWorkspaceReview(store, () => session), first = await review.snapshot('first');
+    assert.match(first.diff, /\+committed session change/); assert.equal(first.sharedWorkspace, false);
+    await review.decide('first', { revision: first.revision, decision: 'approved' });
+    const pending = review.snapshot('first');
+    const approval = review.decide('first', { revision: first.revision, decision: 'approved', note: 'Must not replace prior decision' });
+    const rejected = assert.rejects(approval, { status: 409 });
+    session.sharedWorkspace = true;
+    const result = await pending;
+    assert.match(result.diff, /\+committed session change/); assert.equal(result.sharedWorkspace, true); assert.equal(result.decision, null);
+    await rejected;
+    assert.equal(saved.get('workspaceReview:first').note, '');
+    assert.equal(git(cwd, 'status', '--porcelain'), ''); assert.deepEqual(readFileSync(join(cwd, '.git', 'index')), index);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
@@ -184,6 +209,14 @@ test('authenticated local and SSH sessions expose review and isolated preview, w
       assert.equal((await fetch(base + preview.body.url + 'external', { redirect: 'manual' })).status, 400);
       await call('/session-previews/' + preview.body.token, 'DELETE', undefined, serverId);
       assert.equal((await fetch(base + preview.body.url)).status, 401);
+      const sibling = await call('/sessions', 'POST', { name: 'Shared tools fixture', provider: 'shell', cwd }, serverId);
+      assert.equal(sibling.status, 201);
+      const shared = await call(endpoint + '/changes', 'GET', undefined, serverId);
+      assert.equal(shared.status, 200); assert.equal(shared.body.sharedWorkspace, true);
+      assert.match(shared.body.diff, /\+review me/); assert.equal(shared.body.decision, null);
+      for (const decision of ['approved', 'rejected']) assert.equal((await call(endpoint + '/changes', 'POST', { revision: shared.body.revision, decision }, serverId)).status, 409);
+      await call('/sessions/' + sibling.body.id, 'DELETE', undefined, serverId);
+      assert.equal((await call(endpoint + '/changes', 'GET', undefined, serverId)).body.sharedWorkspace, true);
       await call('/sessions/' + created.body.id, 'DELETE', undefined, serverId);
     }
     assert.equal((await fetch(base + '/preview/invalid/')).status, 401);

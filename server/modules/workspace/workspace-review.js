@@ -124,22 +124,24 @@ export function createWorkspaceReview(store, sessionFor) {
   function scope(id) {
     const session = sessionFor(id);
     if (!session) throw fail('Không tìm thấy phiên.', 404);
-    if (session.sharedWorkspace) throw fail(sharedMessage, 409);
     return session;
   }
   async function review(id, input) {
     const session = scope(id);
+    if (input && session.sharedWorkspace) throw fail(sharedMessage, 409);
     captureSessionReview(store, session);
     const key = 'workspaceReviewBaseline:' + (session.reviewKey || session.key);
     const baseline = store.get(key);
     if (!baseline) throw fail('Thư mục phiên chưa thuộc Git repository.');
-    if (baseline.shared) throw fail(sharedMessage, 409);
+    let sharedWorkspace = Boolean(session.sharedWorkspace || baseline.shared);
+    if (input && sharedWorkspace) throw fail(sharedMessage, 409);
     if (baseline.error) throw fail(baseline.error);
     const cwd = realpathSync(session.cwd);
     if (cwd !== baseline.cwd) throw changed();
     function revalidate() {
       const latest = scope(id), saved = store.get(key);
-      if (saved?.shared) throw fail(sharedMessage, 409);
+      sharedWorkspace ||= Boolean(latest.sharedWorkspace || saved?.shared);
+      if (input && sharedWorkspace) throw fail(sharedMessage, 409);
       if (latest.key !== session.key || latest.reviewKey !== session.reviewKey || realpathSync(latest.cwd) !== cwd ||
           !saved || saved.error || saved.cwd !== cwd || saved.repository !== baseline.repository ||
           saved.tree !== baseline.tree || saved.at !== baseline.at) throw changed();
@@ -158,7 +160,7 @@ export function createWorkspaceReview(store, sessionFor) {
         return decision;
       }
       const saved = store.get(decisionKey);
-      return { cwd, repository: baseline.repository, diff, revision, since: baseline.at, decision: saved?.revision === revision ? saved : null };
+      return { cwd, repository: baseline.repository, diff, revision, since: baseline.at, sharedWorkspace, decision: !sharedWorkspace && saved?.revision === revision ? saved : null };
     });
   }
   return {

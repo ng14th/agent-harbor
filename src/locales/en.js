@@ -1299,4 +1299,6 @@ export const english = {
   "Input đọc từ cache": "Input read from cache",
   "Input ngoài cache": "Input outside cache",
   "Token phiên là tổng tích lũy qua các lượt, gồm ngữ cảnh, lịch sử và input cache được CLI báo cáo; không phải riêng prompt cuối.": "Session tokens accumulate across calls, including context, history and CLI-reported cached input; they are not just the last prompt.",
+  "Workspace dùng chung: diff có thể gồm thay đổi từ phiên khác. Chỉ xem; Approve/Từ chối bị khóa.": "Shared workspace: the diff may include changes from other sessions. Read only; Approve/Reject are disabled.",
+  "Thay đổi Git của workspace kể từ mốc phiên; có thể gồm thay đổi từ phiên khác.": "Workspace Git changes since this session's baseline; may include changes from other sessions.",
 };

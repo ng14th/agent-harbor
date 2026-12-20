@@ -81,8 +81,12 @@ export function createSessionTools({ api, serverId = 'local' }) {
     const actions = document.createElement('div'), approve = button('Approve', 'primary'), reject = button('Từ chối', 'secondary danger-text');
     actions.append(reject, approve); footer.append(note, actions); content.append(help, status, diff, footer);
     let snapshot, busy = false;
-    const updateButtons = () => { reload.disabled = busy; approve.disabled = reject.disabled = busy || !snapshot?.diff; };
+    const updateButtons = () => { reload.disabled = busy; approve.disabled = reject.disabled = busy || !snapshot?.diff || Boolean(snapshot?.sharedWorkspace); footer.hidden = Boolean(snapshot?.sharedWorkspace); };
     function decisionStatus(decision) {
+      if (snapshot?.sharedWorkspace) {
+        status.textContent = (snapshot.diff ? '' : ui('Chưa có thay đổi.') + ' ') + ui('Workspace dùng chung: diff có thể gồm thay đổi từ phiên khác. Chỉ xem; Approve/Từ chối bị khóa.');
+        return;
+      }
       status.textContent = decision ? (decision.decision === 'approved' ? ui('Đã approve') : ui('Đã từ chối')) + ' · ' + new Date(decision.at).toLocaleString() : snapshot?.diff ? ui('Chờ review') : ui('Chưa có thay đổi.');
     }
     async function load() {
@@ -91,7 +95,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
         const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes');
         if (!current()) return;
         snapshot = result; diff.replaceChildren();
-        if (result.since) help.textContent = ui('Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.') + ' · ' + new Date(result.since).toLocaleString();
+        help.textContent = ui(result.sharedWorkspace ? 'Thay đổi Git của workspace kể từ mốc phiên; có thể gồm thay đổi từ phiên khác.' : 'Thay đổi Git kể từ mốc riêng của phiên. Quyết định review giữ nguyên file.') + (result.since ? ' · ' + new Date(result.since).toLocaleString() : '');
         const fragment = document.createDocumentFragment();
         for (const line of result.diff.split('\n')) {
           const row = document.createElement('span'); row.className = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-removed' : /^(diff |@@|index )/.test(line) ? 'diff-heading' : ''; row.textContent = line; fragment.append(row);
@@ -101,7 +105,7 @@ export function createSessionTools({ api, serverId = 'local' }) {
       finally { busy = false; if (current()) updateButtons(); }
     }
     async function decide(decision) {
-      if (busy || !snapshot?.diff) return;
+      if (busy || !snapshot?.diff || snapshot.sharedWorkspace) return;
       busy = true; updateButtons();
       try {
         const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/changes', { method: 'POST', body: JSON.stringify({ revision: snapshot.revision, decision, note: note.value }) });

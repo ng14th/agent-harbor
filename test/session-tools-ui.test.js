@@ -31,7 +31,7 @@ class Element {
 function fixture(t, api, saved = new Map()) {
   const previous = new Map(['document', 'localStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const body = new Element('body'); body.root = true;
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { body, createElement: tag => new Element(tag), querySelectorAll: selector => body.querySelectorAll(selector) } });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { body, createElement: tag => new Element(tag), createDocumentFragment: () => new Element('fragment'), querySelectorAll: selector => body.querySelectorAll(selector) } });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) } });
   setLanguage('en'); resetImageCaches();
   const tools = createSessionTools({ api, serverId: 'local' }), root = new Element('section'); body.append(root);
@@ -134,4 +134,22 @@ test('a document response arriving after Back never reopens the reader; errors s
   failing = true;
   await app.tools.showDocument({ id: 'demo-session', name: 'Demo', cwd: '/tmp/demo' }, 'report.md');
   assert.equal(app.body.querySelector('.session-tool-help').textContent, 'Document unavailable');
+});
+
+test('shared Code change renders literal diff, labels workspace scope and prevents review decisions', async t => {
+  const calls = [];
+  const app = fixture(t, async (path, options) => {
+    calls.push({ path, options });
+    return { diff: 'diff --git a/test.js b/test.js\n-old\n+<script>literal</script>', sharedWorkspace: true, revision: 'fixture', since: 1 };
+  });
+  app.actions[1].onclick(); await nextTick();
+  const dialog = app.body.querySelector('dialog'), footer = dialog.querySelector('footer');
+  assert.match(dialog.querySelector('.session-tool-help').textContent, /Workspace Git changes/);
+  assert.match(dialog.querySelector('.session-review-status').textContent, /Shared workspace.*Read only/);
+  assert.equal(dialog.querySelector('.session-diff').querySelectorAll('span').at(-1).textContent, '+<script>literal</script>');
+  assert.equal(footer.hidden, true);
+  for (const button of footer.querySelectorAll('button')) { assert.equal(button.disabled, true); await button.onclick(); }
+  assert.equal(calls.length, 1); assert.equal(calls[0].options, undefined);
+  await dialog.querySelector('header').querySelectorAll('button')[1].onclick();
+  assert.equal(calls.length, 2); assert.equal(footer.hidden, true);
 });
