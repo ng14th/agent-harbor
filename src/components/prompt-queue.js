@@ -32,9 +32,11 @@ export function renderComposerAction(button, options, onControl) {
   button.onclick = ['pause', 'resume'].includes(action) ? () => onControl(action) : null;
 }
 
-export function createComposerQueue({ api, onState, onRestore, onError, initialState }) {
+export function createComposerQueue({ api, onState, onRestore, onError, initialState, controlsRoot }) {
   const edits = new Map(initialState?.edits);
+  const expanded = new Map(initialState?.expanded), listId = 'prompt-queue-' + clientId();
   let mounted, state = null, networkError = false, disposed = false, generation = 0, loading = false, again = false, acting = false, controller, submission;
+  let renderedRoot, renderedScope, renderedState;
   const notify = () => onState?.(state);
   const error = value => { networkError = value.code === 'NETWORK_ERROR'; onError?.(value.message); };
   function invalidateRefresh() {
@@ -46,10 +48,19 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
     if (label) { const text = document.createElement('span'); text.textContent = label; node.append(text); }
     node.onclick = () => act(handler); return node;
   }
-  function render() {
+  function render(force = false) {
     const root = mounted?.root;
     if (!root?.isConnected) return;
+    const scopeKey = mounted.endpoint + ':' + mounted.scope, signature = JSON.stringify([state, mounted.enabled, acting, edits.get(mounted.scope), expanded.get(mounted.scope)]);
+    // Polling must not detach text under an active browser selection.
+    if (renderedRoot === root && renderedScope === scopeKey) {
+      const selection = root.ownerDocument?.getSelection();
+      if (!force && (signature === renderedState || !acting && selection && !selection.isCollapsed && (root.contains(selection.anchorNode) || root.contains(selection.focusNode)))) return;
+    }
+    const scrollTop = renderedRoot === root && renderedScope === scopeKey ? root.querySelector?.('.composer-queue-list')?.scrollTop || 0 : 0;
+    renderedRoot = root; renderedScope = scopeKey; renderedState = signature;
     root.replaceChildren(); root.classList.add('composer-queue'); root.hidden = !mounted.enabled;
+    if (controlsRoot) { controlsRoot.replaceChildren(); controlsRoot.classList.add('composer-queue'); controlsRoot.hidden = !mounted.enabled; }
     if (!mounted.enabled || !state) return;
     const { endpoint, scope } = mounted;
     const current = () => !disposed && mounted?.endpoint === endpoint && mounted?.scope === scope;
@@ -74,14 +85,17 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       if (!state.pausing && (state.processing || state.active || state.needsContinuation)) {
         const cancel = button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => control('cancel'), 'close'); cancel.className += ' is-cancel'; actions.append(cancel);
       }
-      bar.append(label, actions); root.append(bar);
+      bar.append(label, actions); (controlsRoot || root).append(bar);
     }
     if (state.items?.length) {
-      const heading = document.createElement('div'); heading.className = 'composer-queue-heading';
+      const heading = document.createElement('button'); heading.type = 'button'; heading.className = 'composer-queue-heading composer-queue-toggle';
       heading.textContent = ui('Hàng đợi yêu cầu') + ' (' + state.items.length + ')'; root.append(heading);
+      heading.setAttribute('aria-expanded', String(Boolean(expanded.get(scope)))); heading.setAttribute('aria-controls', listId);
+      heading.onclick = () => { expanded.set(scope, !expanded.get(scope)); render(true); };
     }
     const list = document.createElement('div'); list.className = 'composer-queue-list'; list.setAttribute('aria-label', ui('Hàng đợi yêu cầu'));
-    for (const item of state.items || []) {
+    list.id = listId;
+    for (const item of (state.items || []).slice(0, expanded.get(scope) ? undefined : 1)) {
       const row = document.createElement('div'); row.className = 'composer-queue-item'; row.dataset.promptId = item.id;
       const text = document.createElement('span'); text.className = 'composer-queue-text'; text.textContent = item.text || ui('Đính kèm'); text.title = item.text;
       const actions = document.createElement('div'); actions.className = 'composer-queue-actions';
@@ -111,7 +125,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       if (item.error) { row.classList.add('has-error'); text.title = item.error; }
       row.append(actions); list.append(row);
     }
-    if (state.items?.length) root.append(list);
+    if (state.items?.length) { root.append(list); list.scrollTop = scrollTop; }
   }
   async function act(handler) {
     if (acting || disposed) return;
@@ -182,9 +196,10 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
     refresh,
     forget(scope) {
       edits.delete(scope);
+      expanded.delete(scope);
       if (mounted?.scope === scope) { invalidateRefresh(); mounted = null; state = null; submission = null; }
     },
-    captureState() { return { edits: [...edits] }; },
+    captureState() { return { edits: [...edits], expanded: [...expanded] }; },
     dispose() { disposed = true; generation++; clearInterval(timer); controller?.abort(); mounted = null; },
   };
 }

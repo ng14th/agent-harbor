@@ -405,6 +405,10 @@ Trong quản lý tài khoản, dùng **Kiểm tra** để đọc trạng thái; 
 
 ### Nhật ký prompt và input token
 
+Hàng đợi yêu cầu nằm trên **Tương tác trực tiếp** trong terminal. Mặc định thu gọn, hiển thị tin đầu tiên và tổng số tin. Bấm tiêu đề để mở rộng: tối đa 3 hàng tin rồi cuộn, vẫn có Steer/Sửa/Hủy. Trạng thái mở rộng được nhớ theo phiên trong giao diện. Khi đang bôi đen nội dung hàng đợi, cập nhật hiển thị được hoãn đến khi bỏ chọn để giữ vùng copy.
+
+Trên desktop, kéo chuột chọn chữ terminal rồi dùng Ctrl+C/Cmd+C, menu Copy của trình duyệt hoặc **Sao chép**. Vùng chữ đã chọn được giữ ổn định khi Codex/TUI vẽ lại; bỏ chọn để thấy lại màn hình mới nhất. **Chọn tất cả** lấy snapshot toàn bộ history hiện có để copy. Agent vẫn chạy bình thường trong lúc chọn chữ. Mobile tiếp tục dùng chọn chữ native của thiết bị.
+
 Trong **Luồng agent → Nhật ký raw prompt**, xem từng prompt Harbor đã gửi theo timeline thực tế, lọc leader/worker và mở nguyên văn kèm model/effort/quyền. Có cả steer và review phụ; API trực tiếp còn hiển thị JSON mỗi lần gọi model và usage khi provider cung cấp. Log bắt đầu từ lượt chạy sau cập nhật, được lưu ngoài context agent. Xem [giải thích input token, cache và giới hạn log CLI](team-input-tokens.vi.md).
 
 ### Review code và xem web local

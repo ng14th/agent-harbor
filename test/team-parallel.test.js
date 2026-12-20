@@ -89,7 +89,7 @@ test('leader sees specialties and starts both workers before either finishes, th
   const runtime = { snapshot: () => [], async request(member, build, cursor, structured, schema) {
     const prompt = build({ seeded: false, cursor: 0 });
     if (member.id === 'leader') {
-      assert.deepEqual(JSON.parse(prompt.match(/TEAM: ([^\n]+)/)[1]).map(({ id, name, instructions }) => ({ id, name, instructions })), job.members);
+      assert.deepEqual(JSON.parse(prompt.match(/TEAM: ([^\n]+)/)[1]).map(({ id, name, instructions }) => ({ id, name, instructions })), job.members.filter(member => member.id !== job.leaderId));
       assert.ok(schema.properties.assignments);
       if (++leaderCalls === 1) return delegate();
       assert.match(prompt, /frontend done/); assert.match(prompt, /backend done/);

@@ -13,6 +13,36 @@ test('the composer sends a new draft while busy, pauses empty processing, and re
   assert.equal(composerAction({ state: { supported: false } }), 'send');
 });
 
+test('queue polling retains DOM text selection and applies deferred changes when selection ends', async t => {
+  const previous = globalThis.document;
+  const selection = { isCollapsed: true, anchorNode: {}, focusNode: {} };
+  const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
+  globalThis.document = { createElement: element, getSelection: () => selection };
+  const root = Object.assign(element(), { isConnected: true, ownerDocument: document, contains: () => true });
+  let state = { supported: true, items: [{ id: 'one', text: 'Select this queued message', revision: 1, attachments: [] }] };
+  const queue = createComposerQueue({ api: async () => structuredClone(state) });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount(root, '/session/prompts', 'session'); await new Promise(resolve => setImmediate(resolve));
+  const original = [...root.children]; await queue.refresh(); assert.deepEqual(root.children, original);
+  selection.isCollapsed = false; state = { ...state, items: [...state.items, { id: 'two', text: 'Later request', revision: 1, attachments: [] }] };
+  await queue.refresh(); assert.equal(queue.state.items.length, 2); assert.deepEqual(root.children, original);
+  selection.isCollapsed = true; await queue.refresh(); assert.notEqual(root.children.at(-1), original.at(-1)); assert.equal(root.children.at(-1).children.length, 1);
+  assert.match(root.children[0].textContent, /\(2\)/); root.children[0].onclick(); assert.equal(root.children.at(-1).children.length, 2);
+  assert.deepEqual(queue.captureState().expanded, [['session', true]]);
+});
+
+test('terminal processing controls can stay below Direct interaction while queued messages render above it', async t => {
+  const previous = globalThis.document;
+  const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
+  globalThis.document = { createElement: element };
+  const root = Object.assign(element(), { isConnected: true }), controls = element();
+  const queue = createComposerQueue({ controlsRoot: controls, api: async () => ({ supported: true, processing: true, items: [{ id: 'one', text: 'First queued message', revision: 1, attachments: [] }] }) });
+  t.after(() => { queue.dispose(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  queue.mount(root, '/sessions/one/prompts', 'one'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(controls.children[0].className, 'composer-queue-controls');
+  assert.equal(root.children[0].className, 'composer-queue-heading composer-queue-toggle'); assert.equal(root.children.at(-1).children.length, 1);
+});
+
 test('running prompts offer cancellation, completed prompts hide controls, and paused work can still resume', async t => {
   const previous = globalThis.document;
   const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });

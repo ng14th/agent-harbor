@@ -5,7 +5,7 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   const element = terminal.element;
   const document = element.ownerDocument;
   const screen = element.querySelector('.xterm-screen');
-  const nativeSelection = document.defaultView?.matchMedia?.('(any-pointer:coarse)').matches ? bindTerminalNativeSelection(terminal) : null;
+  const nativeSelection = document.defaultView ? bindTerminalNativeSelection(terminal) : null;
   const nativeTarget = event => Boolean(event.target?.closest?.('.terminal-native-text'));
   const hasNativeSelection = () => {
     const selection = document.getSelection?.();
@@ -142,7 +142,10 @@ export function bindTerminalTouch(terminal, { openDocumentAt } = {}) {
   screen.addEventListener('mouseup', keepLinkLocal);
   document.addEventListener('mousemove', mouseMove, true);
   document.addEventListener('mouseup', mouseUp, true);
-  return { dispose() {
+  return { selectAll() {
+    terminal.selectAll();
+    if (nativeSelection) { const text = terminal.getSelection(); terminal.clearSelection(); nativeSelection.selectAll(text); }
+  }, dispose() {
     nativeSelection?.dispose();
     clearTimeout(holdTimer); gesture = null;
     element.removeEventListener('touchstart', start, true);

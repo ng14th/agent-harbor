@@ -406,6 +406,10 @@ Use account **Check** actions to refresh authentication status; supported Codex 
 
 ### Raw prompt log and input tokens
 
+The terminal request queue sits above **Direct interaction**. It starts collapsed with the first message and total count. Expand its heading to show up to three rows, then scroll; Steer/Edit/Cancel remain available. Expansion is retained per session in the interface. Queue display updates wait while its text is selected, preserving Copy.
+
+On desktop, drag to select terminal text and use Ctrl+C/Cmd+C, the browser Copy menu or **Copy**. The selected text stays stable through Codex/TUI redraws; clear the selection to see the latest screen again. **Select all** captures all currently available terminal history for copying. The agent keeps running while text is selected. Mobile retains native device selection.
+
 **Agent flow → Raw prompt log** lists actual Harbor dispatches in chronological order. Filter a leader/worker and select a row to inspect the complete text with configured model/effort/access. Steering and isolated leader reviews are included. Direct API entries also show each outgoing model JSON and reported usage when available. Recording begins with turns after the update; logs stay outside agent context. Internal CLI/provider context is not reconstructed. See the [input/cache walkthrough](team-input-tokens.vi.md) (Vietnamese).
 
 ### Code review and local web preview

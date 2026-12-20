@@ -14,6 +14,10 @@ Một câu hỏi của người dùng có thể tạo nhiều lượt gọi mode
 
 Harbor chỉ gửi lại các phần context/task/policy/checkpoint thay đổi sau khi agent đã xác nhận lượt trước. Tin nhắn dùng con trỏ của đúng native thread. Điều này giảm văn bản Harbor gửi lại; lịch sử vẫn tồn tại trong context do CLI/provider quản lý. Giữ một thread không bảo đảm cache hit.
 
+Bootstrap v3 bỏ chính agent nhận prompt khỏi TEAM. Role giống hệt role của người nhận dùng `roleInstructions`; các role khác trùng nhau dùng `teamRole` trỏ tới bản đầy đủ đầu tiên. ID dùng để phân công; tên hiển thị có thể giống nhau. Khối điều phối mặc định tiếng Việt không gửi lại cạnh giao thức tiếng Anh tương đương; worker có quy tắc riêng thay vì nhận câu “Bạn là trưởng nhóm”. Prompt điều phối tùy chỉnh vẫn giữ nguyên văn, với vai trò worker/leader xác định riêng. Quy tắc JSON, retry và ranh giới dữ liệu được gộp ở nơi cần thiết.
+
+Khi nâng cấp từ v2, chỉ bootstrap Harbor được thay thế một lần; các mốc task/policy/checkpoint tương thích đã được xác nhận vẫn được dùng lại. Native thread và lịch sử giữ nguyên. Nội dung v2 đã nằm trong lịch sử CLI và log audit cũ không bị sửa/xóa; giảm văn bản bootstrap mới không bảo đảm tổng input tính phí của phiên cũ giảm ngay.
+
 Khởi chạy CLI, đọc cấu hình model/effort hay liệt kê file trên ổ đĩa không tự động tương đương với việc đưa toàn bộ nội dung vào model. Tài nguyên chỉ đóng góp input khi nội dung/metadata của nó được đưa vào context. Skill có thể xuất hiện qua danh mục hoặc hướng dẫn ngắn trước, rồi nội dung đầy đủ khi agent thực sự đọc skill phù hợp; hành vi cụ thể phụ thuộc CLI.
 
 Effort không phải một khối văn bản phải cộng thêm một số token cố định. Nó có thể làm thay đổi quá trình suy luận, số vòng công cụ và output. Việc compact/summarize/retry của CLI cũng có thể tạo lượt gọi bổ sung nếu CLI/provider thực hiện chúng.

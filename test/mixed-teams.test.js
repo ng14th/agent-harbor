@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { teamPromptVersion, teamPromptFormatVersion } from '../server/modules/teams/team-prompts.js';
 
 const directory = mkdtempSync('/tmp/tm-mixed-');
 const bin = join(directory, 'bin'), savedPath = process.env.PATH;
@@ -263,7 +264,7 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
   }
 });
 
-test('a formatting-only idle upgrade keeps v2 context acknowledgements and every native conversation', async () => {
+test('a formatting-only idle upgrade keeps current context acknowledgements and every native conversation', async () => {
   const id = await launch('codex'), before = await idle(id);
   const record = monitor.store.get('teamRuns').find(row => row.sessionId === id);
   const file = join(directory, 'team-runs', record.id, 'state.json');
@@ -272,7 +273,7 @@ test('a formatting-only idle upgrade keeps v2 context acknowledgements and every
   assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue after formatting update' })).status, 202);
   await until(async () => { const value = (await request(`/team-runs/${id}`)).body; return value.status === 'idle' && value.messages.filter(row => row.kind === 'task').length === 2; });
   const after = (await request(`/team-runs/${id}`)).body;
-  assert.equal(after.promptPolicyVersion, 2); assert.equal(after.promptFormatVersion, 1);
+  assert.equal(after.promptPolicyVersion, teamPromptVersion); assert.equal(after.promptFormatVersion, teamPromptFormatVersion);
   assert.deepEqual(after.agentSessions.map(row => row.sessionId), before.agentSessions.map(row => row.sessionId));
   const calls = readFileSync(join(directory, 'mixed-calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   for (const identity of before.agentSessions) {
@@ -434,6 +435,6 @@ test('native workers consult each provider leader and resume the same task befor
       assert.equal(task.status, 'accepted');
     }
     const records = JSON.parse(readFileSync(join(directory, 'team-runs', run.id, 'agent-sessions.json'), 'utf8'));
-    for (const record of Object.values(records)) assert.equal(record.promptState.version, 2);
+    for (const record of Object.values(records)) assert.equal(record.promptState.version, teamPromptVersion);
   }
 });

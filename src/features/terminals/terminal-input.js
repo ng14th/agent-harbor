@@ -61,7 +61,7 @@ export function terminalControlKey(key, { ctrl = false, shift = false, alt = fal
   return (alt ? '\x1b' : '') + value;
 }
 
-export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, interaction = () => false, onDirect, api, initialState, promptControls = false, queueRoot }) {
+export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, interaction = () => false, onDirect, api, initialState, promptControls = false, queueRoot, queueControlsRoot }) {
   const drafts = new Map(initialState?.drafts);
   const streamed = new Map(initialState?.streamed);
   const cursors = new Map(initialState?.cursors);
@@ -83,7 +83,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages, state: queue?.state, disabled: !connected || !sessionAvailable || sending || queue?.checking || queue?.busy }, action => queue.control(action));
   }
   if (promptControls && api) queue = createComposerQueue({
-    api, initialState: initialState?.queue, onState() { updateSubmit(); if (!sending && !composing) syncDraft(input.value); }, onError: message => { status.textContent = message; },
+    api, controlsRoot: queueControlsRoot, initialState: initialState?.queue, onState() { updateSubmit(); if (!sending && !composing) syncDraft(input.value); }, onError: message => { status.textContent = message; },
     async onRestore(item, kind) {
       const id = currentId;
       if (kind === 'cancel') {

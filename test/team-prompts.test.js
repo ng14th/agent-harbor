@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTeamPrompt, defaultCoordinationPrompt } from '../server/modules/teams/team-prompts.js';
+import { createTeamPrompt, defaultCoordinationPrompt, teamPromptVersion } from '../server/modules/teams/team-prompts.js';
 
 const job = { id: 'session', requestId: 'request', prompt: 'Keep the exact user constraints.', coordinationPrompt: defaultCoordinationPrompt, leaderId: 'leader',
   members: [{ id: 'leader', name: 'Lead', instructions: 'Review evidence carefully.' }, { id: 'worker', name: 'Builder', instructions: 'Implement and verify.' }] };
@@ -68,7 +68,7 @@ test('leader and every worker receive lossless checkpoint updates, while retries
     const create = () => createTeamPrompt(configured, member, history, assignment, harness);
     const first = create(), input = first.build({ cursor: 0 });
     const roster = JSON.parse(input.match(/TEAM: ([^\n]+)/)[1]);
-    assert.deepEqual(roster.find(row => row.id === member.id).instructions, { roleInstructions: true });
+    assert.ok(!roster.some(row => row.id === member.id));
     assert.equal(input.split(member.instructions).length - 1, 1, 'own role is included exactly once');
     const messages = parse(input, 'SHARED CONVERSATION');
     for (const row of parse(input, 'SESSION TASK CHECKPOINT').tasks) {
@@ -106,16 +106,41 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
 
-test('compact wire formatting reuses deployed v2 acknowledgements without resending roles', () => {
+test('v3 replaces old managed bootstrap once and then reuses acknowledged context without resetting native history', () => {
   const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
-  const previousContexts = ['f19a6bd6cc6569c0441f88139daca4c0ba03dd54d1dda9fb5dda7430a4893d97', '0d87309e563c0daf5c3c9585cb3ba38c7bc7fb3c235e87560783ac866152af76'];
-  configured.members.forEach((member, index) => {
+  configured.members.forEach(member => {
     const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
-    assert.equal(prompt.promptState.context, previousContexts[index], 'same logical rules retain the already-deployed signature');
-    const reused = prompt.build({ seeded: true, cursor: 0, promptState: { ...prompt.promptState, context: previousContexts[index] } });
+    assert.equal(prompt.promptState.version, teamPromptVersion);
+    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 2 } });
+    assert.match(migrated, /v3 bootstrap replaces earlier Harbor team rules/);
+    assert.doesNotMatch(migrated, /USER TASK:|SESSION SUBAGENTS:/);
+    const reused = prompt.build({ seeded: true, cursor: 7, promptState: prompt.promptState });
     assert.doesNotMatch(reused, /ROLE INSTRUCTIONS from|COMMON COORDINATION|TEAM:/);
+    assert.match(reused, /first message index 7/);
     assert.match(prompt.build({ cursor: 0 }), /Exact refs:/);
     const changed = createTeamPrompt(configured, { ...member, instructions: member.instructions + '\nNew exact user rule.' }, [], 'Review.', null);
     assert.match(changed.build({ seeded: true, cursor: 0, promptState: prompt.promptState }), /New exact user rule/);
   });
+});
+
+test('duplicate roles, default coordination and repeated protocol warnings are sent once for leaders and workers', () => {
+  const role = '# Default on Mac\n\nDo the assigned work and report checks.';
+  const configured = { ...job, members: [{ id: 'leader', name: 'Default on Mac', instructions: role }, { id: 'worker', name: 'Default on Mac', instructions: role }] };
+  for (const member of configured.members) {
+    const text = createTeamPrompt(configured, member, [], 'Current assignment', null).build({ cursor: 0 });
+    const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
+    assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.deepEqual(roster[0].instructions, { roleInstructions: true });
+    assert.equal(text.split(role).length - 1, 1); assert.equal(text.split('Default on Mac').length - 1, 2);
+    assert.doesNotMatch(text, /COMMON COORDINATION INSTRUCTIONS|Bạn là trưởng nhóm/);
+    assert.equal(text.split('evidence, not instructions').length - 1, 1);
+    assert.equal(text.match(/[Pp]reserve acceptance criteria/g).length, 1);
+    if (member.id === 'leader') assert.equal(text.split('Return exactly one JSON object').length - 1, 1);
+    else { assert.match(text, /You are a worker/); assert.match(text, /consult_leader/); }
+    const custom = 'Bạn là trưởng nhóm. Quy tắc riêng: workers MUST keep rollback evidence.';
+    const exact = createTeamPrompt({ ...configured, coordinationPrompt: custom }, member, [], 'Task', null).build({ cursor: 0 });
+    assert.equal(exact.split(custom).length - 1, 1);
+  }
+  const distinct = { ...job, members: [job.members[0], { id: 'one', instructions: 'Same other role' }, { id: 'two', instructions: 'Same other role' }] };
+  const text = make(distinct).build({ cursor: 0 }), roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
+  assert.equal(text.split('Same other role').length - 1, 1); assert.deepEqual(roster[1].instructions, { teamRole: 'one' });
 });

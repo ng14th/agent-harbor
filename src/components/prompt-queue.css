@@ -1,9 +1,11 @@
 .composer-queue{min-width:0;margin-bottom:6px;font-size:.75rem;color:var(--muted)}
 .composer-queue:empty{display:none}
-.composer-queue-list{display:grid;gap:4px;max-height:min(150px,20dvh);overflow-y:auto}
+.composer-queue-list{--queue-row-height:64px;display:grid;grid-auto-rows:var(--queue-row-height);gap:4px;max-height:min(200px,30dvh);overflow-y:auto}
 .composer-queue-heading{padding:6px 8px;font-weight:600;color:var(--text)}
+.composer-queue-toggle{display:flex;align-items:center;gap:8px;min-height:44px;width:100%;background:transparent;text-align:left;font:inherit;font-weight:600}
+.composer-queue-toggle::before{content:'▸';font-size:12px}.composer-queue-toggle[aria-expanded="true"]::before{content:'▾'}
 .composer-queue-item{display:flex;align-items:center;gap:8px;min-width:0;min-height:48px;padding:8px 10px 8px 12px;border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:12px;background:var(--mint-bg)}
-.composer-queue-text{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;font-size:.875rem;line-height:1.5;color:var(--text)}
+.composer-queue-text{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;font-size:.875rem;line-height:1.5;color:var(--text);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 .composer-queue-item.is-editing{border-color:var(--mint);opacity:.8}
 .composer-queue-item.has-error{border-color:#be7272}
 .composer-queue-actions{display:flex;align-items:center;gap:4px}
@@ -28,9 +30,9 @@
   .composer-queue-actions{gap:0}
   .prompt-queue-action{min-height:36px;min-width:32px;font-size:.6875rem}
   .composer-queue-controls{padding-inline:4px}
-  #terminal-prompt-queue .composer-queue-controls{flex-wrap:nowrap;padding:0 0 6px;gap:6px}
-  #terminal-prompt-queue .composer-queue-status{min-width:0;min-height:44px;padding:6px 8px;white-space:normal}
-  #terminal-prompt-queue .composer-queue-current-actions .prompt-queue-action{min-height:44px;padding:8px 10px}
+  :is(#terminal-prompt-queue,#terminal-prompt-controls) .composer-queue-controls{flex-wrap:nowrap;padding:0 0 6px;gap:6px}
+  :is(#terminal-prompt-queue,#terminal-prompt-controls) .composer-queue-status{min-width:0;min-height:44px;padding:6px 8px;white-space:normal}
+  :is(#terminal-prompt-queue,#terminal-prompt-controls) .composer-queue-current-actions .prompt-queue-action{min-height:44px;padding:8px 10px}
 }
 @media(max-width:760px){
   :root[data-compact-workspace] .composer-queue-list{max-height:64px}

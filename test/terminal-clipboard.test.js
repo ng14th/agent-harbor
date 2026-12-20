@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { bindTerminalClipboard } from '../src/features/terminals/terminal-clipboard.js';
 
 function fixture() {
-  const listeners = new Map(), data = new Map(), fallback = [], messages = [];
+  const listeners = new Map(), data = new Map(), fallback = [], messages = [], selections = [];
   let text = 'Chữ trên tablet ✓', active = true, native = true, selection = null;
   const fields = [];
   let clearOnFocus = false;
@@ -23,12 +23,17 @@ function fixture() {
       return true;
     },
   };
-  const terminal = { textarea, element: { ownerDocument: document, contains: () => false }, getSelection: () => text };
-  const binding = bindTerminalClipboard(terminal, { active: () => active, copy: value => fallback.push(value), copied: () => messages.push('copied locally') });
-  return { listeners, data, fallback, messages, document, textarea, binding, fields,
+  const terminal = { textarea, element: { ownerDocument: document, contains: node => Boolean(node?.terminalText) }, getSelection: () => text, selectAll() { text = 'Entire terminal history'; } };
+  const binding = bindTerminalClipboard(terminal, { active: () => active, copy: value => fallback.push(value), copied: () => messages.push('copied locally'), selectionChanged: value => selections.push(value) });
+  return { listeners, data, fallback, messages, selections, document, textarea, binding, fields,
     clearSelectionOnFocus() { clearOnFocus = true; },
     select(value) { text = value; }, setActive(value) { active = value; }, setNative(value) { native = value; },
     selectPageText() { selection = { isCollapsed: false, anchorNode: {} }; },
+    selectNativeText(value) {
+      const node = { terminalText: true };
+      selection = { isCollapsed: false, anchorNode: node, focusNode: node, rangeCount: 1, toString: () => value, getRangeAt: () => ({ cloneRange: () => ({}) }), removeAllRanges() { this.isCollapsed = true; this.rangeCount = 0; }, addRange() { this.isCollapsed = false; this.rangeCount++; } };
+      return selection;
+    },
   };
 }
 function event(type, target, extra = {}) {
@@ -126,7 +131,18 @@ test('native text selection wins over an old xterm range even while its hidden i
   const app = fixture(); app.selectPageText();
   const copy = event('copy', app.textarea, { clipboardData: { setData() { assert.fail('Native selection must be copied by the browser'); } } });
   app.listeners.get('copy')(copy);
-  assert.equal(copy.prevented, undefined); assert.equal(copy.stopped, undefined);
+  assert.equal(copy.prevented, undefined); assert.equal(copy.stopped, true);
   assert.deepEqual(app.messages, []);
   app.binding.dispose();
+});
+
+test('desktop Copy reads the stable native overlay, retains its range and Select all replaces it with complete history', () => {
+  const app = fixture(); app.select('old canvas selection');
+  const range = app.selectNativeText('Stable desktop Codex text');
+  app.listeners.get('selectionchange')(); assert.deepEqual(app.selections, [true]);
+  app.binding.copy(); assert.equal(app.data.get('text/plain'), 'Stable desktop Codex text');
+  assert.equal(range.rangeCount, 1); assert.equal(range.isCollapsed, false); assert.equal(app.binding.hasSelection(), true);
+  app.binding.selectAll(); assert.equal(range.isCollapsed, true);
+  app.binding.copy(); assert.equal(app.data.get('text/plain'), 'Entire terminal history');
+  app.binding.dispose(); assert.equal(app.listeners.size, 0);
 });
