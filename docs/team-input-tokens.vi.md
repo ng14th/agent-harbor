@@ -1,22 +1,24 @@
 # Input token và nhật ký prompt trong phiên team
 
+[English](team-input-tokens.md)
+
 Một câu hỏi của người dùng có thể tạo nhiều lượt gọi model. Tổng input của phiên là tổng input ở các lượt đó; không phải độ dài câu hỏi ban đầu, cũng không phải dung lượng file trên ổ đĩa.
 
 ## Các phần đi vào input
 
-| Bước | Leader | Worker |
+| Bước | Trưởng nhóm | Thành viên |
 | --- | --- | --- |
-| Khởi tạo/khôi phục hội thoại | CLI nạp cấu hình, system/developer instructions, công cụ và lịch sử riêng theo provider | Tương tự, nhưng dùng hội thoại và cấu hình riêng của worker |
-| Context Harbor | Vai trò `agent.md`, hướng dẫn chung, danh sách team, quy tắc điều phối/quyền và giao thức nghiệm thu | Vai trò riêng, hướng dẫn chung, danh sách team và quy tắc báo cáo/tham khảo leader |
-| Lượt công việc | Yêu cầu người dùng, tin nhắn mới, checkpoint và lệnh điều phối vòng hiện tại | Yêu cầu liên quan, tin nhắn mới, checkpoint, phân công và tiêu chí hoàn thành |
-| Tài nguyên thực sự được đọc | File dự án, skill, tài liệu, kết quả công cụ, ảnh mà CLI/model đưa vào context | Các tài nguyên worker đưa vào context khi thực hiện nhiệm vụ |
-| Các vòng model tiếp theo | Lịch sử riêng, output/tool calls trước đó, báo cáo worker và kết quả công cụ mới | Lịch sử riêng, output/tool calls trước đó và kết quả công cụ mới |
+| Khởi tạo/khôi phục hội thoại | CLI nạp cấu hình, hướng dẫn system/developer, công cụ và lịch sử riêng theo nhà cung cấp. | Tương tự, nhưng dùng hội thoại và cấu hình riêng của thành viên. |
+| Ngữ cảnh Harbor | Tham chiếu thư mục vai trò, tài nguyên dùng chung và skill; danh sách team, quy tắc điều phối/quyền và giao thức nghiệm thu. | Tham chiếu thư mục vai trò và tài nguyên của thành viên; danh sách team và quy tắc báo cáo/tham khảo trưởng nhóm. |
+| Lượt công việc | Yêu cầu người dùng, tin nhắn mới, checkpoint và hướng dẫn điều phối vòng hiện tại. | Yêu cầu liên quan, tin nhắn mới, checkpoint, phân công và tiêu chí hoàn thành. |
+| Tài nguyên thực sự được đọc | File dự án, skill, tài liệu, kết quả công cụ và ảnh mà CLI/model đưa vào ngữ cảnh. | Các tài nguyên thành viên đưa vào ngữ cảnh khi thực hiện nhiệm vụ. |
+| Các lượt gọi model tiếp theo | Lịch sử riêng, output/tool calls trước đó, báo cáo thành viên và kết quả công cụ mới. | Lịch sử riêng, output/tool calls trước đó và kết quả công cụ mới. |
 
 Harbor chỉ gửi lại các phần context/task/policy/checkpoint thay đổi sau khi agent đã xác nhận lượt trước. Tin nhắn dùng con trỏ của đúng native thread. Điều này giảm văn bản Harbor gửi lại; lịch sử vẫn tồn tại trong context do CLI/provider quản lý. Giữ một thread không bảo đảm cache hit.
 
-Bootstrap v3 bỏ chính agent nhận prompt khỏi TEAM. Role giống hệt role của người nhận dùng `roleInstructions`; các role khác trùng nhau dùng `teamRole` trỏ tới bản đầy đủ đầu tiên. ID dùng để phân công; tên hiển thị có thể giống nhau. Khối điều phối mặc định tiếng Việt không gửi lại cạnh giao thức tiếng Anh tương đương; worker có quy tắc riêng thay vì nhận câu “Bạn là trưởng nhóm”. Prompt điều phối tùy chỉnh vẫn giữ nguyên văn, với vai trò worker/leader xác định riêng. Quy tắc JSON, retry và ranh giới dữ liệu được gộp ở nơi cần thiết.
+Bootstrap v4 chỉ gửi thư mục tham chiếu role, thư mục hướng dẫn dùng chung và thư mục skill, không chèn nguyên văn Markdown. Role của phiên được lưu thành bản riêng bất biến trên đĩa; TEAM chứa ID, tên, provider/model và thư mục role của các thành viên khác. Agent khám phá hướng dẫn, skill và rules liên quan khi cần, không bị chỉ định một tên file MD cố định và không đọc toàn bộ thư viện. Sau lần đọc đầu, agent được hướng dẫn giữ đường dẫn đã khám phá và nội dung cần thiết trong context, dùng lại ở lượt sau; chỉ đọc thêm khi cần tài nguyên mới, tài nguyên/tham chiếu đổi rõ ràng hoặc nội dung không còn sau compact. Agent API được phép đọc role và tài nguyên hướng dẫn đã chia sẻ; file thông tin đăng nhập, cấu hình riêng và quyền ghi ngoài workspace vẫn bị chặn.
 
-Khi nâng cấp từ v2, chỉ bootstrap Harbor được thay thế một lần; các mốc task/policy/checkpoint tương thích đã được xác nhận vẫn được dùng lại. Native thread và lịch sử giữ nguyên. Nội dung v2 đã nằm trong lịch sử CLI và log audit cũ không bị sửa/xóa; giảm văn bản bootstrap mới không bảo đảm tổng input tính phí của phiên cũ giảm ngay.
+Harbor chỉ gửi bootstrap lại khi phiên agent chưa xác nhận hoặc tham chiếu/cấu hình thay đổi. Khi nâng cấp từ v2/v3, bootstrap được thay thế một lần; các mốc task/policy/checkpoint tương thích vẫn được dùng lại. Native thread và lịch sử giữ nguyên. Markdown đã được đưa vào lịch sử CLI hay log audit cũ không bị xóa. Dùng lại context không bảo đảm provider cache hit, không bảo đảm CLI sẽ không tự đọc tài nguyên, và không đồng nghĩa input tính phí bằng 0.
 
 Khởi chạy CLI, đọc cấu hình model/effort hay liệt kê file trên ổ đĩa không tự động tương đương với việc đưa toàn bộ nội dung vào model. Tài nguyên chỉ đóng góp input khi nội dung/metadata của nó được đưa vào context. Skill có thể xuất hiện qua danh mục hoặc hướng dẫn ngắn trước, rồi nội dung đầy đủ khi agent thực sự đọc skill phù hợp; hành vi cụ thể phụ thuộc CLI.
 
