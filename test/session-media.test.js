@@ -20,6 +20,41 @@ test('media references keep paths with spaces and separate bare names, without d
   assert.deepEqual(mediaReferences(text), ['out/My brief.docx', 'out/quick video.mp4', 'image.png']);
 });
 
+test('code change paths are not collected as media, including links and quoted configuration paths', () => {
+  const text = 'Updated src/app.js `src/new file.py` [config](package.json) "tsconfig.json" ' +
+    '[schema](schema%2Ejson) Dockerfile src/ `README.md` plans/fix.md [report](report.pdf) demo.png';
+  assert.deepEqual(mediaReferences(text).sort(), ['README.md', 'demo.png', 'plans/fix.md', 'report.pdf']);
+});
+
+test('workspace code and configuration stay out of media and retained copies in active and archived sessions', async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-code-change-media-')));
+  try {
+    const cwd = join(base, 'project'), state = join(base, 'state');
+    mkdirSync(cwd); mkdirSync(state); mkdirSync(join(cwd, 'src'));
+    for (const name of ['src/app.js', 'src/new.py', 'package.json', 'README.md', 'plan.md', 'demo.png']) {
+      writeFileSync(join(cwd, name), name);
+    }
+    const output = ensureSessionOutput(state, 'one'), folder = join(output, '..');
+    // A previous app version may already have retained project code.
+    writeFileSync(join(folder, 'index.json'), JSON.stringify([
+      { key: 'src/app.js', stored: 'artifacts/src/app.js', version: 'old' },
+      { key: 'package.json', stored: 'artifacts/package.json', version: 'old' },
+    ]));
+    let archived = false;
+    const media = createSessionMedia(() => ({ key: 'one', cwd, archived,
+      output: () => 'src/app.js src/new.py package.json README.md plan.md demo.png src/' }),
+    { list: () => ({ images: [] }) }, state);
+    const expected = ['README.md', 'demo.png', 'plan.md'];
+    assert.deepEqual((await media.list('one')).items.map(row => row.key).sort(), expected);
+    assert.equal(existsSync(join(folder, 'artifacts', 'src', 'new.py')), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')).map(row => row.key).sort(), expected);
+    await assert.rejects(media.read('one', 'src/app.js', 'old', 'preview', 0), { status: 404 });
+    archived = true;
+    const reopened = createSessionMedia(() => ({ key: 'one', archived }), { list: () => ({ images: [] }) }, state);
+    assert.deepEqual((await reopened.list('one')).items.map(row => row.key).sort(), expected);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
 test('new attachment text and media replies show named links without storage paths', () => {
   const file = { source: 'harbor-file:' + randomUUID(), name: 'report [1].pdf', path: '/private/harbor/inputs/report.pdf' };
   const prompt = attachmentPrompt('Review', [file]);
@@ -146,17 +181,18 @@ test('managed artifacts survive app recreation, archive and missing originals, a
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('code files and named siblings stay scoped and keep their original basenames in session storage', async () => {
+test('explicit code deliverables and named siblings keep their basenames in the session output directory', async () => {
   const base=realpathSync(mkdtempSync(join(tmpdir(),'harbor-code-artifacts-')));
   try {
     const cwd=join(base,'project'), state=join(base,'local');
     mkdirSync(cwd); mkdirSync(state);
-    writeFileSync(join(cwd,'agent-profile.json'),'{"name":"sample"}');
-    const script='from pathlib import Path\nprint(Path(__file__).with_name("agent-profile.json").read_text())\n';
-    writeFileSync(join(cwd,'read_agent_profile.py'),script);
-    writeFileSync(join(cwd,'specimen.html'),'<h1>Rendered as literal code</h1>');
-    writeFileSync(join(cwd,'.env'),'SECRET=sample');
     const output=ensureSessionOutput(state,'one');
+    writeFileSync(join(output,'agent-profile.json'),'{"name":"sample"}');
+    const script='from pathlib import Path\nprint(Path(__file__).with_name("agent-profile.json").read_text())\n';
+    writeFileSync(join(output,'read_agent_profile.py'),script);
+    writeFileSync(join(output,'specimen.html'),'<h1>Rendered as literal code</h1>');
+    writeFileSync(join(cwd,'read_agent_profile.py'),'project edit');
+    writeFileSync(join(cwd,'.env'),'SECRET=sample');
     writeFileSync(join(output,'Dockerfile'),'FROM scratch');
     writeFileSync(join(output,'artifact.blob'),Buffer.from([1,2,3,4]));
     symlinkSync(join(cwd,'.env'),join(output,'outside.txt'));
@@ -175,9 +211,8 @@ test('code files and named siblings stay scoped and keep their original basename
     assert.deepEqual(Buffer.from((await read('artifact.blob','download')).data,'base64'),Buffer.from([1,2,3,4]));
     const storedPy=(await read('read_agent_profile.py','reply')).path;
     const storedJson=(await read('agent-profile.json','reply')).path;
-    assert.equal(storedPy,join(state,'session-media','one','artifacts','read_agent_profile.py'));
-    assert.equal(storedJson,join(state,'session-media','one','artifacts','agent-profile.json'));
-    rmSync(join(cwd,'agent-profile.json'));
+    assert.equal(storedPy,join(output,'read_agent_profile.py'));
+    assert.equal(storedJson,join(output,'agent-profile.json'));
     assert.equal(readFileSync(storedJson,'utf8'),'{"name":"sample"}');
     archived=true;
     assert.equal((await api.list('one')).items.length,5);

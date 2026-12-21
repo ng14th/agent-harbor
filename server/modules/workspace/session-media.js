@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import yauzl from 'yauzl';
 import { isSourceCodeMedia } from '../../../shared/source-code-media.js';
 import { audioMediaTypes } from '../../../shared/audio-media-types.js';
-import { sessionMediaLinks } from '../../../shared/session-media-links.js';
 import { attachmentBytes } from '../../../shared/attachment-limits.js';
 import { listSessionAttachments } from './session-attachments.js';
 import { ensureSessionMediaDirectory, sessionMediaDirectory } from './session-output.js';
@@ -26,28 +25,31 @@ const sessionLimit = 512 * 1024 * 1024;
 const manifestLimit = 4 * 1024 * 1024;
 const fail = (status, error) => Object.assign(new Error(error), { status });
 
+// Project code/configuration belongs in Code change. Explicit deliverables in
+// the session output directory and user attachments are handled separately.
+function workspaceMediaReference(value) {
+  try {
+    const path = decodeURIComponent(value);
+    return suffix.test(path) && extname(path).toLowerCase() !== '.json' && !isSourceCodeMedia(path);
+  } catch { return false; }
+}
+
 export function mediaReferences(output) {
   const text = String(output || '').slice(-512 * 1024);
   const result = new Set();
   const add = value => {
-    if (value && value.length <= 4096 && (suffix.test(value) || isSourceCodeMedia(value))) result.add(value);
+    if (value && value.length <= 4096 && workspaceMediaReference(value)) result.add(value);
   };
   const spans = [];
   for (const match of text.matchAll(/\]\(<?([^\n<>)]{1,4096}?)>?(?:\s+"[^"]*")?\)|(?:^|[\s(:])([\x60"'])([^\n]{1,4096}?)\2/gim)) {
     const value = match[1] || match[3];
-    if (!suffix.test(value) && !isSourceCodeMedia(value)) continue;
+    if (!workspaceMediaReference(value)) continue;
     add(value); spans.push([match.index, match.index + match[0].length]);
   }
   let span = 0;
   for (const match of text.matchAll(plainReference)) {
     while (span < spans.length && spans[span][1] <= match.index) span++;
     if (!spans[span] || match.index + match[0].length <= spans[span][0]) add(match[0]);
-  }
-  let nextSpan = 0;
-  for (const link of sessionMediaLinks(text)) {
-    if (!isSourceCodeMedia(link.source)) continue;
-    while (nextSpan < spans.length && spans[nextSpan][1] <= link.start) nextSpan++;
-    if (!spans[nextSpan] || link.end <= spans[nextSpan][0]) add(link.source);
   }
   return [...result].slice(-120);
 }
@@ -197,7 +199,7 @@ export function createSessionMedia(getScope, images, dataDir) {
       if (await realpath(manifest) !== manifest || !file.isFile() || file.size > manifestLimit) throw new Error('Invalid media manifest');
       const rows = JSON.parse(await readFile(manifest, 'utf8'));
       if (!Array.isArray(rows)) throw new Error('Invalid media manifest');
-      return rows.filter(row => row && safeRelative(row.key) && typeof row.stored === 'string' &&
+      return rows.filter(row => row && safeRelative(row.key) && workspaceMediaReference(row.key) && typeof row.stored === 'string' &&
         safeRelative(row.stored) && row.stored.startsWith('artifacts' + sep));
     } catch (error) {
       if (error.code === 'ENOENT') return [];
