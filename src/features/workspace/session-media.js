@@ -231,7 +231,9 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   const lifetime = new AbortController(), urls = new Set(), selected = new Map();
   const path = sessionMediaSource(initialSource) || '';
   const directTab = audioMediaMime(path) ? 'audio' : /\.(?:mp4|m4v|mov|webm)$/i.test(path) ? 'videos' : 'images';
-  let items = [], tab = tabs.some(([id]) => id === restoreState?.tab) ? restoreState.tab : directTab, previewTimer = null, previewURL = null, loading = false, previewTrigger;
+  const restoredTab = restoreState?.tab;
+  let items = [], tab = restoredTab === 'all' || tabs.some(([id]) => id === restoredTab) ? restoredTab : directTab;
+  let previewTimer = null, previewURL = null, loading = false, previewTrigger;
   let thumbs, thumbLinks = new Set(), restoring = restoreState, mediaLoaded = false;
   const posters = new Map(), filters = new Map(), pages = new Map();
   const wideGrid = globalThis.matchMedia?.('(min-width: 1100px)');
@@ -246,6 +248,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     formats: Array.isArray(restoreState.formats) ? restoreState.formats.filter(value => typeof value === 'string').slice(0, 40) : restoreState.extension ? [restoreState.extension] : [],
   });
   const filter = () => filters.get(tab) || defaults;
+  const inTab = item => tab === 'all' || item.tab === tab;
   const collator = new Intl.Collator(locale(), { numeric: true, sensitivity: 'base' });
   const rememberReturn = () => checkpoint?.({
     tab, ...filter(), pageIndex: pages.get(tab) || 0, ...(direct ? { source: initialSource } : {}), scroll: content.scrollTop || 0,
@@ -264,6 +267,15 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   header?.append(reload);
   const wrap = element('div', 'session-media-actions');
   wrap.append(bar, batch);
+  const mobileReply = element('footer', 'session-media-mobile-reply');
+  mobileReply.hidden = true;
+  function positionReply() {
+    if (direct || !onReply) return;
+    const mobile = desktopGrid?.matches === false;
+    const target = mobile ? mobileReply : wrap;
+    if (batch.parentElement !== target) target.append(batch);
+    mobileReply.hidden = !mobile;
+  }
   const filtersBar = element('div', 'session-media-filters');
   const filterLabel = element('div', 'session-media-filter-label');
   filterLabel.append(icon('filter', 19), element('span', '', ui('Bộ lọc')));
@@ -309,7 +321,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     content.scrollTop = 0; renderList();
   }
   previous.onclick = () => changePage(-1); next.onclick = () => changePage(1);
-  function changeGrid() { if (!direct && current()) renderList(); }
+  function changeGrid() { if (!direct && current()) { positionReply(); renderList(); } }
   if (!direct) {
     desktopGrid?.addEventListener('change', changeGrid);
     wideGrid?.addEventListener('change', changeGrid);
@@ -318,7 +330,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     const loadingPanel = element('div', 'session-media-enlarged');
     const cancel = viewerAction('close', 'Đóng'); cancel.onclick = dismissPreview;
     loadingPanel.append(cancel, status); dialog.append(loadingPanel);
-  } else { content.append(wrap, filtersBar, status, list, pager); dialog.append(preview); }
+  } else { content.append(wrap, filtersBar, status, list, pager); dialog.append(mobileReply, preview); positionReply(); }
   function updateFilter(change) {
     filters.set(tab, { ...filter(), ...change }); pages.delete(tab); renderList();
   }
@@ -623,10 +635,16 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       const control = button(label);
       control.replaceChildren(icon(symbol, 18), document.createTextNode(ui(label) + ' (' + items.filter(item => item.tab === id).length + ')'));
       control.setAttribute('aria-pressed', String(id === tab));
-      control.onclick = () => { if (tab !== id) forgetPreview(); for (const menu of filterMenus) menu.open = false; tab = id; render(); };
+      control.onclick = () => {
+        const nextTab = tab === id ? 'all' : id;
+        if (nextTab === 'all') { filters.delete('all'); pages.delete('all'); }
+        forgetPreview();
+        for (const menu of filterMenus) menu.open = false;
+        tab = nextTab; content.scrollTop = 0; render();
+      };
       return control;
     }));
-    const choices = [...new Set(items.filter(item => item.tab === tab).map(item => fileExtension(item.name)).filter(Boolean))].sort();
+    const choices = [...new Set(items.filter(inTab).map(item => fileExtension(item.name)).filter(Boolean))].sort();
     const active = filter();
     search.value = active.query;
     creatorMenu.setValue(active.creator);
@@ -671,7 +689,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     setupThumbs();
     const active = filter();
     const terms = active.query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-    const rows = items.filter(item => item.tab === tab
+    const rows = items.filter(item => inTab(item)
       && (!active.formats.length || active.formats.includes(fileExtension(item.name)))
       && (!active.creator || active.creator === itemOrigin(item))
       && terms.every(term => item.name.toLocaleLowerCase().includes(term)));

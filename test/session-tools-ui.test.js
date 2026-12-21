@@ -35,7 +35,7 @@ function fixture(t, api, saved = new Map()) {
   const previous = new Map(['document', 'localStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const body = new Element('body'); body.root = true;
   const document = new EventTarget();
-  Object.assign(document, { body, createElement: tag => new Element(tag), createDocumentFragment: () => new Element('fragment'), querySelectorAll: selector => body.querySelectorAll(selector) });
+  Object.assign(document, { body, createElement: tag => new Element(tag), createTextNode: text => Object.assign(new Element('#text'), { textContent: text }), createDocumentFragment: () => new Element('fragment'), querySelectorAll: selector => body.querySelectorAll(selector) });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) } });
   setLanguage('en'); resetImageCaches();
@@ -95,7 +95,7 @@ test('switching session closes its old viewer and releases only its preview gran
   assert.equal(calls.filter(path => path.endsWith('/preview')).length, 1);
 });
 
-test('Session media opens a fullscreen picker with four separate categories', async t => {
+test('Session media opens four categories and toggles the active one back to all files', async t => {
   let lists = 0;
   const app = fixture(t, async path => path.endsWith('/media') ? (++lists, { items: [
     { key: 'pic.png', name: 'pic.png', tab: 'images', format: 'image', version: '1' },
@@ -115,6 +115,13 @@ test('Session media opens a fullscreen picker with four separate categories', as
   tabs()[1].onclick(); assert.equal(file(), 'clip');
   tabs()[2].onclick(); assert.equal(file(), 'voice');
   tabs()[3].onclick(); assert.equal(file(), 'notes');
+  assert.equal(tabs()[3].getAttribute('aria-pressed'), 'true');
+  tabs()[3].onclick();
+  assert.equal(dialog.querySelectorAll('.session-media-item').length, 4);
+  assert.ok(tabs().every(tab => tab.getAttribute('aria-pressed') === 'false'));
+  tabs()[0].onclick();
+  assert.equal(file(), 'pic');
+  assert.equal(dialog.querySelectorAll('.session-media-item').length, 1);
   await dialog.querySelector('header').querySelectorAll('button')[1].onclick(); await nextTick(); assert.equal(lists, 2);
   dialog.querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
 });

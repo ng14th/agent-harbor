@@ -11,7 +11,7 @@ function workspaceUrl(target, location) {
 }
 const ttl = 20 * 60_000;
 const kinds = ['terminal', 'team'];
-const tabs = ['images', 'videos', 'audio', 'other'];
+const tabs = ['images', 'videos', 'audio', 'other', 'all'];
 
 function storageNames() {
   return globalThis.navigator?.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches
