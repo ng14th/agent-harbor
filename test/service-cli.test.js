@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, copyFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,13 +9,14 @@ import { serviceArgs } from '../scripts/service-args.js';
 
 const script = resolve('scripts/service-linux.js');
 
-test('service arguments accept only an optional decimal TCP port for start', () => {
+test('service arguments accept no-start for install and decimal TCP ports for start', () => {
   for (const value of ['1', '4333', '65535']) assert.deepEqual(serviceArgs(['start', value]), { command: 'start', port: Number(value) });
   assert.deepEqual(serviceArgs(['start']), { command: 'start' });
-  for (const value of ['', '0', '65536', '-1', '4.5', '4e3', '4333x', ' 4333', 'Infinity']) {
+  assert.deepEqual(serviceArgs(['install', '--no-start']), { command: 'install', noStart: true });
+  for (const value of ['', '0', '65536', '-1', '4.5', '4e3', '4333x', ' 4333', 'Infinity', '--no-start']) {
     assert.throws(() => serviceArgs(['start', value]), /Port must be/);
   }
-  for (const args of [[], ['unknown'], ['install', '4333'], ['restart', '4333'], ['start', '4333', 'extra']]) {
+  for (const args of [[], ['unknown'], ['install', '4333'], ['install', '--no-start', '4333'], ['restart', '--no-start'], ['restart', '4333'], ['start', '4333', 'extra']]) {
     assert.throws(() => serviceArgs(args), /Usage:/);
   }
 });
@@ -141,5 +142,79 @@ test('Linux user service stays on host loopback and uninstall removes app data o
     assert.equal(readFileSync(join(profile, 'config.toml'), 'utf8'), 'external profile');
     assert.match(readFileSync(calls, 'utf8'), /--user disable --now agent-harbor\.service/);
     assert.equal(run('uninstall').status, 0);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+for (const platform of ['darwin', 'linux']) test(`${platform} no-start prepares a fresh install, preserves an existing one, and starts explicitly on 4333`, () => {
+  const home = mkdtempSync(join(tmpdir(), 'harbor-service-deferred-'));
+  try {
+    const app = join(home, 'app space & 100%');
+    for (const directory of ['scripts', 'bin', 'shared', 'server/runtime']) mkdirSync(join(app, directory), { recursive: true });
+    writeFileSync(join(app, 'package.json'), '{"type":"module","version":"1.0.0"}');
+    for (const file of ['scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/uninstall-data.js', 'bin/agent-harbor.js', 'shared/app-version.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
+      copyFileSync(resolve(file), join(app, file));
+    }
+    const prep = join(home, 'prepare-calls'), calls = join(home, 'service-calls');
+    writeFileSync(join(app, 'scripts/install-native.js'), `
+      import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      export function installNative({ root }) {
+        appendFileSync(process.env.HARBOR_TEST_PREP, 'native\\n');
+        const prefix = join(root, 'native-bin', process.platform + '-' + process.arch);
+        mkdirSync(prefix, { recursive: true });
+        for (const name of ['harbor-host', 'harbor-transport']) writeFileSync(join(prefix, name), 'fixture native runtime');
+      }`);
+    const bin = join(home, 'bin'); mkdirSync(bin);
+    const manager = join(bin, platform === 'darwin' ? 'launchctl' : 'systemctl');
+    writeFileSync(manager, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HARBOR_TEST_CALLS"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh
+printf 'npm %s\\n' "$*" >> "$HARBOR_TEST_PREP"
+case "$1" in
+ci) mkdir -p node_modules/express ;;
+run) mkdir -p dist; printf 'fixture build' > dist/index.html ;;
+*) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const platformHook = join(home, 'platform.mjs');
+    writeFileSync(platformHook, `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });`);
+    const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, HARBOR_TEST_PREP: prep, HARBOR_TEST_CALLS: calls,
+      NODE_OPTIONS: `--import=${pathToFileURL(platformHook).href}` };
+    const run = (root, ...args) => spawnSync(process.execPath, [join(root, 'bin/agent-harbor.js'), ...args], { env, encoding: 'utf8' });
+    const config = join(home, platform === 'darwin' ? 'Library/LaunchAgents/io.agentharbor.app.plist' : '.config/systemd/user/agent-harbor.service');
+    const prepare = run(app, 'install', '--no-start');
+    assert.equal(prepare.status, 0, prepare.stderr);
+    assert.match(prepare.stdout, /installed without starting/);
+    assert.equal(existsSync(calls), false, 'preparation must not invoke the service manager');
+    const originalPrep = readFileSync(prep, 'utf8');
+    assert.equal(originalPrep, 'native\nnpm ci\nnpm run build\n');
+    assert.equal(readFileSync(join(app, 'dist/index.html'), 'utf8'), 'fixture build');
+    const prepared = readFileSync(config, 'utf8');
+    assert.match(prepared, /localhost:4310/);
+    if (platform === 'darwin') assert.match(prepared, /RunAtLoad<\/key><false\/><key>KeepAlive<\/key><false\/>/);
+    else assert.match(prepared, /^# Agent Harbor: deferred start/);
+
+    const explicit = run(app, 'start', '4333');
+    assert.equal(explicit.status, 0, explicit.stderr);
+    assert.match(explicit.stdout, /http:\/\/localhost:4333/);
+    const started = readFileSync(config, 'utf8'), serviceLog = readFileSync(calls, 'utf8');
+    assert.match(started, /localhost:4333/);
+    if (platform === 'darwin') {
+      assert.match(started, /RunAtLoad<\/key><true\/><key>KeepAlive<\/key><true\/>/);
+      assert.match(serviceLog, /bootout [^\n]+\nbootstrap /);
+    } else {
+      assert.doesNotMatch(started, /deferred start/);
+      assert.equal(serviceLog, '--user daemon-reload\n--user enable --now agent-harbor.service\n');
+    }
+
+    const existing = run(app, 'install', '--no-start');
+    assert.equal(existing.status, 0, existing.stderr);
+    assert.match(existing.stdout, /left unchanged/);
+    const other = join(home, 'other checkout'); cpSync(app, other, { recursive: true });
+    const refused = run(other, 'install', '--no-start');
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /different installation/);
+    assert.equal(readFileSync(config, 'utf8'), started);
+    assert.equal(readFileSync(calls, 'utf8'), serviceLog);
+    assert.equal(readFileSync(prep, 'utf8'), originalPrep, 'an existing service must not rebuild or download');
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

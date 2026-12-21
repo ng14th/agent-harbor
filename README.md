@@ -104,13 +104,30 @@ Provider documentation: [Codex](https://github.com/openai/codex), [Claude Code](
 
 ## Installation
 
+### Quick install (macOS and Linux/WSL)
+
+With Git, Node.js 22.13+, npm, and tmux installed, run:
+
+```sh
+installer="$(mktemp)" && curl -fsSLo "$installer" https://raw.githubusercontent.com/ng14th/agent-harbor/main/install.sh && bash "$installer" && export PATH="$HOME/.local/bin:$PATH"
+```
+
+When you are ready to start the app:
+
+```sh
+agent-harbor start 4333
+```
+
+The script downloads the official checkout into `~/.local/share/agent-harbor/checkout`, builds the app, and prepares the service without starting it. Open **http://localhost:4333** after starting. If a new shell cannot find the command, add `~/.local/bin` to its PATH. For an existing install, use `agent-harbor update` rather than rerunning the script. If the script stopped after downloading the checkout, run `node ~/.local/share/agent-harbor/checkout/bin/agent-harbor.js install --no-start` and link that executable in `~/.local/bin`.
+
+### Manual install
+
 ```sh
 git clone https://github.com/ng14th/agent-harbor.git
 cd agent-harbor
 npm ci
 npm link
 agent-harbor install
-agent-harbor status
 ```
 
 The installer detects OS/CPU, downloads the matching native binaries from GitHub Releases, verifies SHA-256 checksums and executable versions, installs them in `native-bin/<platform>-<arch>/`, builds the UI, and starts a user service at **<http://localhost:4310>** (`127.0.0.1:4310`). If the npm global bin directory is missing from `PATH`, use `node bin/agent-harbor.js install`. `npm run service:install` remains an alias.

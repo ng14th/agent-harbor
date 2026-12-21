@@ -104,13 +104,30 @@ Tài liệu provider: [Codex](https://github.com/openai/codex), [Claude Code](ht
 
 ## Cài đặt
 
+### Cài nhanh (macOS và Linux/WSL)
+
+Cài sẵn Git, Node.js 22.13+, npm và tmux, rồi chạy:
+
+```sh
+installer="$(mktemp)" && curl -fsSLo "$installer" https://raw.githubusercontent.com/ng14th/agent-harbor/main/install.sh && bash "$installer" && export PATH="$HOME/.local/bin:$PATH"
+```
+
+Khi muốn mở ứng dụng, chạy:
+
+```sh
+agent-harbor start 4333
+```
+
+Script tải mã nguồn chính thức vào `~/.local/share/agent-harbor/checkout`, build app và chuẩn bị dịch vụ nhưng không tự khởi động. Sau khi chạy lệnh start, mở **http://localhost:4333**. Nếu terminal mới không tìm thấy lệnh, thêm `~/.local/bin` vào PATH. Với bản đã cài, dùng `agent-harbor update` thay vì chạy lại script. Nếu script dừng sau khi đã tải mã nguồn, chạy `node ~/.local/share/agent-harbor/checkout/bin/agent-harbor.js install --no-start` rồi tạo liên kết lệnh trong `~/.local/bin`.
+
+### Cài thủ công
+
 ```sh
 git clone https://github.com/ng14th/agent-harbor.git
 cd agent-harbor
 npm ci
 npm link
 agent-harbor install
-agent-harbor status
 ```
 
 Bộ cài tự nhận OS/CPU, tải native binary đúng phiên bản từ GitHub Releases, kiểm tra SHA-256 và phiên bản executable, đặt vào `native-bin/<platform>-<arch>/`, build giao diện và chạy dịch vụ người dùng tại **<http://localhost:4310>** (`127.0.0.1:4310`). Nếu thư mục bin npm chưa nằm trong `PATH`, dùng `node bin/agent-harbor.js install`. `npm run service:install` vẫn là alias.

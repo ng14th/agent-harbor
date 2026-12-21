@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { serviceArgs } from '../scripts/service-args.js';
+import { serviceArgs, existingServiceOwnedBy } from '../scripts/service-args.js';
 import { appVersion } from '../shared/app-version.js';
 import { installNative } from '../scripts/install-native.js';
 import { nativeBinary } from '../server/runtime/native-runtime.js';
@@ -13,10 +13,10 @@ if (process.argv.length === 3 && ['--version', '-v'].includes(process.argv[2])) 
   console.log(`Agent Harbor ${appVersion}`);
   process.exit(0);
 }
-let command, port;
+let command, port, noStart;
 try {
   if (process.argv[2] === 'update' && process.argv.length === 3) command = 'update';
-  else ({ command, port } = serviceArgs());
+  else ({ command, port, noStart } = serviceArgs());
 }
 catch (error) {
   console.error(error.message);
@@ -36,6 +36,17 @@ if (command === 'update') {
   process.exit(0);
 }
 if (command === 'install') {
+  if (noStart) {
+    try {
+      if (existingServiceOwnedBy(root)) {
+        console.log('Agent Harbor is already installed. Existing service and build were left unchanged.');
+        process.exit(0);
+      }
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
+  }
   await installNative({ root });
   if (!existsSync(resolve(root, 'node_modules/express'))) run('npm', ['ci']);
   run('npm', ['run', 'build']);
@@ -44,4 +55,4 @@ if (['start', 'restart'].includes(command)) {
   nativeBinary('harbor-host');
   nativeBinary('harbor-transport');
 }
-run(process.execPath, [resolve(root, process.platform === 'darwin' ? 'scripts/service.js' : 'scripts/service-linux.js'), command, ...(port === undefined ? [] : [String(port)])]);
+run(process.execPath, [resolve(root, process.platform === 'darwin' ? 'scripts/service.js' : 'scripts/service-linux.js'), command, ...(noStart ? ['--no-start'] : port === undefined ? [] : [String(port)])]);

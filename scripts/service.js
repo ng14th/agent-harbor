@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { removeServiceData } from './uninstall-data.js';
-import { serviceArgs } from './service-args.js';
+import { serviceArgs, serviceConfigPath, existingServiceOwnedBy, plistValue as xml } from './service-args.js';
 
 if (process.platform !== 'darwin') throw new Error('Dịch vụ launchd chỉ hỗ trợ macOS.');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,9 +13,8 @@ const label = 'io.agentharbor.app';
 const domain = `gui/${process.getuid()}`;
 const agents = join(homedir(), 'Library/LaunchAgents');
 const data = join(homedir(), '.local/share/terminal-monitor');
-const plist = join(agents, `${label}.plist`);
-const { command, port } = serviceArgs();
-const xml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
+const plist = serviceConfigPath();
+const { command, port, noStart } = serviceArgs();
 function unload(strict = false) {
   try { execFileSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'pipe' }); }
   catch (error) {
@@ -39,6 +38,10 @@ if (command === 'uninstall') {
   removeServiceData(data);
   console.log('Đã gỡ dịch vụ web và xóa dữ liệu tại ' + data + '. Các phiên tmux không bị dừng; dữ liệu phiên trên web đã bị xóa.');
 } else if (command === 'install') {
+  if (noStart && existingServiceOwnedBy(root)) {
+    console.log('Agent Harbor is already installed. Existing service was left unchanged.');
+    process.exit(0);
+  }
   if (!existsSync(join(root, 'dist/index.html'))) throw new Error('Chạy npm run build trước.');
   mkdirSync(agents, { recursive: true });
   mkdirSync(data, { recursive: true, mode: 0o700 });
@@ -58,32 +61,35 @@ if (command === 'uninstall') {
 <key>ALLOWED_CLIENT_CIDRS</key><string>127.0.0.1/32,::1/128</string>
 <key>WORKSPACE_ROOT</key><string>${xml(join(homedir(), 'project'))}</string>
 </dict>
-<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+<key>RunAtLoad</key><${noStart ? 'false' : 'true'}/><key>KeepAlive</key><${noStart ? 'false' : 'true'}/>
 <key>StandardOutPath</key><string>${xml(join(data, 'service.log'))}</string>
 <key>StandardErrorPath</key><string>${xml(join(data, 'service-error.log'))}</string>
 <key>ThrottleInterval</key><integer>5</integer>
 </dict></plist>`, { mode: 0o600 });
+  if (noStart) {
+    console.log('Agent Harbor installed without starting. Run agent-harbor start [port].');
+    process.exit(0);
+  }
   unload();
   // launchd can briefly reject bootstrap while the previous job is exiting.
   await load();
   console.log(`Đã cài ${label}. Truy cập ${origin}`);
   console.log('Chỉ truy cập cục bộ trên Mac; không mở cổng trên LAN.');
-} else if (command === 'start') {
+} else if (command === 'start' || command === 'restart') {
   if (!existsSync(plist)) throw new Error('Run agent-harbor install first.');
-  if (port !== undefined) {
-    const config = readFileSync(plist, 'utf8')
-      .replace(/(<key>PORT<\/key>\s*<string>)[^<]*(<\/string>)/, (_, before, after) => `${before}${port}${after}`)
-      .replace(/(<key>PUBLIC_ORIGIN<\/key>\s*<string>)[^<]*(<\/string>)/, (_, before, after) => `${before}http://localhost:${port}${after}`);
+  const original = readFileSync(plist, 'utf8');
+  const startupEnabled = original.replace(/(<key>(?:RunAtLoad|KeepAlive)<\/key>\s*)<false\/>/g, '$1<true/>');
+  const config = port === undefined ? startupEnabled : startupEnabled
+    .replace(/(<key>PORT<\/key>\s*<string>)[^<]*(<\/string>)/, (_, before, after) => `${before}${port}${after}`)
+    .replace(/(<key>PUBLIC_ORIGIN<\/key>\s*<string>)[^<]*(<\/string>)/, (_, before, after) => `${before}http://localhost:${port}${after}`);
+  if (config !== original || port !== undefined) {
     unload(true);
     writeFileSync(plist, config, { mode: 0o600 });
-  }
+  } else if (command === 'restart') unload();
   await load();
   if (port !== undefined) console.log(`Agent Harbor: http://localhost:${port}`);
 } else if (command === 'stop') {
   unload();
-} else if (command === 'restart') {
-  if (!existsSync(plist)) throw new Error('Run agent-harbor install first.');
-  unload(); await load();
 } else if (command === 'status') {
   execFileSync('launchctl', ['print', `${domain}/${label}`], { stdio: 'inherit' });
 }
