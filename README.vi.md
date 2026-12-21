@@ -21,7 +21,7 @@ Chạy Codex, Claude Code và Antigravity trên máy của bạn. Mở terminal,
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong> · <a href="docs/user-guide.vi.md">Hướng dẫn đầy đủ</a></p>
 
-<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#highlight-features">Tính năng</a> · <a href="#minh-họa">Minh họa</a> · <a href="#tệp-phương-tiện-và-nơi-lưu">Tệp phương tiện</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
+<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#highlight-features">Tính năng</a> · <a href="#minh-họa">Minh họa</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
 
 ---
 

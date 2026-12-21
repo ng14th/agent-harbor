@@ -21,7 +21,7 @@ Run Codex, Claude Code, and Antigravity on your own machines. Open a terminal, c
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/user-guide.en.md">Full user guide</a></p>
 
-<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#highlight-features">Features</a> · <a href="#demos">Demos</a> · <a href="#session-files-and-storage">Session files</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
+<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#highlight-features">Features</a> · <a href="#demos">Demos</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
 
 ---
 
