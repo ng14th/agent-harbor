@@ -46,8 +46,12 @@ export function closeRowActions(restoreFocus = false) {
   if (restoreFocus) target?.focus({ preventScroll: true });
 }
 
+export function rowActionsAttributes(key, label, attrs, esc, actionLabel = 'Thao tác phiên') {
+  return `data-row-menu-key="${esc(key)}" ${attrs} aria-haspopup="true" aria-expanded="${opened?.key === key}" aria-label="${esc(ui(actionLabel) + ': ' + label)}" title="${esc(ui(actionLabel))}"`;
+}
+
 export function rowActionsTrigger(key, label, attrs, esc, actionLabel = 'Thao tác phiên') {
-  return `<button type="button" class="session-row-actions-trigger" data-row-menu-key="${esc(key)}" ${attrs} aria-haspopup="true" aria-expanded="${opened?.key === key}" aria-label="${esc(ui(actionLabel) + ': ' + label)}" title="${esc(ui(actionLabel))}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>`;
+  return `<button type="button" class="session-row-actions-trigger" ${rowActionsAttributes(key, label, attrs, esc, actionLabel)}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>`;
 }
 
 export function openRowActions(anchor, actions, toast) {
@@ -56,6 +60,7 @@ export function openRowActions(anchor, actions, toast) {
   if (toggle) return;
   const panel = document.createElement('div');
   panel.className = 'session-row-actions-menu';
+  if (anchor.dataset.mobileTitleActions !== undefined) panel.classList.add('mobile-title-actions-menu');
   panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', anchor.title || ui('Thao tác phiên'));
   const events = new AbortController(), { signal } = events;

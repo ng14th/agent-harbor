@@ -1,6 +1,6 @@
 import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { createSessionPins } from '../src/components/session-pins.js';
-import { rowActionsTrigger } from '../src/components/session-row-actions.js';
+import { rowActionsAttributes, rowActionsTrigger } from '../src/components/session-row-actions.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -143,4 +143,26 @@ test('Terminal row shows the selected agent account name with provider fallback'
   vm.runInContext('renderSessions();', f.context);
   assert.match(f.node('#sessions').innerHTML,/title="My &amp; agent">My &amp; agent/);
   assert.match(f.node('#sessions').innerHTML,/title="Shell">Shell/);
+});
+
+
+test('session header opens row actions only at mobile width and for its own session', () => {
+  const called = [];
+  const trigger = {};
+  const heading = { querySelector: selector => { assert.equal(selector, '[data-mobile-title-actions]'); return trigger; } };
+  const context = vm.createContext({
+    ui, rowActionsAttributes, esc: value => String(value).replace(/</g, '&lt;'),
+    badge: () => '', document: { querySelector: () => heading },
+    window: { matchMedia: query => { assert.equal(query, '(max-width:720px)'); return { matches: context.mobile }; } },
+    openTerminalRowActions: (anchor, id, _beforeAction, options) => called.push([anchor, id, options.shellDetails]),
+    mobile: false,
+  });
+  vm.runInContext(section('function renderTerminalHeader(', '  sessionTools.bind(heading.querySelector') + '}\nrenderTerminalHeader({ id: "agent-2", name: "Agent <QA>" });', context);
+  assert.match(heading.innerHTML, /class="terminal-title-static"/);
+  assert.match(heading.innerHTML, /data-row-menu-key="terminal-title:agent-2" data-mobile-title-actions aria-haspopup="true" aria-expanded="false"/);
+  trigger.onclick({ currentTarget: trigger });
+  assert.deepEqual(called, []);
+  context.mobile = true;
+  trigger.onclick({ currentTarget: trigger });
+  assert.deepEqual(called, [[trigger, 'agent-2', true]]);
 });

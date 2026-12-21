@@ -21,6 +21,7 @@
 }
 
 @media(max-width:720px){
+  .mobile-title-actions-menu>button{min-height:44px}
   .session-row-actions-trigger:is(:hover,:active,[aria-expanded=true]){background:transparent;color:var(--muted);border:0;box-shadow:none;-webkit-tap-highlight-color:transparent}
   .session-row-actions-trigger:not(:focus-visible){outline:none}
 }

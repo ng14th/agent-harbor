@@ -25,7 +25,7 @@ import { bindSessionListResize } from './components/session-list-resize.js';
 import { renderSessionFolderSummary, sessionFolderName } from './components/session-folders.js';
 import { bindFolderPicker } from './components/folders.js';
 import { createSessionArchive } from './components/session-archive.js';
-import { bindSessionRowHold, closeRowActions, openRowActions, rowActionsTrigger } from './components/session-row-actions.js';
+import { bindSessionRowHold, closeRowActions, openRowActions, rowActionsAttributes, rowActionsTrigger } from './components/session-row-actions.js';
 import './components/session-row-actions.css';
 import { createSessionPins } from './components/session-pins.js';
 import './components/session-archive.css';
@@ -594,7 +594,7 @@ function updateSocketState(status) {
   state.dataset.state = status;
   state.textContent = ui(({ connected: 'Đã kết nối', hibernated: 'Tạm dừng phiên', stopped: 'Đã dừng', connecting: 'Đang kết nối…', disconnected: 'Mất kết nối' })[status]);
 }
-function openTerminalRowActions(anchor, id, beforeAction = () => {}) {
+function openTerminalRowActions(anchor, id, beforeAction = () => {}, { shellDetails = false } = {}) {
   const getSession = () => terminalSessions().find(row => row.id === id);
   const session = getSession();
   if (!session) return;
@@ -605,9 +605,13 @@ function openTerminalRowActions(anchor, id, beforeAction = () => {}) {
     return run(current);
   } });
   const endpoint = `/sessions/${encodeURIComponent(id)}`;
+  const editable = session.kind === 'agent' && session.provider !== 'shell';
   openRowActions(anchor, [
     terminalPins().action('session', id, redrawTerminalPins),
-    session.kind === 'agent' && session.provider !== 'shell' && action('info', 'Thông tin', row => {
+    (editable || shellDetails) && action('info', 'Thông tin', row => {
+      if (!editable) {
+        return openDialog(ui('Thông tin phiên'), ui`<section class="session-config-section"><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(row.name || row.id)}</dd><dt>Folder project</dt><dd>${esc(row.cwd || '')}</dd><dt>Trạng thái</dt><dd>${terminalStateLabel(row)}</dd></dl></section>`, ui('Đóng'), () => {});
+      }
       const accountName = terminalAgentLabel(row), providerName = terminalProviderLabel(row);
       return editTerminalSession(row, { api, esc, openDialog, toast, refresh, agentLabel: accountName === providerName ? providerName : accountName + ' · ' + providerName });
     }),
@@ -628,14 +632,20 @@ function openTerminalRowActions(anchor, id, beforeAction = () => {}) {
 }
 function renderTerminalHeader(session) {
   const heading = document.querySelector('#terminal-heading');
+  const name = session.name || session.id;
+  const menu = rowActionsAttributes('terminal-title:' + session.id, name, 'data-mobile-title-actions', esc);
   heading.innerHTML = ui`<div class="terminal-heading">
     <div class="terminal-title">
-      <div class="terminal-title-name">${badge(session.provider)}<strong title="${esc(session.name)}">${esc(session.name)}</strong></div>
+      <div class="terminal-title-name">${badge(session.provider)}<strong class="terminal-title-static" title="${esc(name)}">${esc(name)}</strong><button type="button" class="terminal-title-actions" ${menu}><span>${esc(name)}</span></button></div>
       <span id="terminal-usage"></span>
     </div>
     <span id="socket-state" class="socket-state composer-queue-status" role="status"></span>
     ${session.backend !== 'windows-conpty' ? '<aside id="terminal-session-tools" class="session-tools"></aside>' : ''}
   </div>`;
+  heading.querySelector('[data-mobile-title-actions]').onclick = event => {
+    if (window.matchMedia('(max-width:720px)').matches)
+      openTerminalRowActions(event.currentTarget, session.id, undefined, { shellDetails: true });
+  };
   sessionTools.bind(heading.querySelector('#terminal-session-tools'), session.backend === 'windows-conpty' ? null : { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' });
   updateSocketState(session.status === 'hibernated' ? 'hibernated' : socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'stopped' ? 'stopped' : 'connecting');
   if (session.status === 'hibernated') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đã tạm dừng phiên để giải phóng RAM và tiến trình. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));

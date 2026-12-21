@@ -80,6 +80,7 @@
 .terminal-workspace .terminal-title{gap:6px;min-height:28px}
 .terminal-title-name{display:flex;align-items:center;gap:8px;min-height:36px;min-width:0;color:var(--chat-text)}
 .terminal-title-name .agent-mark{flex-shrink:0}
+.terminal-title-actions{display:none}
 #terminal-actions-menu{position:relative;flex-shrink:0}
 .terminal-workspace .terminal-title strong{max-width:none;min-width:0;font-size:1rem;font-weight:600;line-height:1.25}
 .terminal-workspace .terminal-title .agent-mark{width:28px;height:28px}
@@ -182,6 +183,10 @@
   .main[data-view="terminals"] .search input{width:100%;min-width:0}
   .main[data-view="terminals"] .terminal-heading{min-height:48px;padding:4px 8px;gap:4px}
   .terminal-title-name{gap:6px}
+  .terminal-title-static{display:none}
+  .terminal-title-actions{display:flex;align-items:center;min-width:0;min-height:40px;padding:0 4px 0 0;border-radius:6px;background:transparent;color:inherit;font-size:.875rem;font-weight:500;text-align:start}
+  .terminal-title-actions>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .terminal-title-actions[aria-expanded=true]{color:var(--mint)}
   .terminal-workspace .terminal-title strong{font-size:.9375rem}
   .terminal-workspace .terminal-title .agent-mark{width:24px;height:24px}
   .terminal-workspace .terminal-title .agent-mark>svg,.terminal-workspace .terminal-title .agent-mark>img{width:20px;height:20px}
