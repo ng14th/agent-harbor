@@ -13,7 +13,7 @@
     overflow-y:auto;
     overscroll-behavior:contain;
   }
-  .session-tool-viewer[open]{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+  .session-tool-viewer[open]:not(:has(>.session-media-mobile-reply:not([hidden]))){padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
 }
 
 /* Leave space above the phone's home indicator even with the keyboard closed. */

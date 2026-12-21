@@ -62,7 +62,7 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
     // An unexpected document reload while inspecting a file must not fall
     // through to the app's default view. Explicit handoffs save the gallery too.
     if (!session.archived) rememberMediaWorkspace(target);
-    checkpoint?.({ tab: 'images', mode: 'session' });
+    checkpoint?.({ tab: 'all', mode: 'session' });
     const backHref = session.archived ? '' : mediaSessionHref(target);
     let mounted;
     mediaHistory = bindMediaHistory(depth => {
@@ -114,9 +114,8 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
     } catch (error) { if (current()) status.textContent = error.message; }
   }
   function showChanges(session) {
-    const { dialog, header, content, current } = open('Code change', session);
+    const { dialog, content, current } = open('Code change', session);
     dialog.classList.add('session-diff-viewer');
-    const reload = button('Làm mới', 'secondary', 'refresh'); header.append(reload);
     const controls = document.createElement('div'); controls.className = 'review-scope-controls';
     const scopeLabel = document.createElement('label'), mode = document.createElement('select');
     scopeLabel.textContent = ui('Phạm vi thay đổi'); mode.setAttribute('aria-label', ui('Phạm vi thay đổi'));
@@ -140,7 +139,7 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
     const actions = document.createElement('div'), approve = button('Approve', 'primary'), reject = button('Từ chối', 'secondary danger-text');
     actions.append(reject, approve); footer.append(note, actions); content.append(controls, help, status, layout, footer);
     let snapshot, busy = false, request = 0, selectedQuestion = '', selectedFile = '', firstLoad = true;
-    const updateButtons = () => { reload.disabled = busy; approve.disabled = reject.disabled = busy || !snapshot?.diff || Boolean(snapshot?.sharedWorkspace); footer.hidden = Boolean(snapshot?.sharedWorkspace) || !snapshot?.files?.length; questionLabel.hidden = mode.value !== 'question'; };
+    const updateButtons = () => { approve.disabled = reject.disabled = busy || !snapshot?.diff || Boolean(snapshot?.sharedWorkspace); footer.hidden = Boolean(snapshot?.sharedWorkspace) || !snapshot?.files?.length; questionLabel.hidden = mode.value !== 'question'; };
     function decisionStatus(decision) {
       if (snapshot?.fileError) { status.textContent = snapshot.fileError; return; }
       if (snapshot?.sharedWorkspace) {
@@ -194,7 +193,7 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
     }
     mode.onchange = () => { selectedQuestion = ''; selectedFile = ''; load(); };
     question.onchange = () => { selectedQuestion = question.value; selectedFile = ''; load(); };
-    reload.onclick = () => { selectedFile = ''; return load(); }; approve.onclick = () => decide('approved'); reject.onclick = () => decide('rejected'); load();
+    approve.onclick = () => decide('approved'); reject.onclick = () => decide('rejected'); load();
   }
   function showPreview(session) {
     const { dialog, content, current } = open('Web preview', session);
@@ -203,21 +202,20 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
     const form = document.createElement('form'); form.className = 'session-preview-controls';
     const input = document.createElement('input'); input.type = 'url'; input.required = true; input.placeholder = 'http://localhost:5173/'; input.setAttribute('aria-label', ui('URL web local trên server')); input.value = localStorage.getItem(key) || ''; input.autocapitalize = 'off'; input.spellcheck = false; input.enterKeyHint = 'go';
     const submit = button('Mở URL', 'secondary', 'open'); submit.type = 'submit';
-    const reload = button('Làm mới', 'secondary', 'refresh'); reload.disabled = true; form.append(input, submit, reload);
-    const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Chạy web trong terminal trên server đang chọn, rồi nhập URL localhost. Dùng Làm mới để xem thay đổi mới nhất.');
+    form.append(input, submit);
+    const status = document.createElement('p'); status.className = 'session-tool-help'; status.setAttribute('role', 'status'); status.textContent = ui('Chạy web trong terminal trên server đang chọn, rồi nhập URL localhost.');
     const frame = document.createElement('iframe'); frame.title = 'Web preview · ' + session.name; frame.className = 'session-preview-frame'; frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-downloads'); frame.referrerPolicy = 'no-referrer'; frame.hidden = true;
     content.append(form, status, frame);
     form.onsubmit = async event => {
       event.preventDefault(); const request = ++generation, url = input.value; submit.disabled = true; status.hidden = false; status.textContent = ui('Đang kết nối web local…');
-      releasePreview(); frame.hidden = true; frame.removeAttribute('src'); reload.disabled = true;
+      releasePreview(); frame.hidden = true; frame.removeAttribute('src');
       try {
         const result = await api('/session-tools/' + encodeURIComponent(session.id) + '/preview', { method: 'POST', body: JSON.stringify({ url }) });
         if (!current() || request !== generation) { api('/session-previews/' + result.token, { method: 'DELETE' }).catch(() => {}); return; }
-        previewToken = result.token; localStorage.setItem(key, url); frame.src = result.url; frame.hidden = false; reload.disabled = false; status.hidden = true;
+        previewToken = result.token; localStorage.setItem(key, url); frame.src = result.url; frame.hidden = false; status.hidden = true;
       } catch (error) { if (current() && request === generation) status.textContent = error.message; }
       finally { if (current() && request === generation) submit.disabled = false; }
     };
-    reload.onclick = () => { frame.src = frame.src; };
     if (input.value) form.requestSubmit();
   }
   const dismissMenu = event => { if (menu?.open && !menu.contains(event.target)) menu.open = false; };

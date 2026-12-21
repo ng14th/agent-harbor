@@ -54,6 +54,7 @@ test('Web preview loads the saved URL on the first click and releases access on 
   assert.equal(dialog.open, true); assert.equal(frame.src, '/preview/preview-one/'); assert.equal(frame.hidden, false);
   assert.equal(frame.getAttribute('sandbox'), 'allow-scripts allow-forms allow-modals allow-downloads');
   assert.equal(dialog.querySelector('.session-tool-help').hidden, true);
+  assert.equal(dialog.querySelector('form').querySelectorAll('button').length, 1);
   dialog.querySelector('button').onclick(); await nextTick();
   assert.equal(app.body.querySelector('dialog'), undefined); assert.equal(calls.at(-1).path, '/session-previews/preview-one'); assert.equal(calls.at(-1).options.method, 'DELETE');
 });
@@ -110,6 +111,8 @@ test('Session media opens four categories and toggles the active one back to all
   const tabs = () => dialog.querySelector('.session-media-tabs').querySelectorAll('button');
   const file = () => dialog.querySelector('.session-media-name').textContent;
   assert.equal(tabs().length, 4);
+  assert.equal(dialog.querySelectorAll('.session-media-item').length, 4);
+  assert.ok(tabs().every(tab => tab.getAttribute('aria-pressed') === 'false'));
   assert.equal(file(), 'pic');
   assert.equal(dialog.querySelector('.session-media-extension').textContent, '.png');
   tabs()[1].onclick(); assert.equal(file(), 'clip');
@@ -122,17 +125,18 @@ test('Session media opens four categories and toggles the active one back to all
   tabs()[0].onclick();
   assert.equal(file(), 'pic');
   assert.equal(dialog.querySelectorAll('.session-media-item').length, 1);
-  await dialog.querySelector('header').querySelectorAll('button')[1].onclick(); await nextTick(); assert.equal(lists, 2);
-  dialog.querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
+  assert.equal(dialog.querySelector('header').querySelectorAll('button').length, 1);
+  app.actions[0].onclick(); await nextTick(); assert.equal(lists, 2);
+  app.body.querySelector('dialog').querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
 });
 
 test('empty media and API errors stay visible', async t => {
   let failed = false;
   const app = fixture(t, async () => { if (failed) throw new Error('Media unavailable'); return { items: [] }; });
   app.actions[0].onclick(); await nextTick();
-  const dialog = app.body.querySelector('dialog'); assert.equal(dialog.querySelector('.session-media-list').querySelector('p').textContent, 'No files in this category.');
-  failed = true; await dialog.querySelector('header').querySelectorAll('button')[1].onclick();
-  assert.equal(dialog.querySelector('.session-tool-help').textContent, 'Media unavailable');
+  const dialog = app.body.querySelector('dialog'); assert.equal(dialog.querySelector('.session-media-list').querySelector('p').textContent, 'This session has no files yet.');
+  failed = true; app.actions[0].onclick(); await nextTick();
+  assert.equal(app.body.querySelector('dialog').querySelector('.session-tool-help').textContent, 'Media unavailable');
 });
 
 test('Markdown opens in a fullscreen reader with a Back button and renders report text', async t => {
@@ -176,8 +180,9 @@ test('shared Code change renders literal diff, labels workspace scope and preven
   assert.equal(footer.hidden, true);
   for (const button of footer.querySelectorAll('button')) { assert.equal(button.disabled, true); await button.onclick(); }
   assert.equal(calls.length, 1); assert.equal(calls[0].options, undefined);
-  await dialog.querySelector('header').querySelectorAll('button')[1].onclick();
-  assert.equal(calls.length, 2); assert.equal(footer.hidden, true);
+  assert.equal(dialog.querySelector('header').querySelectorAll('button').length, 1);
+  app.actions[1].onclick(); await nextTick();
+  assert.equal(calls.length, 2); assert.equal(app.body.querySelector('dialog').querySelector('footer').hidden, true);
 });
 
 test('Code change falls back to the latest commit when old questions lack snapshots, and selects one file at a time', async t => {

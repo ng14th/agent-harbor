@@ -47,9 +47,8 @@ const strokes = {
   format: '<path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm8 9-8 4.5L4 12m16 4.5L12 21l-8-4.5"/>',
   creator: '<circle cx="12" cy="8" r="3"/><path d="M5 20a7 7 0 0 1 14 0"/>',
   sort: '<path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/>',
-  refresh: '<path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>',
-  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   ai: '<rect x="3.5" y="8.5" width="14" height="11" rx="4"/><path d="M10.5 5v3.5M8 13v.7m5-0.7v.7m-5 2.5h5M19 3v6m-3-3h6"/>',
+  play: '<path d="m9 5 11 7-11 7z" fill="currentColor" stroke-linejoin="round"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/>',
   audio: '<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/>',
   video: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4z"/>',
@@ -224,7 +223,7 @@ async function mediaData(api, endpoint, item, purpose, signal, progress) {
   throw new Error(ui('Không đọc được tệp phương tiện.'));
 }
 
-export function mountSessionMedia({ api, session, dialog, header, content, current, close, onReply, onLegacy, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref }) {
+export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref }) {
   const direct = Boolean(initialSource);
   let pendingSource = initialSource;
   const endpoint = '/session-tools/' + encodeURIComponent(session.id) + '/media';
@@ -232,7 +231,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   const path = sessionMediaSource(initialSource) || '';
   const directTab = audioMediaMime(path) ? 'audio' : /\.(?:mp4|m4v|mov|webm)$/i.test(path) ? 'videos' : 'images';
   const restoredTab = restoreState?.tab;
-  let items = [], tab = restoredTab === 'all' || tabs.some(([id]) => id === restoredTab) ? restoredTab : directTab;
+  let items = [], tab = restoredTab === 'all' || tabs.some(([id]) => id === restoredTab) ? restoredTab : direct ? directTab : 'all';
   let previewTimer = null, previewURL = null, loading = false, previewTrigger;
   let thumbs, thumbLinks = new Set(), restoring = restoreState, mediaLoaded = false;
   const posters = new Map(), filters = new Map(), pages = new Map();
@@ -254,7 +253,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     tab, ...filter(), pageIndex: pages.get(tab) || 0, ...(direct ? { source: initialSource } : {}), scroll: content.scrollTop || 0,
     selected: [...selected.values()].slice(0, 12).map(({ key, version }) => ({ key, version })),
   });
-  const reload = button('Làm mới'), batch = button('Phản hồi cho agent');
+  const batch = button('Phản hồi cho agent');
   const bar = element('div', 'session-media-tabs');
   bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', ui('Loại tệp'));
   const status = element('p', 'session-tool-help'); status.setAttribute('role', 'status');
@@ -262,9 +261,6 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   const preview = direct ? dialog : element('dialog', 'session-media-preview');
   preview.setAttribute('aria-label', ui('Xem trước'));
   preview.tabIndex = -1;
-  reload.classList.add('session-media-reload');
-  reload.append(icon('refresh', 17));
-  header?.append(reload);
   const wrap = element('div', 'session-media-actions');
   wrap.append(bar, batch);
   const mobileReply = element('footer', 'session-media-mobile-reply');
@@ -337,9 +333,6 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   search.oninput = () => updateFilter({ query: search.value });
   function closeFormats(event) {
     for (const menu of filterMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
-    for (const menu of list.querySelectorAll('.session-media-card-menu[open]')) {
-      if (!menu.contains(event.target)) menu.open = false;
-    }
   }
   document.addEventListener('pointerdown', closeFormats);
   for (const menu of filterMenus) {
@@ -510,7 +503,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       detail.textContent = ui('Không đọc được tệp phương tiện.');
     }
   }
-  async function show(item, trigger) {
+  async function show(item, trigger, { playOnOpen = false } = {}) {
     forgetPreview();
     previewTrigger = trigger;
     const controller = new AbortController(); previewTimer = controller;
@@ -598,7 +591,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
         play.innerHTML = '<svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M8 4.9a1 1 0 0 1 1.52-.85l10.2 7.1a1 1 0 0 1 0 1.7l-10.2 7.1A1 1 0 0 1 8 19.1Z"/></svg>';
         play.onclick = () => {
           video.controls = true;
-          void video.play().catch(() => { video.controls = false; });
+          void video.play().catch(() => { if (!controller.signal.aborted) video.controls = false; });
         };
         video.onplay = () => { play.hidden = true; video.controls = true; };
         video.onerror = () => {
@@ -608,6 +601,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
           panel.append(pending);
         };
         stage.append(video, play); panel.append(stage); useNativePreview();
+        if (playOnOpen) play.onclick();
         const cacheKey = JSON.stringify([item.key, item.version]);
         const frame = posters.get(cacheKey) || await videoThumbnail(result.blob, controller.signal);
         if (frame && current() && previewTimer === controller && video.paused) {
@@ -716,15 +710,23 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       const title = dot > 0 ? item.name.slice(0, dot) : item.name;
       const extension = fileExtension(item.name);
       const standalone = item.format === 'download';
-      const label = standalone ? 'Mở từ thiết bị' : 'Xem trước';
+      const playOnOpen = !standalone && item.tab === 'videos';
+      const label = standalone ? 'Mở từ thiết bị' : playOnOpen ? 'Phát video'
+        : item.tab === 'audio' ? 'Nghe âm thanh' : 'Xem trước';
       const view = element('button', 'session-media-thumb');
       view.type = 'button'; view.disabled = item.size > maximum;
       view.setAttribute('aria-label', ui(label) + ': ' + item.name);
       view.title = ui(view.disabled ? 'Tệp phương tiện tối đa 64 MiB.' : label);
-      view.onclick = () => standalone ? openInNewTab(item) : show(item, view);
+      view.onclick = () => standalone ? openInNewTab(item) : show(item, view, { playOnOpen });
       view.append(fileThumbnail(item, extension));
       queueThumb(item, view);
       tile.append(view);
+      if (playOnOpen && !view.disabled) {
+        const play = element('span', 'session-media-thumbnail-play');
+        play.setAttribute('aria-hidden', 'true');
+        play.append(icon('play', 19));
+        tile.append(play);
+      }
       const controls = element('div', 'session-media-tile-controls');
       if (onReply) {
         const label = element('label', 'session-media-pick'), pick = element('input');
@@ -742,24 +744,9 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       save.onclick = () => download(item);
       actions.append(save);
       if (onReply) {
-        const menu = element('details', 'session-media-card-menu');
-        const toggle = element('summary', 'session-media-icon');
-        toggle.title = ui('Thao tác tệp');
-        toggle.setAttribute('aria-label', ui('Thao tác tệp') + ': ' + item.name);
-        toggle.append(icon('more', 17));
-        const use = element('button', 'session-media-card-menu-action', ui('Phản hồi cho agent'));
-        use.type = 'button';
-        use.setAttribute('aria-label', ui('Phản hồi') + ': ' + item.name);
-        use.prepend(icon('reply', 14));
-        use.onclick = () => {
-          menu.open = false;
-          void reply([...new Map([...selected, [item.key, item]]).values()]);
-        };
-        menu.onkeydown = event => {
-          if (event.key !== 'Escape' || !menu.open) return;
-          event.preventDefault(); event.stopPropagation(); menu.open = false; toggle.focus();
-        };
-        menu.append(toggle, use); actions.append(menu);
+        const use = iconButton('reply', 'Phản hồi', item.name);
+        use.onclick = () => reply([...new Map([...selected, [item.key, item]]).values()]);
+        actions.append(use);
       }
       controls.append(actions); tile.append(controls);
       const caption = element('div', 'session-media-caption');
@@ -777,11 +764,11 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       row.append(tile, caption);
       return row;
     }));
-    if (!rows.length) list.append(element('p', 'session-tool-help', ui(active.query.trim() || active.formats.length || active.creator ? 'Không tìm thấy tệp phù hợp.' : 'Chưa có tệp trong mục này.')));
+    if (!rows.length) list.append(element('p', 'session-tool-help', ui(active.query.trim() || active.formats.length || active.creator ? 'Không tìm thấy tệp phù hợp.'
+      : tab === 'all' ? 'Phiên này chưa có tệp.' : 'Chưa có tệp trong mục này.')));
     updateBatch();
   }
   async function refresh() {
-    reload.disabled = true;
     message(ui('Đang tải tệp phương tiện…'));
     try {
       const result = await api(endpoint, { signal: lifetime.signal });
@@ -807,9 +794,8 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     } catch (error) {
       if (current() && error.code === 'API_NOT_FOUND' && onLegacy) onLegacy(session);
       else message(error.message);
-    } finally { reload.disabled = false; }
+    }
   }
-  reload.onclick = refresh;
   batch.onclick = () => reply([...selected.values()]);
   if (!direct) render();
   void refresh();

@@ -3,10 +3,10 @@
 .language-control{display:contents}
 
 @media(max-width:720px){
-  :root{font-size:15px;--mobile-control-text:.875rem;--mobile-detail-text:.8125rem;--mobile-control-height:38px}
+  :root{font-size:15px;--mobile-control-text:.875rem;--mobile-detail-text:.8125rem;--mobile-control-height:38px;--mobile-bottom-space:max(12px,env(safe-area-inset-bottom))}
   select{font-size:var(--mobile-control-text)!important;min-height:var(--mobile-control-height);padding-block:6px}
   button:is(.primary,.secondary){min-height:var(--mobile-control-height);padding:6px 12px;font-size:var(--mobile-control-text)}
-  .workspace{--mobile-bottom-space:max(12px,env(safe-area-inset-bottom));--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+  .workspace{--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
   .workspace:not(.terminal-workspace):not(:has(>.main[data-view="teams"])){padding-bottom:var(--mobile-bottom-space)}
   .workspace .page-content{padding:20px 14px 0}
   .workspace .page-title,.workspace .stats{margin-bottom:18px}
