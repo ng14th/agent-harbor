@@ -1,6 +1,7 @@
 import { locale, ui } from '../../app/i18n.js';
 import DOMPurify from 'dompurify';
 import { findSessionMedia, sessionMediaSource } from '../../../shared/session-media-links.js';
+import { isDocumentLink } from '../../../shared/document-links.js';
 import { audioMediaMime } from '../../../shared/audio-media-types.js';
 import { attachmentLink } from '../../../shared/attachment-prompt.js';
 import { renderMarkdown } from '../../components/chat-content.js';
@@ -229,7 +230,7 @@ async function mediaData(api, endpoint, item, purpose, signal, progress) {
   throw new Error(ui('Không đọc được tệp phương tiện.'));
 }
 
-export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref }) {
+export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, onDocument, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref }) {
   const direct = Boolean(initialSource);
   let pendingSource = initialSource;
   const endpoint = '/session-tools/' + encodeURIComponent(session.id) + '/media';
@@ -802,6 +803,9 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       const target = pendingSource && findSessionMedia(items, pendingSource);
       if (target) {
         pendingSource = null; tab = target.tab; if (!direct) render(); message(''); void show(target);
+      } else if (pendingSource && onDocument && isDocumentLink(pendingSource)) {
+        const source = pendingSource; pendingSource = null;
+        onDocument(source);
       } else {
         if (!direct) render();
         if (Number.isFinite(restoring?.scroll)) content.scrollTop = Math.max(0, restoring.scroll);

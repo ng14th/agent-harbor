@@ -17,6 +17,8 @@ Files live on the **Agent Harbor host that executes the session**, not on the br
 
 Uploads are linked to their session by metadata. Agent Harbor directs new deliverables to the session output folder and keeps related filenames and directories intact. Files inside Git repositories are excluded from automatic collection and retained project copies, including README, plans, documentation and assets mentioned in code-change logs. This also applies to older copies and archived sessions. To share a requested document or media deliverable from a repository task, save it in the session output folder. Explicit session output and user uploads remain available, including code files. Referenced documents and media outside Git repositories can still be collected.
 
+Clicking a workspace Markdown link still opens the document reader even when the file is excluded from the media list. Exclusion controls automatic collection, not explicit document viewing.
+
 **Pause or archive:** stored files are retained. In an archived session, **Session media** is read-only: preview or download where supported. **Delete session:** Agent Harbor removes the files and copies it manages for that session. Original project files and copies you've already downloaded are not deleted. Download anything you need to keep before deleting the session.
 
 ---
@@ -35,5 +37,7 @@ Tệp nằm trên **máy chủ Agent Harbor thực thi phiên**, không phải m
 | Bản sao do Agent Harbor lưu của tệp được phiên nhắc đến trong project | `session-media/<mã-phiên>/artifacts/<đường-dẫn-tương-đối>` |
 
 Tệp tải lên được gắn với đúng phiên qua thông tin lưu kèm. Agent Harbor hướng agent lưu tệp kết quả mới vào thư mục của phiên và giữ nguyên tên, cấu trúc thư mục. App không tự thu thập tệp nằm trong Git repo, gồm README, plan, tài liệu và ảnh được nhắc trong log code change. Quy tắc này áp dụng cả bản sao cũ và phiên đã lưu trữ. Tài liệu hoặc phương tiện được yêu cầu tạo riêng trong công việc repo cần lưu vào thư mục kết quả của phiên để xuất hiện trong danh sách. Tệp xuất riêng và tệp bạn gửi vẫn được giữ, kể cả tệp mã nguồn. Tài liệu và phương tiện được nhắc đến ngoài Git repo vẫn có thể được thu thập.
+
+Bấm trực tiếp link Markdown trong workspace vẫn mở được trình đọc tài liệu, kể cả khi file không có trong danh sách phương tiện. Bộ lọc chỉ chặn tự thu thập, không chặn việc chủ động xem tài liệu.
 
 **Tạm dừng hoặc lưu trữ:** tệp vẫn được giữ. Trong phiên đã lưu trữ, **Tệp phương tiện** ở chế độ chỉ đọc, cho xem hoặc tải xuống nếu định dạng hỗ trợ. **Xóa phiên:** Agent Harbor xóa các tệp và bản sao do phiên quản lý. Tệp gốc trong project và bản đã tải về máy bạn không bị xóa. Hãy tải xuống tệp cần giữ trước khi xóa phiên.

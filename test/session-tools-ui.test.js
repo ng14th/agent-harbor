@@ -154,6 +154,25 @@ test('Markdown opens in a fullscreen reader with a Back button and renders repor
   dialog.querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
 });
 
+test('an explicit repository plan link opens the document reader when excluded from session media', async t => {
+  const previous = DOMPurify.sanitize; DOMPurify.sanitize = value => value;
+  t.after(() => { if (previous) DOMPurify.sanitize = previous; else delete DOMPurify.sanitize; });
+  const calls = [], source = '/tmp/demo/plans/go-media/plan.md';
+  const app = fixture(t, async path => {
+    calls.push(path);
+    if (path.endsWith('/media')) return { items: [] };
+    return { name: 'plan.md', path: source, content: '# Go media\n\n10 attachments per turn' };
+  });
+  app.tools.showMedia({ id: 'demo-session', name: 'Demo', cwd: '/tmp/demo' }, source);
+  await nextTick(); await nextTick();
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(calls[1], 'http://fixture').searchParams.get('source'), source);
+  const dialog = app.body.querySelector('dialog');
+  assert.ok(dialog.className.includes('session-document-viewer'));
+  assert.match(dialog.querySelector('article').innerHTML, /10 attachments per turn/);
+  assert.equal(app.body.querySelectorAll('dialog').length, 1);
+});
+
 test('a document response arriving after Back never reopens the reader; errors stay visible', async t => {
   let resolve, failing = false;
   const app = fixture(t, () => failing ? Promise.reject(new Error('Document unavailable')) : new Promise(done => { resolve = done; }));
