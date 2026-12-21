@@ -26,6 +26,53 @@ test('code change paths are not collected as media, including links and quoted c
   assert.deepEqual(mediaReferences(text).sort(), ['README.md', 'demo.png', 'plans/fix.md', 'report.pdf']);
 });
 
+test('repository documents and assets are excluded from discovery and old copies while explicit deliverables remain', async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-repo-media-')));
+  try {
+    const cwd = join(base, 'project'), state = join(base, 'state');
+    mkdirSync(cwd); mkdirSync(state); mkdirSync(join(cwd, 'docs'));
+    execFileSync('git', ['init', '-q', cwd]);
+    for (const name of ['README.md', 'docs/session-media.md', 'docs/v1.2.3.md', 'docs/new-plan.md', 'docs/logo.png']) {
+      writeFileSync(join(cwd, name), name);
+    }
+    execFileSync('git', ['-C', cwd, 'add', 'README.md', 'docs/session-media.md', 'docs/v1.2.3.md']);
+    const output = ensureSessionOutput(state, 'one');
+    writeFileSync(join(output, 'requested-plan.md'), '# Requested plan');
+    writeFileSync(join(state, 'session-media', 'one', 'index.json'), JSON.stringify([
+      { key: 'README.md', path: join(cwd, 'README.md'), stored: 'artifacts/README.md', version: 'old' },
+      { key: 'docs/session-media.md', path: join(cwd, 'docs/session-media.md'), stored: 'artifacts/docs/session-media.md', version: 'old' },
+    ]));
+    const attachments = createSessionAttachments(state);
+    const upload = attachments.stage({ id: randomUUID(), device: 'host', kind: 'file', path: join(cwd, 'README.md') });
+    const published = attachments.publish('one', [upload.id]); published.release();
+    const expected = ['output:requested-plan.md', published.items[0].source].sort();
+    const images = { list: () => ({ images: [{ source: join(cwd, 'docs/logo.png'), kind: 'workspace', name: 'logo.png', version: 'old' }] }) };
+    let archived = false;
+    const scope = () => ({ key: 'one', cwd, archived,
+      output: () => 'README.md docs/session-media.md docs/v1.2.3.md docs/new-plan.md docs/logo.png' });
+    const media = createSessionMedia(scope, images, state);
+    assert.deepEqual((await media.list('one')).items.map(row => row.key).sort(), expected);
+    await assert.rejects(media.read('one', 'README.md', 'old', 'preview', 0), { status: 404 });
+    await assert.rejects(media.read('one', join(cwd, 'docs/logo.png'), 'old', 'preview', 0), { status: 404 });
+    const subdirectory = createSessionMedia(() => ({ ...scope(), cwd: join(cwd, 'docs') }), images, state);
+    assert.deepEqual((await subdirectory.list('one')).items.map(row => row.key).sort(), expected);
+    writeFileSync(join(base, 'requested-report.md'), '# Report outside the repository');
+    const parent = createSessionMedia(() => ({ key: 'parent', cwd: base, output: () => 'project/README.md requested-report.md' }),
+      { list: () => ({ images: [] }) }, state);
+    assert.deepEqual((await parent.list('parent')).items.map(row => row.key), ['requested-report.md']);
+    // Linked Git worktrees use a .git file rather than a directory.
+    rmSync(join(cwd, '.git'), { recursive: true });
+    writeFileSync(join(cwd, '.git'), 'gitdir: ../repository/worktrees/project\n');
+    const worktree = createSessionMedia(scope, images, state);
+    assert.deepEqual((await worktree.list('one')).items.map(row => row.key).sort(), expected);
+    archived = true;
+    const reopened = createSessionMedia(scope, { list: () => ({ images: [] }) }, state);
+    assert.deepEqual((await reopened.list('one')).items.map(row => row.key).sort(), expected);
+    const withoutCwd = createSessionMedia(() => ({ key: 'one', archived }), { list: () => ({ images: [] }) }, state);
+    assert.deepEqual((await withoutCwd.list('one')).items.map(row => row.key).sort(), expected);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
 test('workspace code and configuration stay out of media and retained copies in active and archived sessions', async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-code-change-media-')));
   try {

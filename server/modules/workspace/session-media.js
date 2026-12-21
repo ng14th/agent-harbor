@@ -34,6 +34,30 @@ function workspaceMediaReference(value) {
   } catch { return false; }
 }
 
+async function repositoryDirectory(directory) {
+  while (true) {
+    try {
+      const info = await lstat(join(directory, '.git'));
+      if (info.isDirectory() || info.isFile()) return true;
+    } catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
+    const parent = dirname(directory);
+    if (parent === directory) return false;
+    directory = parent;
+  }
+}
+
+async function outsideRepositories(rows, cwd) {
+  if (cwd && await repositoryDirectory(cwd)) return [];
+  const directories = new Map();
+  const excluded = await Promise.all(rows.map(row => {
+    if (typeof row.path !== 'string' || !isAbsolute(row.path)) return false;
+    const folder = dirname(row.path);
+    if (!directories.has(folder)) directories.set(folder, repositoryDirectory(folder));
+    return directories.get(folder);
+  }));
+  return rows.filter((row, index) => !excluded[index]);
+}
+
 export function mediaReferences(output) {
   const text = String(output || '').slice(-512 * 1024);
   const result = new Set();
@@ -199,8 +223,8 @@ export function createSessionMedia(getScope, images, dataDir) {
       if (await realpath(manifest) !== manifest || !file.isFile() || file.size > manifestLimit) throw new Error('Invalid media manifest');
       const rows = JSON.parse(await readFile(manifest, 'utf8'));
       if (!Array.isArray(rows)) throw new Error('Invalid media manifest');
-      return rows.filter(row => row && safeRelative(row.key) && workspaceMediaReference(row.key) && typeof row.stored === 'string' &&
-        safeRelative(row.stored) && row.stored.startsWith('artifacts' + sep));
+      return await outsideRepositories(rows.filter(row => row && safeRelative(row.key) && workspaceMediaReference(row.key) && typeof row.stored === 'string' &&
+        safeRelative(row.stored) && row.stored.startsWith('artifacts' + sep)), session.cwd);
     } catch (error) {
       if (error.code === 'ENOENT') return [];
       throw fail(500, 'Không đọc được tệp đã lưu của phiên.');
@@ -313,7 +337,8 @@ export function createSessionMedia(getScope, images, dataDir) {
           found.set(key, { key, name: basename(path), path, size: info.size, updatedAt: info.mtimeMs, version: revision(info), ...mediaType(ext, info, path) });
         } catch {}
       }
-      const items = [...await preserve(session, root, [...found.values()], strict), ...await nativeOutput(session)].sort((a, b) => b.updatedAt - a.updatedAt);
+      const candidates = await outsideRepositories([...found.values()], root);
+      const items = [...await preserve(session, root, candidates, strict), ...await nativeOutput(session)].sort((a, b) => b.updatedAt - a.updatedAt);
       if (discovered.size >= 100) discovered.delete(discovered.keys().next().value);
       discovered.set(key, { root, items, expires: Date.now() + 30_000 });
       return items;
@@ -359,7 +384,9 @@ export function createSessionMedia(getScope, images, dataDir) {
       const files = [...await workspace(session, true), ...await uploads(session)];
       let legacy = [];
       try {
-        legacy = (session.archived ? [] : images.list(id).images || []).filter(item => !files.some(file => file.path === item.source || file.key === item.source))
+        const candidates = (session.archived ? [] : images.list(id).images || []).filter(item => !files.some(file => file.path === item.source || file.key === item.source));
+        const workspace = await outsideRepositories(candidates.filter(item => item.kind === 'workspace').map(item => ({ ...item, path: item.source })));
+        legacy = candidates.filter(item => item.kind !== 'workspace' || workspace.some(row => row.source === item.source))
           .map(item => ({ key: item.source, name: item.name, tab: 'images', format: 'legacy-image', origin: item.kind === 'input' ? 'user' : 'agent', updatedAt: item.createdAt, version: item.version }));
       } catch {}
       return { items: [...files.map(publicItem), ...legacy].sort((a, b) => b.updatedAt - a.updatedAt), limit: totalLimit };
@@ -374,7 +401,7 @@ export function createSessionMedia(getScope, images, dataDir) {
         : (await workspace(session)).find(item => item.key === key);
       if (!row) {
         const item = (session.archived ? [] : images.list(id).images || []).find(item => item.source === key && item.version === version);
-        if (!item) throw fail(404, 'Không tìm thấy tệp phương tiện trong phiên.');
+        if (!item || item.kind === 'workspace' && !(await outsideRepositories([{ path: item.source }])).length) throw fail(404, 'Không tìm thấy tệp phương tiện trong phiên.');
         if (purpose === 'reply') return images.reference(id, key);
         return images.read(id, key);
       }
