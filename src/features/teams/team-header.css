@@ -1,4 +1,4 @@
-.main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;align-items:center;gap:8px;padding:12px 22px;background:var(--session-header-background)}
+.main[data-view="teams"] .team-chat-header{--chat-input:#202e3a;--chat-border:#263441;--chat-text:#ececec;--chat-muted:#9aacc0;position:relative;min-height:48px;flex-direction:row;align-items:center;gap:8px;padding:5px 18px;background:var(--session-header-background)}
 .main[data-view="teams"] .team-conversation{margin:6px 16px 0;border:1px solid var(--session-frame);border-radius:10px;background:var(--session-surface)}
 :root[data-theme="light"] .main[data-view="teams"] .team-run-detail{background:var(--bg)}
 :root[data-theme="light"] .main[data-view="teams"] .team-conversation{border-color:var(--session-frame)}
@@ -8,12 +8,18 @@
 .team-header-title{display:flex;align-items:center;gap:10px;min-width:0;min-height:32px}
 .team-header-actions>.chat-run-state{flex-shrink:0;white-space:nowrap}
 .main[data-view="teams"] h2.team-header-title{margin:0;min-width:0;font-size:1rem;line-height:1.25}
-.team-title-trigger{display:inline-flex;align-items:center;gap:10px;max-width:100%;min-height:32px;padding:4px 6px;border-radius:6px;background:transparent;text-align:left;font:inherit;font-weight:600;color:var(--chat-text)}
-.team-title-trigger:hover,.team-title-trigger[aria-expanded="true"]{background:var(--chat-input)}
-.team-title-trigger>svg{color:var(--mint)}
-.team-title-trigger>span{max-width:280px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.team-title-trigger::after{content:"";flex-shrink:0;width:6px;height:6px;margin:0 3px 3px 5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg)}
-.team-title-trigger[aria-expanded="true"]::after{transform:rotate(225deg);margin-bottom:0}
+.main[data-view="teams"] h2.team-header-title{display:flex;gap:8px;min-height:0;font-weight:600;color:var(--chat-text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.team-header-title>svg{flex-shrink:0;color:var(--mint)}
+.team-header-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.team-timestamp{font-size:.6875rem;font-variant-numeric:tabular-nums;color:var(--chat-muted,var(--muted));white-space:nowrap}
+.team-run-meta{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;row-gap:2px}
+.main[data-view="teams"] .team-run-item>.team-run-meta{display:flex;margin-top:5px}
+.team-conversation .chat-user-message>.chat-user-meta{display:flex;justify-content:flex-end;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.team-conversation .chat-assistant-message:not(.team-progress-reply)>header{flex-wrap:wrap;gap:6px 10px}
+.team-conversation .chat-assistant-message:not(.team-progress-reply)>header>.team-timestamp{margin-inline-start:0}
+.team-conversation .chat-agent-exchanges header{flex-wrap:wrap}
+.team-agents-trigger{border-color:var(--line);padding:0;color:var(--mint)}
+.team-agents-trigger:is(:hover,:focus-visible,[aria-expanded="true"]){background:var(--chat-input);color:var(--mint)}
 .team-header-agents{position:relative;flex-shrink:0}
 .team-header-agents::after{content:"";position:absolute;top:100%;left:0;right:0;height:6px}
 .team-header-agent-list{position:absolute;z-index:9;top:calc(100% + 6px);right:0;width:280px;max-width:calc(100vw - 32px);max-height:320px;overflow:auto;padding:10px;border:1px solid var(--chat-border);border-radius:12px;background:var(--panel);color:var(--chat-text);box-shadow:0 8px 24px #0004}
@@ -79,16 +85,19 @@
 .leader-subagents li{margin:10px 0}
 .leader-subagents small{display:block;color:var(--chat-muted)}
 .leader-subagents pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:6px 0}
-.main[data-view="teams"] .team-chat-header>.team-header-actions{max-width:100%;gap:8px;margin-left:auto;align-self:center}
-.main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 10px;border-radius:6px;border-color:var(--chat-border)!important;background:var(--chat-input);font-size:.75rem;line-height:1.25;white-space:nowrap}
-.main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action:hover{background:var(--chat-border)}
+.main[data-view="teams"] .team-chat-header>.team-header-actions{display:flex;flex:0 0 auto;align-items:center;flex-wrap:nowrap;overflow:visible;max-width:none;gap:8px;margin-left:auto;align-self:center}
+.main[data-view="teams"] :is(.team-session-actions-list,.team-info-options) button.team-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 10px;border-radius:6px;border-color:var(--chat-border)!important;background:var(--chat-input);font-size:.75rem;line-height:1.25;white-space:nowrap}
+.main[data-view="teams"] :is(.team-session-actions-list,.team-info-options) button.team-action:hover{background:var(--chat-border)}
 .main[data-view="teams"] .team-header-actions #chat-end-session:not(.danger-text){color:var(--mint)}
 .main[data-view="teams"] .team-header-actions #chat-end-session.danger-text{color:#e8c58b}
 :root[data-theme="light"] .main[data-view="teams"] .team-header-actions #chat-end-session.danger-text{color:#85520c}
-.main[data-view="teams"] .team-header-actions>#chat-delete-session{display:inline-flex;color:#f1a2a2}
-:root[data-theme="light"] .main[data-view="teams"] .team-header-actions>#chat-delete-session{color:#a12828}
-.team-header-more{position:relative;min-width:0;width:fit-content;max-width:100%}
-.team-info-options{display:none;position:absolute;z-index:10;top:calc(100% + 6px);left:0;width:280px;max-width:calc(100vw - 32px);max-height:min(480px,65dvh);overflow:auto;padding:8px;border:1px solid var(--chat-border);border-radius:10px;background:var(--panel);box-shadow:0 8px 24px #0004}
+.main[data-view="teams"] .team-header-actions #chat-delete-session{display:inline-flex;color:#f1a2a2}
+:root[data-theme="light"] .main[data-view="teams"] .team-header-actions #chat-delete-session{color:#a12828}
+.team-header-more{flex-shrink:0}
+#team-actions-menu{position:relative;flex-shrink:0}
+.team-session-actions-list{position:absolute;z-index:12;top:calc(100% + 4px);right:0;display:grid;gap:6px;width:220px;max-width:calc(100vw - 24px);padding:8px;border:1px solid var(--chat-border);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px #0004}
+.main[data-view="teams"] .team-session-actions-list button.team-action{width:100%;justify-content:flex-start;min-height:36px}
+.team-info-options{display:none;position:absolute;z-index:12;top:calc(100% + 4px);right:18px;width:280px;max-width:calc(100vw - 32px);max-height:min(480px,65dvh);overflow:auto;padding:8px;border:1px solid var(--chat-border);border-radius:10px;background:var(--panel);box-shadow:0 8px 24px #0004}
 .team-header-more[data-open="true"]>.team-info-options{display:grid;gap:6px}
 .main[data-view="teams"] .team-info-options button.team-action{width:100%;justify-content:flex-start;min-height:36px}
 .main[data-view="teams"] .team-info-options .team-header-agent-list{position:static;width:100%;max-width:none;margin-top:6px;box-shadow:none}
@@ -103,18 +112,13 @@
 .main[data-view="teams"] .team-run-item strong>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font:inherit;color:inherit}
 .team-run-item strong>svg{flex-shrink:0;margin-top:3px}
 @media(max-width:720px){
-  .main[data-view="teams"] .team-chat-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;justify-content:stretch;width:100%;min-width:0;padding:8px;gap:8px}
-  .team-chat-header>.team-session-tools{grid-column:2;grid-row:1}
-  .team-header-info{width:100%;min-width:0}
+  .main[data-view="teams"] .team-chat-header{display:flex;align-items:center;width:100%;min-width:0;min-height:48px;padding:4px 8px;gap:6px}
   .main[data-view="teams"] h2.team-header-title{font-size:.9375rem}
-  .team-title-trigger>svg{width:26px;height:26px}
-  .team-header-agents{position:static}
-  .team-header-agents::after{display:none}
-  .team-header-agent-list{top:calc(100% + 4px);left:8px;right:auto;max-width:calc(100% - 16px)}
-  .main[data-view="teams"] .team-chat-header>.team-header-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-self:stretch;justify-content:flex-start;gap:6px;width:100%;min-width:0;max-width:100%;margin:0;overflow:visible}
-  .main[data-view="teams"] :is(.team-header-actions,.team-info-options) button.team-action{padding:5px 8px;font-size:var(--mobile-detail-text)}
-  .main[data-view="teams"] .team-header-actions>:is(#chat-end-session,#chat-delete-session){flex:1 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
-  .main[data-view="teams"] .chat-run-state{justify-content:center;flex:0 0 auto;max-width:100%;min-height:32px;height:auto;padding:5px 10px;white-space:normal;overflow-wrap:anywhere;font-size:var(--mobile-detail-text)}
+  .main[data-view="teams"] .team-chat-header>.team-header-actions{gap:4px}
+  .team-info-options{right:8px}
+  .team-header-agent-list{max-width:calc(100vw - 32px)}
+  .main[data-view="teams"] :is(.team-session-actions-list,.team-info-options) button.team-action{padding:5px 8px;font-size:var(--mobile-detail-text)}
+  .main[data-view="teams"] .chat-run-state{justify-content:center;min-height:28px;height:auto;padding:4px 8px;font-size:var(--mobile-detail-text)}
 }
 
 .team-run-row{display:flex;align-items:center;gap:4px;margin-bottom:5px;padding-right:4px;border:1px solid transparent;border-radius:7px;min-width:0}

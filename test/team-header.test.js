@@ -1,3 +1,4 @@
+import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
 import { test } from 'node:test';
@@ -26,11 +27,11 @@ test('switching from scrolled team settings reveals the session panel from its t
   assert.equal(buttons[1].tabIndex, 0);
 });
 
-test('team title dropdown contains agent actions while status and resume remain on the right', () => {
+test('Team separates the Agents, Tools, and Session actions menus', () => {
   for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
     setLanguage(language);
     const run = { sessionId: 'team', name: 'Review <repo>', cwd: '/work/Project & docs', status, configurationLocked: ['running', 'paused'].includes(status), pending: true, pauseRequested: true, hasTerminal: status !== 'stopped', canContinue: true, leaderId: 'one', members: [{ id: 'one', name: 'Default on Mac', provider: 'codex' }, { id: 'two', name: 'Tên tự đặt', provider: 'claude' }] };
-    const context = vm.createContext({ ui, esc, run, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
+    const context = vm.createContext({ ui, esc, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
     const declarations = source.match(/^  const states = .*$/m)[0] + '\n' + source.match(/^    const resumable = .*$/m)[0];
     const html = vm.runInContext(declarations + '\n' + section('    const agentList = ui`', '    const markup = ui`') + '\nheader', context);
     if (status === 'idle') assert.ok(html.includes(ui('Chờ lệnh')));
@@ -38,7 +39,8 @@ test('team title dropdown contains agent actions while status and resume remain 
     if (status === 'hibernated') assert.match(html, new RegExp(`data-state="hibernated" role="status">${ui('Tạm dừng')}</span>`));
     if (status === 'paused') assert.match(html, new RegExp(`id="chat-end-session"[^>]*>${ui('Tiếp tục phiên')}</button>`));
     if (['running', 'idle'].includes(status)) assert.match(html, new RegExp(`id="chat-end-session"[^>]*>${ui('Tạm dừng phiên')}</button>`));
-    assert.match(html, /<h2 class="team-header-title"><button[^>]*id="team-info-trigger"[^>]*>[\s\S]*data-icon="users"[\s\S]*<span>Review &lt;repo&gt;<\/span><\/button><\/h2>/);
+    assert.match(html, /<h2 class="team-header-title"[^>]*><svg data-icon="message"><\/svg><span>Review &lt;repo&gt;<\/span><\/h2>/);
+    assert.match(html, /<button[^>]*id="team-info-trigger"[^>]*aria-controls="team-info-options"[^>]*><svg data-icon="robot"/);
     assert.match(html, /id="team-header-agents-trigger".*aria-expanded="false"/);
     assert.match(html, /id="team-header-agent-list"[^>]* hidden>/);
     assert.match(html, /data-provider="codex"/); assert.match(html, /data-provider="claude"/); assert.match(html, /Tên tự đặt/);
@@ -50,18 +52,20 @@ test('team title dropdown contains agent actions while status and resume remain 
       const button = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))[0];
       assert.match(button, /class="secondary team-action/);
     }
-    const options = html.slice(html.indexOf('<div id="team-info-options"'), html.indexOf('<div id="team-leader-subagents"'));
-    for (const id of ['team-header-agents-trigger', 'chat-show-flow', 'team-edit-session']) assert.ok(options.includes(`id="${id}"`));
-    assert.ok(html.indexOf('id="team-info-trigger"') < html.indexOf('id="team-info-options"'));
-    assert.match(html, /id="team-info-trigger" class="team-title-trigger" aria-expanded="false" aria-controls="team-info-options"/);
+    const options = html.slice(html.indexOf('<div id="team-info-options"'), html.indexOf('<aside class="session-tools team-session-tools"'));
+    for (const id of ['team-header-agents-trigger', 'chat-show-flow']) assert.ok(options.includes(`id="${id}"`));
+    assert.doesNotMatch(options, /team-edit-session|chat-end-session|chat-delete-session/);
     const mainActions = html.slice(html.indexOf('<div class="team-header-actions">'));
-    assert.equal((mainActions.match(/<button\b/g) || []).length, 2, 'Pause or Resume and End session remain beside the status on web and mobile');
-    assert.match(mainActions, /id="chat-delete-session".*<aside class="session-tools team-session-tools"><\/aside><\/header>/);
     assert.match(mainActions, /role="status"/);
-    assert.doesNotMatch(mainActions, /team-info-trigger|team-header-agents-trigger|chat-show-flow|team-edit-session/);
-    assert.ok(mainActions.indexOf('role="status"') < mainActions.indexOf('id="chat-end-session"'));
-    assert.ok(mainActions.indexOf('id="chat-end-session"') < mainActions.indexOf('id="chat-delete-session"'));
-    assert.match(mainActions, new RegExp(`id="chat-delete-session">${ui('Kết thúc phiên')}</button>`));
+    assert.ok(mainActions.indexOf('team-session-tools') < mainActions.indexOf('id="team-actions-menu"'));
+    assert.match(mainActions, /id="team-actions-menu" name="team-header-menu"/);
+    const actions = mainActions.slice(mainActions.indexOf('id="team-actions-menu"'));
+    assert.doesNotMatch(actions, /team-info-trigger|team-header-agents-trigger|chat-show-flow/);
+    assert.equal((actions.match(/<button\b/g) || []).length, 3);
+    assert.ok(actions.indexOf('id="team-edit-session"') < actions.indexOf('id="chat-end-session"'));
+    assert.ok(actions.indexOf('id="chat-end-session"') < actions.indexOf('id="chat-delete-session"'));
+    assert.ok(actions.includes(`>${ui('Thông tin phiên')}</button>`));
+    assert.match(actions, new RegExp(`id="chat-delete-session">${ui('Kết thúc phiên')}</button>`));
     assert.doesNotMatch(html, /team-open-terminal|team-pause|data-delete-team-run|data-mobile-delete-run/);
     assert.doesNotMatch(html.match(/<button[^>]*id="chat-end-session"[^>]*>/)[0], /disabled/, 'saved sessions can be resumed');
     const configurationButton = html.match(/<button[^>]*id="team-edit-session"[^>]*>/)[0];
@@ -75,10 +79,10 @@ test('agent roster toggles only on click and dismisses outside or with Escape', 
   const popover = { contains: node => node === trigger || node === panel };
   const info = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, focus() { this.focused = true; } };
   const menu = { dataset: {}, contains: node => node === info || popover.contains(node) };
-  const nodes = { '#team-header-agent-list': panel, '#team-header-agents-trigger': trigger, '.team-header-agents': popover, '#team-info-trigger': info, '.team-header-more': menu };
+  const nodes = { '#team-header-agent-list': panel, '#team-header-agents-trigger': trigger, '.team-header-agents': popover, '#team-info-trigger': info, '.team-header-more': menu, '#team-actions-menu': { querySelector: () => ({}) }, '.team-session-tools details': {} };
   const root = { querySelector: selector => nodes[selector] };
   const context = vm.createContext({ root, detail: root, document: { activeElement: null }, agentsOpen: false, infoOpen: false, availableAccounts: [], run: { members: [], sessionId: 'team' }, memberUsage: { close() {}, setOpen() {}, contains: () => false, bind() {} }, tabSidebar: { contains: () => true, classList: { contains: () => false } }, closeSessionMenu() {} });
-  vm.runInContext(section('  function setAgentsOpen(', '  function openSessionMenu(') + section('    const agentPopover =', "    detail.querySelector('#team-edit-session')") + section('  const dismissSessionMenu =', "  document.addEventListener('pointerdown', dismissSessionMenu)"), context);
+  vm.runInContext(section('  function setAgentsOpen(', '  function openSessionMenu(') + section('    const agentPopover =', '    toolsMenu.querySelector(') + section('  const dismissSessionMenu =', "  document.addEventListener('pointerdown', dismissSessionMenu)"), context);
   info.onclick(); assert.equal(menu.dataset.open, 'true'); assert.equal(info.attributes['aria-expanded'], 'true');
   assert.equal(popover.onpointerenter, undefined); assert.equal(popover.onpointerleave, undefined);
   assert.equal(panel.hidden, true);
@@ -126,7 +130,7 @@ test('desktop session list searches current names and opens one session without 
   const run = { sessionId: 'one', name: 'rrr <title>', teamId: 'alpha', cwd: '/work/Project & docs', firstQuestion: 'ggg <question>', status: 'hibernated', members: [] };
   const list = { querySelectorAll: () => [] }, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { deleteTeamRun: 'one' } }, opened = [], deleted = [];
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
+    ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
     matchesAgentName: (name, query) => name.includes(query), openRun: id => opened.push(id), create() {},
     root: { querySelector: selector => selector === '#team-session-search' ? search : selector === '#team-run-list' ? list : null, querySelectorAll: selector => selector === '[data-team-run]' ? [button] : selector === '[data-delete-team-run]' ? [remove] : [] },
   });
@@ -165,7 +169,7 @@ test('mobile session list opens the saved conversation directly and closes navig
   const list = { id: 'mobile-nav-sessions', querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileDeleteRun: 'one' } }, opened = [], deleted = [];
   let closed = 0;
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', selectedServer: 'local', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
+    ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', selectedServer: 'local', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
     teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), deleteRun: id => deleted.push(id) },
     changeView: value => assert.equal(value, 'teams'), closeMobileNavigation: () => closed++,
     document: {

@@ -1,3 +1,4 @@
+import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
@@ -57,7 +58,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const resumable', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    ui, run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
+    ui, renderTeamTime, run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
@@ -68,8 +69,10 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.doesNotMatch(html, /chat-user-message[^]*?\/status/);
   assert.equal((html.match(/chat-user-message/g) || []).length, 1);
   assert.doesNotMatch(html, /chat-copy-message|data-copy-message|Sao chép/);
-  const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query' }] });
+  const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query', at: '2026-12-20T09:34:58.000Z' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
+  assert.match(completed, /<strong>Agent Harbor<\/strong><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
+
   for (const [agentId, provider] of [['leader', 'codex'], ['worker', 'gemini']]) {
     const active = render({ ...run, activity: { agentId, phase: 'working' } });
     assert.match(active, new RegExp('chat-working[^]*?data-provider="' + provider + '"[^]*?đang xử lý'));
@@ -94,4 +97,20 @@ test('live updates wait for native conversation selection and resume after it is
   assert.equal(render({ isCollapsed: true, anchorNode: inside }), 'render');
   assert.equal(render({ isCollapsed: false, anchorNode: outside, focusNode: outside }), 'render');
   assert.equal(render({ isCollapsed: false, anchorNode: inside }, 'another-session'), 'render');
+});
+
+test('session and message time render separately and missing legacy times stay blank', () => {
+  const sent = '2026-12-21T01:04:31.000Z', received = '2026-12-21T01:04:43.000Z';
+  const marks = teamConversationTimeline({ status: 'idle', messages: [
+    { kind: 'task', text: 'Request', at: sent },
+    { kind: 'result', text: 'Response', at: received },
+    { kind: 'task', text: 'Legacy request' },
+  ] });
+  assert.equal(marks[0].questionAt, sent);
+  assert.equal(marks[0].answers[0].at, received);
+  assert.equal(marks[1].questionAt, null);
+  assert.match(renderTeamTime(sent, String, { session: true }), /datetime="2026-12-21T01:04:31.000Z"/);
+  assert.notEqual(renderTeamTime(sent, String), renderTeamTime(received, String));
+  assert.equal(renderTeamTime('invalid', String), '');
+  assert.equal(renderTeamTime(null, String), '');
 });

@@ -2,6 +2,7 @@ import { renderModelEffort, bindModelEffort } from './components/model-effort.js
 import { bindSessionConfigTabs } from './components/session-config-tabs.js';
 import { terminalSubagentFields, bindTerminalSubagents, terminalSudoFields, bindTerminalSudo, editTerminalSession } from './features/terminals/terminal-subagents.js';
 import { teamSessionTitle } from '../shared/team-session-title.js';
+import { renderTeamTime } from './features/teams/team-time.js';
 import { ui, locale, usageSource, quotaLabel, createLanguageSelect, localizeMetadata, localizeError, setLanguage } from './app/i18n.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -195,7 +196,7 @@ function renderShell(preserveUI = false) {
   terminalUsage?.dispose();
   terminalUsage = createTerminalUsage(api, accountId => { viewProfileUsage(accountId).catch(error => toast(error.message)); });
   sessionTools?.dispose();
-  sessionTools = createSessionTools({ api, serverId: selectedServer });
+  sessionTools = createSessionTools({ api, serverId: selectedServer, triggerIcon: 'checklist', menuGroup: 'terminal-header-menu' });
   const inputState = preserveUI ? terminalInput?.captureState() : undefined;
   const teamState = preserveUI ? teamsView?.captureState() : undefined;
   terminalInput?.dispose();
@@ -286,7 +287,7 @@ function renderShell(preserveUI = false) {
   document.querySelector('#mobile-nav-backdrop').onclick = closeMobileNavigation;
   document.querySelector('#mobile-nav-logout').onclick = () => { closeMobileNavigation(); document.querySelector('#logout').click(); };
   root.onpointerdown = event => {
-    const menu = root.querySelector('#terminal-title-menu[open]');
+    const menu = root.querySelector('#terminal-actions-menu[open]');
     if (menu && !menu.contains(event.target)) menu.open = false;
   };
   root.onkeydown = event => { if (event.key === 'Escape' && !document.querySelector('#mobile-nav')?.hidden) closeMobileNavigation(); };
@@ -343,7 +344,7 @@ function renderMobileNavigation() {
   const terminalRows = terminalSessions();
   const teamGroups = teamsView?.listRunGroups() || [];
   const list = document.querySelector('#mobile-nav-sessions');
-  list.innerHTML = ui`<div class="mobile-nav-section-heading"><h3>Terminals</h3><button type="button" data-mobile-create-terminal aria-label="Tạo terminal">${icon('plus', 18)}</button></div>${renderTerminalFolders(list, terminalRows, session => `<button type="button" data-mobile-terminal="${esc(session.id)}" data-session-state="${esc(terminalState(session))}" class="mobile-nav-session ${selected === session.id && view === 'terminals' ? 'active' : ''}">${badge(session.provider)}<span><strong>${esc(session.name)}</strong><small>${terminalStateLabel(session)}</small></span></button>`) || ui('<p>Chưa có phiên terminal.</p>')}<div class="mobile-nav-section-heading"><h3>Agent Teams</h3><button type="button" data-mobile-create-team aria-label="Tạo phiên team">${icon('plus', 18)}</button></div>${teamGroups.map(team => `<details class="mobile-team-group" data-mobile-team-group="${esc(team.key)}" ${team.collapsed ? '' : 'open'} aria-label="${esc(team.name)}"><summary>${icon('users', 18)}<span>${esc(team.name)}</span></summary><div class="mobile-team-sessions">${team.folders.map(folder => `<details class="session-folder" data-mobile-team-group="${esc(folder.key)}" ${folder.collapsed ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}">${renderSessionFolderSummary(folder.path, { esc, icon })}<div class="session-folder-runs">${folder.runs.map(run => `<div class="mobile-nav-run" data-session-state="${esc(run.status)}"><button type="button" data-mobile-run="${esc(run.sessionId)}" aria-current="${view === 'teams' && mobileSelectedRun === run.sessionId}" class="mobile-nav-session ${view === 'teams' && mobileSelectedRun === run.sessionId ? 'active' : ''}">${icon('message', 17)}<span><strong>${esc(teamSessionTitle(run))}</strong><small>${esc(run.stateLabel)}</small></span></button><button type="button" class="mobile-team-run-delete" data-mobile-delete-run="${esc(run.sessionId)}" aria-label="${esc(ui('Xóa phiên'))}" title="${esc(ui('Xóa phiên'))}">${icon('close', 17)}</button></div>`).join('')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}`;
+  list.innerHTML = ui`<div class="mobile-nav-section-heading"><h3>Terminals</h3><button type="button" data-mobile-create-terminal aria-label="Tạo terminal">${icon('plus', 18)}</button></div>${renderTerminalFolders(list, terminalRows, session => `<div class="mobile-nav-run" data-session-state="${esc(terminalState(session))}"><button type="button" data-mobile-terminal="${esc(session.id)}" data-session-state="${esc(terminalState(session))}" class="mobile-nav-session ${selected === session.id && view === 'terminals' ? 'active' : ''}">${badge(session.provider)}<span><strong>${esc(session.name)}</strong><small>${terminalStateLabel(session)}</small></span></button><button type="button" class="mobile-terminal-run-delete" data-mobile-delete-terminal="${esc(session.id)}" aria-label="${esc(ui('Xóa phiên') + ': ' + session.name)}" title="${esc(ui('Xóa phiên'))}">${icon('close', 17)}</button></div>`) || ui('<p>Chưa có phiên terminal.</p>')}<div class="mobile-nav-section-heading"><h3>Agent Teams</h3><button type="button" data-mobile-create-team aria-label="Tạo phiên team">${icon('plus', 18)}</button></div>${teamGroups.map(team => `<details class="mobile-team-group" data-mobile-team-group="${esc(team.key)}" ${team.collapsed ? '' : 'open'} aria-label="${esc(team.name)}"><summary>${icon('users', 18)}<span>${esc(team.name)}</span></summary><div class="mobile-team-sessions">${team.folders.map(folder => `<details class="session-folder" data-mobile-team-group="${esc(folder.key)}" ${folder.collapsed ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}">${renderSessionFolderSummary(folder.path, { esc, icon })}<div class="session-folder-runs">${folder.runs.map(run => `<div class="mobile-nav-run" data-session-state="${esc(run.status)}"><button type="button" data-mobile-run="${esc(run.sessionId)}" aria-current="${view === 'teams' && mobileSelectedRun === run.sessionId}" class="mobile-nav-session ${view === 'teams' && mobileSelectedRun === run.sessionId ? 'active' : ''}">${icon('message', 17)}<span><strong>${esc(teamSessionTitle(run))}</strong><small class="team-run-meta"><span>${esc(run.stateLabel)}</span>${renderTeamTime(run.createdAt, esc, { session: true })}</small></span></button><button type="button" class="mobile-team-run-delete" data-mobile-delete-run="${esc(run.sessionId)}" aria-label="${esc(ui('Xóa phiên'))}" title="${esc(ui('Xóa phiên'))}">${icon('close', 17)}</button></div>`).join('')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}`;
   bindTerminalFolders(list);
   document.querySelector('[data-mobile-create-terminal]').onclick = () => { closeMobileNavigation(); changeView('terminals'); createDialog(); };
   document.querySelector('[data-mobile-create-team]').onclick = () => { closeMobileNavigation(); changeView('teams'); teamsView.create(); };
@@ -357,6 +358,12 @@ function renderMobileNavigation() {
     await teamsView.openRun(id);
     closeMobileNavigation();
   }; });
+  document.querySelectorAll('[data-mobile-delete-terminal]').forEach(button => {
+    button.onclick = () => {
+      const session = terminalSessions().find(row => row.id === button.dataset.mobileDeleteTerminal);
+      if (session) { closeMobileNavigation(); stopDialog(session); }
+    };
+  });
   document.querySelectorAll('[data-mobile-delete-run]').forEach(button => { button.onclick = () => { closeMobileNavigation(); teamsView.deleteRun(button.dataset.mobileDeleteRun); }; });
 }
 function changeView(next) {
@@ -364,7 +371,7 @@ function changeView(next) {
   if (next !== 'terminals') {
     terminalInput?.stopVoice();
     sessionTools?.close();
-    const menu = root.querySelector('#terminal-title-menu[open]');
+    const menu = root.querySelector('#terminal-actions-menu[open]');
     if (menu) menu.open = false;
   }
   view = next;
@@ -412,9 +419,15 @@ function renderSessions() {
   const list = sessions.filter(s => (filter === 'all' || s.provider === filter) && (statusFilter === 'all' || s.status === statusFilter) && `${s.name} ${s.cwd} ${s.provider}`.toLowerCase().includes(query));
   document.querySelectorAll('[data-filter]').forEach(button => button.classList.toggle('selected', button.dataset.filter === filter));
   const sessionList = document.querySelector('#sessions');
-  sessionList.innerHTML = list.length ? renderTerminalFolders(sessionList, list, s => `<button class="session-card ${selected === s.id ? 'selected' : ''}" data-session="${esc(s.id)}" data-session-state="${esc(terminalState(s))}"><div class="session-card-top">${badge(s.provider)}<span class="session-name">${esc(s.name)}</span><span class="state-dot ${s.status}"></span></div><div class="session-meta"><span>${names[s.provider]}</span><span><span class="session-state-label">${terminalStateLabel(s)}</span><span class="meta-separator">·</span>${date(s.createdAt)}</span></div></button>`, Boolean(query)) : ui`<div class="empty-list">${icon('terminal', 28)}<strong>${sessions.length ? ui('Không có phiên phù hợp') : ui('Workspace sẵn sàng')}</strong><p>${sessions.length ? ui('Thử đổi bộ lọc hoặc từ khóa.') : ui('Tạo terminal đầu tiên để bắt đầu.')}</p><button id="empty-create" class="text-button">${icon('plus', 15)}Tạo terminal</button></div>`;
+  sessionList.innerHTML = list.length ? renderTerminalFolders(sessionList, list, s => `<div class="terminal-run-row" data-session-state="${esc(terminalState(s))}"><button type="button" class="session-card ${selected === s.id ? 'selected' : ''}" data-session="${esc(s.id)}" data-session-state="${esc(terminalState(s))}"><div class="session-card-top">${badge(s.provider)}<span class="session-name">${esc(s.name)}</span><span class="state-dot ${s.status}"></span></div><div class="session-meta"><span>${names[s.provider]}</span><span><span class="session-state-label">${terminalStateLabel(s)}</span><span class="meta-separator">·</span>${date(s.createdAt)}</span></div></button><button type="button" class="terminal-run-delete" data-delete-terminal="${esc(s.id)}" aria-label="${esc(ui('Xóa phiên') + ': ' + s.name)}" title="${esc(ui('Xóa phiên'))}">${icon('close', 16)}</button></div>`, Boolean(query)) : ui`<div class="empty-list">${icon('terminal', 28)}<strong>${sessions.length ? ui('Không có phiên phù hợp') : ui('Workspace sẵn sàng')}</strong><p>${sessions.length ? ui('Thử đổi bộ lọc hoặc từ khóa.') : ui('Tạo terminal đầu tiên để bắt đầu.')}</p><button id="empty-create" class="text-button">${icon('plus', 15)}Tạo terminal</button></div>`;
   bindTerminalFolders(sessionList);
   document.querySelectorAll('[data-session]').forEach(button => button.onclick = () => selectSession(button.dataset.session));
+  sessionList.querySelectorAll('[data-delete-terminal]').forEach(button => {
+    button.onclick = () => {
+      const session = terminalSessions().find(row => row.id === button.dataset.deleteTerminal);
+      if (session) stopDialog(session);
+    };
+  });
   document.querySelector('#empty-create')?.addEventListener('click', createDialog);
   const selectedSession = sessions.find(s => s.id === selected);
   for (const id of ['terminal-input', 'terminal-footer']) document.querySelector('#' + id).hidden = !selectedSession;
@@ -447,36 +460,41 @@ function updateSocketState(status) {
 }
 function renderTerminalHeader(session) {
   const heading = document.querySelector('#terminal-heading');
-  const previousMenu = heading.querySelector('#terminal-title-menu');
-  const keepOpen = previousMenu?.open && previousMenu.dataset.sessionId === session.id;
-  const focusedId = keepOpen && previousMenu.contains(document.activeElement) ? document.activeElement.id : '';
+  const previousMenu = heading.querySelector('#terminal-actions-menu');
+  const sameSession = previousMenu?.dataset.sessionId === session.id;
+  const keepOpen = sameSession && previousMenu.open;
+  const focused = document.activeElement;
+  const focusedId = sameSession && previousMenu.contains(focused) ? focused.id : '';
+  const toolsFocused = sameSession && heading.querySelector('#terminal-session-tools')?.contains(focused);
   heading.innerHTML = ui`<div class="terminal-heading">
     <div class="terminal-title">
-      <details id="terminal-title-menu" data-session-id="${esc(session.id)}" ${keepOpen ? 'open' : ''}>
-        <summary id="terminal-title-trigger">${badge(session.provider)}<strong>${esc(session.name)}</strong></summary>
-        <div class="terminal-title-actions">
-          ${session.kind === 'agent' && session.provider !== 'shell' ? `<button type="button" id="terminal-session-info">${ui('Thông tin phiên')}</button>` : ''}
-          ${session.status === 'hibernated' ? `<button type="button" id="resume-terminal">${ui('Tiếp tục phiên')}</button>` : ''}
-          ${session.kind === 'agent' && session.status === 'running' && session.backend !== 'windows-conpty' ? `<button type="button" id="hibernate-terminal" title="${ui('Tạm dừng phiên khi nhàn rỗi để giải phóng RAM và tiến trình, giữ lịch sử để tiếp tục.')}">${ui('Tạm dừng phiên')}</button>` : ''}
-          <button type="button" id="stop">${session.status === 'running' ? ui('Kết thúc phiên') : ui('Xóa phiên')}</button>
-        </div>
-      </details>
+      <div class="terminal-title-name">${badge(session.provider)}<strong title="${esc(session.name)}">${esc(session.name)}</strong></div>
       <span id="terminal-usage"></span>
     </div>
     <span id="socket-state" class="socket-state composer-queue-status" role="status"></span>
     ${session.backend !== 'windows-conpty' ? '<aside id="terminal-session-tools" class="session-tools"></aside>' : ''}
+    <details id="terminal-actions-menu" name="terminal-header-menu" data-session-id="${esc(session.id)}" ${keepOpen ? 'open' : ''}>
+      <summary id="terminal-actions-trigger" class="session-tools-trigger" aria-label="Thao tác phiên" title="Thao tác phiên"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></summary>
+      <div class="terminal-actions-list">
+        ${session.kind === 'agent' && session.provider !== 'shell' ? `<button type="button" id="terminal-session-info">${ui('Thông tin phiên')}</button>` : ''}
+        ${session.status === 'hibernated' ? `<button type="button" id="resume-terminal">${ui('Tiếp tục phiên')}</button>` : ''}
+        ${session.kind === 'agent' && session.status === 'running' && session.backend !== 'windows-conpty' ? `<button type="button" id="hibernate-terminal" title="${ui('Tạm dừng phiên khi nhàn rỗi để giải phóng RAM và tiến trình, giữ lịch sử để tiếp tục.')}">${ui('Tạm dừng phiên')}</button>` : ''}
+        <button type="button" id="stop">Xóa phiên</button>
+      </div>
+    </details>
   </div>`;
   sessionTools.bind(heading.querySelector('#terminal-session-tools'), session.backend === 'windows-conpty' ? null : session);
-  const menu = heading.querySelector('#terminal-title-menu');
+  const menu = heading.querySelector('#terminal-actions-menu');
   const trigger = menu.querySelector('summary');
   const closeMenu = () => { menu.open = false; trigger.focus(); };
   menu.onkeydown = event => {
     if (event.key === 'Escape' && menu.open) { event.preventDefault(); closeMenu(); }
   };
   menu.addEventListener('click', event => {
-    if (event.target.closest('.terminal-title-actions button')) closeMenu();
+    if (event.target.closest('.terminal-actions-list button')) closeMenu();
   }, true);
   if (focusedId) (document.getElementById(focusedId) || trigger).focus({ preventScroll: true });
+  else if (toolsFocused && focused.isConnected) focused.focus({ preventScroll: true });
   updateSocketState(session.status === 'hibernated' ? 'hibernated' : socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'stopped' ? 'stopped' : 'connecting');
   document.querySelector('#resume-terminal')?.addEventListener('click', async event => {
     event.currentTarget.disabled = true;

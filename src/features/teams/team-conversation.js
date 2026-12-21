@@ -20,10 +20,13 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
       timeline.push({ type: 'progress', progress: event.progress }); fragment = null; continue;
     }
     if (!fragment || fragment.index !== event.turn.index) {
-      fragment = { type: 'turn', index: event.turn.index, key: `${event.turn.index}:${event.position}`, question: null, exchanges: [], answers: [], working: false };
+      fragment = { type: 'turn', index: event.turn.index, key: `${event.turn.index}:${event.position}`, question: null, questionAt: null, exchanges: [], answers: [], working: false };
       timeline.push(fragment);
     }
-    if (event.kind === 'question') fragment.question = event.turn.question;
+    if (event.kind === 'question') {
+      fragment.question = event.turn.question;
+      fragment.questionAt = event.turn.at ?? null;
+    }
     else if (event.kind === 'working') fragment.working = true;
     else fragment[event.kind === 'answer' ? 'answers' : 'exchanges'].push(event.message);
   }

@@ -3,7 +3,7 @@ import { refreshImageGallery } from './images.js';
 import { renderMarkdown } from '../../components/chat-content.js';
 import { renderReviewFileTree } from './review-file-tree.js';
 
-export function createSessionTools({ api, serverId = 'local' }) {
+export function createSessionTools({ api, serverId = 'local', triggerIcon = 'lines', menuGroup }) {
   let viewer, previewToken, generation = 0, boundSession, menu;
   function releasePreview() {
     if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
@@ -206,7 +206,13 @@ export function createSessionTools({ api, serverId = 'local' }) {
       menu = document.createElement('details'); menu.className = 'session-tools-menu'; menu.dataset.sessionKey = sessionKey;
       const trigger = document.createElement('summary'); trigger.className = 'session-tools-trigger';
       trigger.setAttribute('aria-label', ui('Công cụ phiên')); trigger.title = ui('Công cụ phiên');
-      trigger.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+      const checklist = triggerIcon === 'checklist';
+      if (menuGroup) menu.setAttribute('name', menuGroup);
+      if (checklist) trigger.classList.add('session-tools-checklist');
+      const glyph = checklist
+        ? '<circle cx="6" cy="8" r="2"/><circle cx="6" cy="16" r="2"/><path d="M12 8h8m-8 8h8"/>'
+        : '<path d="M4 6h16M4 12h16M4 18h16"/>';
+      trigger.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${glyph}</svg>`;
       const actions = document.createElement('div'); actions.className = 'session-tool-buttons';
       const items = [['Ảnh trong phiên', showImages], ['Code change', showChanges], ['Web preview', showPreview]];
       const symbols = ['<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>', '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
