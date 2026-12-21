@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { readSessionDocument } from '../server/modules/workspace/documents.js';
 import { isDocumentLink, documentLinks } from '../shared/document-links.js';
 import { bindTerminalDocuments } from '../src/features/terminals/terminal-documents.js';
+import { sessionMediaLinks } from '../shared/session-media-links.js';
 
 test('Markdown reads support absolute, relative, file URL, line suffix and nested document links', async () => {
   const root = mkdtempSync(join(tmpdir(), 'harbor-documents-')), cwd = join(root, 'workspace'); mkdirSync(cwd);
@@ -65,6 +66,48 @@ test('phone terminal links span wrapped rows and account for wide characters bef
     let prevented = false; links[0].activate({ preventDefault() { prevented = true; } });
     assert.equal(prevented, true); assert.equal(opened, source);
   });
+});
+
+test('attachment hyperlinks remain clickable across hard line breaks inserted by the CLI', () => {
+  const source = 'harbor-file:cc12940e-aaf1-4dd3-b3f7-0b39a6a98d0a';
+  const text = ['  IMG_6122.png (harbor-file:cc12940e-aaf1-4dd3-', '  b3f7-0b39a6a98d0a)'];
+  const cols = 52, lines = text.map(line => ({ isWrapped: false,
+    getCell: column => ({ getChars: () => line[column] || ' ', getWidth: () => 1 }) }));
+  let provider;
+  const opened = [];
+  const terminal = { cols, rows: 2,
+    element: { querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: cols * 10, bottom: 40, width: cols * 10, height: 40 }) }) },
+    buffer: { active: { viewportY: 0, length: 2, getLine: row => lines[row] } },
+    registerLinkProvider(value) { provider = value; return { dispose() {} }; },
+  };
+  const binding = bindTerminalDocuments(terminal, value => opened.push(value));
+  for (const row of [1, 2]) {
+    provider.provideLinks(row, links => {
+      const attachments = links.filter(link => link.text.startsWith('harbor-'));
+      assert.equal(attachments.length, 1);
+      assert.equal(attachments[0].text, source);
+      assert.equal(attachments[0].range.start.y, 1);
+      assert.equal(attachments[0].range.end.y, 2);
+      attachments[0].activate({ preventDefault() {} });
+    });
+    const x = row === 1 ? 25 : 5;
+    assert.equal(binding.openAt({ clientX: x * 10 + 5, clientY: (row - 1) * 20 + 5, preventDefault() {} }), true);
+  }
+  assert.deepEqual(opened, [source, source, source, source]);
+  binding.dispose();
+});
+
+test('wrapped attachment IDs normalize only whitespace and retain their displayed span', () => {
+  for (const kind of ['file', 'image', 'folder']) {
+    const source = 'harbor-' + kind + ':cc12940e-aaf1-4dd3-b3f7-0b39a6a98d0a';
+    const text = 'File (' + source.replace('4dd3-', '4dd3-\n  ') + ')';
+    const links = sessionMediaLinks(text);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].source, source);
+    assert.equal(text.slice(links[0].start, links[0].end).replace(/\s/g, ''), source);
+  }
+  assert.deepEqual(sessionMediaLinks('harbor-file:cc12940e-aaf1-4dd3-\n unrelated b3f7-0b39a6a98d0a'), []);
+  assert.deepEqual(sessionMediaLinks('https://example.test/harbor-file:cc12940e-aaf1-4dd3-\n  b3f7-0b39a6a98d0a'), []);
 });
 
 test('tapping an underlined caption resolves its target and disposal cancels a pending open', async () => {

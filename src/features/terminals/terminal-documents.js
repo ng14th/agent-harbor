@@ -9,9 +9,14 @@ export function bindTerminalDocuments(terminal, open, resolveLabel) {
     let first = index, last = index;
     while (first > 0 && index - first < maxRows && buffer.getLine(first)?.isWrapped) first--;
     while (last + 1 < buffer.length && last - first < maxRows && buffer.getLine(last + 1)?.isWrapped) last++;
+    // CLI-formatted hyperlinks can continue on hard lines, not just soft wraps.
+    const contextRows = Math.min(4, Math.max(0, Math.floor((maxRows - (last - first + 1)) / 2)));
+    first = Math.max(0, first - contextRows);
+    last = Math.min(buffer.length - 1, last + contextRows);
     let text = ''; const positions = [];
     for (let line = first; line <= last; line++) {
       const cells = buffer.getLine(line);
+      if (line > first && !cells.isWrapped) { text += '\n'; positions.push({ gap: true }); }
       for (let column = 0; column < terminal.cols; column++) {
         const cell = cells.getCell(column);
         if (!cell || cell.getWidth() === 0) continue;
@@ -46,7 +51,7 @@ export function bindTerminalDocuments(terminal, open, resolveLabel) {
       const y = terminal.buffer.active.viewportY + Math.floor((event.clientY - rect.top) * terminal.rows / rect.height) + 1;
       if (!terminal.buffer.active.getLine(y - 1)) return false;
       const { text, positions } = content(y - 1);
-      const index = positions.findIndex(pos => pos.start.y === y && pos.start.x <= x && pos.end.x >= x);
+      const index = positions.findIndex(pos => !pos.gap && pos.start.y === y && pos.start.x <= x && pos.end.x >= x);
       if (index < 0) return false;
       const media = sessionMediaLinks(text).find(link => link.start <= index && link.end > index);
       if (media) { event.preventDefault?.(); open(media.source); return true; }

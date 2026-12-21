@@ -39,6 +39,10 @@ export function sessionMediaLinks(text) {
     const source = match[1].replace(/^<|>$/g, '');
     add(source, match.index + match[0].indexOf(match[1]) + Number(match[1].startsWith('<')));
   }
+  // CLI layout can insert hard newlines/indentation inside an attachment ID.
+  for (const match of text.matchAll(/(?<![a-zA-Z0-9/:._-])harbor-(?:image|file|folder):[ \t\r\n]{0,64}(?:[a-f0-9-][ \t\r\n]{0,64}){35}[a-f0-9-](?![a-f0-9-])/g)) {
+    if (/\s/.test(match[0])) add(match[0].replace(/\s/g, ''), match.index, match.index + match[0].length);
+  }
   for (const match of text.matchAll(/[^\s<>"'\x60()[\]]+/g)) {
     let source = match[0].replace(/[.,;!]+$/, '');
     if (/^file:\/\/\//i.test(source) || !source.includes('://')) {

@@ -19,6 +19,8 @@ Uploads are linked to their session by metadata. Agent Harbor directs new delive
 
 Clicking a workspace Markdown link still opens the document reader even when the file is excluded from the media list. Exclusion controls automatic collection, not explicit document viewing.
 
+Attachment links such as `harbor-file:` open the file viewer from the terminal, including when the CLI splits the attachment ID across indented lines on a narrow screen.
+
 **Pause or archive:** stored files are retained. In an archived session, **Session media** is read-only: preview or download where supported. **Delete session:** Agent Harbor removes the files and copies it manages for that session. Original project files and copies you've already downloaded are not deleted. Download anything you need to keep before deleting the session.
 
 ---
@@ -39,5 +41,7 @@ Tệp nằm trên **máy chủ Agent Harbor thực thi phiên**, không phải m
 Tệp tải lên được gắn với đúng phiên qua thông tin lưu kèm. Agent Harbor hướng agent lưu tệp kết quả mới vào thư mục của phiên và giữ nguyên tên, cấu trúc thư mục. App không tự thu thập tệp nằm trong Git repo, gồm README, plan, tài liệu và ảnh được nhắc trong log code change. Quy tắc này áp dụng cả bản sao cũ và phiên đã lưu trữ. Tài liệu hoặc phương tiện được yêu cầu tạo riêng trong công việc repo cần lưu vào thư mục kết quả của phiên để xuất hiện trong danh sách. Tệp xuất riêng và tệp bạn gửi vẫn được giữ, kể cả tệp mã nguồn. Tài liệu và phương tiện được nhắc đến ngoài Git repo vẫn có thể được thu thập.
 
 Bấm trực tiếp link Markdown trong workspace vẫn mở được trình đọc tài liệu, kể cả khi file không có trong danh sách phương tiện. Bộ lọc chỉ chặn tự thu thập, không chặn việc chủ động xem tài liệu.
+
+Link đính kèm như `harbor-file:` mở trình xem file từ terminal, kể cả khi CLI ngắt mã đính kèm thành nhiều dòng có thụt lề trên màn hình hẹp.
 
 **Tạm dừng hoặc lưu trữ:** tệp vẫn được giữ. Trong phiên đã lưu trữ, **Tệp phương tiện** ở chế độ chỉ đọc, cho xem hoặc tải xuống nếu định dạng hỗ trợ. **Xóa phiên:** Agent Harbor xóa các tệp và bản sao do phiên quản lý. Tệp gốc trong project và bản đã tải về máy bạn không bị xóa. Hãy tải xuống tệp cần giữ trước khi xóa phiên.
