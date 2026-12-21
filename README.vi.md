@@ -21,7 +21,7 @@ Chạy Codex, Claude Code và Antigravity trên máy của bạn. Mở terminal,
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong> · <a href="docs/user-guide.vi.md">Hướng dẫn đầy đủ</a></p>
 
-<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#minh-họa">Minh họa</a> · <a href="#highlight-features">Tính năng</a> · <a href="#tệp-phương-tiện-và-nơi-lưu">Tệp phương tiện</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
+<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#highlight-features">Tính năng</a> · <a href="#minh-họa">Minh họa</a> · <a href="#tệp-phương-tiện-và-nơi-lưu">Tệp phương tiện</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
 
 ---
 
@@ -32,6 +32,20 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 - **Mở terminal và kết nối lại.** Mở terminal agent hoặc shell của dự án trên máy chạy dịch vụ hay máy kết nối qua SSH. Khi mở lại trình duyệt, bạn có thể kết nối lại với phiên tmux vẫn đang chạy.
 - **Giao việc cho nhóm agent.** Kết hợp Codex, Claude Code và Antigravity trong cùng một nhóm, chọn trưởng nhóm, phân vai cho từng agent và theo dõi việc giao nhiệm vụ cùng tiến độ trong một cuộc hội thoại.
 - **Xem kết quả và nhận thông báo.** Xem thay đổi Git, ảnh và bản xem trước trang web ngay trong phiên. Bật thông báo để biết khi terminal, agent hoặc nhóm hoàn tất công việc.
+
+## Highlight Features
+
+| Tính năng | Mô tả |
+| --- | --- |
+| Thêm agent bằng nhiều cách | Thêm agent Codex, Claude và Antigravity bằng đăng nhập tài khoản CLI hoặc lệnh cài đặt tùy chọn; nhập cấu hình cho Codex/Claude, dùng hồ sơ riêng hoặc hồ sơ mặc định có sẵn trên máy chủ. **Sắp hỗ trợ agent local.** |
+| Team đa provider | Phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên. |
+| Điều phối trực tiếp | Theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung. |
+| Tiến độ theo phiên | Theo dõi nhiệm vụ và nghiệm thu của trưởng nhóm theo từng yêu cầu. Gửi `/status` trong chat Team để xem tiến độ ngay khi agents vẫn đang làm việc. [Chi tiết](docs/team-session-harness.md) |
+| Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
+| Tệp phương tiện trong Team và Terminal Agent | Xem ảnh, phát video và audio (kể cả M4A), mở PDF, DOCX, Markdown và mã nguồn ngay trong phiên. Tìm kiếm, lọc theo định dạng, tải xuống hoặc chọn nhiều tệp để phản hồi cho agent. [Vị trí lưu và cách xóa](#tệp-phương-tiện-và-nơi-lưu) |
+| Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
+
+Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
 ## Minh họa
 
@@ -53,19 +67,22 @@ Mở Tệp phương tiện từ cuộc trò chuyện, duyệt ảnh, video, audi
 
 ![Duyệt, xem trước và tải tệp trong phiên](docs/demos/en/session-media.gif)
 
-## Highlight Features
+### Tệp phương tiện và nơi lưu
 
-| Tính năng | Mô tả |
+Trong phiên Terminal Agent hoặc Team, mở **Công cụ phiên → Tệp phương tiện**. Ảnh, video và âm thanh có tab riêng; có thể nghe ngay trong phiên. Mã nguồn và tài liệu như Python, JSON nằm trong **Khác**. Bản xem trước mã nguồn chỉ hiển thị văn bản, không chạy tệp.
+
+Tệp nằm trên **máy chủ Agent Harbor thực thi phiên**, không phải máy đang mở trình duyệt. Với phiên SSH, đó là máy từ xa. Thư mục dữ liệu mặc định là `~/.local/share/terminal-monitor` của tài khoản chạy dịch vụ. Nếu đã cấu hình `DATA_DIR`, dùng đường dẫn đã cấu hình.
+
+| Nguồn tệp | Vị trí bên trong thư mục dữ liệu |
 | --- | --- |
-| Thêm agent bằng nhiều cách | Thêm agent Codex, Claude và Antigravity bằng đăng nhập tài khoản CLI hoặc lệnh cài đặt tùy chọn; nhập cấu hình cho Codex/Claude, dùng hồ sơ riêng hoặc hồ sơ mặc định có sẵn trên máy chủ. **Sắp hỗ trợ agent local.** |
-| Team đa provider | Phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên. |
-| Điều phối trực tiếp | Theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung. |
-| Tiến độ theo phiên | Theo dõi nhiệm vụ và nghiệm thu của trưởng nhóm theo từng yêu cầu. Gửi `/status` trong chat Team để xem tiến độ ngay khi agents vẫn đang làm việc. [Chi tiết](docs/team-session-harness.md) |
-| Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
-| Tệp phương tiện trong Team và Terminal Agent | Xem ảnh, phát video và audio (kể cả M4A), mở PDF, DOCX, Markdown và mã nguồn ngay trong phiên. Tìm kiếm, lọc theo định dạng, tải xuống hoặc chọn nhiều tệp để phản hồi cho agent. <a name="tệp-phương-tiện-và-nơi-lưu"></a><details><summary>Tệp phương tiện và nơi lưu</summary><p>Trong phiên Terminal Agent hoặc Team, mở <strong>Công cụ phiên → Tệp phương tiện</strong>. Ảnh, video và âm thanh có tab riêng; có thể nghe ngay trong phiên. Mã nguồn và tài liệu như Python, JSON nằm trong <strong>Khác</strong>. Bản xem trước mã nguồn chỉ hiển thị văn bản, không chạy tệp.</p><p>Tệp nằm trên <strong>máy chủ Agent Harbor thực thi phiên</strong>, không phải máy đang mở trình duyệt. Với phiên SSH, đó là máy từ xa. Thư mục dữ liệu mặc định là <code>~/.local/share/terminal-monitor</code> của tài khoản chạy dịch vụ. Nếu đã cấu hình <code>DATA_DIR</code>, dùng đường dẫn đã cấu hình.</p><table><thead><tr><th>Nguồn tệp</th><th>Vị trí bên trong thư mục dữ liệu</th></tr></thead><tbody><tr><td>Ảnh dán (paste) hoặc tải lên phiên</td><td><code>images/&lt;mã-tệp&gt;.&lt;đuôi&gt;</code></td></tr><tr><td>Tệp khác tải lên phiên</td><td><code>images/&lt;mã-tệp&gt;/&lt;tên-gốc&gt;</code></td></tr><tr><td>Tệp kết quả mới agent lưu vào thư mục của phiên</td><td><code>session-media/&lt;mã-phiên&gt;/output/&lt;đường-dẫn-tương-đối&gt;</code></td></tr><tr><td>Bản sao do Agent Harbor lưu của tệp được phiên nhắc đến trong project</td><td><code>session-media/&lt;mã-phiên&gt;/artifacts/&lt;đường-dẫn-tương-đối&gt;</code></td></tr></tbody></table><p>Tệp tải lên được gắn với đúng phiên qua thông tin lưu kèm. Agent Harbor hướng agent lưu tệp kết quả mới vào thư mục của phiên và giữ nguyên tên, cấu trúc thư mục. Các thay đổi mã nguồn vẫn ở project; app không sao chép tệp workspace không liên quan.</p><p><strong>Tạm dừng hoặc lưu trữ:</strong> tệp vẫn được giữ. Trong phiên đã lưu trữ, <strong>Tệp phương tiện</strong> ở chế độ chỉ đọc, cho xem hoặc tải xuống nếu định dạng hỗ trợ. <strong>Xóa phiên:</strong> Agent Harbor xóa các tệp và bản sao do phiên quản lý. Tệp gốc trong project và bản đã tải về máy bạn không bị xóa. Hãy tải xuống tệp cần giữ trước khi xóa phiên.</p></details> |
-| Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
+| Ảnh dán (paste) hoặc tải lên phiên | `images/<mã-tệp>.<đuôi>` |
+| Tệp khác tải lên phiên | `images/<mã-tệp>/<tên-gốc>` |
+| Tệp kết quả mới agent lưu vào thư mục của phiên | `session-media/<mã-phiên>/output/<đường-dẫn-tương-đối>` |
+| Bản sao do Agent Harbor lưu của tệp được phiên nhắc đến trong project | `session-media/<mã-phiên>/artifacts/<đường-dẫn-tương-đối>` |
 
-Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ](docs/user-guide.vi.md)
+Tệp tải lên được gắn với đúng phiên qua thông tin lưu kèm. Agent Harbor hướng agent lưu tệp kết quả mới vào thư mục của phiên và giữ nguyên tên, cấu trúc thư mục. Các thay đổi mã nguồn vẫn ở project; app không sao chép tệp workspace không liên quan.
+
+**Tạm dừng hoặc lưu trữ:** tệp vẫn được giữ. Trong phiên đã lưu trữ, **Tệp phương tiện** ở chế độ chỉ đọc, cho xem hoặc tải xuống nếu định dạng hỗ trợ. **Xóa phiên:** Agent Harbor xóa các tệp và bản sao do phiên quản lý. Tệp gốc trong project và bản đã tải về máy bạn không bị xóa. Hãy tải xuống tệp cần giữ trước khi xóa phiên.
 
 ## Môi trường và thư viện
 

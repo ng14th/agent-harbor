@@ -21,7 +21,7 @@ Run Codex, Claude Code, and Antigravity on your own machines. Open a terminal, c
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/user-guide.en.md">Full user guide</a></p>
 
-<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#demos">Demos</a> · <a href="#highlight-features">Features</a> · <a href="#session-files-and-storage">Session files</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
+<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#highlight-features">Features</a> · <a href="#demos">Demos</a> · <a href="#session-files-and-storage">Session files</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
 
 ---
 
@@ -32,6 +32,20 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 - **Run and reconnect.** Open an agent terminal or a project shell on the service host or an SSH-connected machine. Reopen the browser and reattach to a running tmux session.
 - **Give work to a team.** Put Codex, Claude Code, and Antigravity in the same team, assign a leader and individual roles, and follow delegation and progress from one conversation.
 - **Review work and get notified.** Inspect Git changes, images, and web previews alongside the session. Enable notifications to find out when a terminal, agent, or team finishes.
+
+## Highlight Features
+
+| Feature | Description |
+| --- | --- |
+| Flexible agent setup | Add Codex, Claude, and Antigravity agents through CLI account login or a custom install command; import configurations for Codex/Claude, use separate profiles, or reuse the host's default profile. **Local agent support coming soon.** |
+| Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
+| Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
+| Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
+| Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
+| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search or filter by format, download files, or select several to reference in a reply. [Storage and deletion](#session-files-and-storage) |
+| Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
+
+English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
 
 ## Demos
 
@@ -53,19 +67,22 @@ Open Session media from the conversation, browse images, video, audio, and docum
 
 ![Browsing, previewing, and downloading session files](docs/demos/en/session-media.gif)
 
-## Highlight Features
+### Session files and storage
 
-| Feature | Description |
+Open **Session tools → Session media** in a Terminal Agent or Team session. Images, video, and playable audio have separate tabs; source code and documents such as Python and JSON appear under **Other**. Code previews show plain text and never run the file.
+
+Files live on the **Agent Harbor host that executes the session**, not on the browser device. For SSH sessions, this is the remote host. The default data directory is `~/.local/share/terminal-monitor` for the service account. If `DATA_DIR` is configured, use that location instead.
+
+| File origin | Location under the data directory |
 | --- | --- |
-| Flexible agent setup | Add Codex, Claude, and Antigravity agents through CLI account login or a custom install command; import configurations for Codex/Claude, use separate profiles, or reuse the host's default profile. **Local agent support coming soon.** |
-| Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
-| Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
-| Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
-| Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
-| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search or filter by format, download files, or select several to reference in a reply. <a name="session-files-and-storage"></a><details><summary>Session files and storage</summary><p>Open <strong>Session tools → Session media</strong> in a Terminal Agent or Team session. Images, video, and playable audio have separate tabs; source code and documents such as Python and JSON appear under <strong>Other</strong>. Code previews show plain text and never run the file.</p><p>Files live on the <strong>Agent Harbor host that executes the session</strong>, not on the browser device. For SSH sessions, this is the remote host. The default data directory is <code>~/.local/share/terminal-monitor</code> for the service account. If <code>DATA_DIR</code> is configured, use that location instead.</p><table><thead><tr><th>File origin</th><th>Location under the data directory</th></tr></thead><tbody><tr><td>Images pasted or uploaded to the session</td><td><code>images/&lt;attachment-id&gt;.&lt;ext&gt;</code></td></tr><tr><td>Other files uploaded to the session</td><td><code>images/&lt;attachment-id&gt;/&lt;original-name&gt;</code></td></tr><tr><td>New agent deliverables saved to the session output folder</td><td><code>session-media/&lt;session-key&gt;/output/&lt;relative-path&gt;</code></td></tr><tr><td>Managed copies of files the session references in its project</td><td><code>session-media/&lt;session-key&gt;/artifacts/&lt;relative-path&gt;</code></td></tr></tbody></table><p>Uploads are linked to their session by metadata. Agent Harbor directs new deliverables to the session output folder and keeps related filenames and directories intact. Project edits stay in the project; unrelated workspace files are not copied.</p><p><strong>Pause or archive:</strong> stored files are retained. In an archived session, <strong>Session media</strong> is read-only: preview or download where supported. <strong>Delete session:</strong> Agent Harbor removes the files and copies it manages for that session. Original project files and copies you&#39;ve already downloaded are not deleted. Download anything you need to keep before deleting the session.</p></details> |
-| Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
+| Images pasted or uploaded to the session | `images/<attachment-id>.<ext>` |
+| Other files uploaded to the session | `images/<attachment-id>/<original-name>` |
+| New agent deliverables saved to the session output folder | `session-media/<session-key>/output/<relative-path>` |
+| Managed copies of files the session references in its project | `session-media/<session-key>/artifacts/<relative-path>` |
 
-English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
+Uploads are linked to their session by metadata. Agent Harbor directs new deliverables to the session output folder and keeps related filenames and directories intact. Project edits stay in the project; unrelated workspace files are not copied.
+
+**Pause or archive:** stored files are retained. In an archived session, **Session media** is read-only: preview or download where supported. **Delete session:** Agent Harbor removes the files and copies it manages for that session. Original project files and copies you've already downloaded are not deleted. Download anything you need to keep before deleting the session.
 
 ## Requirements and libraries
 
