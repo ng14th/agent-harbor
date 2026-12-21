@@ -198,14 +198,25 @@ async function api(path, options = {}) {
     }
     if (scoped && epoch !== serverEpoch) throw new Error(ui('Đã đổi máy chủ; bỏ qua phản hồi của máy trước.'));
     if (!response.ok) {
-      if (response.status === 401 && path !== '/login') { clearInterval(poll); disposeTerminal(); auth = await api('/auth'); renderAuth(); }
-      throw Object.assign(new Error(localizeError(body.error) || ui('Không thể kết nối.')), {
+      if (response.status === 401 && path !== '/login' && path !== '/auth') await checkAuthSession();
+      throw Object.assign(new Error(localizeError(body?.error) || ui('Không thể kết nối.')), {
         status: response.status,
-        code: response.status === 404 && body.error === 'Không tìm thấy API.' ? 'API_NOT_FOUND' : undefined,
+        code: response.status === 404 && body?.error === 'Không tìm thấy API.' ? 'API_NOT_FOUND' : undefined,
       });
     }
     return localizeMetadata(body);
   } finally { clearTimeout(timeout); }
+}
+async function checkAuthSession() {
+  const previous = auth;
+  if (!previous?.authenticated) return;
+  const current = await api('/auth').catch(() => null);
+  if (auth === previous && current?.authenticated === false) {
+    clearInterval(poll);
+    disposeTerminal();
+    auth = current;
+    renderAuth();
+  }
 }
 const date = value => value ? new Date(value).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ui('Chưa có dữ liệu');
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value) : '—';
@@ -255,14 +266,23 @@ function renderAuth() {
   controls.append(createLanguageSelect(changeLanguage), themeToggle); root.querySelector('.login-panel').append(controls);
   document.querySelector('#auth-form').onsubmit = async event => {
     event.preventDefault();
-    const button = event.currentTarget.querySelector('button');
+    const form = event.currentTarget, button = form.querySelector('button');
+    if (button.disabled) return;
     button.disabled = true;
+    form.querySelector('#auth-error').textContent = '';
     try {
-      const fields = Object.fromEntries(new FormData(event.currentTarget));
+      const fields = Object.fromEntries(new FormData(form));
       await api(setup ? '/setup' : '/login', { method: 'POST', body: JSON.stringify(fields) });
       auth = await api('/auth');
+      if (!auth.authenticated) {
+        if (setup && auth.configured) renderAuth();
+        throw new Error(ui('Không xác nhận được phiên đăng nhập. Kiểm tra trình duyệt có cho phép cookie rồi thử lại.'));
+      }
       await start();
-    } catch (error) { document.querySelector('#auth-error').textContent = localizeError(error.message); }
+    } catch (error) {
+      const notice = root.querySelector('#auth-error');
+      if (notice) notice.textContent = localizeError(error.message);
+    }
     finally { button.disabled = false; }
   };
 }
@@ -606,9 +626,10 @@ function openTerminalRowActions(anchor, id, beforeAction = () => {}, { shellDeta
   } });
   const endpoint = `/sessions/${encodeURIComponent(id)}`;
   const editable = session.kind === 'agent' && session.provider !== 'shell';
+  const shell = session.provider === 'shell';
   openRowActions(anchor, [
     terminalPins().action('session', id, redrawTerminalPins),
-    (editable || shellDetails) && action('info', 'Thông tin', row => {
+    (editable || shell || shellDetails) && action('info', 'Thông tin', row => {
       if (!editable) {
         return openDialog(ui('Thông tin phiên'), ui`<section class="session-config-section"><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(row.name || row.id)}</dd><dt>Folder project</dt><dd>${esc(row.cwd || '')}</dd><dt>Trạng thái</dt><dd>${terminalStateLabel(row)}</dd></dl></section>`, ui('Đóng'), () => {});
       }
@@ -639,15 +660,15 @@ function renderTerminalHeader(session) {
       <span id="terminal-usage"></span>
     </div>
     <span id="socket-state" class="socket-state composer-queue-status" role="status"></span>
-    ${session.backend !== 'windows-conpty' ? '<aside id="terminal-session-tools" class="session-tools"></aside>' : ''}
+    <aside id="terminal-session-tools" class="session-tools"></aside>
   </div>`;
   heading.querySelector('[data-mobile-title-actions]').onclick = event => {
     if (window.matchMedia('(max-width:720px)').matches)
       openTerminalRowActions(event.currentTarget, session.id, undefined, { shellDetails: true });
   };
-  sessionTools.bind(heading.querySelector('#terminal-session-tools'), session.backend === 'windows-conpty' ? null : { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' });
+  sessionTools.bind(heading.querySelector('#terminal-session-tools'), { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' });
   updateSocketState(session.status === 'hibernated' ? 'hibernated' : socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'stopped' ? 'stopped' : 'connecting');
-  if (session.status === 'hibernated') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đã tạm dừng phiên để giải phóng RAM và tiến trình. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));
+  if (session.status === 'hibernated') heading.insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice terminal-pause-notice">Đã tạm dừng phiên để giải phóng RAM và tiến trình. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
   if (['login', 'logout', 'check'].includes(session.kind)) document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui`<div class="auth-terminal-notice">Làm theo hướng dẫn CLI: mở URL đăng nhập trên thiết bị của bạn và nhập mã khi được yêu cầu. Kiểm tra lại trạng thái trong Tài khoản agents.</div>`);
   if (session.kind === 'install') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đang chạy lệnh cài CLI trong folder hồ sơ. Xem kết quả bên dưới; Kết thúc phiên để hủy cài đặt.</div>'));
@@ -781,7 +802,7 @@ function selectSession(id, force = false, archiveHistory = null) {
       onClose(event) {
         updateTerminalInput();
         updateSocketState('disconnected');
-        if (event.code === 4001) { api('/auth').then(data => { if (!data.authenticated) { clearInterval(poll); disposeTerminal(); auth = data; renderAuth(); } }); return; }
+        if (event.code === 4001) { void checkAuthSession(); return; }
         refresh().catch(() => {});
       },
     });
@@ -1374,7 +1395,7 @@ async function start({ preserveUI = false } = {}) {
         changeView('teams', { restoringWorkspace: true });
         if (media.mode === 'session') await teamsView.openRun(media.id);
         else await teamsView.restoreMedia(media);
-      } else if (media?.serverId === selectedServer && terminalSessions().some(session => session.id === media.id && session.backend !== 'windows-conpty')) {
+      } else if (media?.serverId === selectedServer && terminalSessions().some(session => session.id === media.id)) {
         changeView('terminals');
         selectSession(media.id);
         if (media.mode !== 'session') sessionTools.restoreMedia(media);

@@ -10,7 +10,7 @@ function localWebOrigin(url, origin) {
 
 export function sessionMediaSource(source, { origin, cwd } = {}) {
   if (typeof source !== 'string' || source.length > 4096 || /[\x00-\x1f\x7f]/.test(source)) return null;
-  if (/^harbor-(?:image|file):[a-f0-9-]{36}$/.test(source)) return source;
+  if (/^harbor-(?:image|file|folder):[a-f0-9-]{36}$/.test(source)) return source;
   let path, web = false;
   try {
     if (/^https?:\/\//i.test(source)) {

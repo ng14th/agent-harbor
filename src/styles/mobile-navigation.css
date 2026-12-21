@@ -4,6 +4,8 @@
 
 @media(max-width:720px){
   :root{font-size:15px;--mobile-control-text:.875rem;--mobile-detail-text:.8125rem;--mobile-control-height:38px;--mobile-bottom-space:max(12px,env(safe-area-inset-bottom))}
+  .directory-input input{font-size:var(--mobile-control-text)!important}
+  :is(.folder-current,.folder-entry,.shared-skill-row code){font-size:var(--mobile-control-text)}
   select{font-size:var(--mobile-control-text)!important;min-height:var(--mobile-control-height);padding-block:6px}
   button:is(.primary,.secondary){min-height:var(--mobile-control-height);padding:6px 12px;font-size:var(--mobile-control-text)}
   .workspace{--workspace-content-height:calc(var(--workspace-height,100dvh) - env(safe-area-inset-top));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}

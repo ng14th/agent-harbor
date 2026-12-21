@@ -16,14 +16,27 @@
 .folder-picker{margin-top:16px;background:#101720;border:1px solid #334253;border-radius:8px;overflow:hidden}
 .folder-toolbar{display:flex;flex-wrap:wrap;gap:16px;padding:0 13px;border-bottom:1px solid var(--line)}
 .folder-toolbar .text-button,.folder-actions .text-button{font-size:.875rem}
-.folder-current{display:flex;align-items:flex-start;gap:9px;color:#b0c3d4;font-family:Menlo,monospace;font-size:.8125rem;line-height:1.7;padding:12px 14px;background:#16212d}
+.folder-current{display:flex;align-items:flex-start;gap:9px;color:inherit;font-family:Menlo,monospace;font-size:.8125rem;line-height:1.7;padding:12px 14px;background:var(--bg);overflow-wrap:anywhere}
 .folder-current svg{margin-top:3px;color:var(--mint)}
 .folder-current span{overflow-wrap:anywhere;min-width:0}
 .folder-list{max-height:210px;overflow-y:auto;padding:5px}
 .folder-entry{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border-radius:5px;text-align:left;background:transparent;font-size:.875rem;line-height:1.5}
 .folder-entry svg{color:#8ba6be}
 .folder-entry span{overflow-wrap:anywhere;min-width:0}
-.folder-entry:hover,.folder-entry:focus-visible{background:#253449}
+.folder-entry:focus-visible,.folder-entry[aria-current],.folder-entry:has(input:checked){background:var(--mint-bg);color:var(--mint)}
+.folder-entry:focus-visible{outline-offset:-2px}
+button.folder-entry{user-select:none;-webkit-user-select:none}
+@media(hover:hover){.folder-entry:hover{background:var(--mint-bg);color:var(--mint)}}
+.attachment-host-picker{width:min(540px,calc(100% - 28px));max-height:calc(100dvh - 28px);padding:16px}
+.attachment-host-picker>h2{font-size:1.0625rem}
+.attachment-host-picker>.folder-actions{margin-top:12px;flex-wrap:wrap}
+.image-toolbar button>span[aria-hidden="true"]{margin-inline-end:6px}
+.attachment-folder-name{margin-top:12px}
+.attachment-host-picker .folder-list{max-height:min(320px,40dvh)}
+.attachment-host-row{display:flex;align-items:center;gap:10px;padding-inline-end:10px}
+.attachment-host-row>button{min-width:0;overflow-wrap:anywhere}
+.attachment-host-picker label.folder-entry{flex-direction:row;align-items:center;margin:0;overflow-wrap:anywhere;cursor:pointer}
+.attachment-host-picker input[type=checkbox]{appearance:auto;flex:none;width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--mint)}
 .folder-message{padding:16px 13px;color:var(--muted);font-size:.875rem;line-height:1.7}
 .folder-message.error{color:#e5a1a1}
 .folder-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:10px 13px}

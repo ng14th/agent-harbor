@@ -71,7 +71,7 @@ console.log('Fixture ready');require('node:readline').createInterface({input:pro
     assert.equal(monitor.terminals.list().find(row => row.id === id).status, 'hibernated'); assert.equal(existsSync(grantFile), false);
     assert.equal((await request(`/sessions/${id}/resume`, 'POST', {})).status, 409);
     config = (await request(endpoint)).body; assert.equal(config.sudoAuthorized, false);
-    const restored = await request(endpoint, 'PUT', { ...values, revision: config.revision, sudoPassword }); assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    const restored = await request(endpoint, 'PUT', { ...values, revision: config.revision, sudoPassword, mediaAttachments: [] }); assert.equal(restored.status, 200, JSON.stringify(restored.body));
     await until(() => readFileSync(trace, 'utf8').includes(conversation));
     await monitor.close(); monitor = null; assert.equal(existsSync(grantFile), false);
     await start(); config = (await request(endpoint)).body; assert.equal(config.fullServerAccess, true); assert.equal(config.sudoAuthorized, false);

@@ -50,7 +50,7 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
 
 for (const [processing, draftStreaming] of [[false, true], [true, true], [false, false]]) test(`queue-enabled typing ${processing ? 'waits locally while busy' : draftStreaming ? 'streams live while idle' : 'waits locally on an older server'} and submits exactly once`, async t => {
   const previous = globalThis.document;
-  globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => ({ dataset: {}, append() {}, setAttribute() {} }) };
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => ({ dataset: {}, append() {}, prepend() {}, setAttribute() {} }) };
   let app, payload, state = { supported: true, ready: true, draftStreaming, processing, items: [] };
   const api = async (_path, options) => {
     if (options?.method === 'POST') {

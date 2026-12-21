@@ -30,6 +30,7 @@ import { defaultCoordinationPrompt, legacyCoordinationPrompt, teamPromptVersion,
 import { subagentModelChoices } from './team-subagents.js';
 import { subagentSettings, subagentChoices } from '../../../shared/leader-subagent-settings.js';
 import { inspectAgentModelOptions } from '../agents/agent-sessions.js';
+import { createSessionAttachments } from '../workspace/session-attachments.js';
 import { createImageStore } from '../workspace/images.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
 
@@ -705,14 +706,17 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     const imageStore = createImageStore(dataDir, scopeId => scopeId === id ? { key: id, active: true } : null);
-    let attachments;
+    let attachments, published;
     try {
+      published = createSessionAttachments(dataDir).publish(id, input.mediaAttachments);
       attachments = (input.attachments || []).map(item => {
         if (!item || typeof item.dataUrl !== 'string' || item.file !== undefined && typeof item.file !== 'boolean') throw new Error('Đính kèm không hợp lệ.');
         return imageStore[item.file ? 'uploadFile' : 'upload']({ scopeId: id, name: item.name, dataUrl: item.dataUrl });
       });
+      attachments.push(...published.items);
+      if (attachments.length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
       if (attachments.length) prompt = text(attachmentPrompt(prompt, attachments), 'Nhiệm vụ', 6000);
-    } catch (error) { imageStore.clear(id); throw error; }
+    } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {
       mkdirSync(path, { recursive: true, mode: 0o700 });
       const job = { id, name, cwd, prompt, attachments, coordinationPrompt, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
@@ -722,8 +726,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
       store.set('teamRuns', [run, ...records()]);
       if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
+      published.release();
       return { session, run: { ...run, status: 'running' } };
-    } catch (error) { imageStore.clear(id); rmSync(path, { recursive: true, force: true }); throw error; }
+    } catch (error) { published.rollback(); imageStore.clear(id); rmSync(path, { recursive: true, force: true }); throw error; }
   }
   function findRun(sessionId, allowArchived = false) {
     const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId);
@@ -851,6 +856,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return { taskPrompt: override && (override.requestId === requestId || legacyApplied) ? override.prompt : saved.taskPrompt || checkpoint?.prompt || active?.text || last?.text || job.prompt,
       taskRevision: requestId + ':' + (override?.revision || 'initial'), taskRequestId: requestId };
   }
+  function withTaskAttachments(record, input, save) {
+    const published = createSessionAttachments(dataDir).publish(record.id, input.mediaAttachments);
+    try {
+      if (published.items.length && typeof input.taskPrompt !== 'string') throw new Error('Nhiệm vụ của team không hợp lệ.');
+      const task = published.items.length ? { ...input, taskPrompt: attachmentPrompt(input.taskPrompt, published.items) } : input;
+      const result = save(task);
+      published.release();
+      return result;
+    } catch (error) { published.rollback(); throw error; }
+  }
   function prepareTaskUpdate(record, job, input) {
     if (input.taskPrompt === undefined) return { job, updates: [] };
     const current = taskConfiguration(record, job);
@@ -900,7 +915,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return models;
   }
   async function setLeaderSubagents(sessionId, input) {
-    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'mediaAttachments'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
     const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
@@ -910,13 +925,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const policyChanged = input.enabled !== (job.leaderSubagentsEnabled === true) || JSON.stringify(settings) !== JSON.stringify(subagentSettings(job.leaderSubagentSettings));
     const models = policyChanged && input.enabled ? (await resolveSubagentOptions(leader, settings.model)).models : job.leaderSubagentModels || [];
     if (policyChanged && input.enabled) subagentChoices(models, settings);
-    const task = prepareTaskUpdate(record, job, input);
-    if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
-    const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID() };
-    const content = JSON.stringify(next);
-    replaceFiles([{ file, original, content }, ...task.updates]);
-    try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings } : row)); }
-    catch (error) { replaceFiles([{ file, original: content, content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
+    const { task, next } = withTaskAttachments(record, input, fields => {
+      const task = prepareTaskUpdate(record, job, fields);
+      if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
+      const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID() };
+      const content = JSON.stringify(next);
+      replaceFiles([{ file, original, content }, ...task.updates]);
+      try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings } : row)); }
+      catch (error) { replaceFiles([{ file, original: content, content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
+      return { task, next };
+    });
     const current = state(findRun(sessionId), true);
     const { taskPrompt, taskRevision } = taskConfiguration(record, next);
     return { taskChanged: task.updates.length > 0, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
@@ -936,20 +954,22 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     for (const member of prepared.members) prepareMemberResources(member);
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
-    const task = prepareTaskUpdate(record, JSON.parse(original), input);
-    const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
-    const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
-    if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
-    const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
-    if (existsSync(sessionsFile)) rememberAgentTokenSessions({ ...JSON.parse(original), path: join(dataDir, 'team-runs', record.id) }, JSON.parse(readFileSync(sessionsFile, 'utf8')));
-    replaceFiles([{ file, original, content: JSON.stringify(job) }, ...task.updates]);
-    store.db.exec('BEGIN');
-    try {
-      store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
-      const leader = job.members.find(member => member.id === job.leaderId);
-      store.db.prepare("UPDATE terminals SET name=?, cwd=?, provider=?, accountId=? WHERE id=? AND kind='team'").run(`Team · ${job.name}`.slice(0, 80), job.cwd, leader.provider, leader.accountId, record.terminalId || record.sessionId);
-      store.db.exec('COMMIT');
-    } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
+    withTaskAttachments(record, input, fields => {
+      const task = prepareTaskUpdate(record, JSON.parse(original), fields);
+      const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
+      const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
+      if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
+      const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
+      if (existsSync(sessionsFile)) rememberAgentTokenSessions({ ...JSON.parse(original), path: join(dataDir, 'team-runs', record.id) }, JSON.parse(readFileSync(sessionsFile, 'utf8')));
+      replaceFiles([{ file, original, content: JSON.stringify(job) }, ...task.updates]);
+      store.db.exec('BEGIN');
+      try {
+        store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
+        const leader = job.members.find(member => member.id === job.leaderId);
+        store.db.prepare("UPDATE terminals SET name=?, cwd=?, provider=?, accountId=? WHERE id=? AND kind='team'").run(`Team · ${job.name}`.slice(0, 80), job.cwd, leader.provider, leader.accountId, record.terminalId || record.sessionId);
+        store.db.exec('COMMIT');
+      } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
+    });
     return configuration(sessionId);
   }
   function requireOriginalAntigravity(record) {

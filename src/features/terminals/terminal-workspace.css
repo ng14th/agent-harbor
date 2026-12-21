@@ -140,7 +140,7 @@
 :is(.terminal-workspace,.chat-composer) .attachment-menu>summary{display:grid;place-items:center;list-style:none;width:44px;height:44px;border-radius:50%;cursor:pointer;color:var(--chat-text)}
 :is(.terminal-workspace,.chat-composer) .attachment-menu>summary::-webkit-details-marker{display:none}
 :is(.terminal-workspace,.chat-composer) .attachment-menu>summary:hover,:is(.terminal-workspace,.chat-composer) .attachment-menu[open]>summary{background:var(--chat-border)}
-:is(.terminal-workspace,.chat-composer) .attachment-menu-items{position:absolute;bottom:calc(100% + 16px);left:0;z-index:8;width:230px;padding:6px;border:1px solid var(--chat-border);border-radius:16px;background:var(--chat-side);box-shadow:0 8px 30px #0002}
+:is(.terminal-workspace,.chat-composer) .attachment-menu-items{position:absolute;bottom:calc(100% + 16px);left:0;z-index:8;width:min(280px,calc(100vw - 36px));padding:6px;border:1px solid var(--chat-border);border-radius:16px;background:var(--chat-side);box-shadow:0 8px 30px #0002}
 :is(.terminal-workspace,.chat-composer) .attachment-menu-items button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:10px 12px;border-radius:10px;background:transparent;text-align:left;color:var(--chat-text);font-size:.875rem}
 :is(.terminal-workspace,.chat-composer) .attachment-menu-items button:hover{background:var(--chat-input)}
 :is(.terminal-workspace,.chat-composer) .image-input-status{position:absolute;bottom:calc(100% + 8px);left:8px;max-width:100%;font-size:.75rem;color:var(--chat-muted);background:var(--chat-bg);border-radius:8px;padding:6px 10px}

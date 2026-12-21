@@ -260,6 +260,7 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
       trigger.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${glyph}</svg>`;
       const actions = document.createElement('div'); actions.className = 'session-tool-buttons';
       const items = [['Tệp phương tiện', showMedia], ['Code change', showChanges], ['Web preview', showPreview]];
+      if (session.backend === 'windows-conpty') items.splice(1);
       const symbols = ['<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>', '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
       items.forEach(([text, openTool], index) => {
         const control = button(text, 'session-tool-action');

@@ -42,6 +42,7 @@
 :root[data-theme="light"] .team-settings-actions .team-delete-button:hover{background:#ffe0e5}
 :root[data-theme="light"] :is(.login-story,.host-visual){background:linear-gradient(145deg,#e1f3eb,#edf3fa);border-color:var(--line);color:#087858}
 :root[data-theme="light"] .login-panel{background:#fff}
+:root[data-theme="light"] .terminal-pause-notice{background:#fff3cd;color:#704800;border-color:#e5c76e}
 :root[data-theme="light"] :is(.notice,.usage-notice,.server-loading){background:#e9f4ee;border-color:#b3cfbf;color:#28523e}
 :root[data-theme="light"] .avatar{background:#dce6f1;color:#33465d}
 :root[data-theme="light"] #toast{background:#e1f3eb;border-color:#8bc6b1;color:#075e47}

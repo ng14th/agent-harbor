@@ -16,8 +16,9 @@ export function appendMediaReferences(input, files) {
   if (!input || input.disabled || input.readOnly) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
   const lines = [...new Set(files.map(file => {
     if (typeof file.path !== 'string' || !file.path || file.path.length > 4096 || /[\x00-\x1f\x7f]/.test(file.path)) throw new Error(ui('Đường dẫn tệp không hợp lệ.'));
-    const image = /^harbor-image:[a-f0-9-]{36}$/.test(file.source || '') ? ' ![Image](' + file.source + ')' : '';
-    return ui('Tệp đính kèm: ') + JSON.stringify(file.path) + image;
+    const link = /^harbor-image:[a-f0-9-]{36}$/.test(file.source || '') ? ' ![Image](' + file.source + ')'
+      : /^harbor-file:[a-f0-9-]{36}$/.test(file.source || '') ? ' [' + ui('Mở tệp') + '](' + file.source + ')' : '';
+    return ui('Tệp đính kèm: ') + JSON.stringify(file.path) + link;
   }))].filter(line => !input.value.split('\n').includes(line));
   if (lines.length) {
     const at = input.value.trimEnd().length;
@@ -52,6 +53,7 @@ const strokes = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/>',
   audio: '<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/>',
   video: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4z"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
   pdf: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M8 16c3-1 5-5 4-6s-2 5 1 6c5 1 3-3-2-1"/>',
   sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M4 14h16M10 9v11"/>',
@@ -99,13 +101,13 @@ function mediaChoice(label, symbol, choices, onChange) {
     for (const [key, choice] of rows) choice.setAttribute('aria-pressed', String(key === value));
   } };
 }
-function fileExtension(name) {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot).toLowerCase() : '';
+function fileExtension(item) {
+  const dot = item.format === 'folder' ? -1 : item.name.lastIndexOf('.');
+  return dot > 0 ? item.name.slice(dot).toLowerCase() : '';
 }
 function fileThumbnail(item, extension) {
   const ext = extension.replace(/^\./, '').toUpperCase();
-  const kind = item.tab === 'images' ? 'image' : item.tab === 'videos' ? 'video' : item.tab === 'audio' ? 'audio'
+  const kind = item.format === 'folder' ? 'folder' : item.tab === 'images' ? 'image' : item.tab === 'videos' ? 'video' : item.tab === 'audio' ? 'audio'
     : ext === 'PDF' ? 'pdf' : ['XLSX', 'CSV'].includes(ext) ? 'sheet'
     : ['DOC', 'DOCX', 'ODT', 'RTF'].includes(ext) ? 'document'
     : ['MD', 'MARKDOWN'].includes(ext) ? 'markdown' : ext === 'PPTX' ? 'slides'
@@ -113,7 +115,7 @@ function fileThumbnail(item, extension) {
   const thumb = element('span', 'session-media-file-mark');
   thumb.dataset.kind = kind;
   thumb.setAttribute('aria-hidden', 'true');
-  thumb.append(icon(kind, 28), element('span', 'session-media-type-badge', ext === 'MARKDOWN' ? 'MD' : ext.slice(0, 8) || 'FILE'));
+  thumb.append(icon(kind, 28), element('span', 'session-media-type-badge', kind === 'folder' ? ui('Thư mục') : ext === 'MARKDOWN' ? 'MD' : ext.slice(0, 8) || 'FILE'));
   return thumb;
 }
 function originBadge(origin) {
@@ -515,6 +517,11 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     const hide = viewerAction('close', 'Đóng');
     const save = viewerAction('download', 'Tải xuống');
     hide.onclick = dismissPreview;
+    if (item.format === 'folder') {
+      panel.append(element('p', 'session-tool-help', ui(item.device === 'host' ? 'Thư mục từ máy chủ' : 'Thư mục từ thiết bị')));
+      actions.append(hide);
+      return;
+    }
     save.disabled = item.size > maximum;
     save.onclick = async () => {
       save.disabled = true;
@@ -638,7 +645,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       };
       return control;
     }));
-    const choices = [...new Set(items.filter(inTab).map(item => fileExtension(item.name)).filter(Boolean))].sort();
+    const choices = [...new Set(items.filter(inTab).map(item => fileExtension(item)).filter(Boolean))].sort();
     const active = filter();
     search.value = active.query;
     creatorMenu.setValue(active.creator);
@@ -684,7 +691,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     const active = filter();
     const terms = active.query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
     const rows = items.filter(item => inTab(item)
-      && (!active.formats.length || active.formats.includes(fileExtension(item.name)))
+      && (!active.formats.length || active.formats.includes(fileExtension(item)))
       && (!active.creator || active.creator === itemOrigin(item))
       && terms.every(term => item.name.toLocaleLowerCase().includes(term)));
     rows.sort((a, b) => {
@@ -706,9 +713,10 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     list.replaceChildren(...visibleRows.map(item => {
       const row = element('article', 'session-media-item'); row.dataset.mediaKey = item.key;
       const tile = element('div', 'session-media-tile');
-      const dot = item.name.lastIndexOf('.');
+      const folder = item.format === 'folder';
+      const dot = folder ? -1 : item.name.lastIndexOf('.');
       const title = dot > 0 ? item.name.slice(0, dot) : item.name;
-      const extension = fileExtension(item.name);
+      const extension = fileExtension(item);
       const standalone = item.format === 'download';
       const playOnOpen = !standalone && item.tab === 'videos';
       const label = standalone ? 'Mở từ thiết bị' : playOnOpen ? 'Phát video'
@@ -727,33 +735,35 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         play.append(icon('play', 19));
         tile.append(play);
       }
-      const controls = element('div', 'session-media-tile-controls');
-      if (onReply) {
-        const label = element('label', 'session-media-pick'), pick = element('input');
-        pick.type = 'checkbox'; pick.checked = selected.has(item.key); pick.setAttribute('aria-label', ui('Chọn tệp ') + item.name);
-        pick.onchange = () => {
-          if (pick.checked) selected.set(item.key, item); else selected.delete(item.key);
-          row.dataset.selected = String(pick.checked); updateBatch();
-        };
-        row.dataset.selected = String(pick.checked);
-        label.append(pick); controls.append(label);
+      if (!folder) {
+        const controls = element('div', 'session-media-tile-controls');
+        if (onReply) {
+          const label = element('label', 'session-media-pick'), pick = element('input');
+          pick.type = 'checkbox'; pick.checked = selected.has(item.key); pick.setAttribute('aria-label', ui('Chọn tệp ') + item.name);
+          pick.onchange = () => {
+            if (pick.checked) selected.set(item.key, item); else selected.delete(item.key);
+            row.dataset.selected = String(pick.checked); updateBatch();
+          };
+          row.dataset.selected = String(pick.checked);
+          label.append(pick); controls.append(label);
+        }
+        const actions = element('div', 'session-media-row-actions');
+        const save = iconButton('download', 'Tải xuống', item.name);
+        save.disabled = item.size > maximum;
+        save.onclick = () => download(item);
+        actions.append(save);
+        if (onReply) {
+          const use = iconButton('reply', 'Phản hồi', item.name);
+          use.onclick = () => reply([...new Map([...selected, [item.key, item]]).values()]);
+          actions.append(use);
+        }
+        controls.append(actions); tile.append(controls);
       }
-      const actions = element('div', 'session-media-row-actions');
-      const save = iconButton('download', 'Tải xuống', item.name);
-      save.disabled = item.size > maximum;
-      save.onclick = () => download(item);
-      actions.append(save);
-      if (onReply) {
-        const use = iconButton('reply', 'Phản hồi', item.name);
-        use.onclick = () => reply([...new Map([...selected, [item.key, item]]).values()]);
-        actions.append(use);
-      }
-      controls.append(actions); tile.append(controls);
       const caption = element('div', 'session-media-caption');
       const name = element('span', 'session-media-name', title); name.title = item.name;
       const type = element('div', 'session-media-caption-type');
       const size = formatViewerSize(item.size);
-      type.append(element('small', 'session-media-extension', [extension, size].filter(Boolean).join(' · ')));
+      type.append(element('small', 'session-media-extension', [folder ? ui('Thư mục') : extension, size].filter(Boolean).join(' · ')));
       const badge = originBadge(itemOrigin(item));
       if (badge && itemOrigin(item) === 'agent') {
         badge.title = ui('Do AI tạo'); badge.setAttribute('aria-label', ui('Do AI tạo'));

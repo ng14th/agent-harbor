@@ -9,11 +9,11 @@ const section = (start, end) => source.slice(source.indexOf(start), source.index
 const response = (body, status = 200) => ({ status, ok: status < 400, json: async () => body });
 function fixture(fetch) {
   setLanguage('vi');
-  const nodes = { '#host-status': {}, '.connection-tag': {} };
-  const context = vm.createContext({ ui, fetch, serverEpoch: 0, selectedServer: 'local', AbortController, setTimeout, clearTimeout, clearInterval, poll: null,
-    localizeMetadata: value => value, localizeError: value => value, document: { querySelector: selector => nodes[selector] }, disposeTerminal() {}, renderAuth() {} });
+  const nodes = { '#host-status': {}, '.connection-tag': {} }, expired = [];
+  const context = vm.createContext({ ui, fetch, serverEpoch: 0, selectedServer: 'local', auth: { authenticated: true }, AbortController, setTimeout, clearTimeout, clearInterval, poll: null,
+    localizeMetadata: value => value, localizeError: value => value, document: { querySelector: selector => nodes[selector] }, disposeTerminal() { expired.push('terminal'); }, renderAuth() { expired.push('auth'); } });
   vm.runInContext(section('async function api(', 'const date ='), context);
-  return { context, nodes };
+  return { context, nodes, expired };
 }
 
 test('network failure preserves the exact POST, reports reconnection and does not automatically send it again', async () => {
@@ -29,6 +29,22 @@ test('HTTP validation and authentication errors retain their status and never be
   await assert.rejects(vm.runInContext('api("/denied")', f.context), error => error.status === 409 && error.code !== 'NETWORK_ERROR');
   await assert.rejects(vm.runInContext('api("/private")', f.context), error => error.status === 401 && error.code !== 'NETWORK_ERROR');
   assert.equal(f.context.auth.authenticated, false);
+  assert.deepEqual(f.expired, ['terminal', 'auth']);
+});
+
+test('a 401 from one operation leaves a valid workspace session mounted', async () => {
+  const f = fixture(async path => path === '/api/auth' ? response({ authenticated: true }) : response({ error: 'Denied' }, 401));
+  await assert.rejects(vm.runInContext('api("/private")', f.context), { status: 401 });
+  assert.equal(f.context.auth.authenticated, true);
+  assert.deepEqual(f.expired, []);
+});
+
+test('a 401 at the auth endpoint ends the check without retrying', async () => {
+  const calls = [];
+  const f = fixture(async path => { calls.push(path); return response(null, 401); });
+  await assert.rejects(vm.runInContext('api("/private")', f.context), { status: 401 });
+  assert.deepEqual(calls, ['/api/private', '/api/auth']);
+  assert.deepEqual(f.expired, []);
 });
 
 test('an old server network failure cannot mark the newly selected server disconnected', async () => {

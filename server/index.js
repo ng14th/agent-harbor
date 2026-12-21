@@ -31,6 +31,7 @@ import { createNativeHost } from './runtime/native-runtime.js';
 import { createWindowsSessions, windowsSessionsRequested } from './runtime/windows-sessions.js';
 import { readSessionDocument } from './modules/workspace/documents.js';
 import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
+import { createSessionAttachments } from './modules/workspace/session-attachments.js';
 import { createSessionMedia } from './modules/workspace/session-media.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
@@ -135,6 +136,8 @@ export async function createMonitor(options = {}) {
     if (!record && archiveTerminal(id) && terminals.listArchives().some(row => row.id === id && row.status === 'archived')) {
       return { key: id, archived: true };
     }
+    const windows = lastWindowsSessions.find(row => row.id === id);
+    if (windows) return { key: id, cwd: windows.cwd, output: () => '' };
     const workspace = sessionForTools(id);
     if (!workspace) return null;
     return { ...workspace, output: () => {
@@ -144,6 +147,7 @@ export async function createMonitor(options = {}) {
     } };
   }
   const media = createSessionMedia(mediaScope, images, dataDir);
+  const attachments = createSessionAttachments(dataDir);
   const clearMedia = id => media.clear(id).catch(() => console.error('Không dọn được kho tệp phiên.'));
   let mediaScan, mediaCursor = 0;
   const mediaCapture = setInterval(() => {
@@ -170,7 +174,7 @@ export async function createMonitor(options = {}) {
     images.reap(retained);
     for (const [id] of sudoSessions) if (!active.has(id)) revokeSudo(id);
   }
-  const imageCleanup = setInterval(() => { try { reapImages(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
+  const imageCleanup = setInterval(() => { try { reapImages(); attachments.reap(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
   imageCleanup.unref();
   reapImages();
   const usage = createUsage(store, options.usageHome, accounts);
@@ -239,6 +243,7 @@ export async function createMonitor(options = {}) {
     if (!req.path.startsWith('/preview/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !allowedOrigins.has(req.headers.origin)) return res.status(403).json({ error: 'Origin không được phép.' });
     next();
   });
+  app.use('/api/attachments', express.json({ limit: '768kb' }));
   app.use(['/api/images', '/api/files'], express.json({ limit: '2mb' }));
   app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
   app.use('/api/team-runs/:id/prompts', express.json({ limit: '160kb' }));
@@ -356,12 +361,19 @@ export async function createMonitor(options = {}) {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
     if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
+    const forwardHost = req.method === 'POST' && /^\/attachments\/stage\/?$/.test(req.path) && req.body?.device === 'host' && req.body.rootHost === true;
     try {
       if (/^\/session-archives\/[^/]+\/output$/.test(req.path) || /^\/session-tools\/[^/]+\/media(?:\/read)?$/.test(req.path)) res.set('Cache-Control', 'no-store');
-      const response = await servers.request(id, { path: req.originalUrl, method: req.method, ...(req.body === undefined ? {} : { body: req.body }) });
+      const forward = body => servers.request(id, { path: req.originalUrl, method: req.method, ...(body === undefined ? {} : { body }) });
+      const response = forwardHost
+        ? await attachments.forwardHost(req.body, forward)
+        : await forward(req.body);
       if (req.path === '/overview' && response.status === 200) Object.assign(response.body, { accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1', server: { id, name: servers.get(id).name, type: 'ssh' } });
       res.status(response.status === 401 ? 502 : response.status).json(response.status === 401 ? { error: 'Phiên SSH đã hết hiệu lực. Kết nối lại máy chủ.' } : response.body);
-    } catch (error) { res.status(error.status || 502).json({ error: error.message }); }
+    } catch (error) {
+      res.status(error.status || (forwardHost ? 400 : 502))
+        .json({ error: forwardHost && error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message });
+    }
   });
   const pendingRemovals = () => store.get('pendingAccountRemovals') || [];
   function operationLocks() {
@@ -704,6 +716,20 @@ export async function createMonitor(options = {}) {
       monitoring: metrics,
     });
   });
+  app.post('/api/attachments/stage', (req, res) => {
+    try { res.status(201).json(attachments.stage(req.body || {})); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message }); }
+  });
+  app.post('/api/attachments/commit', (req, res) => {
+    const { scopeId, ids } = req.body || {};
+    const scope = typeof scopeId === 'string' && mediaScope(scopeId);
+    if (!scope || scope.archived) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    try {
+      const published = attachments.publish(scope.key, ids);
+      published.release();
+      res.status(201).json({ items: published.items });
+    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message }); }
+  });
   app.post('/api/files', (req, res) => {
     try { res.status(201).json(images.uploadFile(req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp.' : error.message }); }
@@ -742,7 +768,10 @@ export async function createMonitor(options = {}) {
         }
         return isDirectory ? { name: entry.name, path: child } : null;
       }))).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
-      res.json({ path, parent: dirname(path) === path ? null : dirname(path), directories });
+      const files = req.query.files === '1' ? entries.filter(entry => entry.isFile())
+        .map(entry => ({ name: entry.name, path: join(path, entry.name) }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true })) : undefined;
+      res.json({ path, parent: dirname(path) === path ? null : dirname(path), directories, files });
     } catch (error) {
       if (['EACCES', 'EPERM'].includes(error.code)) return res.status(403).json({ error: 'Không có quyền đọc thư mục này trên Mac.' });
       if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return res.status(404).json({ error: 'Thư mục không tồn tại hoặc không mở được.' });
@@ -806,19 +835,26 @@ export async function createMonitor(options = {}) {
       if (req.body?.fullServerAccess) return res.status(400).json({ error: 'Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.' });
       if (provider !== 'shell' || accountId) return res.status(400).json({ error: 'Windows native chỉ hỗ trợ PowerShell hoặc CMD cục bộ.' });
       if (!windowsSessions?.available) return res.status(503).json({ error: 'Cần binary harbor-host.exe tương thích để mở phiên Windows.' });
+      let session, published;
       try {
-        const session = await windowsSessions.create({ name, cwd, shell });
+        session = await windowsSessions.create({ name, cwd, shell });
+        published = attachments.publish(session.id, req.body.mediaAttachments);
         const row = windowsRow(session);
         lastWindowsSessions = [...lastWindowsSessions.filter(item => item.id !== row.id), row];
+        published.release();
         return res.status(201).json(row);
-      } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
+      } catch (error) {
+        published?.rollback();
+        if (session) await windowsSessions.remove(session.id).catch(() => {});
+        return res.status(error.status || (session ? 400 : 503)).json({ error: error.message });
+      }
     }
     if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     const accountId = req.body?.accountId || (req.body?.provider === 'shell' ? null : `mac-${req.body?.provider}`);
     if (operationLocks().has(accountId) || terminals.list().some(row => row.accountId === accountId && ['login', 'logout', 'check', 'install'].includes(row.kind) && row.status === 'running')) return res.status(409).json({ error: 'Tài khoản đang đăng nhập/đăng xuất. Hoàn tất hoặc dừng phiên xác thực trước.' });
     const { sudoPassword, ...input } = req.body || {};
     if (req.body) delete req.body.sudoPassword;
-    let grant, created;
+    let grant, created, published;
     try {
       if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
       if (input.fullServerAccess && (!accountId || accounts.get(accountId)?.connectionMode === 'api')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
@@ -827,10 +863,12 @@ export async function createMonitor(options = {}) {
       }
       if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !created || terminals.list().some(row => row.id === created.id && row.status === 'running') });
       created = terminals.create(input);
+      published = attachments.publish(created.id, input.mediaAttachments);
       if (grant) { terminals.setSudoGrant(created.id, grant.environment); sudoSessions.set(created.id, grant); }
+      published.release();
       res.status(201).json(created);
     }
-    catch (error) { grant?.close(); if (created) terminals.remove(created.id); res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
+    catch (error) { published?.rollback(); grant?.close(); if (created) terminals.remove(created.id); res.status(400).json({ error: error.message.startsWith('Command failed') ? 'Không khởi tạo được tmux. Kiểm tra CLI và thư mục làm việc.' : error.message }); }
   });
   app.get('/api/accounts/:id/subagent-models', async (req, res) => {
     try { res.json(await terminalSubagentOptions(req.params.id, subagentSettings({ model: req.query.model || null }).model)); }
@@ -841,9 +879,9 @@ export async function createMonitor(options = {}) {
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.put('/api/sessions/:id/configuration', async (req, res) => {
-    const { sudoPassword, ...input } = req.body || {};
+    const { sudoPassword, mediaAttachments, ...input } = req.body || {};
     if (req.body) delete req.body.sudoPassword;
-    let grant, previousGrant, installed = false, saved = false;
+    let grant, previousGrant, published, installed = false, saved = false;
     try {
       const current = terminals.configuration(req.params.id);
       if (input.revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
@@ -862,12 +900,15 @@ export async function createMonitor(options = {}) {
       if (access) terminals.ensureSudoBridge(req.params.id);
       previousGrant = sudoSessions.get(req.params.id);
       if (grant) { terminals.setSudoGrant(req.params.id, grant.environment); installed = true; }
+      published = attachments.publish(req.params.id, mediaAttachments);
       const result = terminals.setConfiguration(req.params.id, { ...input, settings, fullServerAccess: access }); saved = true;
       if (grant) { previousGrant?.close(); sudoSessions.set(req.params.id, grant); }
       else if (!access) revokeSudo(req.params.id);
+      published.release();
       res.json({ ...result, sudoAuthorized: access && sudoSessions.has(req.params.id) });
     } catch (error) {
       grant?.close();
+      if (!saved) published?.rollback();
       if (installed && !saved) {
         try { terminals.setSudoGrant(req.params.id, previousGrant?.environment); } catch { revokeSudo(req.params.id); }
       }
@@ -940,6 +981,7 @@ export async function createMonitor(options = {}) {
       try {
         if (!(await windowsSessions.remove(id))) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
         lastWindowsSessions = lastWindowsSessions.filter(row => row.id !== id);
+        await clearMedia(id);
         for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === id) ws.close(4003, 'Session deleted');
         return res.json({ ok: true, imageScopeIds: [id] });
       } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
@@ -1116,7 +1158,7 @@ export async function createMonitor(options = {}) {
         ['name', 'cwd', 'coordinationPrompt', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
         Array.isArray(input.agentIds) && JSON.stringify([...input.agentIds].sort()) === JSON.stringify([...configuration.agentIds].sort());
       if (onlyLiveSettings && !sudoPassword && (!fullAccess || previousGrant && running)) {
-        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
+        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
       if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
@@ -1188,6 +1230,7 @@ export async function createMonitor(options = {}) {
     server.once('close', () => vite.close());
   }
   app.use((error, req, res, next) => {
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Dung lượng yêu cầu vượt giới hạn của máy chủ.' });
     console.error('Request error:', error.name);
     if (!res.headersSent) res.status(error.status === 400 ? 400 : 500).json({ error: error.status === 400 ? 'JSON không hợp lệ.' : 'Lỗi máy chủ.' });
   });

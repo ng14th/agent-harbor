@@ -7,16 +7,18 @@ import yauzl from 'yauzl';
 import { isSourceCodeMedia } from '../../../shared/source-code-media.js';
 import { audioMediaTypes } from '../../../shared/audio-media-types.js';
 import { sessionMediaLinks } from '../../../shared/session-media-links.js';
+import { attachmentBytes } from '../../../shared/attachment-limits.js';
+import { listSessionAttachments } from './session-attachments.js';
 import { ensureSessionMediaDirectory, sessionMediaDirectory } from './session-output.js';
 
-const imageTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+const imageTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const videoTypes = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 const textTypes = new Set(['.md', '.markdown', '.txt', '.csv', '.json', '.log']);
 const others = new Set([...textTypes, '.pdf', '.docx', '.doc', '.odt', '.rtf', '.xlsx', '.pptx']);
 const extensions = ['.svg', ...Object.keys(imageTypes), ...Object.keys(videoTypes), ...Object.keys(audioMediaTypes), ...others].map(ext => ext.slice(1)).join('|');
 const suffix = new RegExp('\\.(?:' + extensions + ')$', 'i');
 const plainReference = new RegExp(/(?:file:\/\/\/)?[^\s"'<>()[\]\u0000-\u001f]+/.source + '\\.(?:' + extensions + ')\\b', 'gi');
-const totalLimit = 64 * 1024 * 1024;
+const totalLimit = attachmentBytes;
 const textLimit = 1024 * 1024;
 const docxLimit = 16 * 1024 * 1024;
 const chunk = 512 * 1024;
@@ -316,7 +318,14 @@ export function createSessionMedia(getScope, images, dataDir) {
     });
   }
   async function uploads(session, key) {
-    const result = [];
+    const result = (dataDir ? listSessionAttachments(dataDir, session.key, key) : [])
+      .map(({ key, kind, name, device, path, root, relativePath, version, info }) => ({
+        key, name, device, path, root, relativePath, version, origin: 'user',
+        updatedAt: info?.mtimeMs || Number(version.split(':')[3]),
+        ...(kind === 'folder' ? { tab: 'other', format: 'folder' }
+          : { size: info.size, ...mediaType(extname(name).toLowerCase(), info, name) }),
+      }));
+    if (key && result.length) return result;
     for (const item of images.scopedMedia?.(session.key, key) || []) {
       try {
         const info = await lstat(item.path);
@@ -358,7 +367,7 @@ export function createSessionMedia(getScope, images, dataDir) {
       if (typeof key !== 'string' || key.length > 4096 || typeof version !== 'string') throw fail(400, 'Tệp phương tiện không hợp lệ.');
       if (!['preview', 'download', 'reply'].includes(purpose)) throw fail(400, 'Thao tác tệp không hợp lệ.');
       if (session.archived && purpose === 'reply') throw fail(409, 'Hãy bỏ lưu trữ phiên trước khi phản hồi.');
-      const row = /^harbor-(?:image|file):/.test(key)
+      const row = /^harbor-(?:image|file|folder):/.test(key)
         ? (await uploads(session, key))[0]
         : (await workspace(session)).find(item => item.key === key);
       if (!row) {
@@ -368,6 +377,10 @@ export function createSessionMedia(getScope, images, dataDir) {
         return images.read(id, key);
       }
       if (row.version !== version) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+      if (row.format === 'folder') {
+        if (purpose !== 'preview') throw fail(415, 'Thư mục chỉ lưu thông tin đính kèm.');
+        return { folder: true };
+      }
       const { handle, info, path } = row.root
         ? await checkedFile(row.root, row.relativePath)
         : row.stored ? await checkedFile(directory(session.key), row.stored)
@@ -375,7 +388,7 @@ export function createSessionMedia(getScope, images, dataDir) {
       const fileVersion = row.storedVersion || version;
       try {
         if (revision(info) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
-        if (purpose === 'reply') return { path, name: row.name, ...(key.startsWith('harbor-image:') ? { source: key } : {}) };
+        if (purpose === 'reply') return { path, name: row.name, ...(/^harbor-(?:image|file):/.test(key) ? { source: key } : {}) };
         if (info.size > totalLimit) throw fail(413, 'Tệp phương tiện tối đa 64 MiB.');
         if (purpose === 'preview' && row.format === 'download') throw fail(415, 'Tệp này chỉ hỗ trợ tải xuống.');
         if (purpose === 'preview' && ['markdown','text','docx','svg','code'].includes(row.format)) {

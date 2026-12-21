@@ -456,7 +456,7 @@ test('running configuration exposes task and subagent sections and submits only 
 test('the new-team task binds the attachment composer and sends local resources with the initial start request', async () => {
   let dialog, binding, onClose, disposed = false;
   const calls = [], drafts = [{ source: 'draft:local', name: 'screen.png', dataUrl: 'data:image/png;base64,fixture' }, { source: 'draft:file', file: true, name: 'notes.txt', dataUrl: 'data:text/plain;base64,notes' }];
-  const attachments = { pending: false, snapshot: () => drafts, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
+  const attachments = { pending: false, snapshot: () => drafts, async stage(items) { assert.equal(items, drafts); return ['staged-image', 'staged-file']; }, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
   const leader = { value: 'one' }, nodes = {
     '#modal': { addEventListener: (_name, handler) => { onClose = handler; } },
     '#dialog-form': { querySelector: () => ({}) }, '#team-session-leader': leader,
@@ -472,13 +472,13 @@ test('the new-team task binds the attachment composer and sends local resources 
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + '\nsessionDialog();', context);
   assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
-  assert.equal(binding[2].filePicker, true); assert.equal(binding[2].attachmentMenu, undefined); assert.equal(calls.length, 0);
+  assert.equal(binding.length, 2); assert.equal(calls.length, 0);
   const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', leaderId: 'one' };
   attachments.pending = true;
   await assert.rejects(dialog.submit(fields), /đính kèm|attachments/i); assert.equal(calls.length, 0);
   attachments.pending = false; await dialog.submit(fields);
   assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
-  assert.deepEqual(calls[0].body.attachments, drafts.map(({ source, ...item }) => item));
+  assert.deepEqual(calls[0].body.mediaAttachments, ['staged-image', 'staged-file']);
   assert.equal(context.activeRun, 'new-session'); onClose(); assert.equal(disposed, true);
 });
 

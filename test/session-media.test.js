@@ -1,6 +1,10 @@
 import { sessionMediaSource, sessionMediaLinks, findSessionMedia } from '../shared/session-media-links.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { attachmentChunk } from '../shared/attachment-limits.js';
+import { createSessionAttachments } from '../server/modules/workspace/session-attachments.js';
+import { createImageStore, isScopedAttachmentFile, promptImages } from '../server/modules/workspace/images.js';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -195,4 +199,88 @@ test('a loopback URL for a workspace audio file resolves locally on mobile witho
   assert.equal(sessionMediaSource('http://127.0.0.1:4310' + path, scope), path);
   assert.equal(sessionMediaSource('https://example.com' + path, scope), null);
   assert.equal(sessionMediaSource('http://localhost:4310/Users/dev/elsewhere/test.m4a', scope), null);
+});
+
+
+test('client and host attachments persist by session and folders retain metadata only', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-attachments-')));
+  try {
+    const scope = { key: 'one', cwd: root, active: true, output: () => '' };
+    const scopes = { one: scope, two: { ...scope, key: 'two' } };
+    const images = createImageStore(root, id => scopes[id]);
+    const media = createSessionMedia(id => scopes[id], images, root);
+    const attachments = createSessionAttachments(root);
+    const video = Buffer.alloc(attachmentChunk + 4, 0x42); video.write('ftyp', 4);
+    const clip = { id: randomUUID(), device: 'client', kind: 'file', name: 'Demo clip.mp4', size: video.length };
+    attachments.stage({ ...clip, offset: 0, last: false, data: video.subarray(0, attachmentChunk).toString('base64') });
+    assert.throws(() => attachments.publish('one', [clip.id]), /Đính kèm/);
+    attachments.stage({ ...clip, offset: attachmentChunk, last: true, data: video.subarray(attachmentChunk).toString('base64') });
+    const folderPath = join(root, 'host.folder');
+    mkdirSync(folderPath); writeFileSync(join(folderPath, 'private.txt'), 'keep it on the host');
+    const filePath = join(root, 'Notes.txt'); writeFileSync(filePath, 'original');
+    const file = attachments.stage({ id: randomUUID(), device: 'host', kind: 'file', path: filePath });
+    const folder = attachments.stage({ id: randomUUID(), device: 'host', kind: 'folder', path: folderPath });
+    const emptyFolder = attachments.stage({ id: randomUUID(), device: 'client', kind: 'folder', name: 'Empty' });
+    assert.throws(() => attachments.publish('one', [clip.id, randomUUID()]), { code: 'ENOENT' });
+    assert.deepEqual((await media.list('one')).items, []);
+    const ids = [clip.id, file.id, folder.id, emptyFolder.id];
+    const saved = attachments.publish('one', ids);
+    saved.release();
+    assert.deepEqual(attachments.publish('one', ids).items, saved.items);
+    assert.deepEqual(images.attachments('one', saved.items), saved.items);
+    assert.throws(() => images.attachments('two', saved.items));
+    assert.equal(isScopedAttachmentFile(join(root, 'images'), 'one', saved.items[1].path), true);
+    assert.equal(isScopedAttachmentFile(join(root, 'images'), 'two', saved.items[1].path), false);
+    rmSync(filePath);
+    const rows = (await media.list('one')).items;
+    assert.equal(rows.length, 4);
+    const notes = rows.find(row => row.name === 'Notes.txt');
+    assert.equal((await media.read('one', notes.key, notes.version, 'preview', 0)).text, 'original');
+    const clipRow = rows.find(row => row.key === saved.items[0].source);
+    assert.equal(clipRow.tab, 'videos');
+    const head = await media.read('one', clipRow.key, clipRow.version, 'preview', 0);
+    const tail = await media.read('one', clipRow.key, clipRow.version, 'preview', head.next);
+    assert.deepEqual(Buffer.concat([Buffer.from(head.data, 'base64'), Buffer.from(tail.data, 'base64')]), video);
+    const folderRow = rows.find(row => row.name === 'host.folder');
+    assert.equal(folderRow.path, '');
+    assert.equal(folderRow.format, 'folder');
+    assert.deepEqual(await media.read('one', folderRow.key, folderRow.version, 'preview', 0), { folder: true });
+    await assert.rejects(media.read('one', folderRow.key, folderRow.version, 'download', 0), { status: 415 });
+    await assert.rejects(media.read('two', clipRow.key, clipRow.version, 'download', 0), { status: 404 });
+    assert.equal(JSON.stringify(rows).includes('private.txt'), false);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
+    const image = attachments.stage({ id: randomUUID(), device: 'client', kind: 'file', name: 'pasted.png', offset: 0, last: true, data: png, size: Buffer.from(png, 'base64').length });
+    const published = attachments.publish('one', [image.id]); published.release();
+    const [reference] = published.items;
+    assert.deepEqual(promptImages(reference.source, join(root, 'images'), 'one').map(row => row.path), [reference.path]);
+    assert.deepEqual(promptImages(reference.source, join(root, 'images'), 'two'), []);
+    scopes.one = { key: 'one', archived: true };
+    assert.equal((await media.list('one')).items.length, 5);
+    await media.clear('one');
+    assert.equal(existsSync(join(root, 'session-media', 'one')), false);
+    assert.equal(existsSync(join(folderPath, 'private.txt')), true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the original host forwards selected files and folder names into an SSH session', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'harbor-host-attachments-')));
+  try {
+    const local = createSessionAttachments(root);
+    const destination = join(root, 'ssh');
+    mkdirSync(destination);
+    const remote = createSessionAttachments(destination);
+    const bytes = Buffer.alloc(attachmentChunk + 12, 0x42);
+    const file = join(root, 'from-host.dat');
+    writeFileSync(file, bytes);
+    const send = async body => ({ status: 201, body: remote.stage(body) });
+    const fileResult = await local.forwardHost({ id: randomUUID(), device: 'host', kind: 'file', path: file }, send);
+    const folderResult = await local.forwardHost({ id: randomUUID(), device: 'host', kind: 'folder', path: destination }, send);
+    const saved = remote.publish('one', [fileResult.body.id, folderResult.body.id]);
+    saved.release();
+    assert.equal(saved.items[0].name, 'from-host.dat');
+    assert.deepEqual(readFileSync(saved.items[0].path), bytes);
+    assert.equal(saved.items[1].name, 'ssh');
+    assert.equal(saved.items[1].path, '');
+    assert.equal(existsSync(join(root, 'attachment-staging', fileResult.body.id)), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

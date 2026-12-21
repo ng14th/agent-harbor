@@ -63,7 +63,11 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
       toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Thư mục cha'), () => browse(result.parent)));
       toolbar.lastChild.disabled = !result.parent;
       const list = element('div', 'folder-list', '');
-      for (const directory of result.directories) list.append(action(directory.name, () => browse(directory.path), 'folder-entry'));
+      for (const directory of result.directories) {
+        const entry = action(directory.name, () => browse(directory.path), 'folder-entry');
+        if (directory.path === input.value) entry.setAttribute('aria-current', 'true');
+        list.append(entry);
+      }
       if (!result.directories.length) list.append(element('p', 'folder-message', ui('Không có thư mục con.')));
       const actions = element('div', 'folder-actions', '');
       actions.append(action(ui('Đóng'), close), action(ui('Chọn thư mục này'), async () => {

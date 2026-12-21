@@ -99,6 +99,20 @@ test('terminal composer, queue and control footer only appear for a selected Ter
   assertHidden(true);
 });
 
+test('terminal creation renders session settings without an attachment picker', () => {
+  const f = fixture([]);
+  const dialogs = [];
+  Object.assign(f.context, {
+    terminalSudoFields: () => '', terminalSubagentFields: () => '',
+    openDialog: (_title, markup) => dialogs.push(markup),
+  });
+  vm.runInContext(section('function createDialog()', "  const input = document.querySelector('#cwd');") + '}\ncreateDialog();', f.context);
+  assert.equal(dialogs.length, 1);
+  assert.match(dialogs[0], /name="provider"/);
+  assert.match(dialogs[0], /id="folder-picker"/);
+  assert.doesNotMatch(dialogs[0], /team-task-attachments|image-input/);
+});
+
 test('terminal fitting uses the full content width after hiding its scrollbar', () => {
   const frame = {}, sent = [];
   const terminal = {

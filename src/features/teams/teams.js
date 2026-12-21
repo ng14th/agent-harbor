@@ -1038,23 +1038,23 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const attachments = taskImages = createImageInput(api, () => sessionId || 'team-task-draft');
     function bindTaskImages() {
       const form = document.querySelector('#dialog-form');
-      attachments.bind(form.querySelector('.team-task-composer textarea'), form.querySelector('.team-task-attachments .image-input'), { filePicker: true });
+      attachments.bind(form.querySelector('.team-task-composer textarea'), form.querySelector('.team-task-attachments .image-input'));
       document.querySelector('#modal').addEventListener('close', () => attachments.dispose(), { once: true });
     }
-    async function prepareTask(text) {
+    async function stageTaskAttachments() {
       if (attachments.pending) throw new Error(ui('Đợi đính kèm xử lý xong trước khi gửi.'));
-      const attached = attachments.snapshot();
-      return attached.length ? attachments.prompt(text, await attachments.prepare(sessionId, attached)) : text;
+      const items = attachments.snapshot();
+      return items.length ? attachments.stage(items) : [];
     }
     const subagentsField = renderSubagentSettings(configuration, esc);
     const coordinationField = ui`<label>Prompt điều phối chung<textarea name="coordinationPrompt" rows="4" maxlength="6000" ${configuration?.configurationLocked ? 'disabled' : 'required'}>${esc(configuration?.coordinationPrompt || (configuration?.configurationLocked ? '' : library.coordinationPrompt))}</textarea></label>`;
-    const taskField = ui`<section class="session-config-section"><h3>Nhiệm vụ</h3><div class="team-task-composer"><label>Nhiệm vụ của team<textarea name="${configuration ? 'taskPrompt' : 'prompt'}" rows="8" maxlength="6000" placeholder="Mô tả kết quả bạn muốn nhận…" required>${esc(configuration?.taskPrompt || '')}</textarea></label></div><section class="team-task-attachments" aria-label="Ảnh và tệp"><strong>Ảnh và tệp</strong><p class="directory-help">Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 4 đính kèm.</p><section class="image-input"></section></section>${configuration ? ui('<p class="directory-help">Lưu khi đang chạy sẽ điều chỉnh nhiệm vụ hiện tại; khi chờ lệnh sẽ tạo yêu cầu tiếp theo. Phiên tạm dừng giữ yêu cầu đến khi tiếp tục. Lịch sử và kết quả đã làm được giữ lại.</p>') : ''}${coordinationField}</section>`;
+    const taskField = ui`<section class="session-config-section"><h3>Nhiệm vụ</h3><div class="team-task-composer"><label>Nhiệm vụ của team<textarea name="${configuration ? 'taskPrompt' : 'prompt'}" rows="8" maxlength="6000" placeholder="Mô tả kết quả bạn muốn nhận…" required>${esc(configuration?.taskPrompt || '')}</textarea></label></div><section class="team-task-attachments" aria-label="Đính kèm"><strong>Đính kèm</strong><p class="directory-help">Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 4 đính kèm.</p><section class="image-input"></section></section>${configuration ? ui('<p class="directory-help">Lưu khi đang chạy sẽ điều chỉnh nhiệm vụ hiện tại; khi chờ lệnh sẽ tạo yêu cầu tiếp theo. Phiên tạm dừng giữ yêu cầu đến khi tiếp tục. Lịch sử và kết quả đã làm được giữ lại.</p>') : ''}${coordinationField}</section>`;
     let subagents;
     const savedCatalogPath = model => `/team-runs/${encodeURIComponent(sessionId)}/leader-subagent-models${model ? `?model=${encodeURIComponent(model)}` : ''}`;
     if (configuration?.configurationLocked) {
       openDialog(ui('Cấu hình phiên team'), ui`<p class="dialog-description">Phiên đang xử lý. Bạn có thể sửa nhiệm vụ và tùy chọn subagents; các cấu hình khác chỉnh sau khi lượt hiện tại kết thúc.</p><section class="session-config-section"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(configuration.name || '')}</dd><dt>Folder project</dt><dd>${esc(configuration.cwd || '')}</dd></dl></section>${taskField}<section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, ui('Lưu cấu hình'), async fields => {
-        fields.taskPrompt = await prepareTask(fields.taskPrompt);
-        const result = await api(`/team-runs/${encodeURIComponent(sessionId)}/leader-subagents`, { method: 'PUT', body: JSON.stringify({ enabled: fields.leaderSubagentsEnabled === 'on', settings: subagents.value(), revision: configuration.leaderSubagentsRevision, ...(fields.taskPrompt !== undefined && fields.taskPrompt !== configuration.taskPrompt ? { taskPrompt: fields.taskPrompt, taskRevision: configuration.taskRevision } : {}) }) });
+        const mediaAttachments = await stageTaskAttachments();
+        const result = await api(`/team-runs/${encodeURIComponent(sessionId)}/leader-subagents`, { method: 'PUT', body: JSON.stringify({ enabled: fields.leaderSubagentsEnabled === 'on', settings: subagents.value(), revision: configuration.leaderSubagentsRevision, ...(mediaAttachments.length ? { mediaAttachments } : {}), ...(mediaAttachments.length || fields.taskPrompt !== undefined && fields.taskPrompt !== configuration.taskPrompt ? { taskPrompt: fields.taskPrompt, taskRevision: configuration.taskRevision } : {}) }) });
         await refreshWorkspace(); toast(ui(result.taskChanged ? 'Đã lưu nhiệm vụ mới. Leader sẽ nhận điều chỉnh ở lượt xử lý kế tiếp.' : result.deferred ? 'Đã lưu. Phiên dùng runner cũ cần tạm dừng rồi tiếp tục để áp dụng subagents.' : 'Đã cập nhật subagents cho công việc mới.'));
       });
       subagents = bindSubagentSettings(document.querySelector('#dialog-form .subagent-settings'), { api, esc, catalogPath: savedCatalogPath });
@@ -1075,17 +1075,18 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       const agentIds = [...document.querySelectorAll('#dialog-form [name="sessionAgent"]:checked')].map(input => input.value);
       if (agentIds.length < 2 || agentIds.length > 10) throw new Error(ui('Chọn từ 2 đến 10 agents cho phiên.'));
       if (!agentIds.includes(fields.leaderId)) throw new Error(ui('Chọn trưởng nhóm trong các agents tham gia phiên.'));
-      if (attachments.pending) throw new Error(ui('Đợi đính kèm xử lý xong trước khi gửi.'));
-      const { sessionAgent, taskPrompt: taskDraft, ...values } = fields;
-      const taskPrompt = configuration ? await prepareTask(taskDraft) : taskDraft;
-      if (configuration && taskPrompt !== undefined && taskPrompt !== configuration.taskPrompt) { values.taskPrompt = taskPrompt; values.taskRevision = configuration.taskRevision; }
+      const { sessionAgent, taskPrompt, ...values } = fields;
+      const mediaAttachments = await stageTaskAttachments();
+      if (mediaAttachments.length) values.mediaAttachments = mediaAttachments;
+      if (configuration && (mediaAttachments.length || taskPrompt !== undefined && taskPrompt !== configuration.taskPrompt)) {
+        values.taskPrompt = taskPrompt; values.taskRevision = configuration.taskRevision;
+      }
       if (configuration) {
         try { await api(`/team-runs/${encodeURIComponent(sessionId)}/configuration`, { method: 'PUT', body: JSON.stringify({ ...values, leaderSubagentsEnabled: fields.leaderSubagentsEnabled === 'on', leaderSubagentSettings: subagents.value(), fullServerAccess: fields.fullServerAccess === 'on', agentIds, leaderSubagentsRevision: configuration.leaderSubagentsRevision, revision: configuration.revision }) }); }
         finally { const password = document.querySelector('#dialog-form [name="sudoPassword"]'); if (password) password.value = ''; }
         runVersion = ''; await refreshWorkspace(); toast(ui(values.taskPrompt !== undefined ? 'Đã lưu nhiệm vụ mới. Leader sẽ nhận điều chỉnh ở lượt xử lý kế tiếp.' : 'Đã lưu cấu hình phiên. Áp dụng từ yêu cầu tiếp theo.')); return;
       }
       let result;
-      values.attachments = attachments.snapshot().map(({ name, dataUrl, file }) => ({ name, dataUrl, ...(file ? { file: true } : {}) }));
       try { result = await api('/team-runs', { method: 'POST', body: JSON.stringify({ ...values, leaderSubagentsEnabled: fields.leaderSubagentsEnabled === 'on', leaderSubagentSettings: subagents.value(), fullServerAccess: fields.fullServerAccess === 'on', teamId: selectedTeamId, agentIds }) }); }
       finally { const password = document.querySelector('#dialog-form [name="sudoPassword"]'); if (password) password.value = ''; }
       voice.stop(); activeRun = result.session.id; runVersion = ''; selectTab('sessions'); await refreshWorkspace(); toast(ui('Đã bắt đầu phiên team.'));

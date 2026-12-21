@@ -1,7 +1,9 @@
 import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { createSessionAttachments, listSessionAttachments } from '../server/modules/workspace/session-attachments.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync, utimesSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { openStore } from '../server/infrastructure/store.js';
 import { createTeams, teamIdlePauseAfter } from '../server/modules/teams/teams.js';
 import { teamSessionTitle } from '../shared/team-session-title.js';
@@ -82,6 +84,21 @@ test('live task edits preserve history and original instructions and reject stal
   f.write('state.json', { status: 'running', requestId: 'next-request', taskPrompt: 'Next request', messages: [] });
   assert.equal(f.teams.configuration('original').taskPrompt, 'Next request');
   await assert.rejects(save('Old request overwrite', { taskRevision: result.taskRevision }), { status: 409 });
+});
+
+test('live task edit commits folder metadata only after validating the task revision', async t => {
+  const f = fixture(t, 'running');
+  const root = realpathSync(resolve(f.path, '..', '..'));
+  const attachments = createSessionAttachments(root);
+  const { id } = attachments.stage({ id: randomUUID(), device: 'client', kind: 'folder', name: 'Draft folder' });
+  const before = f.teams.configuration('original');
+  const update = { enabled: false, revision: before.leaderSubagentsRevision, taskPrompt: 'Review', mediaAttachments: [id] };
+  await assert.rejects(f.teams.setLeaderSubagents('original', { ...update, taskRevision: 'stale' }), { status: 409 });
+  assert.deepEqual(listSessionAttachments(root, 'run'), []);
+  const result = await f.teams.setLeaderSubagents('original', { ...update, taskRevision: before.taskRevision });
+  assert.equal(result.taskChanged, true);
+  assert.match(result.taskPrompt, /\[Draft folder\]\(harbor-folder:/);
+  assert.equal(listSessionAttachments(root, 'run')[0].name, 'Draft folder');
 });
 
 test('stop resolves runtime aliases, keeps history and queue, and can resume without replaying the first request', t => {

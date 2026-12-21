@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve, basename, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { listSessionAttachments } from './session-attachments.js';
 
 export const imageUploadLimit = 1024 * 1024;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -29,14 +30,27 @@ export function isScopedAttachmentFile(root, scope, file) {
   if (!root || !scope) return false;
   try {
     const folder = dirname(file), id = basename(folder), directory = realpathSync(root);
-    if (!uuid.test(id) || dirname(folder) !== directory) return false;
+    if (dirname(folder) !== directory) {
+      const token = basename(dirname(folder));
+      return uuid.test(token) && listSessionAttachments(dirname(directory), scope, 'harbor-file:' + token).some(row => row.path === file);
+    }
+    if (!uuid.test(id)) return false;
     const meta = JSON.parse(readFileSync(join(directory, id + '.json'), 'utf8'));
     return meta.scope === scope && meta.ext === 'file' && join(folder, meta.name) === file && realpathSync(file) === file;
   } catch { return false; }
 }
 export function promptImages(text, root, scope) {
-  const ids = [...new Set([...String(text).matchAll(/harbor-image:([0-9a-f-]{36})/g)].map(match => match[1]))];
-  return root && scope ? ids.slice(-4).flatMap(id => { try { return [readUploadedImage(root, scope, id)]; } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }) : [];
+  if (!root || !scope) return [];
+  const sources = [...new Set([...String(text).matchAll(/harbor-(image|file):([a-f0-9-]{36})/g)].map(match => match[0]))];
+  return sources.slice(-4).flatMap(source => {
+    if (source.startsWith('harbor-image:')) {
+      try { return [readUploadedImage(root, scope, source.slice(13))]; }
+      catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    }
+    const [item] = listSessionAttachments(dirname(root), scope, source);
+    if (!item || !/\.(png|jpe?g|jfif|gif|webp)$/i.test(item.name) || item.size > 8 * 1024 * 1024) return [];
+    try { return [{ ...imageFile(item.path), path: item.path, name: item.name, source }]; } catch { return []; }
+  });
 }
 export function storeGeneratedImage(root, scope, data) {
   if (!root || !scope) throw new Error('Phiên chưa hỗ trợ lưu ảnh kết quả.');
@@ -91,6 +105,11 @@ export function createImageStore(dataDir, getScope) {
       const scope = scopeFor(scopeId);
       if (!Array.isArray(items) || items.length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
       return items.map(item => {
+        const native = typeof item?.source === 'string' && item.source && listSessionAttachments(dirname(root), scope.key, item.source);
+        if (native?.length) {
+          const { source, name, path } = native[0];
+          return { source, name, path };
+        }
         const match = typeof item?.source === 'string' && item.source.match(/^harbor-(image|file):([a-f0-9-]{36})$/);
         if (!match || !uuid.test(match[2])) throw new Error('Đính kèm không hợp lệ.');
         const meta = JSON.parse(readFileSync(join(root, match[2] + '.json'), 'utf8'));

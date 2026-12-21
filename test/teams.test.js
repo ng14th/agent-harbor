@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse as parseToml } from 'smol-toml';
@@ -620,6 +621,7 @@ test('stopping a team kills its current Codex process and retains a stopped tran
 });
 
 test('team creation scopes images and files before dispatching the first task and cleans failed uploads', async () => {
+  await request('/agent-library', 'PUT', { path: library });
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=';
   const attachments = [
     { name: 'screenshot.png', dataUrl: 'data:image/png;base64,' + png },
@@ -629,21 +631,28 @@ test('team creation scopes images and files before dispatching the first task an
   const failed = await request('/team-runs', 'POST', { ...payload(), attachments: [attachments[0], { name: 'broken.png', dataUrl: 'invalid' }] });
   assert.equal(failed.status, 400); assert.deepEqual(readdirSync(images).sort(), before);
   assert.equal((await request('/team-runs', 'POST', { ...payload(), attachments: Array(5).fill(attachments[0]) })).status, 400);
-  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'INITIAL_ATTACHMENTS_FIXTURE', attachments });
+  const folder = await request('/attachments/stage', 'POST', { id: randomUUID(), device: 'host', kind: 'folder', path: skills });
+  assert.equal(folder.status, 201);
+  const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'INITIAL_ATTACHMENTS_FIXTURE', attachments, mediaAttachments: [folder.body.id] });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const id = created.body.session.id, recordId = created.body.run.id;
   let saved;
   try {
     const job = JSON.parse(readFileSync(join(directory, 'team-runs', recordId, 'job.json'), 'utf8'));
     saved = job.attachments;
-    assert.equal(saved.length, 2);
+    assert.equal(saved.length, 3);
     assert.equal(readFileSync(saved[0].path).toString('base64'), png);
     assert.equal(readFileSync(saved[1].path, 'utf8'), 'first-task resource'.repeat(5000));
-    for (const item of saved) {
+    for (const item of saved.slice(0, 2)) {
       const uuid = item.source.split(':')[1];
       assert.equal(JSON.parse(readFileSync(join(images, uuid + '.json'), 'utf8')).scope, recordId);
       assert.ok(job.prompt.includes(item.path));
     }
+    assert.deepEqual(saved[2], { source: 'harbor-folder:' + folder.body.id, name: 'shared skills', path: '' });
+    const media = (await request('/session-tools/' + id + '/media')).body.items;
+    assert.equal(media.find(row => row.key === saved[2].source)?.format, 'folder');
+    assert.ok(job.prompt.includes(saved[2].source));
+    assert.ok(!job.prompt.includes(skills));
     await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
     const queue = createPromptQueue(monitor.store, 'team:' + recordId).read();
     assert.deepEqual(queue.last.attachments, saved);

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
+import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { WebSocket } from 'ws';
 import { createMonitor } from '../server/index.js';
 import { codexUsage, validateManualUsage } from '../server/modules/accounts/usage.js';
+import { attachmentChunk } from '../shared/attachment-limits.js';
 
 const directory = mkdtempSync('/tmp/tm-test-');
 let monitor, port, base, cookie, session;
@@ -177,6 +179,28 @@ test('service restart retains terminal, metadata, authentication and process sta
 test('WebSocket rejects missing authentication and a foreign Origin', async () => {
   await assert.rejects(connect(session.id, { Cookie: '' }), /401/);
   await assert.rejects(connect(session.id, { Origin: 'https://attacker.test' }), /403/);
+});
+
+test('sign-in cookie opens the workspace and uploads a multi-chunk PNG to the session', async () => {
+  const login = await request('/login', 'POST', { username: 'admin', password }, { Cookie: '' });
+  assert.equal(login.response.status, 200);
+  const headers = { Cookie: login.response.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await request('/auth', 'GET', undefined, headers)).body.authenticated, true);
+  assert.equal((await request('/overview', 'GET', undefined, headers)).response.status, 200);
+
+  const png = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=', 'base64'), Buffer.alloc(attachmentChunk)]);
+  const upload = { id: randomUUID(), name: 'IMG_6113.png', device: 'client', kind: 'file', size: png.length };
+  for (let offset = 0; offset < png.length; offset += attachmentChunk) {
+    const chunk = png.subarray(offset, offset + attachmentChunk);
+    const stored = await request('/attachments/stage', 'POST', { ...upload, offset, last: offset + chunk.length === png.length, data: chunk.toString('base64') }, headers);
+    assert.equal(stored.response.status, 201, JSON.stringify(stored.body));
+  }
+  const saved = await request('/attachments/commit', 'POST', { scopeId: session.id, ids: [upload.id] }, headers);
+  assert.equal(saved.response.status, 201, JSON.stringify(saved.body));
+  assert.equal(saved.body.items[0].name, 'IMG_6113.png');
+  const tooLarge = await request('/attachments/stage', 'POST', { data: 'A'.repeat(769 * 1024) }, headers);
+  assert.equal(tooLarge.response.status, 413);
+  await request('/logout', 'POST', {}, headers);
 });
 
 test('manual usage has explicit provenance and rejects invalid percentages/costs', async () => {

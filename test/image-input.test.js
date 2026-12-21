@@ -32,7 +32,15 @@ test('clipboard images stay in memory until send and upload only to their origin
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
   try {
     let scope = 'first', finish, calls = 0;
-    const api = async (_path, options) => { calls++; assert.equal(JSON.parse(options.body).scopeId, 'first'); await new Promise(resolve => { finish = resolve; }); return { source: 'harbor-image:fixture', path: '/private/fixture.png', name: 'fixture.png' }; };
+    const api = async (path, options) => {
+      calls++;
+      if (path === '/attachments/stage') {
+        await new Promise(resolve => { finish = resolve; });
+        return {};
+      }
+      assert.equal(JSON.parse(options.body).scopeId, 'first');
+      return { items: [{ source: 'harbor-file:fixture', path: '/private/fixture.png', name: 'fixture.png' }] };
+    };
     const input = createImageInput(api, () => scope);
     let prevented = false;
     const event = { preventDefault() { prevented = true; }, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'fixture.png' }) }] } };
@@ -41,7 +49,7 @@ test('clipboard images stay in memory until send and upload only to their origin
     const images = input.snapshot(), sending = input.prepare('first', images);
     await nextTick(); assert.equal(calls, 1); scope = 'second'; finish(); const prepared = await sending;
     assert.equal(input.hasImages, false); scope = 'first'; assert.equal(input.hasImages, true);
-    assert.match(input.prompt('Question', prepared), /harbor-image:fixture/);
+    assert.match(input.prompt('Question', prepared), /harbor-file:fixture/);
     assert.match(input.prompt('', prepared), /Hãy xem và phân tích/);
     input.clear('first', images); assert.equal(input.hasImages, false);
     assert.equal(input.prompt('  echo test  '), '  echo test  '); input.dispose();
@@ -70,15 +78,19 @@ test('rich text with an image representation remains text, while Safari image fi
 
 test('language UI rebuild preserves image drafts in memory without uploading them twice', async () => {
   const previous = globalThis.FileReader;
-  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,Zml4dHVyZQ=='; this.onload(); } };
   let original, restored, calls = 0;
   try {
-    const api = async (_path, options) => {
+    const api = async (path, options) => {
       calls++;
       const body = JSON.parse(options.body);
+      if (path === '/attachments/stage') {
+        assert.equal(body.name, 'Đang chạy.png');
+        assert.equal(body.data, 'Zml4dHVyZQ==');
+        return {};
+      }
       assert.equal(body.scopeId, 'draft-session');
-      assert.equal(body.dataUrl, 'data:image/png;base64,fixture');
-      return { source: 'harbor-image:restored', path: '/private/fixture.png', name: 'Đang chạy.png' };
+      return { items: [{ source: 'harbor-file:restored', path: '/private/fixture.png', name: 'Đang chạy.png' }] };
     };
     original = createImageInput(api, () => 'draft-session');
     original.paste({ preventDefault() {}, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'Đang chạy.png' }) }] } });
@@ -90,11 +102,11 @@ test('language UI rebuild preserves image drafts in memory without uploading the
     assert.equal(calls, 0);
     assert.equal(restored.hasImages, true);
     assert.equal(restored.snapshot()[0].name, 'Đang chạy.png');
-    assert.equal(restored.snapshot()[0].dataUrl, 'data:image/png;base64,fixture');
+    assert.equal(restored.snapshot()[0].dataUrl, 'data:image/png;base64,Zml4dHVyZQ==');
     const images = restored.snapshot();
     const prepared = await restored.prepare('draft-session', images);
-    assert.equal(prepared[0].source, 'harbor-image:restored');
-    assert.equal(calls, 1);
+    assert.equal(prepared[0].source, 'harbor-file:restored');
+    assert.equal(calls, 2);
     restored.clear('draft-session', images);
     assert.equal(restored.hasImages, false);
   } finally {
