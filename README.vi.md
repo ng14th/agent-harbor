@@ -170,9 +170,20 @@ Chạy `agent-harbor update` từ checkout sạch có nhánh theo dõi. Lệnh c
 
 ## Vận hành và tài liệu
 
-Dùng `agent-harbor status`, `start`, `stop` hoặc `restart`. Restart dịch vụ web giữ phiên tmux đang chạy; khởi động lại máy thì không.
+```sh
+agent-harbor status    # Kiểm tra trạng thái dịch vụ
+agent-harbor start     # Khởi động dịch vụ
+agent-harbor stop      # Dừng dịch vụ web
+agent-harbor restart   # Khởi động lại trên cổng đã lưu
+```
 
-**Sao lưu trước khi gỡ:** `agent-harbor uninstall` xóa vĩnh viễn thư mục dữ liệu app. Project và hồ sơ nằm ngoài thư mục đó vẫn được giữ.
+Restart dịch vụ web giữ phiên tmux đang chạy; khởi động lại máy thì không.
+
+**Sao lưu trước khi gỡ.** Lệnh dưới đây xóa vĩnh viễn thư mục dữ liệu app. Project và hồ sơ nằm ngoài thư mục đó vẫn được giữ.
+
+```sh
+agent-harbor uninstall
+```
 
 [Hướng dẫn và xử lý lỗi](docs/user-guide.vi.md) · [Hạ tầng](docs/infrastructure.md) · [API](docs/api.md) · [Kiểm chứng](docs/verification.md)
 

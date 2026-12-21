@@ -170,9 +170,20 @@ Run `agent-harbor update` from a clean checkout with a tracking branch. It insta
 
 ## Operations and further reading
 
-Use `agent-harbor status`, `start`, `stop`, or `restart`. Web-service restarts leave tmux sessions running; a host reboot does not.
+```sh
+agent-harbor status    # Check whether the service is running
+agent-harbor start     # Start the service
+agent-harbor stop      # Stop the web service
+agent-harbor restart   # Restart using the saved port
+```
 
-**Back up first:** `agent-harbor uninstall` permanently deletes the app data directory. Projects and profiles outside it are kept.
+Web-service restarts leave tmux sessions running; a host reboot does not.
+
+**Back up first.** The command below permanently deletes the app data directory. Projects and profiles outside it are kept.
+
+```sh
+agent-harbor uninstall
+```
 
 [User guide and troubleshooting](docs/user-guide.en.md) · [Infrastructure](docs/infrastructure.md) · [API](docs/api.md) · [Verification](docs/verification.md)
 
