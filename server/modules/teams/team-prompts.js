@@ -2,10 +2,9 @@ import { createHash } from 'node:crypto';
 import { relative } from 'node:path';
 import { harnessRoundLimit } from './team-harness.js';
 import { roleDirectory, roleResourceRoot, teamResourceReferences } from './team-resources.js';
-import { ensureSessionOutput, sessionOutputInstruction } from '../workspace/session-output.js';
 
 export const teamPromptVersion = 5;
-export const teamPromptFormatVersion = 3;
+export const teamPromptFormatVersion = 4;
 export const legacyCoordinationPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 export const defaultCoordinationPrompt = legacyCoordinationPrompt + '\n\nWorker có thể tham khảo leader khi nhiệm vụ rủi ro cao, khó kiểm soát hoặc phức tạp. Trước khi thực hiện phần chưa chắc chắn, worker nêu vấn đề, rủi ro và phương án đề xuất để leader hướng dẫn, chia nhỏ hoặc điều chỉnh kế hoạch. Tham khảo không đồng nghĩa đã hoàn thành nhiệm vụ hay được cấp thêm quyền; worker tiếp tục theo hướng dẫn và leader vẫn kiểm tra, nghiệm thu kết quả.';
 
@@ -34,7 +33,6 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
     leader ? coordinatorPolicy : workerPolicy,
     leader ? harness ? harnessProtocol : legacyProtocol : '',
     referenceProtocol,
-    job.dataDir && job.id ? sessionOutputInstruction(ensureSessionOutput(job.dataDir, job.id)) : '',
   ].filter(Boolean).join('\n\n');
   const policy = [
     job.fullServerAccess && leader ? `SESSION PRIVILEGES: The user authorized full CLI tool access and session sudo for YOU as leader. Workers use workspace access and send tool approval requests to you. Review worker privileged_request messages against the user task, execute needed privileged steps yourself using your tools, and include exact results in the next assignment back to the requesting worker. Never delegate sudo or elevated execution to workers. For privileged commands use ${JSON.stringify(job.sudoEnvironment?.HARBOR_SUDO_WRAPPER)} (the authenticated session privilege wrapper; pass the command and its arguments without extra sudo options). Sudo credentials expire when the session ends or the web service restarts. Do not print authentication environment variables or askpass output. These privileges do not bypass OS-level security protections.` : '',

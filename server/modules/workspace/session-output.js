@@ -22,8 +22,3 @@ export function ensureSessionMediaDirectory(dataDir, id, ...parts) {
 export function ensureSessionOutput(dataDir, id) {
   return ensureSessionMediaDirectory(dataDir, id, 'output');
 }
-
-export function sessionOutputInstruction(directory) {
-  return 'Agent Harbor session output directory: ' + JSON.stringify(directory)
-    + '. Save new deliverables intended as attachments there, grouping related files together and preserving their names. Report the exact file paths. Keep requested project/source-tree edits in their intended project locations. Follow existing tool permissions and approval flow; do not work around a denied write.';
-}

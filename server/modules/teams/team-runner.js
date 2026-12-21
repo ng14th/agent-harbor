@@ -12,6 +12,7 @@ import { createPromptQueue } from '../agents/prompt-queue.js';
 import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit } from './team-harness.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
+import { ensureSessionOutput } from '../workspace/session-output.js';
 import { promptLogVersion } from './team-prompt-log.js';
 
 // Runs inside tmux, independently of the web service and browser connection.
@@ -126,6 +127,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     return answer;
   }
   try {
+    if (job.dataDir && job.id) ensureSessionOutput(job.dataDir, job.id);
     message('user', 'task', job.prompt);
     for (let turn = 0; turn <= 12; turn++) {
       const taskAtDispatch = job.prompt;

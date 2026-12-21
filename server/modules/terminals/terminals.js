@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { mediaReferences } from '../workspace/session-media.js';
-import { ensureSessionOutput, sessionOutputInstruction } from '../workspace/session-output.js';
+import { ensureSessionOutput } from '../workspace/session-output.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews, clearSessionReviews } from '../workspace/workspace-review.js';
 import { shellColorDefaults } from './shell-colors.js';
@@ -708,9 +708,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   async function submitPrompt(session, prompt, steer = false) {
     markBusy(session.id, true);
-    const text = session.provider === 'shell' ? prompt
-      : prompt + '\n\n' + sessionOutputInstruction(ensureSessionOutput(directory, session.id));
-    input(session.id, '\x1b[200~' + text + '\x1b[201~');
+    input(session.id, '\x1b[200~' + prompt + '\x1b[201~');
     await delay(session.provider === 'codex' ? 250 : 100);
     const api = accounts.get(session.accountId)?.connectionMode === 'api';
     const enter = !steer || api || session.provider === 'codex' ? '\r' : session.provider === 'claude' ? '\x18\x13' : '\x1bm';

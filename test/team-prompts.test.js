@@ -11,8 +11,9 @@ const parse = (text, label) => JSON.parse(text.match(new RegExp(label + '[^\\n]*
 const resolveText = (messages, text, offset = 0) => typeof text === 'string' ? text : resolveText(messages, messages[text.sharedMessageIndex - offset].text, offset);
 
 test('acknowledged native context is reused, while new tasks, changed rules and helper settings are sent', () => {
-  const initial = make(), first = initial.build({ cursor: 0, seeded: false });
+  const initial = make({ ...job, dataDir: '/fixture-data' }), first = initial.build({ cursor: 0, seeded: false });
   assert.match(first, /TEAM:.*roleDirectory/); assert.doesNotMatch(first, /Implement and verify|Review evidence carefully/); assert.match(first, /USER TASK:\nKeep the exact user constraints/);
+  assert.doesNotMatch(first, /Agent Harbor session output directory/);
   assert.match(first, /consultation_request/); assert.match(first, /Handle privileged_request messages yourself/);
   const saved = { cursor: 0, seeded: true, promptState: initial.promptState };
   const next = make(job, [{ agentId: 'worker', kind: 'reply', text: 'Evidence stays complete.' }]).build(saved);
