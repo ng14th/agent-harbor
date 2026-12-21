@@ -1,8 +1,38 @@
-# Agent Harbor
+<p align="center"><img src="public/icons/agent-harbor-192.png" width="120" height="120" alt="Agent Harbor logo"></p>
 
-**A browser workspace for coding agents, shell sessions, and agent teams on your own machines.**
+<h1 align="center">Agent Harbor</h1>
 
-**English** · [Tiếng Việt](README.vi.md) · [GitHub repository](https://github.com/ng14th/agent-harbor) · [Full user guide](docs/user-guide.en.md)
+<p align="center"><strong>A self-hosted browser workspace for coding agents, shell sessions, and agent teams.</strong><br>
+Run Codex, Claude Code, and Antigravity on your own machines. Open a terminal, coordinate a team, or review its work from desktop or mobile.</p>
+
+<p align="center">
+  <a href="https://github.com/ng14th/agent-harbor/actions/workflows/native.yml"><img src="https://github.com/ng14th/agent-harbor/actions/workflows/native.yml/badge.svg?branch=main" alt="Native CI on main"></a>
+  <a href="https://github.com/ng14th/agent-harbor/releases/latest"><img src="https://img.shields.io/github/v/release/ng14th/agent-harbor?logo=github" alt="Latest GitHub release"></a>
+  <a href="#installation"><img src="https://img.shields.io/badge/npm-ci-CB3837?logo=npm" alt="Install dependencies with npm ci"></a>
+  <a href="#requirements-and-libraries"><img src="https://img.shields.io/badge/Node.js-22.13%2B-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 22.13 or later"></a>
+  <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.24 or later for native builds"></a>
+  <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Rust-1.88%2B-CE422B?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later for native builds"></a>
+  <a href="#requirements-and-libraries"><img src="https://img.shields.io/badge/install-macOS%20%7C%20Linux%20%7C%20WSL-64748B" alt="Service installation on macOS, Linux and WSL"></a>
+  <a href="https://github.com/ng14th/agent-harbor/pulls"><img src="https://img.shields.io/github/issues-pr/ng14th/agent-harbor?logo=github" alt="Open pull requests"></a>
+  <a href="https://github.com/ng14th/agent-harbor/graphs/contributors"><img src="https://img.shields.io/github/contributors/ng14th/agent-harbor" alt="GitHub contributors"></a>
+  <a href="https://github.com/ng14th/agent-harbor/stargazers"><img src="https://img.shields.io/github/stars/ng14th/agent-harbor?logo=github" alt="GitHub stars"></a>
+</p>
+
+<p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/user-guide.en.md">Full user guide</a></p>
+
+<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#demos">Demos</a> · <a href="#highlight-features">Features</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a></p>
+
+---
+
+## What it does
+
+Agent Harbor gives you one place to work with terminals and coding agents across your own machines. The browser is the workspace; the commands and agent CLIs run on the machine you select.
+
+- **Run and reconnect.** Open an agent terminal or a project shell on the service host or an SSH-connected machine. Reopen the browser and reattach to a running tmux session.
+- **Give work to a team.** Put Codex, Claude Code, and Antigravity in the same team, assign a leader and individual roles, and follow delegation and progress from one conversation.
+- **Review work and get notified.** Inspect Git changes, images, and web previews alongside the session. Enable notifications to find out when a terminal, agent, or team finishes.
+
+## Demos
 
 **Agent terminal, Shell, and session switching:** create an agent terminal, read its response, use a project shell, and return to a saved session.
 
@@ -11,15 +41,6 @@
 **Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
-
-## Table of contents
-
-- [Highlight Features](#highlight-features)
-- [Requirements and libraries](#requirements-and-libraries)
-- [Installation](#installation)
-- [Versions and updates](#versions-and-updates)
-- [Configuration](#configuration)
-- [Operations and further reading](#operations-and-further-reading)
 
 ## Highlight Features
 

@@ -1,8 +1,38 @@
-# Agent Harbor
+<p align="center"><img src="public/icons/agent-harbor-192.png" width="120" height="120" alt="Agent Harbor logo"></p>
 
-**Không gian trên trình duyệt cho coding agent, shell và team agent chạy trên máy của bạn.**
+<h1 align="center">Agent Harbor</h1>
 
-[English](README.md) · **Tiếng Việt** · [Repo GitHub](https://github.com/ng14th/agent-harbor) · [Hướng dẫn đầy đủ](docs/user-guide.vi.md)
+<p align="center"><strong>Không gian làm việc tự lưu trữ cho coding agent, phiên shell và nhóm agent, ngay trên trình duyệt.</strong><br>
+Chạy Codex, Claude Code và Antigravity trên máy của bạn. Mở terminal, điều phối nhóm và xem kết quả từ máy tính hoặc điện thoại.</p>
+
+<p align="center">
+  <a href="https://github.com/ng14th/agent-harbor/actions/workflows/native.yml"><img src="https://github.com/ng14th/agent-harbor/actions/workflows/native.yml/badge.svg?branch=main" alt="Native CI on main"></a>
+  <a href="https://github.com/ng14th/agent-harbor/releases/latest"><img src="https://img.shields.io/github/v/release/ng14th/agent-harbor?logo=github" alt="Latest GitHub release"></a>
+  <a href="#cài-đặt"><img src="https://img.shields.io/badge/npm-ci-CB3837?logo=npm" alt="Install dependencies with npm ci"></a>
+  <a href="#môi-trường-và-thư-viện"><img src="https://img.shields.io/badge/Node.js-22.13%2B-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 22.13 or later"></a>
+  <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.24 or later for native builds"></a>
+  <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Rust-1.88%2B-CE422B?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later for native builds"></a>
+  <a href="#môi-trường-và-thư-viện"><img src="https://img.shields.io/badge/install-macOS%20%7C%20Linux%20%7C%20WSL-64748B" alt="Service installation on macOS, Linux and WSL"></a>
+  <a href="https://github.com/ng14th/agent-harbor/pulls"><img src="https://img.shields.io/github/issues-pr/ng14th/agent-harbor?logo=github" alt="Open pull requests"></a>
+  <a href="https://github.com/ng14th/agent-harbor/graphs/contributors"><img src="https://img.shields.io/github/contributors/ng14th/agent-harbor" alt="GitHub contributors"></a>
+  <a href="https://github.com/ng14th/agent-harbor/stargazers"><img src="https://img.shields.io/github/stars/ng14th/agent-harbor?logo=github" alt="GitHub stars"></a>
+</p>
+
+<p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong> · <a href="docs/user-guide.vi.md">Hướng dẫn đầy đủ</a></p>
+
+<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#minh-họa">Minh họa</a> · <a href="#highlight-features">Tính năng</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a></p>
+
+---
+
+## Agent Harbor làm được gì?
+
+Agent Harbor gom terminal và coding agent trên các máy của bạn vào một giao diện. Bạn thao tác trên trình duyệt; lệnh và CLI của agent chạy trên máy thực thi bạn chọn.
+
+- **Mở terminal và kết nối lại.** Mở terminal agent hoặc shell của dự án trên máy chạy dịch vụ hay máy kết nối qua SSH. Khi mở lại trình duyệt, bạn có thể kết nối lại với phiên tmux vẫn đang chạy.
+- **Giao việc cho nhóm agent.** Kết hợp Codex, Claude Code và Antigravity trong cùng một nhóm, chọn trưởng nhóm, phân vai cho từng agent và theo dõi việc giao nhiệm vụ cùng tiến độ trong một cuộc hội thoại.
+- **Xem kết quả và nhận thông báo.** Xem thay đổi Git, ảnh và bản xem trước trang web ngay trong phiên. Bật thông báo để biết khi terminal, agent hoặc nhóm hoàn tất công việc.
+
+## Minh họa
 
 **Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
 
@@ -11,15 +41,6 @@
 **Team agent:** chọn thành viên và trưởng nhóm, giao nhiệm vụ, theo dõi điều phối và đọc kết quả tổng hợp.
 
 ![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
-
-## Mục lục
-
-- [Highlight Features](#highlight-features)
-- [Môi trường và thư viện](#môi-trường-và-thư-viện)
-- [Cài đặt](#cài-đặt)
-- [Phiên bản và cập nhật](#phiên-bản-và-cập-nhật)
-- [Cấu hình](#cấu-hình)
-- [Vận hành và tài liệu](#vận-hành-và-tài-liệu)
 
 ## Highlight Features
 
