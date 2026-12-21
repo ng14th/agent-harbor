@@ -115,6 +115,20 @@ export function createTerminalPrompts(store, terminals, accounts) {
       if (state.needsContinuation && !state.items.some(item => !item.editing && !item.error)) queue.add({ text: 'Tiếp tục từ chỗ đã dừng.', prompt: 'Continue from where you stopped. Keep the work already completed and finish the current task.', attachments: [] });
       tracked.add(id); await drain(id, row); return snapshot(row);
     },
+    async archiveSession(id, archive) {
+      if (closing.has(id)) throw Object.assign(new Error('Phiên đang được cập nhật. Thử lại sau.'), { status: 409 });
+      closing.add(id);
+      try {
+        await working.get(id);
+        await pausing.get(id);
+        const result = await archive();
+        // Never dequeue something simply because the archived terminal is restored.
+        const queue = createPromptQueue(store, id);
+        if (store.get('prompt-queue:' + id)) queue.wait();
+        tracked.delete(id);
+        return result;
+      } finally { closing.delete(id); }
+    },
     async removeSession(id, remove) {
       closing.add(id);
       try {
@@ -126,7 +140,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       } finally { closing.delete(id); }
     },
     input(id, data) {
-      if (!tracked.has(id) || !['\x1b', '\x03'].includes(data)) return;
+      if (closing.has(id) || !tracked.has(id) || !['\x1b', '\x03'].includes(data)) return;
       const queue = createPromptQueue(store, id), state = queue.read();
       if (state.active || terminals.activity(id)?.busy === true) queue.pause(true);
     },

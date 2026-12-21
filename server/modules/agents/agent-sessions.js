@@ -152,7 +152,7 @@ function waitForTurn(connection, send, receive) {
   });
 }
 
-async function connect(member, record, job, structured, schema, changed, exited, approve) {
+async function connect(member, record, job, structured, schema, changed, exited, approve, started) {
   const provider = member.provider || 'codex';
   const access = executionAccess(member, job, structured);
   const asksLeader = access === 'ask-leader';
@@ -203,6 +203,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
     connection.receiveTurn?.(message);
   };
   try {
+    started(connection);
     if (provider === 'codex') {
       await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
       connection.send({ method: 'initialized' });
@@ -342,7 +343,11 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
           const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [...memberSkillDirectories(member), roleResourceRoot(job)], resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
-        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request));
+        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
+          // A CLI owns a process group as soon as it is spawned, not after the
+          // handshake. Team shutdown must be able to close a stalled handshake.
+          live.set(member.id, pending); runtime.onChange?.();
+        });
         live.set(member.id, connection); runtime.onChange?.();
       }
       const prompt = buildPrompt(record);

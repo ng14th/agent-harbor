@@ -23,7 +23,7 @@ async function request(path, method = 'GET', body, anonymous = false) {
   return { status: response.status, body: await response.json() };
 }
 async function start() {
-  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory, createSudoSession: sudoFactory });
+  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory, createSudoSession: sudoFactory, verifyArchiveSudoPassword: async password => password === 'archive-fixture-password' });
   await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
 }
 async function until(predicate) {
@@ -58,7 +58,10 @@ const save=()=>fs.writeFileSync(sessionsFile,JSON.stringify(sessions));
 const send=message=>console.log(JSON.stringify(message));
 let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{
  pending+=chunk;const lines=pending.split('\\n');pending=lines.pop();for(const line of lines){const m=JSON.parse(line);
- if(m.method==='initialize')send({id:m.id,result:{}});
+ if(m.method==='initialize'){
+  if(fs.existsSync(path.join(process.cwd(),'hold-handshake'))){fs.writeFileSync(path.join(process.cwd(),'handshake-pid'),String(process.pid));continue;}
+  send({id:m.id,result:{}});
+ }
  if(m.method==='model/list'){
   fs.appendFileSync(path.join(path.dirname(process.argv[1]),'catalog.jsonl'),JSON.stringify({home:process.env.CODEX_HOME,keyInherited:!!process.env.OPENAI_API_KEY})+'\\n');
   const data=['fixture-planner','fixture-builder','fixture-alt'].map(model=>({id:model,model,displayName:model,supportedReasoningEfforts:(model==='fixture-alt'?['high']:['low','medium','high','xhigh']).map(reasoningEffort=>({reasoningEffort})),defaultReasoningEffort:'high'}));
@@ -130,6 +133,102 @@ test('agent library requires login, validates files and isolates invalid folders
   assert.equal((await request('/team-runs', 'POST', { ...payload(), leaderId: 'unknown' })).status, 400);
   assert.equal((await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', 'planner'] })).status, 400);
   assert.equal((await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', '../builder'] })).status, 400);
+});
+
+test('team archive checkpoints native history without replay and requires a compatible replacement after a role edit', async () => {
+  const cwd = join(directory, 'archive-workspace');
+  mkdirSync(cwd);
+  const configured = await request('/agent-library', 'PUT', { path: library });
+  assert.equal(configured.status, 200);
+  const created = await request('/team-runs', 'POST', { ...payload(), name: 'Archive fixture team', cwd });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.session.id, run = '/team-runs/' + id;
+  const role = join(library, 'builder', 'agent.md'), original = readFileSync(role, 'utf8');
+  const runDir = join(directory, 'team-runs', created.body.run.id);
+  try {
+    await until(async () => (await request(run)).body.status === 'idle');
+    const saved = (await request(run)).body;
+    const agents = saved.agentSessions.map(agent => agent.sessionId);
+    assert.ok(agents.every(Boolean));
+    const calls = readFileSync(join(cwd, 'calls.jsonl'), 'utf8');
+    const archive = await request(run + '/archive', 'POST');
+    assert.equal(archive.status, 200, JSON.stringify(archive.body));
+    assert.ok(archive.body.archivedAt);
+    assert.ok(existsSync(join(runDir, 'archive.json.gz')));
+    assert.ok(!existsSync(join(runDir, 'job.json')));
+    assert.ok(!existsSync(join(runDir, 'state.json')));
+    assert.equal((await request('/team-runs')).body.some(row => row.sessionId === id), false);
+    assert.equal((await request(run + '/resume', 'POST')).status, 409);
+    assert.equal((await request(run + '/restore-archive', 'POST', { sudoPassword: 'incorrect' })).status, 403);
+    const restored = await request(run + '/restore-archive', 'POST', { sudoPassword: 'archive-fixture-password' });
+    assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    assert.deepEqual(restored.body.run.messages, saved.messages);
+    assert.deepEqual(restored.body.run.agentSessions.map(agent => agent.sessionId), agents);
+    assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
+    assert.equal((await request(run + '/archive', 'POST')).status, 200);
+    writeFileSync(role, original + '\nUpdated role');
+    const options = await request(run + '/restore-archive');
+    assert.equal(options.status, 200, JSON.stringify(options.body));
+    assert.deepEqual(options.body.replacementsRequired.map(({ id }) => id), ['builder']);
+    assert.ok(options.body.replacementsRequired[0].options.some(agent => agent.id === 'builder'));
+    const unselected = await request(run + '/restore-archive', 'POST', { sudoPassword: 'archive-fixture-password' });
+    assert.equal(unselected.status, 409);
+    assert.ok(existsSync(join(runDir, 'archive.json.gz')));
+    const replaced = await request(run + '/restore-archive', 'POST', { sudoPassword: 'archive-fixture-password', replacements: { builder: 'builder' } });
+    assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+    assert.deepEqual(replaced.body.run.messages, saved.messages);
+    assert.deepEqual(replaced.body.run.agentSessions.map(agent => agent.sessionId), [agents[0], null]);
+    assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
+  } finally {
+    writeFileSync(role, original);
+    await request(run, 'DELETE');
+  }
+});
+
+test('team archive disconnects an active runner and does not replay the interrupted request', async () => {
+  const cwd = join(directory, 'active-archive-workspace');
+  mkdirSync(cwd);
+  assert.equal((await request('/agent-library', 'PUT', { path: library })).status, 200);
+  const created = await request('/team-runs', 'POST', { ...payload(), name: 'Active archive fixture', cwd, prompt: 'HOLD_FIXTURE' });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.session.id, run = '/team-runs/' + id;
+  try {
+    await until(() => existsSync(join(cwd, 'held-pid')));
+    const agentPid = Number(readFileSync(join(cwd, 'held-pid'), 'utf8'));
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/terminal/${id}`, { headers: { Cookie: cookie, Origin: base } });
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    const disconnected = new Promise(resolve => ws.once('close', resolve));
+    const archived = await request(run + '/archive', 'POST');
+    assert.equal(archived.status, 200, JSON.stringify(archived.body));
+    await disconnected;
+    assert.throws(() => process.kill(agentPid, 0), { code: 'ESRCH' });
+    assert.ok(!monitor.terminals.list().some(row => row.id === id));
+    assert.equal((await request('/accounts')).body.find(account => account.id === leader.id).busy, false);
+    const calls = readFileSync(join(cwd, 'calls.jsonl'), 'utf8');
+    const resumed = await request(run + '/restore-archive', 'POST', { sudoPassword: 'archive-fixture-password' });
+    assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+    assert.equal(resumed.body.run.messages.find(message => message.kind === 'task').text, 'HOLD_FIXTURE');
+    await delay(450);
+    assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
+  } finally { await request(run, 'DELETE'); }
+});
+
+test('team archive stops a detached CLI even before its handshake completes', async () => {
+  const cwd = join(directory, 'archive-handshake-workspace');
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, 'hold-handshake'), '');
+  assert.equal((await request('/agent-library', 'PUT', { path: library })).status, 200);
+  const created = await request('/team-runs', 'POST', { ...payload(), name: 'Handshake archive fixture', cwd });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const run = '/team-runs/' + created.body.session.id;
+  try {
+    await until(() => existsSync(join(cwd, 'handshake-pid')));
+    const pid = Number(readFileSync(join(cwd, 'handshake-pid'), 'utf8'));
+    assert.ok((await request(run)).body.agentSessions.some(agent => agent.pid === pid));
+    const archived = await request(run + '/archive', 'POST');
+    assert.equal(archived.status, 200, JSON.stringify(archived.body));
+    assert.throws(() => process.kill(-pid, 0), { code: 'ESRCH' });
+  } finally { await request(run, 'DELETE'); }
 });
 
 test('auth-only profiles need no role files until added to a team and keep their credentials unchanged', async () => {

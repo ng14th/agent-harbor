@@ -61,7 +61,9 @@ test('Team separates the Agents, Tools, and Session actions menus', () => {
     assert.match(mainActions, /id="team-actions-menu" name="team-header-menu"/);
     const actions = mainActions.slice(mainActions.indexOf('id="team-actions-menu"'));
     assert.doesNotMatch(actions, /team-info-trigger|team-header-agents-trigger|chat-show-flow/);
-    assert.equal((actions.match(/<button\b/g) || []).length, 3);
+    assert.equal((actions.match(/<button\b/g) || []).length, 4);
+    assert.ok(actions.indexOf('id="chat-end-session"') < actions.indexOf('id="chat-archive-session"'));
+    assert.ok(actions.indexOf('id="chat-archive-session"') < actions.indexOf('id="chat-delete-session"'));
     assert.ok(actions.indexOf('id="team-edit-session"') < actions.indexOf('id="chat-end-session"'));
     assert.ok(actions.indexOf('id="chat-end-session"') < actions.indexOf('id="chat-delete-session"'));
     assert.ok(actions.includes(`>${ui('Thông tin phiên')}</button>`));

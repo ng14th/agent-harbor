@@ -1,8 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join, isAbsolute } from 'node:path';
+import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, lstatSync } from 'node:fs';
+import { join, isAbsolute, relative } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
@@ -35,9 +37,6 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   const socket = join(directory, 'tmux.sock');
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
-  const reviewSessions = () => store.db.prepare("SELECT id,cwd FROM terminals WHERE kind IN ('agent','team')").all();
-  for (const session of reviewSessions()) captureSessionReview(store, { key: session.id, cwd: session.cwd });
-  markSharedSessionReviews(store, reviewSessions());
   const imageNames = new Map();
   const submissions = new Map();
   const lifecycle = store.get('terminalLifecycle') || {};
@@ -45,6 +44,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   const lifecycleDir = id => join(directory, 'terminal-lifecycle', id);
   const outputRevision = output => createHash('sha256').update(output.trim()).digest('hex');
   const historyFile = id => join(lifecycleDir(id), 'history.txt');
+  const isArchived = id => ['archiving', 'archived'].includes(lifecycle[id]?.phase);
+  const reviewSessions = () => store.db.prepare("SELECT id,cwd FROM terminals WHERE kind IN ('agent','team')").all().filter(row => !isArchived(row.id));
+  for (const session of reviewSessions()) captureSessionReview(store, { key: session.id, cwd: session.cwd });
+  markSharedSessionReviews(store, reviewSessions());
   for (const row of store.db.prepare("SELECT id FROM terminals WHERE kind='agent'").all()) {
     lifecycle[row.id] ||= { phase: 'running', lastActiveAt: now() };
     writeTerminalSudoGrant(lifecycleDir(row.id), null);
@@ -52,6 +55,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   persist();
   let attachFeatures;
   function attachArgs(id) {
+    if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
     if (!attachFeatures) {
       attachFeatures = [];
       try {
@@ -81,7 +85,8 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     try { return { active: parsePanes((await execute('tmux', [...baseArgs, ...paneArgs], options)).stdout.trim()), healthy: true }; }
     catch (error) { return { active: new Map(), healthy: noServer(error) }; }
   }
-  const records = () => store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all();
+  const allRecords = () => store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all();
+  const records = () => allRecords().filter(row => !isArchived(row.id));
   function describe(rows, active, healthy) {
     return rows.map(row => {
       const sleeping = row.kind === 'agent' && lifecycle[row.id]?.phase === 'hibernated' && !active.has(row.id);
@@ -182,7 +187,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   function subagentConfiguration(id) {
     const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
-    if (!session || session.provider === 'shell') throw Object.assign(new Error('Không tìm thấy terminal agent.'), { status: 404 });
+    if (!session || isArchived(id) || session.provider === 'shell') throw Object.assign(new Error('Không tìm thấy terminal agent.'), { status: 404 });
     const value = lifecycle[id]?.subagents;
     return { enabled: value?.enabled === true, settings: subagentSettings(value?.settings), revision: value?.revision || 'initial', appliedRevision: value?.appliedRevision || 'initial', supported: nativeSubagentsSupported(accounts.get(session.accountId || `mac-${session.provider}`)) };
   }
@@ -227,6 +232,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   function remove(id) {
     const row = store.db.prepare('SELECT kind FROM terminals WHERE id=?').get(id);
     if (!row) return false;
+    if (lifecycle[id]?.phase === 'archiving') throw archiveConflict('Chưa xác minh được phiên đã dừng. Hoàn tất lưu trữ trước khi xóa.');
     if (live().has(id)) run(['kill-session', '-t', id]);
     if (row.kind === 'agent') clearSessionReviews(store, [id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
@@ -268,6 +274,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     persist();
   }
   function history(id) {
+    if (isArchived(id)) return '';
     if (!store.db.prepare("SELECT id FROM terminals WHERE id=? AND kind='agent'").get(id)) return '';
     try { return readFileSync(historyFile(id), 'utf8'); } catch { return ''; }
   }
@@ -286,7 +293,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   // Read the expensive first pass without blocking input. Retain only the verdict,
   // not the captured scrollback. Mutations and the last destructive check stay atomic.
   async function prepareIdle() {
-    const sessions = store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all();
+    const sessions = store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all().filter(row => !isArchived(row.id));
     const observations = new Map(sessions.map(({ id }) => {
       const state = lifecycle[id];
       return [id, { state, updated: state?.lastActiveAt, phase: state?.phase }];
@@ -320,7 +327,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (!(prepared ? prepared.healthy : discoveryHealthy)) return events;
     const processes = prepared ? null : processTree();
     for (const session of store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all()) {
-      if (hibernateId && session.id !== hibernateId) continue;
+      if (isArchived(session.id) || hibernateId && session.id !== hibernateId) continue;
       const observed = prepared?.observations.get(session.id);
       if (prepared && (!observed || observed.state !== lifecycle[session.id] ||
         observed.phase !== lifecycle[session.id]?.phase || observed.updated !== lifecycle[session.id]?.lastActiveAt)) continue;
@@ -387,6 +394,188 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     persist();
     return events;
   }
+  const archiveFile = id => join(lifecycleDir(id), 'archive.json.gz');
+  const archiveConflict = message => Object.assign(new Error(message), { status: 409 });
+  const archiveLimit = 80 * 1024 * 1024;
+  function atomicWrite(file, data) {
+    const tmp = file + '.' + randomUUID() + '.tmp';
+    try { writeFileSync(tmp, data, { mode: 0o600, flag: 'wx' }); renameSync(tmp, file); }
+    finally { rmSync(tmp, { force: true }); }
+  }
+  function listArchives() {
+    return allRecords().filter(row => row.kind === 'agent' && isArchived(row.id))
+      .map(row => ({ ...row, cwd: lifecycle[row.id].cwd || row.cwd, archivedAt: lifecycle[row.id].archivedAt, status: lifecycle[row.id].phase }));
+  }
+  function nativePath(binding, provider, id) {
+    const profile = binding?.profile;
+    if (!profile || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id || '')) return null;
+    if (binding.mode === 'api') {
+      const path = join(profile, 'api-sessions', id + '.json');
+      return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? path : null;
+    }
+    if (provider === 'gemini' && binding.cli === providers.gemini.command) {
+      let folder = profile;
+      for (const part of ['.gemini', 'antigravity-cli', 'conversations']) {
+        folder = join(folder, part);
+        if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return null;
+      }
+      const path = join(folder, id + '.db');
+      return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? path : null;
+    }
+    const roots = provider === 'codex' ? ['sessions', 'archived_sessions'] : provider === 'claude' ? ['projects'] : [];
+    const pending = roots.map(name => join(profile, name));
+    // Only provider session-data roots and this exact UUID, without following links.
+    let budget = 15000;
+    while (pending.length && budget > 0) {
+      const directory = pending.pop();
+      if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) continue;
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (--budget < 0) break;
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) pending.push(path);
+        else if (entry.isFile() && (provider === 'codex' ? entry.name.startsWith('rollout-') && entry.name.endsWith('-' + id + '.jsonl') : entry.name === id + '.jsonl')) return path;
+      }
+    }
+    return null;
+  }
+  function archiveContext(session, path, binding) {
+    const limit = 48 * 1024 * 1024;
+    if (statSync(path).size > limit) throw archiveConflict('Context của phiên quá lớn để lưu trữ an toàn.');
+    if (session.provider !== 'gemini' || binding.mode === 'api') return readFileSync(path);
+    // Antigravity keeps one SQLite DB per conversation; SQLite reads a consistent
+    // committed snapshot, including its WAL, without copying unrelated profile data.
+    const temporary = join(lifecycleDir(session.id), 'context-' + randomUUID() + '.sqlite');
+    mkdirSync(lifecycleDir(session.id), { mode: 0o700, recursive: true });
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      db.exec('PRAGMA busy_timeout=500');
+      const wal = lstatSync(path + '-wal', { throwIfNoEntry: false });
+      if (wal && (!wal.isFile() || wal.size > limit)) throw archiveConflict('Nhật ký context không hợp lệ hoặc quá lớn.');
+      db.prepare('VACUUM INTO ?').run(temporary);
+      if (statSync(temporary).size > limit) throw archiveConflict('Context của phiên quá lớn để lưu trữ an toàn.');
+      return readFileSync(temporary);
+    } finally { db.close(); rmSync(temporary, { force: true }); }
+  }
+  function childrenOf(processes, pid) {
+    const ids = new Set([pid]);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const item of processes) if (ids.has(item.ppid) && !ids.has(item.pid)) { ids.add(item.pid); changed = true; }
+    }
+    return [...ids];
+  }
+  function confirmStopped(id, state) {
+    const active = live();
+    const processes = processTree();
+    if (!discoveryHealthy || active.has(id) || !processes || processes.some(item => state.ownedPids.includes(item.pid))) return false;
+    lifecycle[id] = { phase: 'archived', cwd: state.cwd, archivedAt: state.archivedAt };
+    persist();
+    rmSync(historyFile(id), { force: true });
+    for (const entry of readdirSync(lifecycleDir(id))) {
+      // Terminal hook/launch artifacts hold ephemeral turn state and configuration;
+      // don't keep them once the owned session ended.
+      if (/^[a-f\d-]{36}\.json(?:\.(?:settings|statusline|notify)\.json)?$/i.test(entry)) rmSync(join(lifecycleDir(id), entry), { force: true });
+    }
+    submissions.delete(id); imageNames.delete(id);
+    return true;
+  }
+  async function archive(id) {
+    const row = allRecords().find(item => item.id === id && item.kind === 'agent');
+    if (!row) throw Object.assign(new Error('Không tìm thấy phiên terminal.'), { status: 404 });
+    if (!['darwin', 'linux'].includes(process.platform)) throw archiveConflict('Chưa hỗ trợ lưu trữ terminal trên hệ điều hành này.');
+    const previous = lifecycle[id];
+    if (previous?.phase === 'archived') return listArchives().find(item => item.id === id);
+    if (previous?.phase === 'archiving') {
+      if (confirmStopped(id, previous)) return listArchives().find(item => item.id === id);
+      throw archiveConflict('Chưa xác minh được mọi tiến trình của phiên đã dừng; bản lưu vẫn được giữ.');
+    }
+    const pane = live().get(id);
+    if (!discoveryHealthy) throw archiveConflict('Không xác minh được trạng thái terminal.');
+    const checkpoint = previous.activityFile ? readActivity(previous.activityFile) || previous.checkpoint : previous.checkpoint;
+    const cwd = row.provider === 'shell' ? pane?.path || previous.cwd || row.cwd : previous.cwd || row.cwd;
+    const prior = history(id);
+    const current = pane ? run(['capture-pane', '-p', '-e', '-J', '-S', '-20000', '-t', id]) : '';
+    const captured = (prior && current && prior !== current ? prior + '\n' + current : prior || current).slice(-8 * 1024 * 1024);
+    let context = null;
+    if (row.provider !== 'shell') {
+      const path = nativePath(previous.binding, row.provider, checkpoint?.sessionId);
+      if (!checkpoint?.hasConversation || !path || !statSync(path).size) throw archiveConflict('Không tìm thấy context đã lưu của agent. Chưa thể lưu trữ an toàn phiên này.');
+      // Transcript only: never copy account settings, authentication or key files.
+      context = { path: relative(previous.binding.profile, path), data: archiveContext(row, path, previous.binding).toString('base64') };
+    }
+    const payload = { version: 1, history: captured, context, cwd, checkpoint: checkpoint ? { sessionId: checkpoint.sessionId, hasConversation: checkpoint.hasConversation, busy: false } : null, binding: previous.binding || null, subagents: previous.subagents };
+    const json = Buffer.from(JSON.stringify(payload));
+    if (json.length > archiveLimit) throw archiveConflict('Nội dung phiên quá lớn để lưu trữ an toàn.');
+    mkdirSync(lifecycleDir(id), { recursive: true, mode: 0o700 });
+    atomicWrite(archiveFile(id), gzipSync(json));
+    const latest = live().get(id), processes = processTree();
+    if (!discoveryHealthy || latest?.pid !== pane?.pid || !processes || latest?.running && !processes.some(item => item.pid === latest.pid)) {
+      rmSync(archiveFile(id), { force: true });
+      throw archiveConflict('Trạng thái tiến trình đã thay đổi, vui lòng thử lại.');
+    }
+    const state = { phase: 'archiving', cwd, archivedAt: new Date(now()).toISOString(), ownedPids: latest?.running ? childrenOf(processes, latest.pid) : [] };
+    lifecycle[id] = state; persist();
+    pendingOverview = null;
+    try { if (latest) run(['kill-session', '-t', id]); }
+    catch (error) {
+      if (live().get(id)?.pid === latest.pid && discoveryHealthy) { lifecycle[id] = previous; persist(); rmSync(archiveFile(id), { force: true }); }
+      throw error;
+    }
+    writeTerminalSudoGrant(lifecycleDir(id), null);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (!isArchived(id)) break;
+      if (lifecycle[id].phase === 'archived' || confirmStopped(id, state)) {
+        return listArchives().find(item => item.id === id);
+      }
+      await delay(100);
+    }
+    throw archiveConflict('Chưa xác minh được mọi tiến trình của phiên đã dừng; bản lưu vẫn được giữ.');
+  }
+  async function restoreArchive(id, { accountLocks } = {}) {
+    const session = allRecords().find(item => item.id === id && item.kind === 'agent');
+    const state = lifecycle[id];
+    if (!session || state?.phase !== 'archived') throw archiveConflict('Phiên chưa lưu trữ hoặc chưa dừng hoàn toàn.');
+    if (!['darwin', 'linux'].includes(process.platform) || live().has(id) || !discoveryHealthy) throw archiveConflict('Không xác minh được terminal đã dừng.');
+    const data = JSON.parse(gunzipSync(readFileSync(archiveFile(id)), { maxOutputLength: archiveLimit }).toString());
+    if (data.version !== 1 || typeof data.history !== 'string') throw archiveConflict('Bản lưu không tương thích.');
+    if (session.provider !== 'shell') {
+      const account = accounts.get(session.accountId || `mac-${session.provider}`);
+      const binding = data.binding;
+      if (accountLocks?.has(account?.id)) throw archiveConflict('Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
+      if (!account || account.archivedAt || !binding || binding.profile !== accounts.configPath(account) || binding.mode !== (account.connectionMode || 'cli') || binding.mode === 'api' && binding.model !== account.model) throw archiveConflict('Hồ sơ agent đã bị gỡ hoặc thay đổi. Khôi phục hồ sơ tương ứng trước khi mở phiên.');
+      const context = data.context;
+      const byId = nativePath(binding, session.provider, data.checkpoint?.sessionId);
+      if (!byId) {
+        const checkpointId = data.checkpoint?.sessionId;
+        if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(checkpointId || '') || typeof context?.data !== 'string' || typeof context.path !== 'string') throw archiveConflict('Không có context hợp lệ để khôi phục.');
+        const components = context.path.split('/');
+        if (components.length < 2 || components.some(part => !part || part === '.' || part === '..' || part.includes('\\') || part.includes('\0'))) throw archiveConflict('Đường dẫn context không hợp lệ.');
+        const filename = components.pop();
+        const nativeAllowed = binding.mode === 'api' ? components.length === 1 && components[0] === 'api-sessions' && filename === checkpointId + '.json'
+          : session.provider === 'codex' ? ['sessions', 'archived_sessions'].includes(components[0]) && filename.startsWith('rollout-') && filename.endsWith('-' + checkpointId + '.jsonl')
+            : session.provider === 'gemini' ? binding.cli === providers.gemini.command && components.join('/') === '.gemini/antigravity-cli/conversations' && filename === checkpointId + '.db'
+              : session.provider === 'claude' && components[0] === 'projects' && filename === checkpointId + '.jsonl';
+        if (!nativeAllowed) throw archiveConflict('Không thể khôi phục context trong hồ sơ này.');
+        let folder = realpathSync(binding.profile);
+        for (const component of components) {
+          folder = join(folder, component);
+          if (!existsSync(folder)) mkdirSync(folder, { mode: 0o700 });
+          if (!lstatSync(folder).isDirectory()) throw archiveConflict('Thư mục context không hợp lệ.');
+        }
+        // Write only this exact transcript, never replace a conversation or copy credentials.
+        writeFileSync(join(folder, filename), Buffer.from(context.data, 'base64'), { flag: 'wx', mode: 0o600 });
+      } else if (!statSync(byId).size) throw archiveConflict('Context trong hồ sơ hiện tại bị trống.');
+    }
+    atomicWrite(historyFile(id), data.history);
+    let result;
+    try {
+      // Archive unlock authenticates the action; never re-grant persistent sudo.
+      result = create({ ...session, cwd: data.cwd }, 'agent', null, { ...session, checkpoint: data.checkpoint, subagents: data.subagents, fullServerAccess: false });
+    } catch (error) { lifecycle[id] = state; persist(); rmSync(historyFile(id), { force: true }); throw error; }
+    // The terminal is live now. A cleanup failure must not reclassify it as archived.
+    try { rmSync(archiveFile(id), { force: true }); } catch {}
+    return result;
+  }
   function hibernate(id) {
     const session = list().find(row => row.id === id && row.kind === 'agent');
     if (!session) throw Object.assign(new Error('Không tìm thấy phiên.'), { status: 404 });
@@ -439,6 +628,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     });
   }
   function imageOutput(id) {
+    if (isArchived(id)) return '';
     if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return '';
     const names = imageNames.get(id) || new Set();
     try {
@@ -451,11 +641,13 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   function activity(id) { return readActivity(lifecycle[id]?.activityFile); }
   function markBusy(id, busy) {
+    if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
     const file = lifecycle[id]?.activityFile;
     if (file) writeActivity(file, { ...(readActivity(file) || {}), busy });
     if (lifecycle[id]) { lifecycle[id].lastActiveAt = now(); persist(); }
   }
   function input(id, data) {
+    if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
     const characters = [...data];
     for (let offset = 0; offset < characters.length; offset += 8000) run(['send-keys', '-t', id, '-l', '--', characters.slice(offset, offset + 8000).join('')]);
     touch(id, data);
@@ -475,5 +667,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, hibernate, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, hibernate, listArchives, archive, restoreArchive, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

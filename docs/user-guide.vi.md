@@ -402,6 +402,15 @@ Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần 
 
 ![Sơ đồ trưởng nhóm, Team Runner và các thành viên](screenshots/vi/19-team-flow.jpg)
 
+### Lưu trữ và mở lại phiên
+
+1. Trong menu **···** của phiên Terminal hoặc Team, chọn **Lưu trữ phiên** và xác nhận dừng các kết nối, tiến trình do phiên quản lý. Bản nén giữ lịch sử và checkpoint đã lưu, không giữ tiến trình sống.
+2. Bấm icon lưu trữ ngay cạnh **+** ở danh sách phiên. Kho hiển thị theo thư mục dự án và ngày giờ lưu. Chọn **Bỏ lưu trữ phiên**, hoặc xóa bằng cách nhập đúng tên phiên như bình thường.
+3. Nhập **mật khẩu sudo của tài khoản thực thi trên máy đang chọn**. Mở từ localhost trực tiếp hoặc qua HTTPS đến dịch vụ. Mật khẩu chỉ dùng để xác thực lần mở này, không lưu vào kho và không cấp sudo cho agent.
+4. Đợi nạp lại ngữ cảnh. Nếu thành viên Team đã bị xóa hoặc thay đổi, chọn agent tương thích. Agent mới có thể đọc lịch sử chung của Team nhưng không dùng phiên hội thoại native của agent cũ.
+
+Khôi phục trở về checkpoint cuối đã lưu, không tự chạy lại yêu cầu bị ngắt. Shell lấy lại thư mục và đầu ra đã lưu, không khôi phục job hay biến trong bộ nhớ. Việc nối lại provider cần checkpoint hợp lệ và hồ sơ đăng nhập tương thích. Team nối lại provider khi bạn gửi yêu cầu kế tiếp. Nếu không xác minh được checkpoint hoặc tiến trình đã dừng, app sẽ không báo lưu trữ thành công. Windows native không hỗ trợ, hãy chọn macOS/Linux hoặc WSL. Tiến trình tự tách khỏi phiên quản lý có thể không dừng theo. Lịch sử có thể chứa dữ liệu nhạy cảm: nén không phải mã hóa, cần giữ thư mục dữ liệu ở chế độ riêng tư.
+
 <a id="vi-usage"></a>
 
 Worker có thể tham khảo leader khi gặp phần việc rủi ro cao, khó kiểm soát hoặc phức tạp cần thêm hướng dẫn. Worker nêu câu hỏi, lý do và phương án đề xuất; runner chuyển thành trao đổi **Tham khảo leader**. Nhiệm vụ ở trạng thái chờ cho đến khi leader giao hướng dẫn tiếp tục; tiêu chí nghiệm thu và quyền thực thi vẫn được kiểm tra. Prompt điều phối mặc định có thêm hướng dẫn này; các prompt tùy chỉnh được giữ nguyên.

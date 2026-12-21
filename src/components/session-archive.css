@@ -1,0 +1,11 @@
+.session-archive-dialog{width:min(560px,calc(100% - 24px));max-height:calc(var(--workspace-height,100dvh) - 24px);height:auto;overflow:auto}
+.archive-session-tree{display:grid;gap:8px;margin-top:12px}
+.archive-session-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:8px;padding:9px;margin:6px 0}
+.archive-session-row>div:first-child{min-width:0;overflow-wrap:anywhere}
+.archive-session-row small{display:block;margin-top:3px;font-size:11px;opacity:.8}
+.archive-session-row-actions,.mobile-archive-heading-actions{display:flex;align-items:center;gap:6px}
+.archive-session-row-actions button{white-space:nowrap}
+.archive-restore-form [data-archive-replacements]{display:grid;gap:8px}
+.session-archive-dialog .error:empty,.session-archive-dialog [data-archive-status]:empty{display:none}
+@media(max-width:400px){.archive-session-row{align-items:flex-start;flex-direction:column}.archive-session-row-actions{align-self:flex-end}}
+.team-session-toolbar #team-mobile-archives{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:44px;height:auto;width:auto;white-space:nowrap;padding:8px 10px}

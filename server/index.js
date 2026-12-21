@@ -22,7 +22,7 @@ import { codexImages } from './modules/workspace/codex-images.js';
 import { chooseNativeFolder } from './runtime/native-folder.js';
 import { chooseNativeFile } from './runtime/native-file.js';
 import { startCliInstaller } from './modules/accounts/cli-installer.js';
-import { createSudoSession } from './modules/teams/team-sudo.js';
+import { createSudoSession, verifySudoPassword } from './modules/teams/team-sudo.js';
 import { createServers } from './modules/servers/servers.js';
 import { createWorkspaceReview } from './modules/workspace/workspace-review.js';
 import { installWebPreview, readPreviewResource } from './modules/workspace/web-preview.js';
@@ -92,7 +92,13 @@ export async function createMonitor(options = {}) {
       .finally(() => { pushScan = null; });
     return pushScan;
   }
+  const archivePending = new Set(), archivePendingAccounts = new Map();
+  const archiveTerminal = id => terminals.isArchived(id);
+  const teamArchiveRecord = id => teams.records().find(run => [run.sessionId, run.terminalId].includes(id));
+  const isTeamArchived = run => Boolean(run && (['archiving', 'archived', 'restoring'].includes(teams.archiveStatus(run.sessionId)) || archivePending.has(run.sessionId)));
+  const archiveBlocked = id => archivePending.has(id) || archiveTerminal(id) || isTeamArchived(teamArchiveRecord(id));
   const sessionForTools = id => {
+    if (archiveBlocked(id)) return null;
     // Tool scope depends on registered sessions, not transient pane/runner state.
     const all = terminals.records(), run = teams.records().find(row => row.sessionId === id || row.terminalId === id);
     const session = run || all.find(row => row.id === id);
@@ -112,6 +118,7 @@ export async function createMonitor(options = {}) {
   }
   accounts.archiveRemovedTeamClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
   const images = createImageStore(dataDir, id => {
+    if (archiveBlocked(id)) return null;
     const run = teams.get(id);
     const session = run || terminals.list().find(row => row.id === id);
     const account = session?.provider === 'codex' && accounts.get(session.accountId || 'mac-codex');
@@ -122,7 +129,11 @@ export async function createMonitor(options = {}) {
     const sessions = terminals.list();
     const active = new Set(sessions.filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
     for (const run of teams.list(sessions)) if (run.canContinue || active.has(run.terminalId || run.sessionId)) active.add(run.id);
-    images.reap(active);
+    const retained = new Set(active);
+    for (const session of terminals.listArchives()) retained.add(session.id);
+    for (const run of teams.records()) if (isTeamArchived(run) || archivePending.has(run.sessionId)) retained.add(run.id);
+    for (const id of archivePending) retained.add(id);
+    images.reap(retained);
     for (const [id] of sudoSessions) if (!active.has(id)) revokeSudo(id);
   }
   const imageCleanup = setInterval(() => { try { reapImages(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
@@ -260,6 +271,18 @@ export async function createMonitor(options = {}) {
     res.json({ ok: true });
   });
   app.use('/api', requireLogin);
+  // A sudo password must not traverse a plaintext LAN connection or an
+  // unverified TLS-terminating forwarding hop. The SSH companion is direct loopback.
+  app.post(/^\/api\/(?:sessions|team-runs)\/[^/]+\/restore-archive\/?$/, (req, res, next) => {
+    const directLocal = loopback(req.socket.remoteAddress)
+      && /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.get('origin') || '')
+      && !['forwarded', 'x-forwarded-for', 'x-forwarded-proto', 'cf-connecting-ip'].some(name => req.headers[name]);
+    if (!req.socket.encrypted && !directLocal) {
+      if (req.body) delete req.body.sudoPassword;
+      return res.status(403).json({ error: 'Mở lại phiên bằng HTTPS đến Agent Harbor hoặc trên localhost của máy chạy dịch vụ.' });
+    }
+    next();
+  });
   app.get('/api/version', async (_req, res) => res.json(await readVersion()));
   app.get('/api/notifications/completions', async (req, res) => {
     res.json({ events: await completionEvents(req.query.language) });
@@ -305,12 +328,126 @@ export async function createMonitor(options = {}) {
   const pendingRemovals = () => store.get('pendingAccountRemovals') || [];
   function operationLocks() {
     const ids = new Set(accountLocks);
+    const transitional = [...archivePendingAccounts.values()].flat();
+    for (const row of terminals.listArchives()) if (row.status === 'archiving') transitional.push(row.accountId);
+    for (const run of teams.records()) if (['archiving', 'restoring'].includes(teams.archiveStatus(run.sessionId))) transitional.push(...run.accountIds);
+    for (const id of transitional.filter(Boolean)) {
+      ids.add(id);
+      const account = accounts.get(id);
+      if (account) for (const profile of accounts.family(account)) ids.add(profile.id);
+    }
     for (const id of pendingRemovals()) {
       const account = accounts.get(id);
       if (account) for (const profile of accounts.family(account)) ids.add(profile.id);
     }
     return ids;
   }
+  const archiveError = (status, message, code) => Object.assign(new Error(message), { status, code });
+  const archiveBusy = () => archiveError(409, 'Phiên đang được cập nhật. Thử lại sau.');
+  const archiveMissing = () => archiveError(404, 'Không tìm thấy phiên lưu trữ.');
+  let verifyInFlight = false, archiveFailures = 0, archiveResetAt = 0;
+  async function verifyArchivePassword(req) {
+    let password = req.body?.sudoPassword;
+    if (req.body) delete req.body.sudoPassword;
+    try {
+      if (typeof password !== 'string' || !password || password.length > 1024 || /[\r\n\0]/.test(password)) {
+        throw archiveError(400, 'Nhập mật khẩu của tài khoản chạy agent trên máy chủ đang thực thi.');
+      }
+      const now = Date.now();
+      if (archiveResetAt <= now) { archiveFailures = 0; archiveResetAt = now + 15 * 60_000; }
+      if (archiveFailures >= 5) throw archiveError(429, 'Quá nhiều lần thử. Vui lòng thử lại sau 15 phút.');
+      if (verifyInFlight) throw archiveBusy();
+      verifyInFlight = true;
+      try {
+        if (await (options.verifyArchiveSudoPassword || verifySudoPassword)(password) !== true) throw new Error();
+      } catch (error) {
+        if (error.code === 'SUDO_SETUP_REQUIRED') throw archiveError(409, error.message, error.code);
+        archiveFailures++;
+        throw archiveError(403, 'Mật khẩu máy chủ không đúng hoặc tài khoản thực thi không có quyền sudo.');
+      } finally { verifyInFlight = false; }
+      archiveFailures = 0;
+      if (!loggedIn(req)) throw archiveError(401, 'Vui lòng đăng nhập.');
+      if (closing) throw archiveError(503, 'Dịch vụ đang dừng. Thử lại sau.');
+    } finally { password = null; }
+  }
+  const archiveResponseError = (res, error) => {
+    const expected = error.status >= 400 && error.status < 500;
+    const message = expected || error.code === 'SUDO_SETUP_REQUIRED'
+      ? error.message
+      : 'Không cập nhật được phiên lưu trữ. Kiểm tra checkpoint và thử lại.';
+    res.status(error.status || 409).json({ error: message, ...(expected && error.code && { code: error.code }), ...(expected && Array.isArray(error.replacementsRequired) && { replacementsRequired: error.replacementsRequired }) });
+  };
+  function disconnectArchived(ids) {
+    for (const ws of wss.clients) if (!ws.serverId && (ids.has(ws.sessionId) || ids.has(ws.teamRunId))) {
+      if (ws.sessionId && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'lifecycle', action: 'stop' }));
+      ws.close(4003, 'Session archived');
+    }
+  }
+  function registerArchiveRoutes() {
+    app.get('/api/session-archives', (_req, res) => res.json({ terminals: terminals.listArchives(), teams: teams.listArchives() }));
+    for (const [prefix, team] of [['/api/sessions/:id', false], ['/api/team-runs/:id', true]]) {
+      // In particular, the old /resume, /configuration, /messages and queue entry points
+      // must not rehydrate or mutate an archive without the restore credential.
+      app.use(prefix, (req, res, next) => {
+        const run = team ? teamArchiveRecord(req.params.id) : null;
+        const id = run?.sessionId || req.params.id;
+        if (archivePending.has(id)) return archiveResponseError(res, archiveBusy());
+        const archived = team ? isTeamArchived(run) : archiveTerminal(id);
+        if (archived && !['/archive', '/restore-archive'].includes(req.path) && !(req.method === 'DELETE' && req.path === '/')) {
+          return archiveResponseError(res, archiveError(409, 'Phiên đã lưu trữ. Hãy mở lại phiên trước.'));
+        }
+        next();
+      });
+      app.post(prefix + '/archive', async (req, res) => {
+        const row = team ? teamArchiveRecord(req.params.id) : [...terminals.records(), ...terminals.listArchives()].find(item => item.id === req.params.id && item.kind === 'agent');
+        if (!row) return archiveResponseError(res, archiveError(404, 'Không tìm thấy phiên hỗ trợ lưu trữ.'));
+        const id = team ? row.sessionId : row.id, terminalId = team ? row.terminalId || row.sessionId : id;
+        const ids = new Set([id, terminalId]);
+        if (archivePending.has(id)) return archiveResponseError(res, archiveBusy());
+        for (const key of ids) archivePending.add(key);
+        archivePendingAccounts.set(id, team ? row.accountIds || [] : [row.accountId]);
+        try {
+          disconnectArchived(ids);
+          const result = team ? await teams.archive(id) : await terminalPrompts.archiveSession(id, () => terminals.archive(id));
+          revokeSudo(terminalId);
+          if (id !== terminalId) revokeSudo(id);
+          res.json(result);
+        } catch (error) { archiveResponseError(res, error); }
+        finally { for (const key of ids) archivePending.delete(key); archivePendingAccounts.delete(id); }
+      });
+      if (team) app.get(prefix + '/restore-archive', (req, res) => {
+        try { res.json(teams.archiveRestoreOptions(req.params.id)); }
+        catch (error) { archiveResponseError(res, error); }
+      });
+      app.post(prefix + '/restore-archive', async (req, res) => {
+        const id = req.params.id;
+        try {
+          const row = team ? teamArchiveRecord(id) : terminals.listArchives().find(item => item.id === id);
+          if (!row || team && !isTeamArchived(row) || team && row.sessionId !== id) throw archiveMissing();
+          if (archivePending.has(id)) throw archiveBusy();
+          const replacements = req.body?.replacements;
+          if (replacements !== undefined && (!team || !replacements || typeof replacements !== 'object' || Array.isArray(replacements)
+            || Object.keys(replacements).length > 10 || Object.entries(replacements).some(([key, value]) => key.length > 128 || typeof value !== 'string' || !value || value.length > 128))) {
+            throw archiveError(400, 'Danh sách agent thay thế không hợp lệ.');
+          }
+          archivePending.add(id);
+          try {
+            await verifyArchivePassword(req);
+            const locks = operationLocks();
+            for (const active of terminals.list()) if (active.accountId && active.status === 'running' && ['login', 'logout', 'check', 'install'].includes(active.kind)) locks.add(active.accountId);
+            if (terminals.list().filter(item => item.status === 'running').length >= 32) throw archiveError(409, 'Tối đa 32 phiên đang chạy.');
+            if (!team && locks.has(row.accountId)) throw archiveError(409, 'Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
+            const result = team
+              ? await teams.restoreArchive(id, { replacements: replacements || {}, accountLocks: locks })
+              : await terminals.restoreArchive(id, { accountLocks: locks });
+            res.json(result?.session ? result : { session: result });
+          } finally { archivePending.delete(id); }
+        } catch (error) { archiveResponseError(res, error); }
+        finally { if (req.body) delete req.body.sudoPassword; }
+      });
+    }
+  }
+  registerArchiveRoutes();
   function finishRemoval(account) {
     if (account.system) { store.set('pendingAccountRemovals', pendingRemovals().filter(id => id !== account.id)); return account; }
     const family = accounts.family(account), ids = new Set(family.map(profile => profile.id));
@@ -365,13 +502,13 @@ export async function createMonitor(options = {}) {
     finally { accountLocks.delete(req.params.id); }
   });
   app.post('/api/accounts', (req, res) => {
-    try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}, account => accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')))); }
+    try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}, account => operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')))); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.post('/api/accounts/:id/install', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     const sessions = terminals.list();
-    if (accountLocks.has(account.id) || teams.busy(account.id) || sessions.some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi cài đè CLI.' });
+    if (operationLocks().has(account.id) || teams.busy(account.id) || sessions.some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi cài đè CLI.' });
     if (sessions.filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
     try { res.status(201).json(startCliInstaller({ account, command: req.body?.command, dataDir, accounts, terminals })); }
     catch (error) { res.status(400).json({ error: error.message }); }
@@ -385,7 +522,7 @@ export async function createMonitor(options = {}) {
   });
   app.put('/api/accounts/:id/profile-json', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    if (accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi nhập JSON.' });
+    if (operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi nhập JSON.' });
     try {
       const updated = accounts.configureProfileJson(account, req.body || {});
       store.set(`usageSince:${account.id}`, Date.now()); res.json(accounts.snapshot(updated));
@@ -393,7 +530,7 @@ export async function createMonitor(options = {}) {
   });
   app.put('/api/accounts/:id/connection', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    if (accountLocks.has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi đổi key/model.' });
+    if (operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi đổi key/model.' });
     try { const updated = accounts.configureConnection(account, req.body || {}); store.set(`usageSince:${account.id}`, Date.now()); res.json(accounts.snapshot(updated)); } catch (error) { res.status(400).json({ error: error.message }); }
   });
   app.get('/api/accounts/:id/models', async (req, res) => {
@@ -985,7 +1122,7 @@ export async function createMonitor(options = {}) {
     const teamId = req.url?.match(/^\/team-runs\/(tm-[a-f0-9-]+)$/)?.[1];
     if (teamId) {
       const run = teams.get(teamId);
-      if (!run || !run.canContinue) return reject('404 Not Found');
+      if (archiveBlocked(teamId) || !run || !run.canContinue) return reject('404 Not Found');
       if ([...wss.clients].filter(client => client.teamRunId === teamId).length >= 8) return reject('429 Too Many Requests');
       wss.handleUpgrade(req, socket, head, ws => {
         wss.emit('connection', ws, req);
@@ -1012,7 +1149,7 @@ export async function createMonitor(options = {}) {
       return;
     }
     const id = req.url?.match(/^\/terminal\/(tm-[a-f0-9-]+)$/)?.[1];
-    if (!id) return reject('404 Not Found');
+    if (!id || archiveBlocked(id)) return reject('404 Not Found');
     const windows = windowsEnabled && !terminals.records().some(row => row.id === id);
     let session;
     if (windows) {

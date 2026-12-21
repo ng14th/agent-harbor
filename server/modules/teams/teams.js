@@ -1,3 +1,4 @@
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, linkSync, rmSync, chmodSync, existsSync } from 'node:fs';
 import { basename, join, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +115,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     busy,
     activeRuns() {
       const active = new Set(terminals.list().filter(session => session.status === 'running' || session.statusKnown === false).map(session => session.id));
-      return records().filter(record => active.has(record.terminalId || record.sessionId));
+      return records().filter(record => !record.archivedAt && (active.has(record.terminalId || record.sessionId) || archiving.has(record.id) || restoring.has(record.id)));
     },
   });
   function library(teamId, includeArchived = false) {
@@ -342,6 +343,203 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   const records = () => store.get('teamRuns') || [];
   const removing = new Set();
+  const archiving = new Set();
+  const restoring = new Set();
+  const archiveLimit = 96 * 1024 * 1024;
+  const failure = (message, status = 409) => Object.assign(new Error(message), { status });
+  const runPath = record => join(dataDir, 'team-runs', record.id);
+  const archivePath = record => join(runPath(record), 'archive.json.gz');
+  const exportMember = ({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode });
+  const archiveFingerprint = member => createHash('sha256').update(JSON.stringify([
+    member.path, member.name, member.provider, member.connectionMode || 'cli', member.authMode,
+    member.accountId, member.model, member.effort, member.accessMode, member.instructions,
+    member.skillsRevision, member[sharedProviderFields[member.provider]] || '',
+  ])).digest('hex');
+  const publicArchive = ({ sessionId, name, cwd, teamId, createdAt, archivedAt, members, leaderId }) => ({ sessionId, name, cwd, teamId, createdAt, archivedAt, members, leaderId });
+  const listArchives = () => records().filter(row => row.archivedAt).map(publicArchive);
+  const archiveStatus = sessionId => {
+    const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId);
+    return !record ? null : archiving.has(record.id) ? 'archiving' : restoring.has(record.id) ? 'restoring' : record.archivedAt ? 'archived' : null;
+  };
+  const readJSON = (path, fallback) => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback;
+  const apiFile = file => /^api-[a-zA-Z0-9_-]{1,200}[.]json$/.test(file);
+  function writePrivate(file, data) {
+    const temp = file + '.' + randomUUID() + '.tmp';
+    try { writeFileSync(temp, data, { mode: 0o600, flag: 'wx' }); renameSync(temp, file); }
+    finally { rmSync(temp, { force: true }); }
+  }
+  async function archive(sessionId) {
+    const record = findRun(sessionId), dir = runPath(record), current = state(record, true);
+    if (!current.canContinue) throw failure('Không còn cấu hình của phiên team.', 410);
+    const terminal = terminals.list().find(row => row.id === current.terminalId);
+    if (terminal?.statusKnown === false) throw failure('Chưa xác nhận được trạng thái tiến trình team.');
+    const job = readJSON(join(dir, 'job.json'));
+    const queue = promptQueue(sessionId), queueKey = 'prompt-queue:team:' + record.id, active = queue.read().active;
+    archiving.add(record.id);
+    let committed = false;
+    try {
+      if (current.hasTerminal) {
+        queue.pause(true);
+        const pids = () => {
+          const saved = readJSON(join(dir, 'state.json'), {});
+          return [
+            saved.runnerPid, ...(saved.agentSessions || []).flatMap(agent => Number.isInteger(agent.pid) && agent.pid > 1 ? [agent.pid, -agent.pid] : []),
+          ];
+        };
+        const running = pids();
+        if (active && current.promptControlsVersion === 1) {
+          writePrivate(join(dir, 'interrupt.json'), '{}');
+          for (let i = 0; i < 50 && queue.read().active; i++) await delay(20);
+        }
+        const live = new Set([...running, ...pids()].filter(pid => Number.isInteger(pid) && Math.abs(pid) > 1 && Math.abs(pid) !== process.pid));
+        terminals.remove(current.terminalId);
+        for (let i = 0; i < 100 && live.size; i++) {
+          for (const pid of live) {
+            try { process.kill(pid, 0); }
+            catch (error) { if (error.code !== 'ESRCH') throw error; live.delete(pid); }
+          }
+          if (live.size) await delay(20);
+        }
+        if (live.size) throw failure('Agent chưa dừng hoàn toàn. Thử lưu trữ lại.');
+      }
+      const saved = readJSON(join(dir, 'state.json'), { messages: [], taskPrompt: job.prompt });
+      if (!Array.isArray(saved.messages)) throw failure('Không đọc được lịch sử hội thoại.');
+      const { messages, requestId, taskPrompt, result, error, lastStatus, harness, revision, configurationRevision } = saved;
+      const agentSessions = (saved.agentSessions || []).map(({ id, provider, sessionId }) => ({ id, provider, sessionId }));
+      const apiFiles = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile() && apiFile(entry.name)).map(entry => entry.name);
+      const queued = queue.read();
+      const pending = ['next-prompt.json', 'steer.json'].map(file => readJSON(join(dir, file), null)).filter(Boolean)
+        .map(item => ({ id: randomUUID(), text: item.text || item.prompt, prompt: item.prompt || item.text, attachments: item.attachments || [], createdAt: new Date(now()).toISOString(), revision: 1 }));
+      const payload = {
+        version: 1,
+        state: { messages, requestId, taskPrompt, result, error, lastStatus, harness, revision, configurationRevision, agentSessions, status: 'idle' },
+        sessions: readJSON(join(dir, 'agent-sessions.json'), {}),
+        api: Object.fromEntries(apiFiles.map(file => [file, readJSON(join(dir, file))])),
+        queue: { ...queued, active: null, last: queued.last || active, waiting: true, paused: false, needsContinuation: false, items: [...queued.items, ...pending] },
+        // Never serialize the executable job, member scopes, arguments or sudo grants.
+        job: { prompt: job.prompt, attachments: job.attachments, coordinationPrompt: job.coordinationPrompt,
+          taskOverride: job.taskOverride, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision,
+          leaderSubagentModels: job.leaderSubagentModels,
+          members: job.members.map(member => ({ ...exportMember(member), sourceId: member.archiveSourceId || member.id,
+            fingerprint: archiveFingerprint(member) })) },
+      };
+      const plain = JSON.stringify(payload);
+      if (Buffer.byteLength(plain) > archiveLimit) throw failure('Nội dung phiên vượt giới hạn lưu trữ (96 MiB).');
+      writePrivate(archivePath(record), gzipSync(plain));
+      const archived = { ...record, firstQuestion: undefined, archivedAt: new Date(now()).toISOString(), phase: 'archived' };
+      store.db.exec('BEGIN');
+      try {
+        store.set(queueKey, null);
+        store.set('teamRuns', records().map(row => row.id === record.id ? archived : row));
+        store.db.exec('COMMIT');
+      } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+      committed = true;
+      for (const file of ['job.json', 'state.json', 'state.tmp', 'agent-sessions.json', 'agent-sessions.json.tmp', 'next-prompt.json', 'steer.json', 'pause.json', 'interrupt.json', ...apiFiles]) rmSync(join(dir, file), { force: true });
+      return publicArchive(archived);
+    } finally {
+      if (!committed) rmSync(archivePath(record), { force: true });
+      archiving.delete(record.id);
+    }
+  }
+  function readArchive(sessionId) {
+    const record = findRun(sessionId, true);
+    if (!record.archivedAt) throw failure('Phiên team chưa được lưu trữ.');
+    try {
+      const path = archivePath(record);
+      if (statSync(path).size > archiveLimit) throw new Error();
+      const payload = JSON.parse(gunzipSync(readFileSync(path), { maxOutputLength: archiveLimit }).toString('utf8'));
+      if (payload.version !== 1 || !Array.isArray(payload.state.messages) || !Array.isArray(payload.job.members)) throw new Error();
+      return { record, payload };
+    } catch { throw failure('Không đọc được bản lưu trữ. Bản lưu trữ vẫn được giữ.', 410); }
+  }
+  function archivePlan(record, payload) {
+    let agents;
+    try { agents = library(record.teamId).agents; }
+    catch { throw failure('Không đọc được thư viện team. Khôi phục thư viện trước khi mở phiên.'); }
+    const original = new Map();
+    const compatible = (saved, agent) => agent.provider === saved.provider && (agent.connectionMode || 'cli') === (saved.connectionMode || 'cli');
+    const missing = payload.job.members.filter(saved => {
+      const agent = agents.find(agent => agent.id === saved.sourceId);
+      if (!agent || !compatible(saved, agent) || agent.accountId !== saved.accountId || archiveFingerprint(agent) !== saved.fingerprint) return true;
+      original.set(saved.id, agent.id);
+      return false;
+    });
+    const options = missing.map(saved => ({ id: saved.id, name: saved.name, provider: saved.provider,
+      options: agents.filter(agent => compatible(saved, agent) && ![...original.values()].includes(agent.id))
+        .map(({ id, name, provider }) => ({ id, name, provider })),
+    }));
+    return { original, options };
+  }
+  function archiveRestoreOptions(sessionId) {
+    const { record, payload } = readArchive(sessionId);
+    return { ...publicArchive(record), replacementsRequired: archivePlan(record, payload).options };
+  }
+  async function restoreArchive(sessionId, { replacements = {}, accountLocks = new Set() } = {}) {
+    const { record, payload } = readArchive(sessionId), dir = runPath(record);
+    const { original, options } = archivePlan(record, payload);
+    if (!replacements || Array.isArray(replacements) || typeof replacements !== 'object' ||
+        Object.keys(replacements).some(id => !options.some(slot => slot.id === id)) ||
+        options.some(slot => !Object.hasOwn(replacements, slot.id) || !slot.options.some(agent => agent.id === replacements[slot.id]))) {
+      throw Object.assign(failure('Chọn agent thay thế tương thích trước khi khôi phục.'), { replacementsRequired: options });
+    }
+    const sourceIds = payload.job.members.map(member => original.get(member.id) || replacements[member.id]);
+    if (new Set(sourceIds).size !== sourceIds.length) throw failure('Mỗi vị trí cần một agent khác nhau.');
+    const { name, cwd, coordinationPrompt, members, command } = prepareRun({
+      ...record, agentIds: sourceIds, leaderId: sourceIds[payload.job.members.findIndex(member => member.id === record.leaderId)],
+      fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt,
+    }, accountLocks, true);
+    for (const member of members) prepareMemberResources(member);
+    const rebound = members.map((member, index) => ({ ...member, id: payload.job.members[index].id, archiveSourceId: member.id }));
+    const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, members: rebound, command,
+      leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
+      leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
+      prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride,
+      harnessVersion: payload.job.harnessVersion, configurationRevision: payload.job.configurationRevision };
+    // Keep transcript slots stable; changed agents start with shared context instead of another identity's native session.
+    const sessions = Object.fromEntries(Object.entries(payload.sessions).filter(([id]) => original.has(id)));
+    const restoredState = { ...payload.state, agentSessions: payload.state.agentSessions.filter(agent => original.has(agent.id)) };
+    const queueKey = 'prompt-queue:team:' + record.id;
+    const updated = { ...record, archivedAt: undefined, phase: 'stopped', fullServerAccess: false,
+      members: rebound.map(exportMember), accountIds: [...new Set(rebound.map(member => member.accountId))],
+      archiveReinitializations: options.map(slot => ({ id: slot.id, previousName: slot.name, replacementId: replacements[slot.id] })) };
+    const files = new Map([['state.json', restoredState], ['agent-sessions.json', sessions], ['job.json', job]]);
+    const sessionIds = new Set(Object.values(sessions).map(session => session.sessionId));
+    for (const [file, value] of Object.entries(payload.api)) {
+      if (apiFile(file) && sessionIds.has(file.slice(4, -5))) files.set(file, value);
+    }
+    let result;
+    try {
+      for (const [file, value] of files) writePrivate(join(dir, file), JSON.stringify(value));
+      store.db.exec('BEGIN');
+      try {
+        store.set(queueKey, payload.queue);
+        store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
+        store.db.exec('COMMIT');
+      } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+      result = resume(record.sessionId);
+      restoring.add(record.id);
+      let ready = false;
+      for (let attempt = 0; attempt < 125; attempt++) {
+        const saved = readJSON(join(dir, 'state.json'), {});
+        const terminal = terminals.list().find(row => row.id === result.session.id);
+        if (terminal?.status === 'running' && Number.isInteger(saved.runnerPid) && ['idle', 'paused'].includes(saved.status)) {
+          ready = true; break;
+        }
+        if (!terminal || terminal.statusKnown !== false && terminal.status === 'stopped') break;
+        await delay(40);
+      }
+      if (!ready) throw failure('Team chưa nạp xong hội thoại. Bản lưu trữ vẫn được giữ.');
+    } catch (error) {
+      if (result?.session) terminals.remove(result.session.id);
+      store.set('teamRuns', records().map(row => row.id === record.id ? record : row));
+      store.set(queueKey, null);
+      for (const file of files.keys()) rmSync(join(dir, file), { force: true });
+      throw error;
+    } finally { restoring.delete(record.id); }
+    rmSync(archivePath(record), { force: true });
+    return { ...result, sessionId: record.sessionId, run: state(findRun(record.sessionId), true) };
+  }
+
   function state(record, includeMessages = false, sessions = terminals.list()) {
     let saved;
     try { saved = JSON.parse(readFileSync(join(dataDir, 'team-runs', record.id, 'state.json'), 'utf8')); }
@@ -362,13 +560,14 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }
     const firstQuestion = teamFirstQuestion({ ...record, messages: saved.messages, prompt });
     const pending = existsSync(join(path, 'next-prompt.json'));
-    const awaitingInput = status === 'paused' && !promptQueue(record.sessionId).read().active;
+    const awaitingInput = status === 'paused' && !createPromptQueue(store, 'team:' + record.id).read().active;
     const configurationLocked = !['stopped', 'hibernated'].includes(status) && !awaitingInput && (['running', 'paused', 'pausing'].includes(status) || pending || pauseRequested);
     const lastActiveAt = Math.max(record.lastActiveAt || Date.parse(record.createdAt) || 0, statSync(join(path, 'state.json'), { throwIfNoEntry: false })?.mtimeMs || 0, statSync(jobFile, { throwIfNoEntry: false })?.mtimeMs || 0);
     return { ...record, terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
   function completions(since) {
     return records().flatMap(record => {
+      if (record.archivedAt || archiving.has(record.id) || restoring.has(record.id)) return [];
       const path = join(dataDir, 'team-runs', record.id, 'state.json');
       try {
         if (statSync(path).mtimeMs < since) return [];
@@ -384,7 +583,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const account = accounts.get(accountId);
     const active = new Set(terminals.list().filter(session => session.status === 'running' || account?.provider === 'gemini' && session.statusKnown === false).map(session => session.id));
     const matches = id => id === accountId || account?.provider === 'gemini' && accounts.get(id)?.provider === 'gemini' && antigravityProfileKey(accounts, accounts.get(id)) === antigravityProfileKey(accounts, account);
-    return records().some(record => record.accountIds.some(matches) && active.has(record.terminalId || record.sessionId) && (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json'))));
+    return records().some(record => record.accountIds.some(matches) && (
+      archiving.has(record.id) || restoring.has(record.id) ||
+      !record.archivedAt && active.has(record.terminalId || record.sessionId) &&
+      (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json')))
+    ));
   }
   function prepareRun(input, accountLocks, creating = false) {
     if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
@@ -460,10 +663,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       return { session, run: { ...run, status: 'running' } };
     } catch (error) { imageStore.clear(id); rmSync(path, { recursive: true, force: true }); throw error; }
   }
-  function findRun(sessionId) {
+  function findRun(sessionId, allowArchived = false) {
     const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId);
     if (!record) { const error = new Error('Không tìm thấy phiên team.'); error.status = 404; throw error; }
     if (removing.has(record.id)) throw Object.assign(new Error('Phiên team đang được xóa.'), { status: 409 });
+    if (archiving.has(record.id) || restoring.has(record.id) || record.archivedAt && !allowArchived) throw failure('Phiên team đang được lưu trữ hoặc đã lưu trữ.');
     return record;
   }
   async function memberUsage(sessionId, agentId) {
@@ -482,7 +686,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return readPromptLog(join(dataDir, 'team-runs', record.id), entryId);
   }
   function touch(sessionId) {
-    if (records().some(record => (record.sessionId === sessionId || record.terminalId === sessionId) && removing.has(record.id))) return;
+    if (records().some(record => (record.sessionId === sessionId || record.terminalId === sessionId) && removing.has(record.id)) || archiveStatus(sessionId)) return;
     const record = findRun(sessionId);
     store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, lastActiveAt: now() } : row));
   }
@@ -495,7 +699,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return { run: state(updated, true) };
   }
   async function remove(sessionId) {
-    const record = findRun(sessionId), current = state(record, true);
+    const record = findRun(sessionId, true), current = record.archivedAt ? { terminalId: record.terminalId || record.sessionId } : state(record, true);
     removing.add(record.id);
     try {
       terminals.remove(current.terminalId);
@@ -522,7 +726,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!runs.length) return events;
     const sessions = terminals.list();
     for (const record of runs) {
-      if (removing.has(record.id)) continue;
+      if (removing.has(record.id) || record.archivedAt || archiving.has(record.id) || restoring.has(record.id)) continue;
       const current = state(record, true, sessions), session = sessions.find(row => row.id === current.terminalId);
       if (!current.canContinue || session?.statusKnown === false) continue;
       if (current.status !== 'idle') continue;
@@ -562,7 +766,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.leaderId, agentIds: job.members.map(member => member.id), revision: job.configurationRevision || 'initial' };
+    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -804,5 +1008,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archiveRestoreOptions, restoreArchive, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }
