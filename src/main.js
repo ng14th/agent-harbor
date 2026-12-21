@@ -95,10 +95,13 @@ const accountQuotaChecked = new Map();
 let accountQuotaRefresh = null;
 let auth;
 let selectedServer = localStorage.getItem('selected-server') || '', serverEpoch = 0, switchingServer = false, serverControls;
-const terminalStorageKey = () => selectedServer === 'local' ? 'selected-terminal' : 'selected-terminal:' + selectedServer;
+let filter = 'all';
+const terminalStorageKey = (provider = filter) => {
+  const base = selectedServer === 'local' ? 'selected-terminal' : 'selected-terminal:' + selectedServer;
+  return provider === 'all' ? base : JSON.stringify([base, provider]);
+};
 let selected = localStorage.getItem(terminalStorageKey());
 let view = 'terminals';
-let filter = 'all';
 let query = '';
 let terminal;
 let terminalTouch;
@@ -152,7 +155,7 @@ function openTerminalArchives() {
   tab?.setAttribute('aria-pressed', 'true');
   host.querySelectorAll('[data-status]').forEach(button => button.classList.remove('active'));
   disposeArchiveWorkspace = mountSessionArchives(host, {
-    api, esc, icon, badge, names, toast, serverId: selectedServer, widthKey: 'terminal-archive-width:' + selectedServer,
+    api, esc, icon, badge, names, toast, serverId: selectedServer, provider: filter, widthKey: 'terminal-archive-width:' + selectedServer,
     back: () => { changeView('terminals'); root.querySelector('#terminal-archives')?.focus(); },
     remove: (row, reload) => stopDialog({ ...row, status: 'archived' }, reload),
     restore: row => terminalArchives.restore(row, row.id, `/sessions/${encodeURIComponent(row.id)}/restore-archive`, false, async (result, id) => {
@@ -312,12 +315,12 @@ function renderShell(preserveUI = false) {
   document.querySelectorAll('[data-view]').forEach(button => {
     button.setAttribute('aria-label', { terminals: 'Terminals', teams: 'Agent Teams', accounts: ui('Tài khoản agents'), host: ui('Máy chủ') }[button.dataset.view]);
     button.dataset.tooltip = button.getAttribute('aria-label');
-    button.onclick = () => changeView(button.dataset.view);
+    button.onclick = () => button.dataset.view === 'terminals' ? showTerminalProvider('all') : changeView(button.dataset.view);
   });
   document.querySelectorAll('[data-filter]').forEach(button => {
     button.setAttribute('aria-label', ui`Lọc ${names[button.dataset.filter]}`);
     button.dataset.tooltip = names[button.dataset.filter];
-    button.onclick = () => { filter = button.dataset.filter; changeView('terminals'); renderSessions(); };
+    button.onclick = () => showTerminalProvider(button.dataset.filter);
   });
   document.querySelector('.brand').setAttribute('aria-label', 'Agent Harbor');
   document.querySelectorAll('[data-status]').forEach(button => button.onclick = () => {
@@ -335,7 +338,7 @@ function renderShell(preserveUI = false) {
   document.querySelector('#terminal-archives').onclick = openTerminalArchives;
   document.querySelector('#terminal-archives-tab').onclick = openTerminalArchives;
   document.querySelector('#create').onclick = () => view === 'teams' ? teamsView.create() : view === 'accounts' ? addAccountDialog() : createDialog();
-  document.querySelector('#refresh').onclick = () => { filter = 'all'; refresh().catch(error => toast(error.message)); };
+  document.querySelector('#refresh').onclick = () => refresh().catch(error => toast(error.message));
   document.querySelector('#logout').onclick = async () => { try { await logoutCompletionPush(api); await api('/logout', { method: 'POST' }); clearInterval(poll); disposeTerminal(); auth = await api('/auth'); renderAuth(); } catch (error) { toast(error.message); } };
   document.querySelector('#logout').setAttribute('aria-label', ui('Đăng xuất'));
   const mobileLogout = document.createElement('button');
@@ -367,6 +370,23 @@ function renderShell(preserveUI = false) {
   changeView(view);
 }
 let statusFilter = 'all';
+const terminalProviderMatches = session => filter === 'all' || session.provider === filter;
+const terminalListMatches = session => (statusFilter === 'all' || session.status === statusFilter)
+  && `${session.name} ${session.cwd} ${session.provider}`.toLowerCase().includes(query);
+function showTerminalProvider(provider) {
+  if (!overview || switchingServer) return;
+  const previous = selected;
+  filter = provider;
+  const matches = terminalSessions().filter(terminalProviderMatches).filter(terminalListMatches);
+  const remembered = localStorage.getItem(terminalStorageKey());
+  const target = matches.find(session => session.id === remembered)
+    || matches.find(session => session.id === previous)
+    || (provider === 'all' ? null : matches[0]);
+  selected = target?.id ?? null;
+  changeView('terminals');
+  if (target) selectSession(target.id);
+  else renderSessions();
+}
 const collapsedTerminalFolders = new Set();
 const terminalPins = () => createSessionPins(selectedServer, 'terminal');
 function redrawTerminalPins() {
@@ -430,11 +450,12 @@ function renderMobileNavigation() {
   apps.innerHTML = [['terminals', 'Terminals', 'terminal'], ['teams', 'Agent Teams', 'users'], ['accounts', ui('Tài khoản agents'), 'account'], ['host', ui('Máy chủ'), 'cpu']]
     .map(([key, label, glyph]) => `<button type="button" data-mobile-view="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(glyph, 19)}<span>${label}</span></button>`).join('');
   apps.querySelectorAll('[data-mobile-view]').forEach(button => { button.onclick = event => {
-    changeView(button.dataset.mobileView);
+    if (button.dataset.mobileView === 'terminals') showTerminalProvider('all');
+    else changeView(button.dataset.mobileView);
     closeMobileNavigation();
     if (event.detail === 0) root.querySelector('#mobile-menu-toggle')?.focus({ preventScroll: true });
   }; });
-  const terminalRows = terminalSessions();
+  const terminalRows = terminalSessions().filter(session => view !== 'terminals' || terminalProviderMatches(session));
   const teamGroups = teamsView?.listRunGroups() || [];
   const pins = terminalPins(), teamPins = createSessionPins(selectedServer, 'team');
   const list = document.querySelector('#mobile-nav-sessions');
@@ -512,11 +533,13 @@ function renderStats() {
   }
 }
 function renderSessions() {
-  const sessions = terminalSessions();
-  if (selected && overview.sessions.some(session => session.id === selected && session.kind === 'team')) {
-    selected = null; localStorage.removeItem(terminalStorageKey());
+  const sessions = terminalSessions().filter(terminalProviderMatches);
+  if (selected && !sessions.some(session => session.id === selected)) {
+    if (localStorage.getItem(terminalStorageKey()) === selected) localStorage.removeItem(terminalStorageKey());
+    selected = null;
   }
-  const list = sessions.filter(s => (filter === 'all' || s.provider === filter) && (statusFilter === 'all' || s.status === statusFilter) && `${s.name} ${s.cwd} ${s.provider}`.toLowerCase().includes(query));
+  document.querySelector('#total-count').textContent = sessions.length;
+  const list = sessions.filter(terminalListMatches);
   document.querySelectorAll('[data-filter]').forEach(button => button.classList.toggle('selected', button.dataset.filter === filter));
   const sessionList = document.querySelector('#sessions'), pins = terminalPins();
   sessionList.innerHTML = list.length ? renderTerminalFolders(sessionList, list, s => `<div class="terminal-run-row" data-session-state="${esc(terminalState(s))}"><button type="button" class="session-card workspace-session-card ${selected === s.id ? 'selected' : ''}" data-session="${esc(s.id)}" data-session-state="${esc(terminalState(s))}"><div class="session-card-top">${badge(s.provider)}<span class="session-name">${esc(s.name)}</span>${pins.marker('session', s.id)}<span class="workspace-session-dot" aria-hidden="true"></span></div><div class="workspace-session-meta"><span>${names[s.provider]}</span><span class="workspace-session-stamp"><span class="session-state-label">${terminalStateLabel(s)}</span><span aria-hidden="true">·</span>${renderTeamTime(s.createdAt, esc, { session: true })}</span></div></button>${rowActionsTrigger('terminal:' + s.id, s.name, `data-terminal-row-actions="${esc(s.id)}"`, esc)}</div>`, Boolean(query)) : ui`<div class="empty-list">${icon('terminal', 28)}<strong>${sessions.length ? ui('Không có phiên phù hợp') : ui('Workspace sẵn sàng')}</strong><p>${sessions.length ? ui('Thử đổi bộ lọc hoặc từ khóa.') : ui('Tạo terminal đầu tiên để bắt đầu.')}</p><button id="empty-create" class="text-button">${icon('plus', 15)}Tạo terminal</button></div>`;
@@ -646,10 +669,15 @@ function fitTerminal() {
 function selectSession(id, force = false, archiveHistory = null) {
   const session = terminalSessions().find(session => session.id === id);
   if (!session) return;
+  const switchProvider = !terminalProviderMatches(session);
+  // Links from accounts, archives or notifications follow the target provider.
+  if (switchProvider) filter = session.provider;
   selected = id;
+  if (switchProvider) renderMobileNavigation();
   document.querySelector('.terminal-layout').classList.remove('sessions-open');
   document.querySelector('#toggle-terminal-sessions').setAttribute('aria-expanded', 'false');
   localStorage.setItem(terminalStorageKey(), id);
+  if (filter === 'all') localStorage.setItem(terminalStorageKey(session.provider), id);
   renderSessions();
   if (mountedId === id && !force) return;
   disposeTerminal();
@@ -1133,7 +1161,7 @@ function createDialog() {
     let session;
     try { session = await api('/sessions', { method: 'POST', body: JSON.stringify({ ...input, ...(fields.provider !== 'shell' ? { subagentsEnabled: leaderSubagentsEnabled === 'on', subagentSettings: subagents.value(), fullServerAccess: fields.fullServerAccess === 'on' } : {}) }) }); }
     finally { const password = document.querySelector('#dialog-form [name="sudoPassword"]'); if (password) password.value = ''; }
-    await refresh(); changeView('terminals'); filter = 'all'; statusFilter = 'all'; query = ''; document.querySelector('#search').value = ''; document.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('active', b.dataset.status === 'all')); selectSession(session.id); toast(ui('Đã tạo terminal ') + session.name);
+    await refresh(); changeView('terminals'); statusFilter = 'all'; query = ''; document.querySelector('#search').value = ''; document.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('active', b.dataset.status === 'all')); selectSession(session.id); toast(ui('Đã tạo terminal ') + session.name);
   });
   const input = document.querySelector('#cwd');
   if (overview.windowsSessions) {
@@ -1148,6 +1176,7 @@ function createDialog() {
     }
   }
   const agentSelect = document.querySelector('#dialog-form [name="provider"]');
+  if (!overview.windowsSessions && [...agentSelect.options].some(option => option.value === filter && !option.disabled)) agentSelect.value = filter;
   const accountField = document.createElement('label');
   accountField.innerHTML = ui('Tài khoản<select name="accountId" aria-label="Tài khoản agent"></select>');
   agentSelect.closest('label').after(accountField);

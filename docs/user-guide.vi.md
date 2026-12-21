@@ -302,6 +302,8 @@ Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng
 
 Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn project. Shell dùng quyền của user chạy backend/SSH; không cần tài khoản AI. Có thể chạy `git status`, script của project hoặc lệnh kiểm thử tại đây.
 
+Trên macOS, phiên Shell mới dùng Zsh có dấu nhắc mặc định và đầu ra `ls` có màu. Phiên đang mở và dấu nhắc tự chỉnh vẫn giữ nguyên.
+
 ![Phiên shell trong project](screenshots/vi/12-shell-session.jpg)
 
 Đóng tab hoặc đổi máy chỉ ngắt phần xem; phiên tmux tiếp tục chạy. Để xóa, bấm **×** trong dòng danh sách hoặc **··· → Xóa phiên**, rồi nhập đúng tên phiên. Kết thúc terminal đang chạy sẽ dừng agent và lệnh; đóng tab thì không. Khởi động lại máy chủ hoặc kết thúc tiến trình ở cấp hệ điều hành không giữ được tiến trình đang chạy. Danh sách tiến trình ngoài workspace chỉ để xem, không gắn lại PTY của terminal bất kỳ.

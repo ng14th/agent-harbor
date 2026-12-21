@@ -307,6 +307,8 @@ In agent terminals, **Enter** sends an idle request or queues it while the agent
 
 In the same creation dialog, select **Shell**, name it, and choose a project. It runs as the backend/SSH user and needs no AI account. Run commands such as `git status`, project scripts, or tests here.
 
+On macOS, new Zsh Shell sessions use a colored default prompt and colorize `ls` output. Existing shells and custom prompt settings stay unchanged.
+
 ![A shell session in the project directory](screenshots/en/12-shell-session.jpg)
 
 Closing the browser or switching machines detaches the viewer; tmux sessions continue. To remove a terminal, click **×** in its list row or **··· → Delete session**. Type the exact session name to confirm. Ending a running terminal stops its agent and commands; simply closing the tab does not. Rebooting the host or killing the process loses live processes. External processes are informational: Agent Harbor cannot attach to an arbitrary existing desktop or SSH terminal.

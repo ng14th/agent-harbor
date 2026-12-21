@@ -181,7 +181,7 @@ test('mobile session list opens the saved conversation directly and closes navig
   const list = { id: 'mobile-nav-sessions', querySelector: () => ({ querySelectorAll: () => [] }), querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileTeamActions: 'one' } }, opened = [], deleted = [];
   let closed = 0;
   const context = vm.createContext({
-    pins: testPins(), createSessionPins: testPins, toast() {}, redrawPins() {}, ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', rowActionsTrigger, selectedServer: 'local', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
+    pins: testPins(), createSessionPins: testPins, toast() {}, redrawPins() {}, ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', rowActionsTrigger, selectedServer: 'local', view: 'teams', filter: 'all', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
     teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), openSessionRowActions: (_button, id, after) => { deleted.push(id); after(); } },
     changeView: value => assert.equal(value, 'teams'), closeMobileNavigation: () => closed++,
     document: {
@@ -189,7 +189,7 @@ test('mobile session list opens the saved conversation directly and closes navig
       querySelectorAll: selector => selector === '[data-mobile-run]' ? [button] : selector === '[data-mobile-team-actions]' ? [remove] : [],
     },
   });
-  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + main.slice(main.indexOf('const collapsedTerminalFolders ='), main.indexOf('function openMobileNavigation(')) + navigation + '\nrenderMobileNavigation();', context);
+  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + main.slice(main.indexOf("let statusFilter = 'all';"), main.indexOf('function openMobileNavigation(')) + navigation + '\nrenderMobileNavigation();', context);
   assert.equal((list.innerHTML.match(/data-mobile-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /data-mobile-terminal="paused-terminal" data-session-state="paused"/);
   assert.match(list.innerHTML, /data-mobile-terminal="sleeping-terminal" data-session-state="hibernated"/);

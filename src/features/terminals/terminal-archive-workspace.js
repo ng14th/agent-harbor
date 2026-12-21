@@ -4,7 +4,7 @@ import { createSessionPins } from '../../components/session-pins.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../../components/session-folders.js';
 import { bindSessionListResize } from '../../components/session-list-resize.js';
 
-export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, back, restore, remove, toast, widthKey, kind = 'terminal', teamId, serverId = 'local' }) {
+export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, back, restore, remove, toast, widthKey, kind = 'terminal', teamId, serverId = 'local', provider = 'all' }) {
   const team = kind === 'team', pins = createSessionPins(serverId, kind);
   const title = ui(team ? 'Phiên team đã lưu trữ' : 'Phiên terminal đã lưu trữ');
   const logLabel = ui(team ? 'Hội thoại đã lưu' : 'Lịch sử dòng lệnh');
@@ -141,7 +141,7 @@ export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, 
       rows = (team ? (data.teams || [])
         .filter(row => !teamId || (row.teamId || 'legacy') === teamId)
         .map(row => ({ ...row, id: row.sessionId })) : (data.terminals || []))
-        .filter(row => row.id).sort((a, b) => Date.parse(b.archivedAt || b.createdAt) - Date.parse(a.archivedAt || a.createdAt));
+        .filter(row => row.id && (team || provider === 'all' || row.provider === provider)).sort((a, b) => Date.parse(b.archivedAt || b.createdAt) - Date.parse(a.archivedAt || a.createdAt));
       select(rows.find(row => row.id === prefer) || rows[0]);
     } catch (error) {
       if (active()) noteText(localizeError(error.message));

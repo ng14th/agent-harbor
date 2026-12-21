@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews, clearSessionReviews } from '../workspace/workspace-review.js';
+import { shellColorDefaults } from './shell-colors.js';
 import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
 import { activityLaunch, activityRevision, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
@@ -134,6 +135,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (subagentsEnabled && (kind !== 'agent' || !nativeSubagentsSupported(account))) throw new Error('CLI này chưa hỗ trợ cấu hình subagents trong terminal. Dùng phiên team để chọn model, effort và giới hạn.');
     const policy = restoring?.subagents || { enabled: subagentsEnabled, settings, revision: randomUUID() };
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };
+    if (!launch && kind === 'agent' && provider === 'shell') Object.assign(scope.values, shellColorDefaults(command));
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = restoring?.id || `tm-${randomUUID()}`;
     submissions.delete(id);

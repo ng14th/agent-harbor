@@ -16,13 +16,13 @@ function fixture(sessions, selected = null) {
   const nodes = new Map(), removed = [], headers = [], toolBindings = [];
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
   const context = vm.createContext({
-    ui, renderTeamTime, createSessionPins, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
+    ui, renderTeamTime, createSessionPins, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, switchingServer: false, filter: 'all', statusFilter: 'all', query: '', changeView() {},
     names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
-    document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
+    document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { getItem: () => selected, removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
     sessionTools: { bind(host, session) { toolBindings.push([host, session]); } }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
     disposeTerminal() { context.mountedId = null; },
   });
-  vm.runInContext(section('const terminalSessions =', 'const marks =') + section('const collapsedTerminalFolders =', 'function openMobileNavigation()') + section('function renderStats()', 'function sendTerminalInput('), context);
+  vm.runInContext(section('const terminalSessions =', 'const marks =') + section("let statusFilter = 'all';", 'function openMobileNavigation()').replace("let statusFilter = 'all';", '') + section('function renderStats()', 'function sendTerminalInput('), context);
   return { context, node, removed, headers, toolBindings };
 }
 
@@ -114,4 +114,24 @@ test('terminal fitting uses the full content width after hiding its scrollbar', 
   });
   vm.runInContext(section('function fitTerminal()', 'function selectSession(') + '\nfitTerminal();', context);
   assert.deepEqual(sent, [{ type: 'resize', cols: 52, rows: 41 }]);
+});
+
+test('provider tabs choose only their own sessions and an empty tab detaches the previous browser terminal', () => {
+  const f = fixture([row('shell', 'agent', 'shell'), row('claude', 'agent', 'claude'), row('codex', 'agent', 'codex')], 'shell');
+  const picked = [];
+  f.context.selectSession = id => { picked.push(id); vm.runInContext('renderSessions();', f.context); };
+  vm.runInContext('showTerminalProvider("claude");', f.context);
+  assert.deepEqual(picked, ['claude']);
+  assert.deepEqual(f.headers, ['claude']);
+  assert.match(f.node('#sessions').innerHTML, /data-session="claude"/);
+  assert.doesNotMatch(f.node('#sessions').innerHTML, /data-session="shell"|data-session="codex"/);
+  assert.equal(f.node('#total-count').textContent, 1);
+  vm.runInContext('showTerminalProvider("gemini");', f.context);
+  assert.equal(f.node('#terminal-input').hidden, true);
+  assert.equal(f.context.selected, null);
+  assert.equal(f.context.mountedId, null);
+  assert.deepEqual(picked, ['claude']);
+  vm.runInContext('showTerminalProvider("all");', f.context);
+  assert.deepEqual(picked, ['claude', 'shell']);
+  assert.equal(f.node('#total-count').textContent, 3);
 });
