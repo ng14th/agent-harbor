@@ -161,7 +161,7 @@ For development, use `npm ci`, then `npm run install:native` (or `npm run build:
 
 ## Versions and updates
 
-Current release: [v1.2.2](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.2) · [Release notes](docs/release/v1.2.2.md)
+Current release: [v1.2.3](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.3) · [Release notes](docs/release/v1.2.3.md)
 
 Run `agent-harbor update` from a clean checkout with a tracking branch. It installs the matching native runtimes, rebuilds the app, and restarts the default service without changing its port or data. The app checks for updates but never installs or reloads them automatically.
 

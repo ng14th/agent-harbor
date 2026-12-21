@@ -161,7 +161,7 @@ agent-harbor update
 
 ## Phiên bản và cập nhật
 
-Bản hiện tại: [v1.2.2](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.2) · [Ghi chú phát hành](docs/release/v1.2.2.md)
+Bản hiện tại: [v1.2.3](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.3) · [Ghi chú phát hành](docs/release/v1.2.3.md)
 
 Chạy `agent-harbor update` từ checkout sạch có nhánh theo dõi. Lệnh cài native runtime đúng phiên bản, build và khởi động lại dịch vụ mặc định, giữ nguyên cổng và dữ liệu. App kiểm tra bản mới nhưng không tự cài hay tải lại.
 
