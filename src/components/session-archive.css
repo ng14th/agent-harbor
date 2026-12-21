@@ -9,3 +9,11 @@
 .session-archive-dialog .error:empty,.session-archive-dialog [data-archive-status]:empty{display:none}
 @media(max-width:400px){.archive-session-row{align-items:flex-start;flex-direction:column}.archive-session-row-actions{align-self:flex-end}}
 .team-session-toolbar #team-mobile-archives{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:44px;height:auto;width:auto;white-space:nowrap;padding:8px 10px}
+
+:where(.archive-action){--archive-ink:#ffb36b}
+[data-theme="light"] :where(.archive-action){--archive-ink:#92400e}
+button.archive-action:is(#archive-terminal,#chat-archive-session){color:var(--archive-ink)}
+#submit-dialog.archive-confirm-button{background:#ffac63;color:#2a1809;border:1px solid #ffac63;border-radius:8px;padding:10px 16px;font-weight:700}
+#submit-dialog.archive-confirm-button:hover:not(:disabled){background:#ffc38c;border-color:#ffc38c}
+
+.archive-restore-form [data-archive-password][hidden]{display:none!important}

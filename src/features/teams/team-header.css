@@ -122,7 +122,6 @@
 }
 
 .team-run-row{display:flex;align-items:center;gap:4px;margin-bottom:5px;padding-right:4px;border:1px solid transparent;border-radius:7px;min-width:0}
-.main[data-view="teams"] .team-run-row>.team-run-item{flex:1;min-width:0;width:auto;margin:0;border:0;box-shadow:none;background:transparent;color:inherit}
 .team-run-delete{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;min-height:36px;padding:8px;border:0;border-radius:7px;background:transparent;color:var(--muted)}
 .team-run-delete:is(:hover,:focus-visible){color:#f1a2a2;background:#f1a2a218}
 :root[data-theme="light"] .team-run-delete:is(:hover,:focus-visible){color:#a12828;background:#fff0f0}

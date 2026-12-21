@@ -452,6 +452,29 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       return { record, payload };
     } catch { throw failure('Không đọc được bản lưu trữ. Bản lưu trữ vẫn được giữ.', 410); }
   }
+  function archivedConversation(sessionId, before) {
+    const row = records().find(item => item.sessionId === sessionId && item.archivedAt);
+    if (!row) throw failure('Không tìm thấy phiên lưu trữ.', 404);
+    const { payload } = readArchive(sessionId);
+    const { messages: savedMessages, result, error, taskPrompt } = payload.state;
+    const display = new Set(['task', 'steer', 'assignment', 'reply', 'error', 'result', 'interrupted',
+      'approval_request', 'approval_decision', 'consultation_request', 'privileged_request', 'subagent_review']);
+    const saved = savedMessages.filter(message => display.has(message?.kind) && typeof message.text === 'string');
+    if (typeof taskPrompt === 'string' && taskPrompt && !saved.some(message => message.kind === 'task')) saved.unshift({ kind: 'task', agentId: 'user', text: taskPrompt });
+    if (typeof result === 'string' && result && !saved.some(message => message.kind === 'result' && message.text === result)) saved.push({ kind: 'result', agentId: 'system', text: result });
+    if (typeof error === 'string' && error && !saved.some(message => message.kind === 'error' && message.text === error)) saved.push({ kind: 'error', agentId: 'system', text: error });
+    let index = Math.min(before ?? saved.length, saved.length), size = 0;
+    const messages = [];
+    while (index > 0 && messages.length < 48) {
+      const { kind, text, at, agentId, target } = saved[index - 1];
+      const body = text.length > 256 * 1024 ? text.slice(0, 256 * 1024) + '…' : text;
+      if (messages.length && size + body.length > 256 * 1024) break;
+      messages.push({ kind, text: body, at, agentId, target });
+      size += body.length; index--;
+    }
+    // Only displayed messages, never agent context, role files, jobs or credentials.
+    return { messages: messages.reverse(), before: index || null };
+  }
   function archivePlan(record, payload) {
     let agents;
     try { agents = library(record.teamId).agents; }
@@ -470,9 +493,14 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }));
     return { original, options };
   }
+  function archiveRequiresSudo(sessionId) {
+    const record = records().find(row => row.sessionId === sessionId && row.archivedAt);
+    if (!record) throw failure('Không tìm thấy phiên lưu trữ.', 404);
+    return record.fullServerAccess !== false;
+  }
   function archiveRestoreOptions(sessionId) {
     const { record, payload } = readArchive(sessionId);
-    return { ...publicArchive(record), replacementsRequired: archivePlan(record, payload).options };
+    return { ...publicArchive(record), requiresSudo: record.fullServerAccess !== false, replacementsRequired: archivePlan(record, payload).options };
   }
   async function restoreArchive(sessionId, { replacements = {}, accountLocks = new Set() } = {}) {
     const { record, payload } = readArchive(sessionId), dir = runPath(record);
@@ -1008,5 +1036,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archiveRestoreOptions, restoreArchive, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

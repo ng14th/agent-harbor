@@ -405,10 +405,12 @@ Only enable leader **full access + sudo** when administrator actions are require
 
 ### Archive and reopen a session
 
-1. In the **···** menu of an open Terminal or Team session, choose **Archive session** and confirm that its managed processes and connections will stop. Archiving keeps a compressed copy of the saved history and checkpoint, not the live process.
-2. Click the archive icon beside **+** in the session list. The archive is grouped by project folder and shows when each session was saved. Choose **Unarchive session** or delete it using the usual exact-name confirmation.
-3. Enter the **sudo password of the execution account on the selected host**. Do this only from the application's direct localhost connection or HTTPS to the service. The password verifies reopening and does not give the restored session sudo. It is not saved in the archive.
+1. In the **···** menu of an open Terminal or Team session, choose **Archive** and confirm that its managed processes and connections will stop. Archiving keeps a compressed copy of the saved history and checkpoint, not the live process.
+2. Click the archive icon beside **+** in the session list. You can also use the **Archived** filter in Terminal. The archive is grouped by project folder and shows when each session was saved. Select a session to read its saved output or conversation. Open its **···** menu to **Restore** or **Delete**; deletion still requires the exact session name.
+3. Enter the **sudo password of the execution account on the selected host** only if the session had sudo enabled (or if an older CLI archive does not record that setting). Sessions without sudo reopen without asking for a password. Do this only from the application's direct localhost connection or HTTPS to the service. The password verifies reopening and does not give the restored session sudo. It is not saved in the archive.
 4. Wait for the context to load. If a Team member was removed or changed, choose a compatible agent from that team. The new agent can use the team's shared history, but cannot inherit another agent's native conversation identity.
+
+Use **Pin** or **Unpin** in a session row’s **···** menu. Pinned sessions move to the top of their project folder. A project folder’s menu can pin that folder to the top of its list. Pins are kept in the current browser for each server and workspace.
 
 Restoration returns to the last saved checkpoint. Interrupted tasks are not replayed; send a new request when ready. A Shell regains its working directory and saved output, not jobs or in-memory variables. Provider-native resumes require a valid saved checkpoint and a compatible authenticated profile. Team providers reconnect on the next request. Sessions whose checkpoint or process shutdown cannot be verified will not be reported as safely archived. Native Windows sessions do not support this feature; use a macOS/Linux or WSL execution host. Processes that detached from the managed session are not guaranteed to stop. Archives may include sensitive conversation or terminal content: compression is not encryption, so keep the application data directory private.
 

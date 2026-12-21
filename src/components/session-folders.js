@@ -5,7 +5,7 @@ export function sessionFolderName(path) {
   return path.split(separator).filter(Boolean).at(-1) || path || ui('Chưa xác định');
 }
 
-export function renderSessionFolderSummary(path, { esc, icon }) {
+export function renderSessionFolderSummary(path, { esc, icon, marker = '', actions = '' }) {
   const name = sessionFolderName(path);
-  return `<summary${path ? ` title="${esc(path)}"` : ''}>${icon('folder', 16)}<span class="session-folder-label"><strong>${esc(name)}</strong>${path ? `<em>${esc(path)}</em>` : ''}</span></summary>`;
+  return `<summary${path ? ` title="${esc(path)}"` : ''}>${icon('folder', 16)}<span class="session-folder-label"><strong>${esc(name)}</strong>${path ? `<em>${esc(path)}</em>` : ''}</span>${marker}${actions}</summary>`;
 }

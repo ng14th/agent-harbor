@@ -68,9 +68,7 @@
 .main[data-view="terminals"] .session-image-panel .image-caption{max-width:100%;color:var(--chat-muted)}
 .main[data-view="terminals"] .session-list{display:block;overflow:auto;padding:8px}
 .main[data-view="terminals"] .session-card{min-width:0;max-width:none;border:1px solid transparent;border-radius:12px;padding:12px;margin-bottom:4px}
-.main[data-view="terminals"] .terminal-run-row:has(>.session-card:hover):not(:has(>.session-card.selected)){background:var(--chat-input)}
 .terminal-run-row{display:flex;align-items:center;gap:4px;min-width:0;padding-right:4px;margin-bottom:4px;border:1px solid transparent;border-radius:7px}
-.main[data-view="terminals"] .terminal-run-row>.session-card{flex:1;min-width:0;width:auto;margin:0;border:0;box-shadow:none;background:transparent;color:inherit}
 .terminal-run-delete{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;min-height:36px;padding:8px;border:0;border-radius:7px;background:transparent;color:var(--muted)}
 .terminal-run-delete:is(:hover,:focus-visible){color:#f1a2a2;background:#f1a2a218}
 :root[data-theme="light"] .terminal-run-delete:is(:hover,:focus-visible){color:#a12828;background:#fff0f0}

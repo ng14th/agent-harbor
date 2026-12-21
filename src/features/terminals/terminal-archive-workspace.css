@@ -1,0 +1,42 @@
+
+.main[data-view="terminals"] #terminals-view.showing-terminal-archive>:not(.terminal-archive-workspace,.section-toolbar){display:none!important}
+.terminal-archive-workspace{min-height:0;flex:1;display:flex;flex-direction:column;color:var(--chat-text)}
+.archive-workspace-toolbar{display:flex;align-items:center;gap:12px;padding:7px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.archive-workspace-toolbar strong{font-size:.875rem;line-height:1.25}
+.archive-workspace-toolbar button{white-space:nowrap}
+.archive-workspace-layout{display:grid;position:relative;grid-template-columns:var(--session-list-width,240px) minmax(0,1fr);flex:1;min-height:0}
+.archive-workspace-sidebar{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--chat-side);border-right:1px solid var(--chat-border)}
+.archive-workspace-sidebar .session-list{flex:1;min-height:0}
+.archive-workspace-detail{min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.archive-workspace-header{flex:none;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+.archive-workspace-header .terminal-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.archive-workspace-screen{flex:1;min-height:0;overflow:auto;margin:12px 16px 16px;padding:12px 14px;border:1px solid var(--chat-border);border-radius:8px;background:var(--session-surface);overscroll-behavior:contain}
+.archive-workspace-screen pre{margin:0;font:14px/1.5 "JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere}
+.archive-workspace-screen p{font-size:.875rem;color:var(--chat-muted)}
+.archive-workspace-screen p:empty{display:none}
+.archive-workspace-screen [data-archive-earlier]{margin:0 0 12px}
+@media(min-width:821px){.archive-workspace-layout .archive-session-resize{display:block;inset:0 auto 0 calc(var(--session-list-width,240px) - 4px);z-index:4}}
+.terminal-archive-workspace [hidden]{display:none!important}
+@media(max-width:820px){
+  .archive-workspace-toolbar{flex-wrap:wrap;padding:6px 8px;gap:6px 8px}
+  .archive-workspace-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(100px,26vh,240px) minmax(0,1fr)}
+  .archive-workspace-sidebar{border-right:0;border-bottom:1px solid var(--chat-border)}
+  .archive-workspace-screen{margin:6px 8px 8px;padding:8px}
+  .archive-workspace-screen pre{font-size:12px}
+  .main[data-view="terminals"] .archive-workspace-header{flex-wrap:wrap;padding:4px 8px}
+  .archive-workspace-header .terminal-title{flex:1 1 90px}
+}
+
+.main[data-view="teams"]:has(#teams-view.showing-team-archive) .page-title,
+#teams-view.showing-team-archive>:not(.team-archive-workspace){display:none!important}
+.team-archive-workspace{--chat-text:var(--text);--chat-border:var(--line);--chat-side:var(--panel);--chat-muted:var(--muted)}
+.team-archive-workspace .archive-workspace-header{min-height:48px;padding:4px 12px}
+.archive-team-conversation{display:grid;gap:16px;min-width:0;margin:4px auto;width:min(100%,1000px)}
+.archive-team-message{min-width:0;max-width:94%;justify-self:start}
+.archive-team-message.is-user{justify-self:end}
+.archive-team-message.is-error{border-left:2px solid #df8d8d;padding-left:10px}
+.archive-team-message header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px;font-size:.8125rem}
+.archive-team-message.is-user header{justify-content:flex-end}
+.archive-team-message header small{color:var(--muted)}
+.archive-message-body{color:var(--chat-text);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.archive-team-message.is-user .archive-message-body{padding:10px 14px;border:1px solid var(--line);border-radius:12px 12px 3px 12px;background:var(--panel)}

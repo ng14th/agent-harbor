@@ -1,3 +1,5 @@
+import { createSessionPins } from '../src/components/session-pins.js';
+import { rowActionsTrigger } from '../src/components/session-row-actions.js';
 import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
@@ -9,6 +11,11 @@ import { teamSessionTitle } from '../shared/team-session-title.js';
 import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
 import { ui, setLanguage } from '../src/app/i18n.js';
 
+const testPins = () => createSessionPins('test', 'team', {
+  getItem: () => '[]',
+  setItem() {},
+  removeItem() {},
+});
 const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -27,18 +34,16 @@ test('switching from scrolled team settings reveals the session panel from its t
   assert.equal(buttons[1].tabIndex, 0);
 });
 
-test('Team separates the Agents, Tools, and Session actions menus', () => {
+test('Team leaves Agents and Tools in the header and moves session actions to the list', () => {
   for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
     setLanguage(language);
     const run = { sessionId: 'team', name: 'Review <repo>', cwd: '/work/Project & docs', status, configurationLocked: ['running', 'paused'].includes(status), pending: true, pauseRequested: true, hasTerminal: status !== 'stopped', canContinue: true, leaderId: 'one', members: [{ id: 'one', name: 'Default on Mac', provider: 'codex' }, { id: 'two', name: 'Tên tự đặt', provider: 'claude' }] };
     const context = vm.createContext({ ui, esc, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
-    const declarations = source.match(/^  const states = .*$/m)[0] + '\n' + source.match(/^    const resumable = .*$/m)[0];
+    const declarations = source.match(/^  const states = .*$/m)[0];
     const html = vm.runInContext(declarations + '\n' + section('    const agentList = ui`', '    const markup = ui`') + '\nheader', context);
     if (status === 'idle') assert.ok(html.includes(ui('Chờ lệnh')));
     if (status === 'stopped') assert.match(html, new RegExp(`data-state="stopped" role="status">${ui('Tạm dừng')}</span>`));
     if (status === 'hibernated') assert.match(html, new RegExp(`data-state="hibernated" role="status">${ui('Tạm dừng')}</span>`));
-    if (status === 'paused') assert.match(html, new RegExp(`id="chat-end-session"[^>]*>${ui('Tiếp tục phiên')}</button>`));
-    if (['running', 'idle'].includes(status)) assert.match(html, new RegExp(`id="chat-end-session"[^>]*>${ui('Tạm dừng phiên')}</button>`));
     assert.match(html, /<h2 class="team-header-title"[^>]*><svg data-icon="message"><\/svg><span>Review &lt;repo&gt;<\/span><\/h2>/);
     assert.match(html, /<button[^>]*id="team-info-trigger"[^>]*aria-controls="team-info-options"[^>]*><svg data-icon="robot"/);
     assert.match(html, /id="team-header-agents-trigger".*aria-expanded="false"/);
@@ -48,7 +53,7 @@ test('Team separates the Agents, Tools, and Session actions menus', () => {
     assert.doesNotMatch(html, /team-header-member-trigger|team-header-member-usage/);
     assert.doesNotMatch(html, /team-header-folder|\/work\/Project/, 'the session folder is not shown in the header');
     assert.match(html, /class="chat-run-state composer-queue-status"/);
-    for (const id of ['team-header-agents-trigger', 'team-edit-session', 'chat-show-flow', 'chat-end-session', 'chat-delete-session']) {
+    for (const id of ['team-header-agents-trigger', 'chat-show-flow']) {
       const button = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))[0];
       assert.match(button, /class="secondary team-action/);
     }
@@ -57,21 +62,9 @@ test('Team separates the Agents, Tools, and Session actions menus', () => {
     assert.doesNotMatch(options, /team-edit-session|chat-end-session|chat-delete-session/);
     const mainActions = html.slice(html.indexOf('<div class="team-header-actions">'));
     assert.match(mainActions, /role="status"/);
-    assert.ok(mainActions.indexOf('team-session-tools') < mainActions.indexOf('id="team-actions-menu"'));
-    assert.match(mainActions, /id="team-actions-menu" name="team-header-menu"/);
-    const actions = mainActions.slice(mainActions.indexOf('id="team-actions-menu"'));
-    assert.doesNotMatch(actions, /team-info-trigger|team-header-agents-trigger|chat-show-flow/);
-    assert.equal((actions.match(/<button\b/g) || []).length, 4);
-    assert.ok(actions.indexOf('id="chat-end-session"') < actions.indexOf('id="chat-archive-session"'));
-    assert.ok(actions.indexOf('id="chat-archive-session"') < actions.indexOf('id="chat-delete-session"'));
-    assert.ok(actions.indexOf('id="team-edit-session"') < actions.indexOf('id="chat-end-session"'));
-    assert.ok(actions.indexOf('id="chat-end-session"') < actions.indexOf('id="chat-delete-session"'));
-    assert.ok(actions.includes(`>${ui('Thông tin phiên')}</button>`));
-    assert.match(actions, new RegExp(`id="chat-delete-session">${ui('Kết thúc phiên')}</button>`));
-    assert.doesNotMatch(html, /team-open-terminal|team-pause|data-delete-team-run|data-mobile-delete-run/);
-    assert.doesNotMatch(html.match(/<button[^>]*id="chat-end-session"[^>]*>/)[0], /disabled/, 'saved sessions can be resumed');
-    const configurationButton = html.match(/<button[^>]*id="team-edit-session"[^>]*>/)[0];
-    assert.equal(configurationButton.includes('disabled'), false, 'running sessions can configure the live subagent option');
+    assert.match(mainActions, /team-session-tools/);
+    assert.doesNotMatch(mainActions, /team-actions-menu|team-edit-session|chat-delete-session/);
+    assert.doesNotMatch(source, /\bactionsTrigger\b/, 'render must not bind the removed header action trigger');
     assert.doesNotMatch(html, /<p title=/, 'the member names are no longer permanently exposed as a subtitle');
   }
 });
@@ -83,7 +76,7 @@ test('agent roster toggles only on click and dismisses outside or with Escape', 
   const menu = { dataset: {}, contains: node => node === info || popover.contains(node) };
   const nodes = { '#team-header-agent-list': panel, '#team-header-agents-trigger': trigger, '.team-header-agents': popover, '#team-info-trigger': info, '.team-header-more': menu, '#team-actions-menu': { querySelector: () => ({}) }, '.team-session-tools details': {} };
   const root = { querySelector: selector => nodes[selector] };
-  const context = vm.createContext({ root, detail: root, document: { activeElement: null }, agentsOpen: false, infoOpen: false, availableAccounts: [], run: { members: [], sessionId: 'team' }, memberUsage: { close() {}, setOpen() {}, contains: () => false, bind() {} }, tabSidebar: { contains: () => true, classList: { contains: () => false } }, closeSessionMenu() {} });
+  const context = vm.createContext({ root, detail: root, document: { activeElement: null }, agentsOpen: false, infoOpen: false, availableAccounts: [], run: { members: [], sessionId: 'team' }, closeRowActions() {}, memberUsage: { close() {}, setOpen() {}, contains: () => false, bind() {} }, tabSidebar: { contains: () => true, classList: { contains: () => false } }, closeSessionMenu() {} });
   vm.runInContext(section('  function setAgentsOpen(', '  function openSessionMenu(') + section('    const agentPopover =', '    toolsMenu.querySelector(') + section('  const dismissSessionMenu =', "  document.addEventListener('pointerdown', dismissSessionMenu)"), context);
   info.onclick(); assert.equal(menu.dataset.open, 'true'); assert.equal(info.attributes['aria-expanded'], 'true');
   assert.equal(popover.onpointerenter, undefined); assert.equal(popover.onpointerleave, undefined);
@@ -108,6 +101,24 @@ test('agent roster toggles only on click and dismisses outside or with Escape', 
   trigger.onclick(); popover.onfocusout({ relatedTarget: {} }); assert.equal(panel.hidden, true);
 });
 
+test('row actions include pin and the existing entries and target the clicked Team, not the selected conversation', async () => {
+  let actions;
+  const operated = [];
+  const context = vm.createContext({
+    allRuns: [{ sessionId: 'other', status: 'paused', canContinue: true }, { sessionId: 'selected', status: 'running', canContinue: true }],
+    toast() {}, pins: testPins(), redrawPins() {},
+    editSession: row => operated.push(row.sessionId),
+    deleteRun: id => operated.push(id),
+    archiveRun: () => {},
+    toggleRunPause: () => {},
+    openRowActions: (_, rows) => { actions = rows; },
+  });
+  vm.runInContext(section('  function openSessionRowActions(', '  function deleteRun(') + "\nopenSessionRowActions({}, 'other');", context);
+  assert.deepEqual(Array.from(actions, action => action.id), ['pin','info','resume','archive','delete']);
+  await actions[1].run(); await actions[4].run();
+  assert.deepEqual(operated, ['other','other']);
+});
+
 test('Pause session stops temporarily and saved sessions resume without clearing local state', async () => {
   setLanguage('en');
   for (const resumable of [false, true]) {
@@ -119,8 +130,7 @@ test('Pause session stops temporarily and saved sessions resume without clearing
       api: async (path, options) => { calls.push([path, options.method]); },
       refreshWorkspace: async () => { refreshed = true; }, toast() {},
     });
-    vm.runInContext(section("    detail.querySelector('#chat-end-session').onclick =", "    detail.querySelectorAll('[data-flow-message]')"), context);
-    await button.onclick();
+    await vm.runInContext(section("  async function toggleRunPause(", "  function openSessionRowActions(") + "\ntoggleRunPause(run, resumable);", context);
     if (!resumable) { assert.deepEqual(calls, []); await confirm(); }
     assert.deepEqual(calls, [[`/team-runs/team%2Foriginal/${resumable ? 'resume' : 'stop'}`, 'POST']]);
     assert.equal(refreshed, true);
@@ -130,22 +140,22 @@ test('Pause session stops temporarily and saved sessions resume without clearing
 test('desktop session list searches current names and opens one session without question submenus', () => {
   setLanguage('vi');
   const run = { sessionId: 'one', name: 'rrr <title>', teamId: 'alpha', cwd: '/work/Project & docs', firstQuestion: 'ggg <question>', status: 'hibernated', members: [] };
-  const list = { querySelectorAll: () => [] }, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { deleteTeamRun: 'one' } }, opened = [], deleted = [];
+  const list = { querySelectorAll: () => [] }, search = { value: 'rrr' }, button = { dataset: { teamRun: 'one' } }, remove = { dataset: { teamRowActions: 'one' } }, opened = [], deleted = [];
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, deleteRun: id => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
+    pins: testPins(), createSessionPins: testPins, toast() {}, redrawPins() {}, ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, rowActionsTrigger, openSessionRowActions: (_button, id) => deleted.push(id), allRuns: [run, { ...run, sessionId: 'two', teamId: 'beta' }], teamFolders: [{ id: 'alpha', name: 'Team <Alpha>' }, { id: 'beta', name: 'Beta' }, { id: 'empty', name: 'Empty' }], selectedTeamId: 'alpha', activeRun: 'one', states: { hibernated: 'Tạm dừng' },
     matchesAgentName: (name, query) => name.includes(query), openRun: id => opened.push(id), create() {},
-    root: { querySelector: selector => selector === '#team-session-search' ? search : selector === '#team-run-list' ? list : null, querySelectorAll: selector => selector === '[data-team-run]' ? [button] : selector === '[data-delete-team-run]' ? [remove] : [] },
+    root: { querySelector: selector => selector === '#team-session-search' ? search : selector === '#team-run-list' ? list : null, querySelectorAll: selector => selector === '[data-team-run]' ? [button] : selector === '[data-team-row-actions]' ? [remove] : [] },
   });
   vm.runInContext(section('  function listRunGroups(', '  async function refresh(') + '\nrenderRunList();', context);
   assert.equal((list.innerHTML.match(/data-team-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
   assert.doesNotMatch(list.innerHTML, /team-session-group|data-icon="users"|Team &lt;Alpha&gt;|data-team-run="two"/);
-  assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><\/summary><div class="session-folder-runs">.*data-team-run="one"/);
-  assert.doesNotMatch(list.innerHTML, /team-question|aria-expanded|ggg &lt;question&gt;/);
+  assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><button[^>]*data-folder-pin="[^"]*"[^>]*>.*?<\/button><\/summary><div class="session-folder-runs">.*data-team-run="one"/);
+  assert.doesNotMatch(list.innerHTML, /team-question|ggg &lt;question&gt;/);
   button.onclick(); button.onclick(); assert.deepEqual(opened, ['one', 'one']);
-  assert.match(list.innerHTML, /data-delete-team-run="one"[^>]*><svg data-icon="close"/);
-  assert.match(list.innerHTML, /class="team-run-row" data-session-state="hibernated">[\s\S]*data-team-run="one"[\s\S]*data-delete-team-run="one"/);
-  assert.match(list.innerHTML, /<strong><svg data-icon="message"/);
+  assert.match(list.innerHTML, /data-team-row-actions="one"[^>]*aria-haspopup="true"[^>]*><svg/);
+  assert.match(list.innerHTML, /class="team-run-row" data-session-state="hibernated">[\s\S]*data-team-run="one"[\s\S]*data-team-row-actions="one"/);
+  assert.match(list.innerHTML, /class="agent-mark workspace-team-mark"><svg data-icon="message"/);
   assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
   assert.doesNotMatch(list.innerHTML, /<button[^>]*data-team-run[^>]*>(?:(?!<\/button>)[\s\S])*<button/);
   remove.onclick(); assert.deepEqual(deleted, ['one']); assert.deepEqual(opened, ['one', 'one']);
@@ -168,32 +178,32 @@ test('mobile session list opens the saved conversation directly and closes navig
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   const navigation = main.slice(main.indexOf('function renderMobileNavigation()'), main.indexOf('function changeView('));
   const run = { sessionId: 'one', name: 'rrr <title>', firstQuestion: 'ggg <question>', status: 'hibernated', stateLabel: 'Tạm dừng' };
-  const list = { id: 'mobile-nav-sessions', querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileDeleteRun: 'one' } }, opened = [], deleted = [];
+  const list = { id: 'mobile-nav-sessions', querySelector: () => ({ querySelectorAll: () => [] }), querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileTeamActions: 'one' } }, opened = [], deleted = [];
   let closed = 0;
   const context = vm.createContext({
-    ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', selectedServer: 'local', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
-    teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), deleteRun: id => deleted.push(id) },
+    pins: testPins(), createSessionPins: testPins, toast() {}, redrawPins() {}, ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', rowActionsTrigger, selectedServer: 'local', view: 'teams', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
+    teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), openSessionRowActions: (_button, id, after) => { deleted.push(id); after(); } },
     changeView: value => assert.equal(value, 'teams'), closeMobileNavigation: () => closed++,
     document: {
       querySelector: selector => selector === '#mobile-nav-apps' ? apps : selector === '#mobile-nav-sessions' ? list : {},
-      querySelectorAll: selector => selector === '[data-mobile-run]' ? [button] : selector === '[data-mobile-delete-run]' ? [remove] : [],
+      querySelectorAll: selector => selector === '[data-mobile-run]' ? [button] : selector === '[data-mobile-team-actions]' ? [remove] : [],
     },
   });
-  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + main.slice(main.indexOf('const collapsedTerminalFolders ='), main.indexOf('function openMobileNavigation()')) + navigation + '\nrenderMobileNavigation();', context);
+  vm.runInContext(main.slice(main.indexOf('const terminalSessions ='), main.indexOf('const marks =')) + main.slice(main.indexOf('const collapsedTerminalFolders ='), main.indexOf('function openMobileNavigation(')) + navigation + '\nrenderMobileNavigation();', context);
   assert.equal((list.innerHTML.match(/data-mobile-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /data-mobile-terminal="paused-terminal" data-session-state="paused"/);
   assert.match(list.innerHTML, /data-mobile-terminal="sleeping-terminal" data-session-state="hibernated"/);
   assert.match(list.innerHTML, /data-mobile-terminal="stopped-terminal" data-session-state="stopped"/);
-  assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/home\/Project<\/em><\/span><\/summary><div class="session-folder-runs">(?:(?!<\/details>).)*data-mobile-terminal="paused-terminal"(?:(?!<\/details>).)*data-mobile-terminal="sleeping-terminal"/);
+  assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/home\/Project<\/em><\/span><button[^>]*data-folder-pin="[^"]*"[^>]*>.*?<\/button><\/summary><div class="session-folder-runs">(?:(?!<\/details>).)*data-mobile-terminal="paused-terminal"(?:(?!<\/details>).)*data-mobile-terminal="sleeping-terminal"/);
   assert.match(list.innerHTML, /<strong>Project<\/strong><em>C:\\work\\Project<\/em>/);
   assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
   assert.match(list.innerHTML, /mobile-team-group[^>]*aria-label="Team &lt;Alpha&gt;".*mobile-team-sessions.*data-mobile-run="one"/);
-  assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><\/summary><div class="session-folder-runs">.*data-mobile-run="one"/);
+  assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><button[^>]*data-folder-pin="[^"]*"[^>]*>.*?<\/button><\/summary><div class="session-folder-runs">.*data-mobile-run="one"/);
   assert.match(list.innerHTML, /Empty team/);
-  assert.doesNotMatch(list.innerHTML, /mobile-question|mobile-nav-questions|aria-expanded|ggg &lt;question&gt;/);
+  assert.doesNotMatch(list.innerHTML, /mobile-question|mobile-nav-questions|ggg &lt;question&gt;/);
   await button.onclick(); assert.deepEqual(opened, ['one']); assert.equal(closed, 1);
-  assert.match(list.innerHTML, /data-mobile-delete-run="one"[^>]*><svg data-icon="close"/);
-  assert.match(list.innerHTML, /class="mobile-nav-run" data-session-state="hibernated">[\s\S]*data-mobile-run="one"[\s\S]*data-mobile-delete-run="one"/);
+  assert.match(list.innerHTML, /data-mobile-team-actions="one"[^>]*aria-haspopup="true"[^>]*><svg/);
+  assert.match(list.innerHTML, /class="mobile-nav-run" data-session-state="hibernated">[\s\S]*data-mobile-run="one"[\s\S]*data-mobile-team-actions="one"/);
   assert.match(list.innerHTML, /<summary><svg data-icon="users"/);
   assert.match(list.innerHTML, /data-mobile-run="one"[^>]*><svg data-icon="message"/);
   assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
@@ -254,7 +264,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
 
 test('session groups use team identity, include empty teams and legacy runs, and search team names or first questions', () => {
   const context = vm.createContext({
-    ui, teamSessionTitle, sessionFolderName, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
+    pins: testPins(), ui, teamSessionTitle, sessionFolderName, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
     teamFolders: [{ id: 'alpha', name: 'Shared name' }, { id: 'beta', name: 'Shared name' }, { id: 'legacy', name: 'Legacy' }, { id: 'empty', name: 'Empty' }],
     allRuns: [{ sessionId: 'one', teamId: 'alpha', firstQuestion: 'First Alpha', status: 'idle' }, { sessionId: 'two', teamId: 'beta', firstQuestion: 'First Beta' }, { sessionId: 'old', firstQuestion: 'Old request' }, { sessionId: 'gone', teamId: 'removed', firstQuestion: 'Hidden' }],
   });
@@ -270,7 +280,7 @@ test('session groups use team identity, include empty teams and legacy runs, and
 
 test('folders group by full working path within each team and remain searchable', () => {
   const context = vm.createContext({
-    ui, teamSessionTitle, sessionFolderName, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
+    pins: testPins(), ui, teamSessionTitle, sessionFolderName, collapsedRunGroups: new Set(), matchesAgentName: (name, query) => name.toLowerCase().includes(query.toLowerCase()), states: { idle: 'Ready' },
     teamFolders: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
     allRuns: [
       { sessionId: 'one', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'First request', status: 'idle' },
@@ -301,7 +311,7 @@ test('desktop and mobile group toggles retain independent team and folder expans
   const desktop = [{ dataset: { teamRunGroup: teamKey }, open: true, isConnected: true }, { dataset: { teamRunGroup: folderKey }, open: true, isConnected: true }];
   const mobile = [{ dataset: { mobileTeamGroup: folderKey }, open: false }];
   const context = vm.createContext({
-    ui, teamSessionTitle, sessionFolderName, collapsedRunGroups, matchesAgentName: (name, query) => name.includes(query), states: {},
+    pins: testPins(), ui, teamSessionTitle, sessionFolderName, collapsedRunGroups, matchesAgentName: (name, query) => name.includes(query), states: {},
     teamFolders: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
     allRuns: [{ sessionId: 'one', teamId: 'alpha', cwd: '/work/Project', firstQuestion: 'First request' }, { sessionId: 'two', teamId: 'beta', cwd: '/work/Project', firstQuestion: 'Other request' }],
     root: { querySelectorAll: selector => { assert.equal(selector, 'details[data-team-run-group]'); return desktop; } },

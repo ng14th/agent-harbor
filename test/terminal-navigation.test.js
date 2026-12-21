@@ -1,3 +1,6 @@
+import { renderTeamTime } from '../src/features/teams/team-time.js';
+import { createSessionPins } from '../src/components/session-pins.js';
+import { rowActionsTrigger } from '../src/components/session-row-actions.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,9 +14,9 @@ const row = (id, kind, provider = 'codex') => ({ id, kind, provider, name: id, c
 function fixture(sessions, selected = null) {
   setLanguage('en');
   const nodes = new Map(), removed = [], headers = [], toolBindings = [];
-  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
+  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
   const context = vm.createContext({
-    ui, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
+    ui, renderTeamTime, createSessionPins, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, filter: 'all', statusFilter: 'all', query: '',
     names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
     document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
     sessionTools: { bind(host, session) { toolBindings.push([host, session]); } }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
@@ -57,7 +60,7 @@ test('terminal folders group by full path and preserve their expansion when sear
   assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/work\/Project<\/em>.*data-session="one".*data-session="two".*<\/details>/);
   assert.match(list.innerHTML, /<strong>Project<\/strong><em>\/other\/Project<\/em>.*data-session="three"/);
 
-  list.querySelectorAll = () => [{ open: false, dataset: { terminalFolder: JSON.stringify(['local', 'sessions', '/work/Project']) } }];
+  list.querySelectorAll = selector => selector === 'details[data-terminal-folder]' ? [{ open: false, dataset: { terminalFolder: JSON.stringify(['local', 'sessions', '/work/Project']) } }] : [];
   f.context.query = 'one';
   vm.runInContext('renderSessions();', f.context);
   assert.match(list.innerHTML, /<details class="session-folder"\s+open/);

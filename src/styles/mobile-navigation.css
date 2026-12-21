@@ -48,8 +48,8 @@
   .mobile-nav-section-heading{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 4px}
   .mobile-nav-section-heading h3{color:var(--muted);font-size:.75rem;font-weight:600}
   #mobile-nav-sessions .mobile-nav-section-heading button{width:32px;min-height:32px;height:32px;padding:6px;justify-content:center}
-  #mobile-nav-sessions .mobile-nav-section-heading:not(:first-child){margin-top:12px;border-top:1px solid var(--line);padding-top:15px}
-  #mobile-nav-sessions>p,.mobile-nav-questions>p{padding:8px 12px;color:var(--muted);font-size:.8125rem;line-height:1.5}
+  #mobile-nav-sessions section[data-mobile-session-kind]+section[data-mobile-session-kind]>.mobile-nav-section-heading{margin-top:12px;border-top:1px solid var(--line);padding-top:15px}
+  #mobile-nav-sessions [data-mobile-session-kind]>p,.mobile-nav-questions>p{padding:8px 12px;color:var(--muted);font-size:.8125rem;line-height:1.5}
   #mobile-nav-sessions .agent-mark{width:23px;height:23px}
   #mobile-nav-sessions .agent-mark>svg,#mobile-nav-sessions .agent-mark>img{width:19px;height:19px}
   #mobile-nav-sessions button>span:nth-child(2){display:grid;gap:3px;flex:1;min-width:0}
@@ -241,4 +241,12 @@
   .team-session-empty-desktop{display:flex;align-items:center;flex-direction:column;gap:14px;padding:64px 20px 24px;color:var(--muted);text-align:center;font-size:.875rem;line-height:1.6}
   .team-session-empty-desktop strong{font-weight:600}
   .team-session-empty-desktop .text-button{display:inline-flex;align-items:center;gap:6px}
+}
+
+@media(max-width:720px){
+  #mobile-nav-sessions [data-mobile-session-kind][hidden]{display:none!important}
+  #mobile-nav[data-session-filter="teams"] section[data-mobile-session-kind="teams"]>.mobile-nav-section-heading{margin-top:0;border-top:0;padding-top:10px}
+  #mobile-nav-sessions .mobile-nav-run>.session-row-actions-trigger{display:grid;place-items:center;flex:0 0 32px;width:32px;height:34px;min-height:34px;padding:0;border-radius:7px;color:var(--muted)}
+  :root #mobile-nav-sessions .mobile-nav-run>button.session-row-actions-trigger:is(:hover,:active,[aria-expanded=true]){color:var(--muted);background:transparent;border:0;box-shadow:none;-webkit-tap-highlight-color:transparent}
+  #mobile-nav-sessions .mobile-nav-run>.session-row-actions-trigger:not(:focus-visible){outline:none}
 }

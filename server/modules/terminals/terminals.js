@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
+import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
 import { imageReferences } from '../workspace/session-images.js';
@@ -180,7 +181,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
       if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
       else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
-      if (kind === 'agent') { lifecycle[id] = { fullServerAccess: restoring?.fullServerAccess ?? fullServerAccess, sudoBridge: Boolean(sudoBridge), subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
+      if (kind === 'agent') { lifecycle[id] = { fullServerAccess: restoring?.fullServerAccess ?? fullServerAccess, sudoBridge: Boolean(sudoBridge), subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, untouched: !restoring?.checkpoint?.hasConversation, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
       pendingOverview = null;
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
@@ -262,6 +263,8 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const state = lifecycle[id];
     if (!state || state.phase !== 'running' || !data) return;
     state.lastActiveAt = now();
+    // Focus reports and standard xterm device/status replies aren't user input.
+    if (!/^(?:\x1b\[(?:[IO]|[?>]?[0-9;]+[cnR]))+$/.test(data)) state.untouched = false;
     // Codex notify reports completion; protect submitted work until that notification.
     const row = store.db.prepare('SELECT provider FROM terminals WHERE id=?').get(id);
     if (row?.provider === 'codex' && state.activityFile) {
@@ -468,7 +471,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const active = live();
     const processes = processTree();
     if (!discoveryHealthy || active.has(id) || !processes || processes.some(item => state.ownedPids.includes(item.pid))) return false;
-    lifecycle[id] = { phase: 'archived', cwd: state.cwd, archivedAt: state.archivedAt };
+    lifecycle[id] = { phase: 'archived', cwd: state.cwd, archivedAt: state.archivedAt, sudoAtArchive: state.sudoAtArchive };
     persist();
     rmSync(historyFile(id), { force: true });
     for (const entry of readdirSync(lifecycleDir(id))) {
@@ -497,13 +500,15 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const current = pane ? run(['capture-pane', '-p', '-e', '-J', '-S', '-20000', '-t', id]) : '';
     const captured = (prior && current && prior !== current ? prior + '\n' + current : prior || current).slice(-8 * 1024 * 1024);
     let context = null;
-    if (row.provider !== 'shell') {
+    const empty = row.provider !== 'shell' && previous.untouched === true && previous.binding && checkpoint
+      && checkpoint.hasConversation === false && checkpoint.busy !== true && !checkpoint.completedTurns?.length;
+    if (row.provider !== 'shell' && !empty) {
       const path = nativePath(previous.binding, row.provider, checkpoint?.sessionId);
-      if (!checkpoint?.hasConversation || !path || !statSync(path).size) throw archiveConflict('Không tìm thấy context đã lưu của agent. Chưa thể lưu trữ an toàn phiên này.');
+      if (!checkpoint?.hasConversation || !path || !statSync(path).size) throw archiveConflict('Không tìm thấy context đã lưu của agent. Phiên vẫn mở; hãy đợi agent hoàn tất một lượt rồi thử lại.');
       // Transcript only: never copy account settings, authentication or key files.
       context = { path: relative(previous.binding.profile, path), data: archiveContext(row, path, previous.binding).toString('base64') };
     }
-    const payload = { version: 1, history: captured, context, cwd, checkpoint: checkpoint ? { sessionId: checkpoint.sessionId, hasConversation: checkpoint.hasConversation, busy: false } : null, binding: previous.binding || null, subagents: previous.subagents };
+    const payload = { version: 1, history: captured, context, cwd, empty: Boolean(empty), checkpoint: !empty && checkpoint ? { sessionId: checkpoint.sessionId, hasConversation: checkpoint.hasConversation, busy: false } : null, binding: previous.binding || null, subagents: previous.subagents };
     const json = Buffer.from(JSON.stringify(payload));
     if (json.length > archiveLimit) throw archiveConflict('Nội dung phiên quá lớn để lưu trữ an toàn.');
     mkdirSync(lifecycleDir(id), { recursive: true, mode: 0o700 });
@@ -513,7 +518,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       rmSync(archiveFile(id), { force: true });
       throw archiveConflict('Trạng thái tiến trình đã thay đổi, vui lòng thử lại.');
     }
-    const state = { phase: 'archiving', cwd, archivedAt: new Date(now()).toISOString(), ownedPids: latest?.running ? childrenOf(processes, latest.pid) : [] };
+    const state = { phase: 'archiving', cwd, archivedAt: new Date(now()).toISOString(), sudoAtArchive: row.provider === 'shell' || previous.binding?.mode === 'api' ? false : previous.fullServerAccess, ownedPids: latest?.running ? childrenOf(processes, latest.pid) : [] };
     lifecycle[id] = state; persist();
     pendingOverview = null;
     try { if (latest) run(['kill-session', '-t', id]); }
@@ -531,40 +536,69 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     throw archiveConflict('Chưa xác minh được mọi tiến trình của phiên đã dừng; bản lưu vẫn được giữ.');
   }
+  function readArchive(id) {
+    let data;
+    try { data = JSON.parse(gunzipSync(readFileSync(archiveFile(id)), { maxOutputLength: archiveLimit }).toString()); }
+    catch { throw archiveConflict('Không đọc được lịch sử đã lưu trữ.'); }
+    if (data.version !== 1 || typeof data.history !== 'string') throw archiveConflict('Bản lưu không tương thích.');
+    return data;
+  }
+  function archiveRequiresSudo(id) {
+    const row = allRecords().find(item => item.id === id && item.kind === 'agent');
+    const state = lifecycle[id];
+    if (!row || state?.phase !== 'archived') throw Object.assign(new Error('Không tìm thấy phiên lưu trữ.'), { status: 404 });
+    if (row.provider === 'shell') return false;
+    if (typeof state.sudoAtArchive === 'boolean') return state.sudoAtArchive;
+    // Older CLI archives did not record this flag. Require validation unless
+    // the stored account type proves that execution-host sudo was impossible.
+    return readArchive(id).binding?.mode !== 'api';
+  }
+  function archivedOutput(id, before) {
+    if (lifecycle[id]?.phase !== 'archived') throw Object.assign(new Error('Không tìm thấy phiên lưu trữ.'), { status: 404 });
+    const { history } = readArchive(id);
+    // Send only screen text, never private provider context or executable controls.
+    const text = stripVTControlCharacters(history.replace(/\r\n/g, '\n')).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+    const end = Math.min(before ?? text.length, text.length);
+    const size = 256 * 1024;
+    let start = Math.max(0, end - size);
+    if (start > 0 && /[\udc00-\udfff]/.test(text[start])) start--;
+    return { output: text.slice(start, end), before: start || null };
+  }
   async function restoreArchive(id, { accountLocks } = {}) {
     const session = allRecords().find(item => item.id === id && item.kind === 'agent');
     const state = lifecycle[id];
     if (!session || state?.phase !== 'archived') throw archiveConflict('Phiên chưa lưu trữ hoặc chưa dừng hoàn toàn.');
     if (!['darwin', 'linux'].includes(process.platform) || live().has(id) || !discoveryHealthy) throw archiveConflict('Không xác minh được terminal đã dừng.');
-    const data = JSON.parse(gunzipSync(readFileSync(archiveFile(id)), { maxOutputLength: archiveLimit }).toString());
-    if (data.version !== 1 || typeof data.history !== 'string') throw archiveConflict('Bản lưu không tương thích.');
+    const data = readArchive(id);
     if (session.provider !== 'shell') {
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       const binding = data.binding;
       if (accountLocks?.has(account?.id)) throw archiveConflict('Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
       if (!account || account.archivedAt || !binding || binding.profile !== accounts.configPath(account) || binding.mode !== (account.connectionMode || 'cli') || binding.mode === 'api' && binding.model !== account.model) throw archiveConflict('Hồ sơ agent đã bị gỡ hoặc thay đổi. Khôi phục hồ sơ tương ứng trước khi mở phiên.');
-      const context = data.context;
-      const byId = nativePath(binding, session.provider, data.checkpoint?.sessionId);
-      if (!byId) {
-        const checkpointId = data.checkpoint?.sessionId;
-        if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(checkpointId || '') || typeof context?.data !== 'string' || typeof context.path !== 'string') throw archiveConflict('Không có context hợp lệ để khôi phục.');
-        const components = context.path.split('/');
-        if (components.length < 2 || components.some(part => !part || part === '.' || part === '..' || part.includes('\\') || part.includes('\0'))) throw archiveConflict('Đường dẫn context không hợp lệ.');
-        const filename = components.pop();
-        const nativeAllowed = binding.mode === 'api' ? components.length === 1 && components[0] === 'api-sessions' && filename === checkpointId + '.json'
-          : session.provider === 'codex' ? ['sessions', 'archived_sessions'].includes(components[0]) && filename.startsWith('rollout-') && filename.endsWith('-' + checkpointId + '.jsonl')
-            : session.provider === 'gemini' ? binding.cli === providers.gemini.command && components.join('/') === '.gemini/antigravity-cli/conversations' && filename === checkpointId + '.db'
-              : session.provider === 'claude' && components[0] === 'projects' && filename === checkpointId + '.jsonl';
-        if (!nativeAllowed) throw archiveConflict('Không thể khôi phục context trong hồ sơ này.');
-        let folder = realpathSync(binding.profile);
-        for (const component of components) {
-          folder = join(folder, component);
-          if (!existsSync(folder)) mkdirSync(folder, { mode: 0o700 });
-          if (!lstatSync(folder).isDirectory()) throw archiveConflict('Thư mục context không hợp lệ.');
-        }
-        // Write only this exact transcript, never replace a conversation or copy credentials.
-        writeFileSync(join(folder, filename), Buffer.from(context.data, 'base64'), { flag: 'wx', mode: 0o600 });
-      } else if (!statSync(byId).size) throw archiveConflict('Context trong hồ sơ hiện tại bị trống.');
+      if (!(data.empty === true && data.context === null && data.checkpoint === null)) {
+        const context = data.context;
+        const byId = nativePath(binding, session.provider, data.checkpoint?.sessionId);
+        if (!byId) {
+          const checkpointId = data.checkpoint?.sessionId;
+          if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(checkpointId || '') || typeof context?.data !== 'string' || typeof context.path !== 'string') throw archiveConflict('Không có context hợp lệ để khôi phục.');
+          const components = context.path.split('/');
+          if (components.length < 2 || components.some(part => !part || part === '.' || part === '..' || part.includes('\\') || part.includes('\0'))) throw archiveConflict('Đường dẫn context không hợp lệ.');
+          const filename = components.pop();
+          const nativeAllowed = binding.mode === 'api' ? components.length === 1 && components[0] === 'api-sessions' && filename === checkpointId + '.json'
+            : session.provider === 'codex' ? ['sessions', 'archived_sessions'].includes(components[0]) && filename.startsWith('rollout-') && filename.endsWith('-' + checkpointId + '.jsonl')
+              : session.provider === 'gemini' ? binding.cli === providers.gemini.command && components.join('/') === '.gemini/antigravity-cli/conversations' && filename === checkpointId + '.db'
+                : session.provider === 'claude' && components[0] === 'projects' && filename === checkpointId + '.jsonl';
+          if (!nativeAllowed) throw archiveConflict('Không thể khôi phục context trong hồ sơ này.');
+          let folder = realpathSync(binding.profile);
+          for (const component of components) {
+            folder = join(folder, component);
+            if (!existsSync(folder)) mkdirSync(folder, { mode: 0o700 });
+            if (!lstatSync(folder).isDirectory()) throw archiveConflict('Thư mục context không hợp lệ.');
+          }
+          // Write only this exact transcript, never replace a conversation or copy credentials.
+          writeFileSync(join(folder, filename), Buffer.from(context.data, 'base64'), { flag: 'wx', mode: 0o600 });
+        } else if (!statSync(byId).size) throw archiveConflict('Context trong hồ sơ hiện tại bị trống.');
+      }
     }
     atomicWrite(historyFile(id), data.history);
     let result;
@@ -644,7 +678,11 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
     const file = lifecycle[id]?.activityFile;
     if (file) writeActivity(file, { ...(readActivity(file) || {}), busy });
-    if (lifecycle[id]) { lifecycle[id].lastActiveAt = now(); persist(); }
+    if (lifecycle[id]) {
+      lifecycle[id].lastActiveAt = now();
+      if (busy) lifecycle[id].untouched = false;
+      persist();
+    }
   }
   function input(id, data) {
     if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
@@ -667,5 +705,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, hibernate, listArchives, archive, restoreArchive, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

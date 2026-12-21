@@ -404,10 +404,12 @@ Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần 
 
 ### Lưu trữ và mở lại phiên
 
-1. Trong menu **···** của phiên Terminal hoặc Team, chọn **Lưu trữ phiên** và xác nhận dừng các kết nối, tiến trình do phiên quản lý. Bản nén giữ lịch sử và checkpoint đã lưu, không giữ tiến trình sống.
-2. Bấm icon lưu trữ ngay cạnh **+** ở danh sách phiên. Kho hiển thị theo thư mục dự án và ngày giờ lưu. Chọn **Bỏ lưu trữ phiên**, hoặc xóa bằng cách nhập đúng tên phiên như bình thường.
-3. Nhập **mật khẩu sudo của tài khoản thực thi trên máy đang chọn**. Mở từ localhost trực tiếp hoặc qua HTTPS đến dịch vụ. Mật khẩu chỉ dùng để xác thực lần mở này, không lưu vào kho và không cấp sudo cho agent.
+1. Trong menu **···** của phiên Terminal hoặc Team, chọn **Lưu trữ** và xác nhận dừng các kết nối, tiến trình do phiên quản lý. Bản nén giữ lịch sử và checkpoint đã lưu, không giữ tiến trình sống.
+2. Bấm icon lưu trữ ngay cạnh **+** ở danh sách phiên. Trong Terminal, bạn cũng có thể mở tab **Đã lưu trữ**. Kho hiển thị theo thư mục dự án và ngày giờ lưu. Chọn một phiên để đọc đầu ra hoặc hội thoại đã lưu. Mở **···** cạnh phiên để **Bỏ lưu trữ** hoặc **Xóa**; khi xóa vẫn cần nhập đúng tên phiên.
+3. Chỉ nhập **mật khẩu sudo của tài khoản thực thi trên máy đang chọn** nếu phiên từng bật sudo (hoặc bản lưu CLI cũ không còn ghi nhận cài đặt này). Phiên không dùng sudo mở lại mà không hỏi mật khẩu. Mở từ localhost trực tiếp hoặc qua HTTPS đến dịch vụ. Mật khẩu chỉ dùng để xác thực lần mở này, không lưu vào kho và không cấp sudo cho agent.
 4. Đợi nạp lại ngữ cảnh. Nếu thành viên Team đã bị xóa hoặc thay đổi, chọn agent tương thích. Agent mới có thể đọc lịch sử chung của Team nhưng không dùng phiên hội thoại native của agent cũ.
+
+Chọn **Ghim** hoặc **Bỏ ghim** từ menu **···** cạnh tên phiên. Phiên được ghim lên đầu thư mục dự án. Bạn cũng có thể ghim thư mục lên đầu danh sách bằng menu của chính thư mục. Ghim được lưu trên trình duyệt hiện tại, riêng cho từng máy chủ và loại phiên.
 
 Khôi phục trở về checkpoint cuối đã lưu, không tự chạy lại yêu cầu bị ngắt. Shell lấy lại thư mục và đầu ra đã lưu, không khôi phục job hay biến trong bộ nhớ. Việc nối lại provider cần checkpoint hợp lệ và hồ sơ đăng nhập tương thích. Team nối lại provider khi bạn gửi yêu cầu kế tiếp. Nếu không xác minh được checkpoint hoặc tiến trình đã dừng, app sẽ không báo lưu trữ thành công. Windows native không hỗ trợ, hãy chọn macOS/Linux hoặc WSL. Tiến trình tự tách khỏi phiên quản lý có thể không dừng theo. Lịch sử có thể chứa dữ liệu nhạy cảm: nén không phải mã hóa, cần giữ thư mục dữ liệu ở chế độ riêng tư.
 

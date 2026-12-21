@@ -13,7 +13,7 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
     openDialog(ui('Lưu trữ phiên?'), ui('<p class="dialog-description">Tiến trình và kết nối của phiên sẽ dừng. Lịch sử và ngữ cảnh đã lưu có thể được nạp lại; lệnh đang chạy không tự chạy lại.</p>'), ui('Lưu trữ phiên'), async () => {
       await api(path, { method: 'POST' });
       return after;
-    });
+    }, { archive: true });
   }
 
   function modal(title, body) {
@@ -30,12 +30,13 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
   }
 
   function restore(row, id, route, isTeam, onRestore) {
-    const dialog = modal(ui('Bỏ lưu trữ phiên'), ui`<form class="archive-restore-form"><p class="dialog-description">${esc(row.name || id)}</p><div data-archive-replacements></div><label>Mật khẩu sudo trên máy chủ<input type="password" name="sudoPassword" autocomplete="off" required></label><p data-archive-status class="subtle" role="status"></p><p data-archive-error class="error" role="alert"></p><div class="dialog-actions"><button class="primary" type="submit" disabled>Bỏ lưu trữ phiên</button></div></form>`);
+    const dialog = modal(ui('Bỏ lưu trữ phiên'), ui`<form class="archive-restore-form"><p class="dialog-description">${esc(row.name || id)}</p><div data-archive-replacements></div><label data-archive-password hidden>Mật khẩu sudo trên máy chủ<input type="password" name="sudoPassword" autocomplete="off" disabled></label><p data-archive-status class="subtle" role="status"></p><p data-archive-error class="error" role="alert"></p><div class="dialog-actions"><button class="primary" type="submit" disabled>Bỏ lưu trữ phiên</button></div></form>`);
     const form = dialog.querySelector('form'), password = form.elements.namedItem('sudoPassword');
     const submit = form.querySelector('[type="submit"]'), close = dialog.querySelector('[data-close-archive]');
     const status = form.querySelector('[data-archive-status]'), errorField = form.querySelector('[data-archive-error]');
-    let pending = false, ready = false;
-    const update = () => { submit.disabled = !ready || pending || !password.value || !form.checkValidity(); };
+    let pending = false, ready = false, requiresSudo = true;
+    const passwordField = dialog.querySelector('[data-archive-password]');
+    const update = () => { submit.disabled = !ready || pending || (requiresSudo && !password.value) || !form.checkValidity(); };
     form.addEventListener('input', update);
     form.addEventListener('change', update);
     dialog.addEventListener('cancel', event => { if (pending) event.preventDefault(); else password.value = ''; });
@@ -51,7 +52,7 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
         errorField.textContent = ui('Mỗi vị trí cần một agent thay thế khác nhau.');
         return;
       }
-      const body = JSON.stringify({ sudoPassword: password.value, ...(isTeam ? { replacements } : {}) });
+      const body = JSON.stringify({ ...(requiresSudo ? { sudoPassword: password.value } : {}), ...(isTeam ? { replacements } : {}) });
       password.value = '';
       pending = true; close.disabled = true;
       [password, ...selections].forEach(control => { control.disabled = true; });
@@ -68,16 +69,24 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
         else toast(error.message);
       } finally {
         pending = false; close.disabled = false; form.removeAttribute('aria-busy');
-        [password, ...selections].forEach(control => { control.disabled = false; });
+        password.disabled = !requiresSudo;
+        selections.forEach(control => { control.disabled = false; });
         status.textContent = ''; update();
       }
     };
     async function prepare() {
-      if (!isTeam) { ready = true; return; }
-      status.textContent = ui('Đang kiểm tra agent của phiên…');
+      status.textContent = ui(isTeam ? 'Đang kiểm tra agent của phiên…' : 'Đang kiểm tra phiên lưu trữ…');
       try {
-        const { replacementsRequired = [] } = await api(route);
+        const { replacementsRequired = [], requiresSudo: required = true } = await api(route).catch(error => {
+          // An older SSH companion had no Terminal restore preflight.
+          if (!isTeam && error.status === 404) return { requiresSudo: true };
+          throw error;
+        });
         if (!dialog.open) return;
+        requiresSudo = required !== false;
+        passwordField.hidden = !requiresSudo;
+        password.disabled = !requiresSudo;
+        password.required = requiresSudo;
         if (replacementsRequired.length) {
           form.querySelector('[data-archive-replacements]').innerHTML = ui`<p class="dialog-description">Một số agent đã thay đổi hoặc bị xóa. Chọn agent tương thích trước khi mở lại phiên.</p>${replacementsRequired.map(member => ui`<label>${esc(member.name || member.id)}${member.provider ? ` · ${esc(member.provider)}` : ''}<select required data-archive-member="${esc(member.id)}"><option value="">Chọn agent thay thế</option>${(member.options || []).map(option => `<option value="${esc(option.id)}">${esc(option.name || option.id)}</option>`).join('')}</select></label>`).join('')}`;
           if (replacementsRequired.some(member => !member.options?.length)) {
@@ -135,5 +144,5 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
       };
     } catch (error) { tree.textContent = localizeError(error.message); }
   }
-  return { open, confirm };
+  return { open, confirm, restore };
 }

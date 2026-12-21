@@ -1,0 +1,31 @@
+.session-row-actions-trigger{display:grid;place-items:center;flex:0 0 32px;width:32px;height:34px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--muted)}
+.session-row-actions-trigger:is(:hover,[aria-expanded=true],:focus-visible){color:var(--mint);background:var(--panel)}
+.session-folder>summary>.session-row-actions-trigger{flex:0 0 28px;width:28px;height:24px}
+.session-pin-mark{display:inline-flex;flex:none;align-items:center;color:var(--muted)}
+#mobile-nav-sessions .mobile-nav-session strong:has(>.session-pin-title){display:flex;align-items:center;gap:5px}
+#mobile-nav-sessions .session-pin-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.main[data-view="teams"] .team-run-item strong>.session-pin-mark{display:inline-flex;color:var(--muted);margin-top:2px}
+@media(max-width:720px){.session-folder>summary>.session-row-actions-trigger{flex-basis:38px;width:38px;height:32px}}
+.session-row-actions-menu{--row-menu-bg:#25282c;--row-menu-ink:#e5e8ed;--row-menu-hover:#ffffff10;--row-menu-line:#ffffff24;position:fixed;z-index:2500;width:min(208px,calc(100vw - 12px));display:grid;gap:1px;padding:5px;max-height:75vh;overflow:auto;border:1px solid var(--row-menu-line);border-radius:8px;background:var(--row-menu-bg);color:var(--row-menu-ink);box-shadow:0 8px 26px #0006}
+:root[data-theme=light] .session-row-actions-menu{--row-menu-bg:#fafbfc;--row-menu-ink:#243247;--row-menu-hover:#2432470d;--row-menu-line:#24324729}
+.session-row-actions-menu>button{display:flex;align-items:center;gap:8px;min-width:0;min-height:30px;padding:5px 9px;text-align:left;border:0;border-radius:5px;background:transparent;color:var(--row-menu-ink);font-family:inherit;font-size:.875rem;line-height:1.25;font-weight:500;letter-spacing:normal}
+.session-row-actions-menu>button>svg{width:16px;height:16px;flex:none}
+.session-row-actions-menu>button>span{min-width:0;overflow-wrap:anywhere}
+.session-row-actions-menu>button:is(:hover,:focus-visible):not(:disabled){background:var(--row-menu-hover)}
+.session-row-actions-menu>.session-row-actions-divider{height:1px;margin:3px 7px;background:var(--row-menu-line)}
+.session-row-actions-menu>[data-action="delete"]{color:#f4a3a7}
+:root[data-theme=light] .session-row-actions-menu>[data-action="delete"]{color:#ad2435}
+
+@media(any-pointer:coarse){
+  :is(.terminal-run-row,.team-run-row,.mobile-nav-run)>:is(.session-card,.team-run-item,.mobile-nav-session){-webkit-touch-callout:none;user-select:none}
+}
+
+@media(max-width:720px){
+  .session-row-actions-trigger:is(:hover,:active,[aria-expanded=true]){background:transparent;color:var(--muted);border:0;box-shadow:none;-webkit-tap-highlight-color:transparent}
+  .session-row-actions-trigger:not(:focus-visible){outline:none}
+}
+
+@media(max-width:720px){
+  #mobile-nav-sessions .session-folder>summary>.session-row-actions-trigger{display:grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;border-radius:7px;color:var(--muted)}
+  :root #mobile-nav-sessions .session-folder>summary>.session-row-actions-trigger:is(:hover,:active,[aria-expanded=true]){background:transparent;border:0;box-shadow:none}
+}

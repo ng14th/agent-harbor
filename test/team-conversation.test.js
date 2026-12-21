@@ -56,7 +56,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const progress = [report(0, 'first-status'), report(2, 'second-status')];
   const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
-  const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const resumable', textStart);
+  const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
     ui, renderTeamTime, run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',

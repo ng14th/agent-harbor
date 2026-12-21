@@ -22,6 +22,7 @@ test('workspace follows keyboard resize and Safari viewport panning, then restor
   viewportListeners.get('resize')();
   assert.equal(styles.get('--workspace-height'), '390px');
   assert.equal(attributes.has('data-compact-workspace'), true);
+  assert.equal(attributes.has('data-keyboard-workspace'), true);
   window.visualViewport.offsetTop = 120;
   viewportListeners.get('scroll')();
   assert.equal(styles.get('--workspace-top'), '120px');
@@ -30,6 +31,7 @@ test('workspace follows keyboard resize and Safari viewport panning, then restor
   assert.equal(styles.get('--workspace-height'), '844px');
   assert.equal(styles.get('--workspace-top'), '0px');
   assert.equal(attributes.has('data-compact-workspace'), false);
+  assert.equal(attributes.has('data-keyboard-workspace'), false);
 });
 
 test('pinch zoom keeps the existing layout so users can magnify the workspace', () => {
@@ -45,4 +47,9 @@ test('window resizing still works without VisualViewport support', () => {
   window.innerHeight = 390; listeners.get('resize')();
   assert.equal(styles.get('--workspace-height'), '390px');
   assert.equal(styles.get('--workspace-top'), '0px');
+});
+
+test('normal mobile browser chrome does not force the keyboard dialog layout', () => {
+  const { attributes } = fixture({ height: 785, offsetTop: 0, scale: 1 });
+  assert.equal(attributes.has('data-keyboard-workspace'), false);
 });

@@ -271,15 +271,18 @@ export async function createMonitor(options = {}) {
     res.json({ ok: true });
   });
   app.use('/api', requireLogin);
-  // A sudo password must not traverse a plaintext LAN connection or an
-  // unverified TLS-terminating forwarding hop. The SSH companion is direct loopback.
-  app.post(/^\/api\/(?:sessions|team-runs)\/[^/]+\/restore-archive\/?$/, (req, res, next) => {
-    const directLocal = loopback(req.socket.remoteAddress)
+  // Sudo secrets must never cross plaintext LAN or an unverified TLS hop.
+  // Requests without passwords still use the normal authenticated transport.
+  const archivePasswordTransportError = 'Mở lại phiên bằng HTTPS đến Agent Harbor hoặc trên localhost của máy chạy dịch vụ.';
+  function archivePasswordTransport(req) {
+    return Boolean(req.socket.encrypted || (loopback(req.socket.remoteAddress)
       && /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.get('origin') || '')
-      && !['forwarded', 'x-forwarded-for', 'x-forwarded-proto', 'cf-connecting-ip'].some(name => req.headers[name]);
-    if (!req.socket.encrypted && !directLocal) {
-      if (req.body) delete req.body.sudoPassword;
-      return res.status(403).json({ error: 'Mở lại phiên bằng HTTPS đến Agent Harbor hoặc trên localhost của máy chạy dịch vụ.' });
+      && !['forwarded', 'x-forwarded-for', 'x-forwarded-proto', 'cf-connecting-ip'].some(name => req.headers[name])));
+  }
+  app.post(/^\/api\/(?:sessions|team-runs)\/[^/]+\/restore-archive\/?$/, (req, res, next) => {
+    if (Object.hasOwn(req.body || {}, 'sudoPassword') && !archivePasswordTransport(req)) {
+      delete req.body.sudoPassword;
+      return res.status(403).json({ error: archivePasswordTransportError });
     }
     next();
   });
@@ -320,6 +323,7 @@ export async function createMonitor(options = {}) {
     if (!id || id === 'local') return next();
     if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
     try {
+      if (/^\/session-archives\/[^/]+\/output$/.test(req.path)) res.set('Cache-Control', 'no-store');
       const response = await servers.request(id, { path: req.originalUrl, method: req.method, ...(req.body === undefined ? {} : { body: req.body }) });
       if (req.path === '/overview' && response.status === 200) Object.assign(response.body, { accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1', server: { id, name: servers.get(id).name, type: 'ssh' } });
       res.status(response.status === 401 ? 502 : response.status).json(response.status === 401 ? { error: 'Phiên SSH đã hết hiệu lực. Kết nối lại máy chủ.' } : response.body);
@@ -385,6 +389,24 @@ export async function createMonitor(options = {}) {
   }
   function registerArchiveRoutes() {
     app.get('/api/session-archives', (_req, res) => res.json({ terminals: terminals.listArchives(), teams: teams.listArchives() }));
+    app.get('/api/session-archives/:id/output', (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      try {
+        if (archivePending.has(req.params.id)) throw archiveBusy();
+        const raw = req.query.before;
+        if (raw !== undefined && (typeof raw !== 'string' || !/^\d{1,8}$/.test(raw))) throw archiveError(400, 'Vị trí lịch sử không hợp lệ.');
+        res.json(terminals.archivedOutput(req.params.id, raw === undefined ? undefined : Number(raw)));
+      } catch (error) { archiveResponseError(res, error); }
+    });
+    app.get('/api/session-archives/teams/:id/conversation', (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      try {
+        if (archivePending.has(req.params.id)) throw archiveBusy();
+        const raw = req.query.before;
+        if (raw !== undefined && (typeof raw !== 'string' || !/^\d{1,8}$/.test(raw))) throw archiveError(400, 'Vị trí lịch sử không hợp lệ.');
+        res.json(teams.archivedConversation(req.params.id, raw === undefined ? undefined : Number(raw)));
+      } catch (error) { archiveResponseError(res, error); }
+    });
     for (const [prefix, team] of [['/api/sessions/:id', false], ['/api/team-runs/:id', true]]) {
       // In particular, the old /resume, /configuration, /messages and queue entry points
       // must not rehydrate or mutate an archive without the restore credential.
@@ -407,16 +429,26 @@ export async function createMonitor(options = {}) {
         for (const key of ids) archivePending.add(key);
         archivePendingAccounts.set(id, team ? row.accountIds || [] : [row.accountId]);
         try {
-          disconnectArchived(ids);
           const result = team ? await teams.archive(id) : await terminalPrompts.archiveSession(id, () => terminals.archive(id));
+          disconnectArchived(ids);
           revokeSudo(terminalId);
           if (id !== terminalId) revokeSudo(id);
           res.json(result);
-        } catch (error) { archiveResponseError(res, error); }
-        finally { for (const key of ids) archivePending.delete(key); archivePendingAccounts.delete(id); }
+        } catch (error) {
+          // Failed preflight leaves sockets attached. Only a committed terminal
+          // that's still shutting down after an error must be disconnected.
+          if (!team && archiveTerminal(id)) disconnectArchived(ids);
+          archiveResponseError(res, error);
+        } finally {
+          for (const key of ids) archivePending.delete(key);
+          archivePendingAccounts.delete(id);
+        }
       });
-      if (team) app.get(prefix + '/restore-archive', (req, res) => {
-        try { res.json(teams.archiveRestoreOptions(req.params.id)); }
+      app.get(prefix + '/restore-archive', (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        try {
+          res.json(team ? teams.archiveRestoreOptions(req.params.id) : { requiresSudo: terminals.archiveRequiresSudo(req.params.id) });
+        }
         catch (error) { archiveResponseError(res, error); }
       });
       app.post(prefix + '/restore-archive', async (req, res) => {
@@ -432,7 +464,13 @@ export async function createMonitor(options = {}) {
           }
           archivePending.add(id);
           try {
-            await verifyArchivePassword(req);
+            // This policy is derived from saved server state, not client input.
+            const requiresSudo = team ? teams.archiveRequiresSudo(id) : terminals.archiveRequiresSudo(id);
+            if (requiresSudo) {
+              if (!archivePasswordTransport(req)) throw archiveError(403, archivePasswordTransportError);
+              await verifyArchivePassword(req);
+            }
+            else if (req.body) delete req.body.sudoPassword;
             const locks = operationLocks();
             for (const active of terminals.list()) if (active.accountId && active.status === 'running' && ['login', 'logout', 'check', 'install'].includes(active.kind)) locks.add(active.accountId);
             if (terminals.list().filter(item => item.status === 'running').length >= 32) throw archiveError(409, 'Tối đa 32 phiên đang chạy.');
@@ -1181,7 +1219,7 @@ export async function createMonitor(options = {}) {
         // duplicating old output when its existing xterm auto-reconnects.
         ws.send(JSON.stringify({ type: 'reset' }));
         bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, undefined, { readyOnAttach: true });
-      } else bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); });
+      } else bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); }, { inputAllowed: () => !archivePending.has(id) && !archiveTerminal(id) });
     });
   }
   server.on('upgrade', handleUpgrade);

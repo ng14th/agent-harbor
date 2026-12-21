@@ -1,0 +1,51 @@
+/* Center regular mobile dialogs in the visible safe area. */
+@media(max-width:720px),(max-height:520px){
+  :root:not([data-keyboard-workspace]) :is(#modal,dialog:not(.session-tool-viewer))[open]:not(:has(.terminal-create-details,.team-create-fields)){
+    --dialog-safe-top:max(8px,env(safe-area-inset-top,0px));
+    --dialog-safe-bottom:max(20px,calc(env(safe-area-inset-bottom,0px) + 8px));
+    --dialog-visible-height:calc(var(--workspace-height,100dvh) - var(--dialog-safe-top) - var(--dialog-safe-bottom));
+    position:fixed;
+    inset:calc(var(--workspace-top,0px) + var(--dialog-safe-top) + var(--dialog-visible-height) / 2) 0 auto;
+    translate:0 -50%;
+    margin:0 auto;
+    max-height:var(--dialog-visible-height);
+    max-block-size:var(--dialog-visible-height);
+    overflow-y:auto;
+    overscroll-behavior:contain;
+  }
+  .session-tool-viewer[open]{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+}
+
+/* Leave space above the phone's home indicator even with the keyboard closed. */
+@media(max-width:720px),(max-height:520px){
+  :root:not([data-keyboard-workspace]) #modal[open]:has(.terminal-create-details,.team-create-fields){
+    --sheet-bottom-space:max(20px,calc(env(safe-area-inset-bottom,0px) + 8px));
+    --sheet-height:min(var(--sheet-cap,720px),calc(var(--workspace-height,100dvh) - var(--sheet-bottom-space) - 8px));
+    position:fixed;
+    inset:calc(var(--workspace-top,0px) + var(--workspace-height,100dvh) - var(--sheet-bottom-space) - var(--sheet-height)) 0 auto;
+    height:var(--sheet-height);
+    max-height:var(--sheet-height);
+    margin:0 auto;
+  }
+  #modal:has(.team-create-fields){--sheet-cap:760px}
+}
+
+/* The keyboard on iOS may shrink/pan only the visual viewport. Position
+   native modal dialogs against that visible area, not the layout bottom. */
+@media(max-width:820px),(any-pointer:coarse){
+  :root[data-keyboard-workspace] :is(#modal,dialog:not(.image-viewer,.session-tool-viewer))[open]:focus-within{
+    position:fixed;
+    inset:calc(var(--workspace-top,0px) + 8px) 0 auto;
+    margin:0 auto;
+    max-height:calc(var(--workspace-height,100dvh) - 16px);
+    max-block-size:calc(var(--workspace-height,100dvh) - 16px);
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    animation:none;
+  }
+  :root[data-keyboard-workspace] #modal[open]:has(.session-config-form,.team-create-fields){
+    height:calc(var(--workspace-height,100dvh) - 16px);
+    padding-block:10px;
+  }
+  :root[data-keyboard-workspace] #dialog-form.session-config-form:has(.terminal-edit-details){height:100%}
+}
