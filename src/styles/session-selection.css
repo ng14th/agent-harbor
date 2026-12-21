@@ -37,20 +37,28 @@
   #mobile-nav-sessions .session-folder-runs{margin-left:12px}
 }
 
-/* Terminal and Team use the same two-line card and one shared metadata baseline. */
-.main[data-view] :is(.terminal-run-row,.team-run-row)>button.workspace-session-card{display:grid;gap:2px;padding:10px 10px 10px 12px;min-height:0;line-height:1.25}
-.workspace-session-card .session-card-top{min-height:27px;gap:9px}
+/* React to the real card width, not the browser viewport or the sidebar setting. */
+:is(.terminal-run-row,.team-run-row,.mobile-nav-run){container:workspace-session / inline-size}
+.main[data-view] :is(.terminal-run-row,.team-run-row)>button.workspace-session-card{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:10px 10px 10px 12px;min-height:0;line-height:1.25}
+.workspace-session-card .session-card-top{min-width:0;min-height:27px;gap:9px}
 .workspace-session-card :is(.session-card-top .agent-mark,.workspace-team-mark){display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;flex:none}
 .workspace-session-card .workspace-team-mark{border:0;background:none;color:inherit}
-.main[data-view] .workspace-session-card .session-name{flex:0 1 auto;min-width:0;font-size:.875rem;line-height:1.25;color:var(--text)}
+.main[data-view] .workspace-session-card .session-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem;line-height:1.25;color:var(--text)}
 .workspace-session-dot{width:6px;height:6px;border-radius:50%;flex:none;margin-inline-start:auto;background:var(--session-accent,var(--muted))}
 [data-session-state="idle"] .workspace-session-dot,[data-session-state="completed"] .workspace-session-dot{background:var(--muted)}
-.main[data-view] .workspace-session-meta{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;min-height:15px;gap:6px;color:var(--muted)}
+.main[data-view] .workspace-session-meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:baseline;min-height:15px;gap:6px;color:var(--muted)}
 .main[data-view] .workspace-session-meta :is(span,time){font-size:.6875rem;line-height:1.35;color:inherit}
 .workspace-session-stamp{display:flex;align-items:baseline;justify-content:flex-end;gap:4px;min-width:0}
-.workspace-session-stamp .session-state-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.workspace-session-stamp time{flex:none}
+.workspace-session-stamp .session-state-label,.workspace-session-meta>span:first-child,.mobile-session-full-meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-session-stamp time{flex:none;white-space:nowrap}
 #team-run-list{padding:8px}
 
-.main[data-view] .terminal-run-row .workspace-session-meta{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
-.terminal-account-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container workspace-session (max-width: 190px){
+  .main[data-view] .workspace-session-meta{grid-template-columns:minmax(0,1fr);gap:0}
+  .main[data-view] .workspace-session-meta>span:not(.workspace-session-stamp),
+  .workspace-session-stamp>span,
+  .workspace-session-time .session-stamp-clock,
+  #mobile-nav-sessions .mobile-nav-session .mobile-session-full-meta{display:none}
+  .workspace-session-stamp{justify-content:flex-start}
+  .workspace-session-card .session-card-top{gap:6px}
+}

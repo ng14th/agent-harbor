@@ -14,6 +14,9 @@ export function renderTeamTime(value, esc, { session = false } = {}) {
     full: new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'long', hourCycle: 'h23' }),
   });
   const { day, clock, precise, full } = formats.get(language);
-  const label = (session ? clock : precise).format(timestamp) + ' · ' + day.format(timestamp);
-  return `<time class="team-timestamp" datetime="${timestamp.toISOString()}" title="${esc(full.format(timestamp))}">${esc(label)}</time>`;
+  const shownDay = esc(day.format(timestamp));
+  const label = session
+    ? `<span class="session-stamp-clock">${esc(clock.format(timestamp))} · </span><span class="session-stamp-day">${shownDay}</span>`
+    : esc(precise.format(timestamp)) + ' · ' + shownDay;
+  return `<time class="team-timestamp${session ? ' workspace-session-time' : ''}" datetime="${timestamp.toISOString()}" title="${esc(full.format(timestamp))}">${label}</time>`;
 }

@@ -117,7 +117,9 @@ test('session and message time render separately and missing legacy times stay b
   assert.equal(marks[0].questionAt, sent);
   assert.equal(marks[0].answers[0].at, received);
   assert.equal(marks[1].questionAt, null);
-  assert.match(renderTeamTime(sent, String, { session: true }), /datetime="2026-12-21T01:04:31.000Z"/);
+  const sessionTime = renderTeamTime(sent, String, { session: true });
+  assert.match(sessionTime, /datetime="2026-12-21T01:04:31.000Z"/);
+  assert.match(sessionTime, /class="session-stamp-clock">[^<]+<\/span><span class="session-stamp-day">[^<]+<\/span>/);
   assert.notEqual(renderTeamTime(sent, String), renderTeamTime(received, String));
   assert.equal(renderTeamTime('invalid', String), '');
   assert.equal(renderTeamTime(null, String), '');

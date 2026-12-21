@@ -42,7 +42,7 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
 | Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
-| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search or filter by format, download files, or select several to reference in a reply. [Storage and deletion](docs/session-media.md#session-files-and-storage) |
+| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search, filter by format or creator, sort files, download them, or reference several in a reply. [Storage and deletion](docs/session-media.md#session-files-and-storage) |
 
 English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
 

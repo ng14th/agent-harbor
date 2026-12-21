@@ -1,11 +1,15 @@
-import { ui } from '../../app/i18n.js';
+import { locale, ui } from '../../app/i18n.js';
 import DOMPurify from 'dompurify';
 import { findSessionMedia, sessionMediaSource } from '../../../shared/session-media-links.js';
 import { audioMediaMime } from '../../../shared/audio-media-types.js';
 import { renderMarkdown } from '../../components/chat-content.js';
-import { createFileViewerFrame, viewerAction } from './file-viewer-ui.js';
+import { createFileViewerFrame, formatViewerSize, viewerAction } from './file-viewer-ui.js';
 
-const tabs = [['images', 'Hình ảnh'], ['videos', 'Video'], ['audio', 'Audio'], ['other', 'Khác']];
+const tabs = [['images', 'Hình ảnh', 'image'], ['videos', 'Video', 'video'], ['audio', 'Audio', 'audio'], ['other', 'Khác', 'grid']];
+const creators = [['', 'Tất cả'], ['agent', 'Do AI tạo'], ['user', 'Bạn gửi']];
+const sortOrders = [['newest', 'Mới nhất'], ['oldest', 'Cũ nhất'], ['name', 'Tên A–Z'], ['name-desc', 'Tên Z–A']];
+const itemOrigin = file => file.origin || (file.format === 'legacy-image' ? '' : 'agent');
+const itemTime = file => Number(file.createdAt ?? file.updatedAt) || 0;
 const maximum = 64 * 1024 * 1024;
 
 export function appendMediaReferences(input, files) {
@@ -37,6 +41,15 @@ function button(label) {
   return node;
 }
 const strokes = {
+  filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  format: '<path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm8 9-8 4.5L4 12m16 4.5L12 21l-8-4.5"/>',
+  creator: '<circle cx="12" cy="8" r="3"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  sort: '<path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/>',
+  refresh: '<path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  ai: '<rect x="3.5" y="8.5" width="14" height="11" rx="4"/><path d="M10.5 5v3.5M8 13v.7m5-0.7v.7m-5 2.5h5M19 3v6m-3-3h6"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/>',
   audio: '<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/>',
   video: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4z"/>',
@@ -60,6 +73,32 @@ function icon(name, size = 18) {
   node.setAttribute('aria-hidden', 'true');
   node.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${strokes[name]}</svg>`;
   return node;
+}
+function mediaChoice(label, symbol, choices, onChange) {
+  const control = element('details', 'session-media-formats session-media-choice');
+  const trigger = element('summary', 'session-media-format-trigger');
+  const current = element('span', 'session-media-format-value');
+  const options = element('div', 'session-media-format-options');
+  const rows = new Map();
+  trigger.append(icon(symbol, 16), element('span', '', ui(label)), current);
+  options.setAttribute('role', 'group');
+  options.setAttribute('aria-label', ui(label));
+  options.append(element('div', 'session-media-format-heading', ui(label)));
+  for (const [value, text] of choices) {
+    const choice = element('button', 'session-media-format-option session-media-format-choice');
+    choice.type = 'button';
+    const tick = element('span', 'session-media-format-all-mark');
+    tick.setAttribute('aria-hidden', 'true');
+    choice.append(tick, element('span', '', ui(text)));
+    choice.onclick = () => { onChange(value); control.open = false; trigger.focus(); };
+    rows.set(value, choice);
+    options.append(choice);
+  }
+  control.append(trigger, options);
+  return { control, setValue(value) {
+    current.textContent = ui(choices.find(([key]) => key === value)?.[1] || choices[0][1]);
+    for (const [key, choice] of rows) choice.setAttribute('aria-pressed', String(key === value));
+  } };
 }
 function fileExtension(name) {
   const dot = name.lastIndexOf('.');
@@ -86,7 +125,7 @@ function originBadge(origin) {
   badge.title = label;
   badge.setAttribute('role', 'img');
   badge.setAttribute('aria-label', label);
-  badge.append(icon(origin, 14));
+  badge.append(icon(origin === 'agent' ? 'ai' : origin, origin === 'agent' ? 19 : 16));
   return badge;
 }
 function iconButton(name, label, file) {
@@ -193,16 +232,21 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   const path = sessionMediaSource(initialSource) || '';
   const directTab = audioMediaMime(path) ? 'audio' : /\.(?:mp4|m4v|mov|webm)$/i.test(path) ? 'videos' : 'images';
   let items = [], tab = tabs.some(([id]) => id === restoreState?.tab) ? restoreState.tab : directTab, previewTimer = null, previewURL = null, loading = false, previewTrigger;
-  let thumbs, thumbLinks = new Set(), restoring = restoreState;
+  let thumbs, thumbLinks = new Set(), restoring = restoreState, mediaLoaded = false;
   const posters = new Map(), filters = new Map(), pages = new Map();
   const wideGrid = globalThis.matchMedia?.('(min-width: 1100px)');
   const desktopGrid = globalThis.matchMedia?.('(min-width: 721px)');
   if (Number.isSafeInteger(restoreState?.pageIndex) && restoreState.pageIndex >= 0) pages.set(tab, restoreState.pageIndex);
+  const defaults = { query: '', formats: [], creator: '', sort: 'newest' };
   if (restoreState) filters.set(tab, {
+    ...defaults,
+    creator: creators.some(([value]) => value === restoreState.creator) ? restoreState.creator : '',
+    sort: sortOrders.some(([value]) => value === restoreState.sort) ? restoreState.sort : 'newest',
     query: typeof restoreState.query === 'string' ? restoreState.query.slice(0, 200) : '',
     formats: Array.isArray(restoreState.formats) ? restoreState.formats.filter(value => typeof value === 'string').slice(0, 40) : restoreState.extension ? [restoreState.extension] : [],
   });
-  const filter = () => filters.get(tab) || { query: '', formats: [] };
+  const filter = () => filters.get(tab) || defaults;
+  const collator = new Intl.Collator(locale(), { numeric: true, sensitivity: 'base' });
   const rememberReturn = () => checkpoint?.({
     tab, ...filter(), pageIndex: pages.get(tab) || 0, ...(direct ? { source: initialSource } : {}), scroll: content.scrollTop || 0,
     selected: [...selected.values()].slice(0, 12).map(({ key, version }) => ({ key, version })),
@@ -215,24 +259,51 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   const preview = direct ? dialog : element('dialog', 'session-media-preview');
   preview.setAttribute('aria-label', ui('Xem trước'));
   preview.tabIndex = -1;
+  reload.classList.add('session-media-reload');
+  reload.append(icon('refresh', 17));
   header?.append(reload);
   const wrap = element('div', 'session-media-actions');
   wrap.append(bar, batch);
   const filtersBar = element('div', 'session-media-filters');
+  const filterLabel = element('div', 'session-media-filter-label');
+  filterLabel.append(icon('filter', 19), element('span', '', ui('Bộ lọc')));
+  const filterToggle = element('button', 'session-media-filter-toggle');
+  filterToggle.type = 'button';
+  filterToggle.setAttribute('aria-expanded', 'false');
+  filterToggle.append(icon('filter', 19), element('span', '', ui('Bộ lọc')));
+  const searchBox = element('div', 'session-media-search');
   const search = element('input');
   search.type = 'search'; search.autocomplete = 'off'; search.maxLength = 200;
   search.placeholder = ui('Tìm theo tên tệp…'); search.setAttribute('aria-label', ui('Tìm theo tên tệp'));
+  searchBox.append(icon('search', 18), search);
+  const creatorMenu = mediaChoice('Tạo bởi', 'creator', creators, creator => {
+    updateFilter({ creator }); creatorMenu.setValue(creator);
+  });
+  const sortMenu = mediaChoice('Sắp xếp', 'sort', sortOrders, sort => {
+    updateFilter({ sort }); sortMenu.setValue(sort);
+  });
+  sortMenu.control.classList.add('session-media-sort');
   const extensions = element('details', 'session-media-formats');
-  const formatTrigger = element('summary', 'secondary', ui('Định dạng'));
+  const formatTrigger = element('summary', 'session-media-format-trigger');
+  const formatCount = element('span', 'session-media-format-count');
+  const formatValue = element('span', 'session-media-format-value', ui('Tất cả'));
+  formatTrigger.append(icon('format', 16), element('span', '', ui('Định dạng')), formatValue, formatCount);
   const formatOptions = element('div', 'session-media-format-options');
-  formatOptions.setAttribute('role', 'group'); formatOptions.setAttribute('aria-label', ui('Định dạng'));
+  formatOptions.setAttribute('role', 'group'); formatOptions.setAttribute('aria-label', ui('Chọn định dạng'));
   extensions.append(formatTrigger, formatOptions);
   const pager = element('nav', 'session-media-pagination');
   pager.hidden = true; pager.setAttribute('aria-label', ui('Trang tệp phương tiện'));
   const previous = button('Trang trước'), next = button('Trang sau');
   const pageStatus = element('span'); pageStatus.setAttribute('aria-live', 'polite');
   pager.append(previous, pageStatus, next);
-  filtersBar.append(search, extensions, pager);
+  const filterMenus = [extensions, creatorMenu.control, sortMenu.control];
+  filtersBar.append(filterLabel, filterToggle, searchBox, ...filterMenus);
+  filterToggle.onclick = () => {
+    const open = filterToggle.getAttribute('aria-expanded') !== 'true';
+    filterToggle.setAttribute('aria-expanded', String(open));
+    filtersBar.dataset.expanded = String(open);
+    if (!open) for (const menu of filterMenus) menu.open = false;
+  };
   function changePage(delta) {
     pages.set(tab, Math.max(0, (pages.get(tab) || 0) + delta));
     content.scrollTop = 0; renderList();
@@ -247,16 +318,28 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     const loadingPanel = element('div', 'session-media-enlarged');
     const cancel = viewerAction('close', 'Đóng'); cancel.onclick = dismissPreview;
     loadingPanel.append(cancel, status); dialog.append(loadingPanel);
-  } else { content.append(wrap, filtersBar, status, list); dialog.append(preview); }
-  search.oninput = () => { filters.set(tab, { ...filter(), query: search.value }); pages.delete(tab); renderList(); };
+  } else { content.append(wrap, filtersBar, status, list, pager); dialog.append(preview); }
+  function updateFilter(change) {
+    filters.set(tab, { ...filter(), ...change }); pages.delete(tab); renderList();
+  }
+  search.oninput = () => updateFilter({ query: search.value });
   function closeFormats(event) {
-    if (extensions.open && !extensions.contains(event.target)) extensions.open = false;
+    for (const menu of filterMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+    for (const menu of list.querySelectorAll('.session-media-card-menu[open]')) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
   }
   document.addEventListener('pointerdown', closeFormats);
-  extensions.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !extensions.open) return;
-    event.preventDefault(); event.stopPropagation(); extensions.open = false; formatTrigger.focus();
-  });
+  for (const menu of filterMenus) {
+    const trigger = menu.querySelector('summary');
+    trigger.addEventListener('click', () => {
+      for (const other of filterMenus) if (other !== menu) other.open = false;
+    });
+    menu.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !menu.open) return;
+      event.preventDefault(); event.stopPropagation(); menu.open = false; trigger.focus();
+    });
+  }
   if (!onReply) batch.hidden = true;
   function forgetPreview(restoreFocus = false) {
     previewTimer?.abort(); previewTimer = null;
@@ -340,7 +423,10 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
   }, { once: true });
   const message = value => { if (current()) status.textContent = value; };
   const percentage = (done, size) => message(ui('Đang đọc tệp…') + ' ' + (size ? Math.round(done / size * 100) + '%' : ''));
-  const updateBatch = () => { batch.textContent = ui('Phản hồi cho agent') + (selected.size ? ' (' + selected.size + ')' : ''); batch.disabled = !selected.size || loading; };
+  const updateBatch = () => {
+    batch.replaceChildren(icon('reply', 16), document.createTextNode(ui('Phản hồi cho agent') + (selected.size ? ' (' + selected.size + ')' : '')));
+    batch.disabled = !selected.size || loading;
+  };
   async function reply(files, onError = message) {
     if (!onReply || loading || !files.length) return;
     if (files.length > 12) { message(ui('Mỗi lượt phản hồi hỗ trợ tối đa 12 tệp.')); return; }
@@ -533,41 +619,51 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     }
   }
   function render() {
-    bar.replaceChildren(...tabs.map(([id, label]) => {
+    bar.replaceChildren(...tabs.map(([id, label, symbol]) => {
       const control = button(label);
-      control.textContent += ' (' + items.filter(item => item.tab === id).length + ')';
+      control.replaceChildren(icon(symbol, 18), document.createTextNode(ui(label) + ' (' + items.filter(item => item.tab === id).length + ')'));
       control.setAttribute('aria-pressed', String(id === tab));
-      control.onclick = () => { if (tab !== id) forgetPreview(); extensions.open = false; tab = id; render(); };
+      control.onclick = () => { if (tab !== id) forgetPreview(); for (const menu of filterMenus) menu.open = false; tab = id; render(); };
       return control;
     }));
     const choices = [...new Set(items.filter(item => item.tab === tab).map(item => fileExtension(item.name)).filter(Boolean))].sort();
     const active = filter();
     search.value = active.query;
-    filters.set(tab, { ...active, formats: active.formats.filter(value => choices.includes(value)) });
-    const reset = button('Tất cả định dạng');
+    creatorMenu.setValue(active.creator);
+    sortMenu.setValue(active.sort);
+    // Restore the saved selection only after we know the tab's available formats.
+    if (mediaLoaded) filters.set(tab, { ...active, formats: active.formats.filter(value => choices.includes(value)) });
+    const all = element('button', 'session-media-format-option session-media-format-choice session-media-format-all');
+    all.type = 'button';
+    const allMark = element('span', 'session-media-format-all-mark');
+    allMark.setAttribute('aria-hidden', 'true');
+    all.append(allMark, element('span', '', ui('Tất cả')));
+    const checks = new Map();
     const syncFormats = () => {
       const values = filter().formats;
-      formatTrigger.textContent = ui('Định dạng') + (values.length ? ' (' + values.length + ')' : '');
-      reset.disabled = !values.length;
+      formatCount.textContent = String(values.length);
+      formatCount.hidden = !values.length;
+      formatValue.hidden = Boolean(values.length);
+      all.setAttribute('aria-pressed', String(!values.length));
+      for (const [value, field] of checks) field.checked = values.includes(value);
     };
-    reset.onclick = () => {
-      filters.set(tab, { ...filter(), formats: [] }); pages.delete(tab);
-      for (const field of formatOptions.querySelectorAll('input')) field.checked = false;
-      syncFormats(); renderList();
+    const setFormats = formats => {
+      updateFilter({ formats }); syncFormats();
     };
-    formatOptions.replaceChildren(reset, ...choices.map(value => {
+    all.onclick = () => setFormats([]);
+    formatOptions.replaceChildren(element('div', 'session-media-format-heading', ui('Chọn định dạng')), all, ...choices.map(value => {
       const label = element('label', 'session-media-format-option');
       const check = element('input'); check.type = 'checkbox';
-      check.checked = filter().formats.includes(value);
+      checks.set(value, check);
       check.onchange = () => {
         const formats = new Set(filter().formats);
         if (check.checked) formats.add(value); else formats.delete(value);
-        filters.set(tab, { ...filter(), formats: [...formats] }); pages.delete(tab); syncFormats(); renderList();
+        setFormats([...formats]);
       };
       label.append(check, element('span', '', value)); return label;
     }));
     if (!choices.length) extensions.open = false;
-    extensions.hidden = !choices.length;
+    extensions.hidden = false;
     syncFormats();
     renderList();
   }
@@ -575,8 +671,18 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
     setupThumbs();
     const active = filter();
     const terms = active.query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-    const rows = items.filter(item => item.tab === tab && (!active.formats.length || active.formats.includes(fileExtension(item.name)))
+    const rows = items.filter(item => item.tab === tab
+      && (!active.formats.length || active.formats.includes(fileExtension(item.name)))
+      && (!active.creator || active.creator === itemOrigin(item))
       && terms.every(term => item.name.toLocaleLowerCase().includes(term)));
+    rows.sort((a, b) => {
+      if (active.sort === 'name' || active.sort === 'name-desc') {
+        return collator.compare(a.name, b.name) * (active.sort === 'name' ? 1 : -1);
+      }
+      const at = itemTime(a), bt = itemTime(b);
+      if (!at || !bt) return Number(!at) - Number(!bt);
+      return active.sort === 'oldest' ? at - bt : bt - at;
+    });
     const perPage = wideGrid?.matches ? 32 : desktopGrid?.matches ? 24 : 0;
     const pageCount = perPage ? Math.max(1, Math.ceil(rows.length / perPage)) : 1;
     const page = Math.min(pages.get(tab) || 0, pageCount - 1);
@@ -618,22 +724,42 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       save.onclick = () => download(item);
       actions.append(save);
       if (onReply) {
-        const use = iconButton('reply', 'Phản hồi', item.name);
-        use.onclick = () => reply([...new Map([...selected, [item.key, item]]).values()]);
-        actions.append(use);
+        const menu = element('details', 'session-media-card-menu');
+        const toggle = element('summary', 'session-media-icon');
+        toggle.title = ui('Thao tác tệp');
+        toggle.setAttribute('aria-label', ui('Thao tác tệp') + ': ' + item.name);
+        toggle.append(icon('more', 17));
+        const use = element('button', 'session-media-card-menu-action', ui('Phản hồi cho agent'));
+        use.type = 'button';
+        use.setAttribute('aria-label', ui('Phản hồi') + ': ' + item.name);
+        use.prepend(icon('reply', 14));
+        use.onclick = () => {
+          menu.open = false;
+          void reply([...new Map([...selected, [item.key, item]]).values()]);
+        };
+        menu.onkeydown = event => {
+          if (event.key !== 'Escape' || !menu.open) return;
+          event.preventDefault(); event.stopPropagation(); menu.open = false; toggle.focus();
+        };
+        menu.append(toggle, use); actions.append(menu);
       }
       controls.append(actions); tile.append(controls);
       const caption = element('div', 'session-media-caption');
       const name = element('span', 'session-media-name', title); name.title = item.name;
       const type = element('div', 'session-media-caption-type');
-      type.append(element('small', 'session-media-extension', extension));
-      const badge = originBadge(item.origin || (item.format !== 'legacy-image' ? 'agent' : null));
+      const size = formatViewerSize(item.size);
+      type.append(element('small', 'session-media-extension', [extension, size].filter(Boolean).join(' · ')));
+      const badge = originBadge(itemOrigin(item));
+      if (badge && itemOrigin(item) === 'agent') {
+        badge.title = ui('Do AI tạo'); badge.setAttribute('aria-label', ui('Do AI tạo'));
+        badge.append(element('span', 'session-media-ai-text', 'AI'));
+      }
       if (badge) type.append(badge);
       caption.append(name, type);
       row.append(tile, caption);
       return row;
     }));
-    if (!rows.length) list.append(element('p', 'session-tool-help', ui(active.query.trim() || active.formats.length ? 'Không tìm thấy tệp phù hợp.' : 'Chưa có tệp trong mục này.')));
+    if (!rows.length) list.append(element('p', 'session-tool-help', ui(active.query.trim() || active.formats.length || active.creator ? 'Không tìm thấy tệp phù hợp.' : 'Chưa có tệp trong mục này.')));
     updateBatch();
   }
   async function refresh() {
@@ -643,6 +769,7 @@ export function mountSessionMedia({ api, session, dialog, header, content, curre
       const result = await api(endpoint, { signal: lifetime.signal });
       if (!current()) return;
       items = Array.isArray(result.items) ? result.items : [];
+      mediaLoaded = true;
       for (const [key, old] of selected) if (!items.some(item => item.key === key && item.version === old.version)) selected.delete(key);
       if (Array.isArray(restoring?.selected)) {
         for (const saved of restoring.selected.slice(0, 12)) {
