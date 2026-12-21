@@ -35,11 +35,11 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 
 ## Demos
 
-**Agent terminal, Shell, and session switching:** create an agent terminal, read its response, use a project shell, and return to a saved session.
+**Terminal · 25-second demo:** connect to a machine, add a profile, create all four terminals, run commands, and manage sessions. [Connection guide](docs/user-guide.en.md#en-servers).
 
 ![Agent terminal, project Shell, and switching between sessions](docs/demos/en/agent-terminal-dark.gif)
 
-**Agent team:** choose participants and a leader, submit a task, watch delegation, and read the combined result.
+**Team · 25-second demo:** configure skills and roles, assign a leader, follow a request through to its result, and open Agent information, usage, flow, and raw prompts.
 
 ![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
 

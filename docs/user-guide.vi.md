@@ -8,6 +8,8 @@
 
 > **Về ảnh minh họa:** Ảnh được chụp từ ứng dụng với dữ liệu demo riêng. Phản hồi agent, trạng thái tài khoản, model và quota là dữ liệu mô phỏng để minh họa; không gọi dịch vụ AI thật. Ảnh trong hướng dẫn này dùng giao diện và nội dung demo tiếng Việt. Đường dẫn và cổng trong ảnh thuộc môi trường demo. Ứng dụng hiện hỗ trợ cả tiếng Anh và tiếng Việt, mặc định là tiếng Anh. Địa chỉ khởi động thông thường là **<http://localhost:4310>**.
 
+![Đã chọn Tiếng Việt trên màn hình đăng nhập](screenshots/vi/27-language-vietnamese.jpg)
+
 <a id="vi"></a>
 
 ## Hướng dẫn sử dụng
@@ -193,7 +195,8 @@ Native runtime là bắt buộc. Tải bằng `npm run install:native`, hoặc b
 1. Mở **Máy chủ → Thêm máy hiện tại**.
 2. Chọn macOS, Windows/WSL hoặc Linux để xem hướng dẫn tmux.
 3. Kiểm tra tmux trên máy này bằng `tmux -V`.
-4. Bấm **Thêm máy hiện tại** trong hộp thoại để đăng ký và chọn máy.
+4. Bấm **Thêm máy hiện tại**. Kiểm tra máy vừa thêm đã được chọn và hiển thị đã kết nối trên thanh trên cùng.
+5. Nếu dùng Codex, Claude hoặc Antigravity, [thêm và đăng nhập tài khoản agent](#vi-agents) trên chính máy đó. Shell không cần tài khoản agent. Sau đó mở **Terminals → +**, chọn loại phiên và thư mục project rồi tạo phiên.
 
 “Máy hiện tại” là máy macOS hoặc Linux đang chạy dịch vụ. Project và hồ sơ CLI có sẵn trong home của tài khoản này được giữ nguyên. Bước đăng ký không tự clone project hay tạo tài khoản AI.
 
@@ -283,7 +286,9 @@ Ví dụ nhiệm vụ: “Đọc README và app.js, giải thích cấu trúc r�
 
 ![Làm việc trong một phiên agent — phản hồi demo](screenshots/vi/13-agent-session.jpg)
 
-**Tạm dừng phiên** ở đầu terminal lưu lịch sử rồi dừng tiến trình CLI và phiên tmux để giải phóng RAM; nếu agent đang xử lý, hãy hoàn tất hoặc tạm dừng yêu cầu trước. Phiên cũng tự tạm dừng sau 15 phút nhàn rỗi. Nút, trạng thái và bộ lọc dùng chung nhãn **Tạm dừng phiên**. Bấm **Tiếp tục phiên** để mở lại đúng hội thoại đã lưu. Với Shell, chỉ thư mục được khôi phục; biến trong bộ nhớ không được giữ.
+Mở **··· (Thao tác phiên)** ở đầu Terminal để xem **Thông tin phiên**, **Tạm dừng** hoặc **Tiếp tục phiên**, và **Xóa phiên** khi trạng thái hỗ trợ. Tạm dừng lưu lịch sử rồi dừng CLI và tmux của agent đang rảnh để giải phóng tài nguyên. Nếu agent đang xử lý, hãy hoàn tất hoặc tạm dừng yêu cầu trước. Phiên cũng có thể tự tạm dừng sau 15 phút không hoạt động. Tiếp tục mở lại hội thoại đã lưu; Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Nút **Công cụ phiên** có icon danh sách riêng.
+
+![Trạng thái, công cụ và thao tác Tiếp tục phiên trong Terminal](screenshots/vi/23-terminal-session-actions.jpg)
 
 Terminal Antigravity CLI mới mở mặc định ở **Auto mode** với terminal sandbox. Antigravity dùng chế độ Default nếu Auto mode không khả dụng. Terminal Codex và Claude mới mở với **Full access**.
 
@@ -299,7 +304,9 @@ Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn projec
 
 ![Phiên shell trong project](screenshots/vi/12-shell-session.jpg)
 
-Đóng tab hoặc đổi máy chỉ ngắt phần xem; phiên tmux tiếp tục chạy. **Dừng phiên** kết thúc tiến trình; **Xóa phiên** xóa bản ghi terminal đã dừng. Restart/tắt máy hoặc hệ điều hành đóng các tiến trình sẽ không giữ được tiến trình sống. Danh sách tiến trình ngoài workspace chỉ để xem; không thể gắn lại PTY của một terminal desktop/SSH bất kỳ.
+Đóng tab hoặc đổi máy chỉ ngắt phần xem; phiên tmux tiếp tục chạy. Để xóa, bấm **×** trong dòng danh sách hoặc **··· → Xóa phiên**, rồi nhập đúng tên phiên. Kết thúc terminal đang chạy sẽ dừng agent và lệnh; đóng tab thì không. Khởi động lại máy chủ hoặc kết thúc tiến trình ở cấp hệ điều hành không giữ được tiến trình đang chạy. Danh sách tiến trình ngoài workspace chỉ để xem, không gắn lại PTY của terminal bất kỳ.
+
+![Hộp xác nhận xóa yêu cầu nhập đúng tên phiên](screenshots/vi/24-terminal-delete-confirmation.jpg)
 
 Trong terminal agent, **Enter** gửi yêu cầu khi rảnh hoặc đưa vào hàng đợi khi đang xử lý; **Shift + Enter** xuống dòng. Khi ô nhập trống, nút gửi đổi thành **Tạm dừng** lúc đang chạy và **Tiếp tục** lúc đã dừng. **Sửa yêu cầu** chỉ hiện khi có công việc tạm dừng, điền lại nội dung cùng ảnh/tệp cũ; áp dụng sẽ chạy bản sửa trước hàng đợi. **Steer** khi tạm dừng bỏ lệnh cũ và chạy yêu cầu được chọn. **Hủy lệnh** ngắt lượt hiện tại, bỏ phần tiếp tục và giữ các yêu cầu còn lại trong hàng đợi. Shell giữ cách nhập lệnh trực tiếp.
 
@@ -338,12 +345,14 @@ my-team/
 
 Trong **Cấu hình team & agent**:
 
-- **Chỉnh sửa agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra. Tất cả nhà cung cấp có nút **Model và effort** trong Tài khoản agents. Antigravity cho chọn tại cả Tài khoản và Team; đổi ở một nơi sẽ cập nhật cùng cấu hình đã lưu. Effort theo model đang chọn. Cấu hình tài khoản áp dụng cho terminal riêng mới/khôi phục; cấu hình team áp dụng cho phiên team mới, hội thoại team hiện có giữ cấu hình đã lưu. Cảnh báo dùng chung và đường dẫn gốc hiển thị trong Thông tin agent. Thành viên clone cũ được chuyển sang dùng hồ sơ nguồn trong cấu hình team; tạo phiên team mới để áp dụng cho các phiên từng dùng clone.
-- **Skills:** thêm các thư mục skills, rồi bấm **Áp dụng skills cho tất cả agents**.
+- **Thông tin agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra. Tất cả nhà cung cấp có nút **Model và effort** trong Tài khoản agents. Antigravity cho chọn tại cả Tài khoản và Team; đổi ở một nơi sẽ cập nhật cùng cấu hình đã lưu. Effort theo model đang chọn. Cấu hình tài khoản áp dụng cho terminal riêng mới/khôi phục; cấu hình team áp dụng cho phiên team mới, hội thoại team hiện có giữ cấu hình đã lưu. Cảnh báo dùng chung và đường dẫn gốc hiển thị trong Thông tin agent. Thành viên clone cũ được chuyển sang dùng hồ sơ nguồn trong cấu hình team; tạo phiên team mới để áp dụng cho các phiên từng dùng clone.
+- **Skills:** thêm thư mục chung rồi bấm **Áp dụng skills cho tất cả agents**. Bỏ một thư mục chung sẽ gỡ áp dụng ở các agent của team. Dùng **Danh sách skills** dưới từng agent để chọn thư mục riêng; nếu đã chọn riêng một thư mục, nó vẫn được giữ cho agent đó.
 - **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
 - Worker ở chế độ Mặc định chuyển các yêu cầu cấp quyền từ CLI cho leader. Ask leader dùng thêm chế độ công cụ chặt hơn nếu CLI hỗ trợ. Khi bật toàn quyền máy chủ cho phiên, chỉ leader nhận toàn quyền và sudo. Phê duyệt của worker có phạm vi thao tác hoặc lượt được yêu cầu.
 
 ![Skills, nguồn dùng chung và thành viên team](screenshots/vi/15-team-settings.jpg)
+
+![Danh sách skills riêng của một agent trong team](screenshots/vi/25-team-agent-skills.jpg)
 
 ![Chỉnh model, effort, quyền và agent.md](screenshots/vi/16-edit-agent.jpg)
 
@@ -367,23 +376,29 @@ Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Cl
 
 ![Đặt tên phiên, project và thành viên tham gia](screenshots/vi/17a-team-participants.jpg)
 
-![Cấu hình trưởng nhóm, prompt điều phối và nhiệm vụ](screenshots/vi/17-create-team-session.jpg)
+![Ô nhập nhiệm vụ cho phiên team mới](screenshots/vi/17-create-team-session.jpg)
+
+![Tên phiên, thư mục dự án và prompt điều phối chung](screenshots/vi/17b-team-coordination.jpg)
 
 Ví dụ prompt điều phối: “Trưởng nhóm phân tích yêu cầu, chia việc theo vai trò, chờ phản hồi, yêu cầu sửa nếu cần và tổng hợp kết quả kèm các kiểm tra đã chạy.” Ví dụ nhiệm vụ: “Đọc app.js, đề xuất kiểm thử cho greeting và báo cáo; chưa thay đổi mã nguồn.”
 
 Trưởng nhóm có thể giao việc cho nhiều thành viên chạy song song, nhận phản hồi rồi điều phối vòng tiếp theo. Mỗi thành viên giữ phiên CLI riêng trong phiên team. Một yêu cầu có tối đa 12 vòng phân công và lượt tổng hợp cuối; không đồng nghĩa có thể chạy vô hạn.
 
-**Đọc kết quả và gửi tiếp:** chọn phiên ở cột trái. Mỗi phiên có một mục mang tên câu hỏi đầu tiên; các câu hỏi tiếp theo nằm trong hội thoại. Danh sách web và menu mobile đặt team ở cấp cha, các phiên nằm bên dưới. Chọn phiên sẽ tự chọn đúng team trong ô chọn team. Mở phần trao đổi thu gọn để xem thông điệp giữa các agent. Kết quả hỗ trợ Markdown, bảng và khối mã. Nhập yêu cầu tiếp theo ở cuối: Enter gửi, Shift + Enter xuống dòng. Có thể soạn nháp trong lúc team làm việc; gửi sau khi lượt hiện tại kết thúc.
+**Đọc kết quả và gửi tiếp:** chọn phiên ở cột trái để xem hội thoại, giờ tạo phiên và mốc giờ trên từng yêu cầu, phản hồi. Thanh bên desktop chỉ hiện thư mục và phiên của team đang chọn. Menu mobile nhóm phiên theo team; mở một phiên sẽ tự chọn đúng team tương ứng. Mở phần trao đổi để xem tin nhắn giữa các agent. Kết quả hỗ trợ Markdown, bảng và khối mã. Nhập yêu cầu tiếp theo ở cuối: Enter gửi, Shift + Enter xuống dòng.
 
 ![Hội thoại team với kết quả Markdown và ô gửi tiếp](screenshots/vi/18-team-conversation.jpg)
 
-**Tạm dừng / Tiếp tục:** phiên team mới ngắt lượt đang chạy và giữ hội thoại của các agent. Có thể nhập yêu cầu mới khi team đang xử lý; Enter đưa vào hàng đợi với nút **Steer**, **Sửa**, **Hủy**. Trưởng nhóm nhận Steer ở lượt điều phối kế tiếp; trưởng nhóm Codex đang chạy cũng nhận trực tiếp. **Sửa yêu cầu** chỉ hiện khi có công việc tạm dừng, điền lại nội dung và ảnh/tệp cũ; áp dụng sẽ chạy bản sửa trước hàng đợi. **Steer** khi tạm dừng bỏ lệnh cũ và chạy yêu cầu được chọn. **Hủy lệnh** ngắt lượt hiện tại, bỏ phần tiếp tục và giữ các yêu cầu còn lại trong hàng đợi. Phiên đang chạy bằng runtime cũ giữ cơ chế cũ đến khi hết lượt hoặc bạn tạo phiên mới. Tạm dừng không hoàn tác tệp đã sửa hay lệnh đã thực hiện. **Cấu hình phiên:** khi phiên cho phép, sửa tên, project, thành viên, trưởng nhóm hoặc prompt; thay đổi áp dụng từ yêu cầu tiếp theo, giữ lịch sử. **Kết thúc phiên:** dừng tạm các agent, giữ lịch sử, hàng đợi và đính kèm. Bấm **Tiếp tục phiên** để mở lại. Xử lý xong, team chuyển về **Chờ lệnh**; sau 1 giờ không hoạt động sẽ chuyển thẳng sang **Tạm dừng**, giữ lịch sử. Team không còn trạng thái Ngủ đông riêng. Tiếp tục phiên đưa phiên về chờ yêu cầu mới, không chạy lại lệnh cũ. Công việc đang xử lý hoặc tạm dừng giữ trạng thái của mình. Lịch sử team được giữ khi tạm dừng. **Xóa phiên** chỉ hiện cạnh các mục trong danh sách phiên team (web và mobile). Sau khi xác nhận, thao tác xóa vĩnh viễn phiên, bộ nhớ hội thoại, lịch sử, hàng đợi và đính kèm do ứng dụng quản lý; giữ hồ sơ agent và file project. Trên mobile, **Thông tin** chứa Danh sách agent, Luồng agent và Cấu hình phiên; trạng thái và Kết thúc/Tiếp tục phiên nằm cùng hàng.
+![Menu robot và danh sách agent thuộc phiên đang chọn](screenshots/vi/23-team-agents-roster.jpg)
+
+Menu **robot** chứa **Danh sách agent** và **Luồng agent**. Icon **danh sách** mở Công cụ phiên; menu **···** có **Thông tin phiên**, **Tạm dừng / Tiếp tục phiên** và **Kết thúc phiên**. Thông tin phiên mở cấu hình project, thành viên, trưởng nhóm và prompt điều phối khi phiên cho phép chỉnh. Tạm dừng giữ hội thoại và hàng đợi; tiếp tục không chạy lại phần đã hoàn tất. Team tự tạm dừng sau một giờ rảnh. **Kết thúc phiên** hoặc nút **×** ở danh sách sẽ xóa vĩnh viễn phiên cùng lịch sử, bộ nhớ, hàng đợi và đính kèm do app quản lý sau khi nhập đúng tên; không xóa hồ sơ agent hay tệp project.
+
+Khi team đang xử lý, Enter đưa yêu cầu tiếp theo vào hàng đợi. Dùng **Steer**, **Sửa** hoặc **Hủy** ở trên ô nhập. Trưởng nhóm nhận Steer ở lượt điều phối kế tiếp; Codex đang chạy cũng có thể nhận trực tiếp. **Sửa yêu cầu** với lượt tạm dừng sẽ điền lại nội dung và đính kèm để chạy bản sửa trước hàng đợi. **Hủy lệnh** bỏ phần tiếp tục hiện tại và giữ các yêu cầu còn lại. Runtime cũ có thể chưa có đủ điều khiển hàng đợi. Các thao tác này không hoàn tác tệp đã sửa.
 
 ![Sửa cấu hình một phiên team có sẵn](screenshots/vi/22-team-session-settings.jpg)
 
 Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần quyền quản trị. Mật khẩu được xác thực trên máy thực thi, giữ trong bộ nhớ và hết hiệu lực khi kết thúc/restart dịch vụ; worker chuyển việc đặc quyền lên leader. Repo có script thiết lập sudo dành cho quản trị viên; đây không phải bước bắt buộc của quickstart.
 
-**Xem luồng agent:** bấm **Luồng agent** hoặc tab **Luồng Agent · điều phối realtime**. Chọn node/thông điệp để xem agent nào nhận việc, trạng thái, PID, session/thread và nội dung trao đổi. Đây là thông điệp phối hợp được chia sẻ, không phải suy nghĩ nội bộ của model.
+**Xem luồng agent:** chọn **robot → Luồng agent** hoặc tab **Luồng Agent · điều phối realtime**. Chọn node/thông điệp để xem agent nào nhận việc, trạng thái, PID, session/thread và nội dung trao đổi. Đây là thông điệp phối hợp được chia sẻ, không phải suy nghĩ nội bộ của model.
 
 ![Sơ đồ trưởng nhóm, Team Runner và các thành viên](screenshots/vi/19-team-flow.jpg)
 
@@ -410,6 +425,8 @@ Hàng đợi yêu cầu nằm trên **Tương tác trực tiếp** trong termina
 Trên desktop, kéo chuột chọn chữ terminal rồi dùng Ctrl+C/Cmd+C, menu Copy của trình duyệt hoặc **Sao chép**. Vùng chữ đã chọn được giữ ổn định khi Codex/TUI vẽ lại; bỏ chọn để thấy lại màn hình mới nhất. **Chọn tất cả** lấy snapshot toàn bộ history hiện có để copy. Agent vẫn chạy bình thường trong lúc chọn chữ. Mobile tiếp tục dùng chọn chữ native của thiết bị.
 
 Trong **Luồng agent → Nhật ký raw prompt**, xem từng prompt Harbor đã gửi theo timeline thực tế, lọc leader/worker và mở nguyên văn kèm model/effort/quyền. Có cả steer và review phụ; API trực tiếp còn hiển thị JSON mỗi lần gọi model và usage khi provider cung cấp. Log bắt đầu từ lượt chạy sau cập nhật, được lưu ngoài context agent. Xem [giải thích input token, cache và giới hạn log CLI](team-input-tokens.vi.md).
+
+![Nhật ký raw prompt với một lượt gửi và dữ liệu token mẫu](screenshots/vi/24-team-raw-prompt.jpg)
 
 ### Review code và xem web local
 

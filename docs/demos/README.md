@@ -1,27 +1,13 @@
 # Demo clips
 
-Both READMEs use the fresh English, dark-theme recordings captured on 2026-12-16. Each clip keeps the same dark caption background and loops.
+Both READMEs embed these English dark-theme demos, captured on isolated local instances of the current Agent Harbor build.
 
-| Clip | Duration | Initial fresh recording | Frames | Size |
-| --- | --- | --- | --- | --- |
-| [Agent terminal / Shell](en/agent-terminal-dark.gif) | 31.60 s | 63.20 s | 13 | 1280 × 930 |
-| [Agent team](en/agent-team-dark.gif) | 35.00 s | 70.00 s | 11 | 1280 × 930 |
+| Clip | Loop duration | Frames | Size |
+| --- | ---: | ---: | --- |
+| [Terminal sessions](en/agent-terminal-dark.gif) | 25.00 s | 17 | 1280 × 872 |
+| [Agent Teams](en/agent-team-dark.gif) | 25.00 s | 11 | 1280 × 992 |
 
-## Recorded workflows
+- **Terminal:** open the server connection menu, follow the local tmux prerequisites, register the machine and import sample CLI settings. Create Codex, Claude, Antigravity and Shell terminals in the UI. All four run real local commands: a Node test, a syntax check, Markdown heading extraction, and `ls`. Switch among sessions, pause and resume the same Claude session, then confirm deletion by exact name. The three provider processes are labeled offline CLI fixtures, not authenticated vendor services.
+- **Team:** create a team, apply shared skills, save a role in `agent.md`, pick a leader, and submit a request. The actual Agent Harbor backend and runner use isolated tmux and an offline Codex protocol fixture to evaluate a sample project, then persist the request, assignment, worker reply, and team result. Open **Agent information** via the robot menu to inspect the role, model, effort, input/output tokens, and quota. The agent flow and raw prompt log are from that run; provider responses and token/quota values come from the fixture, not billing or live provider telemetry.
 
-- Terminal: create a Codex terminal, type and send a request, read its real response, create a Shell in the same project, run a command, and switch between both sessions with retained output.
-- Team: create a session with Coordinator, Developer, and Reviewer; configure coordination and submit a task; inspect assignments and the combined result; send a follow-up; watch both specialists working in the live graph; and read the next combined result.
-
-The sample `greeting.js` exports a small greeting function. Agents review it without edits. The team leader delegates to both specialists and collects their replies. The follow-up compares a named greeting with an empty name.
-
-## Source and pacing
-
-These are new native Safari captures of the current application, taken through Computer Use against a separate loopback-only demo instance. Its database, project, accounts, and sessions are isolated from the running workspace. Agent replies and Shell output are real; no prior GIF or screenshot is reused in these English clips.
-
-The GIFs present recorded keyframes rather than a continuous real-time take. Browser chrome is cropped, frames are resized, and English captions plus a progress line are added. Playback is 2× faster than the initial fresh recordings: every frame delay is halved, with scenes held for 1.1–5 seconds. Idle waiting and form-entry navigation are condensed.
-
-The older Vietnamese GIFs remain in `vi/` as previous recordings; the READMEs now display the new English clips.
-
-## Verification
-
-All 24 source frames were reviewed in contact sheets. Both encoded GIFs were fully decoded to check every frame, exact delays, dimensions, infinite looping, and total duration. Decoded terminal-switching and parallel-team frames were inspected at full size. README asset links were checked locally. After the speed adjustment, every decoded frame was compared with its predecessor: pixels, frame counts, dimensions, and looping are unchanged; every delay is exactly halved.
+Newly captured keyframes condense form entry and idle waiting. All frames were decoded to verify dimensions, exact durations, and looping. No authentic provider credentials were used; port 4310 was untouched. The older Vietnamese clips remain unchanged in `vi/` and are not embedded in the READMEs.

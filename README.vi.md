@@ -35,11 +35,11 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 
 ## Minh họa
 
-**Terminal Agent, Shell và chuyển phiên:** tạo terminal agent, đọc phản hồi, dùng Shell của project và quay lại phiên đã lưu.
+**Terminal · demo 25 giây (tiếng Anh):** kết nối máy, thêm hồ sơ, tạo đủ bốn loại terminal, chạy lệnh và quản lý phiên. [Hướng dẫn kết nối](docs/user-guide.vi.md#vi-servers).
 
 ![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/en/agent-terminal-dark.gif)
 
-**Team agent:** chọn thành viên và trưởng nhóm, giao nhiệm vụ, theo dõi điều phối và đọc kết quả tổng hợp.
+**Team · demo 25 giây (tiếng Anh):** cấu hình skills và vai trò, chọn trưởng nhóm, theo dõi từ yêu cầu đến kết quả rồi mở Thông tin agent, usage, luồng và raw prompt.
 
 ![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
 

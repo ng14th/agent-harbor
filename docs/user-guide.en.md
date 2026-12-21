@@ -24,7 +24,9 @@
 
 ### What does Agent Harbor do?
 
-Agent Harbor provides a browser interface for terminals and coding-agent teams running on your own machines. The application supports English and Vietnamese, with English selected by default. Use the language selector on the sign-in page or workspace top bar; your choice is saved in this browser. The screenshots and action labels in this guide use English. For Vietnamese instructions and screenshots, see [README.vi.md](user-guide.vi.md).
+Agent Harbor provides a browser interface for terminals and coding-agent teams running on your own machines. The application supports English and Vietnamese, with English selected by default. Use the language selector on the sign-in page or workspace top bar; your choice is saved in this browser. The screenshots and action labels in this guide use English. For Vietnamese instructions and screenshots, see the [Vietnamese user guide](user-guide.vi.md).
+
+![English selected in the sign-in language menu](screenshots/en/26-language-english.jpg)
 
 | Feature | Typical workflow | Screenshot |
 | --- | --- | --- |
@@ -196,7 +198,8 @@ Native runtimes are required. Download them with `npm run install:native`, or bu
 1. Choose **Servers → Add this machine**.
 2. Select macOS, Windows/WSL, or Linux to read the tmux instructions.
 3. Confirm tmux is installed on this host with `tmux -V`.
-4. Confirm **Add this machine** to register and select the machine.
+4. Confirm **Add this machine**. In the top bar, check that the new machine is selected and connected.
+5. To open Codex, Claude, or Antigravity, [add and sign in to its agent account](#en-agents) on that machine first. Shell does not require an agent account. Then open **Terminals → +**, choose the provider and project folder, and create the session.
 
 “This machine” means the macOS or Linux host running the service. Existing project folders and CLI profiles in this user's home remain in place. Registration does not clone projects or create an AI provider account.
 
@@ -288,7 +291,9 @@ Example request: “Read README and app.js, explain the structure, and propose o
 
 The agent terminal header has a quota ring. Green means over 60% remaining, yellow over 20% through 60%, and red 20% or less. Hover or tap for individual quota windows; the ring uses the lowest current remaining percentage. Visible headers refresh once per minute; click the icon to refresh immediately. Missing or expired quota stays gray. Codex reads scoped account rate limits; supported Claude and Antigravity versions supply quota through their session status line after activity. Manual fallback values retain their source label.
 
-**Pause session** above the terminal saves history, then stops its CLI and tmux session to release RAM and processes. If the agent is busy, finish or pause the current request first. Sessions also pause automatically after 15 idle minutes. The button, state and filter share the **Pause session** label. Choose **Resume session** to reopen the exact saved conversation. Shell restores only its directory; in-memory variables are not retained.
+Open **··· (Session actions)** in the Terminal header for **Session details**, **Pause session** or **Resume session**, and **Delete session**, when available. Pause saves history and stops the idle agent’s CLI and tmux session to free resources. Finish or pause the current request first if the agent is busy. After 15 minutes of inactivity a session can also pause automatically. Resume reopens the saved agent conversation; Shell restores its directory, not in-memory variables. **Session tools** is the separate checklist icon.
+
+![Terminal session status, tools, and the Resume session action](screenshots/en/23-terminal-session-actions.jpg)
 
 New Antigravity CLI terminals request **Auto mode** with the terminal sandbox enabled. Antigravity uses Default mode where Auto mode is unavailable. New Codex and Claude terminals start with **Full access**.
 
@@ -304,7 +309,9 @@ In the same creation dialog, select **Shell**, name it, and choose a project. It
 
 ![A shell session in the project directory](screenshots/en/12-shell-session.jpg)
 
-Closing the browser or switching machines detaches the viewer; tmux sessions continue. **Stop session** stops a process; **Delete session** removes a stopped terminal record. Rebooting/shutting down the host or terminating processes at the OS level does not preserve live processes. External processes are informational: Agent Harbor cannot attach the PTY of an arbitrary existing desktop/SSH terminal.
+Closing the browser or switching machines detaches the viewer; tmux sessions continue. To remove a terminal, click **×** in its list row or **··· → Delete session**. Type the exact session name to confirm. Ending a running terminal stops its agent and commands; simply closing the tab does not. Rebooting the host or killing the process loses live processes. External processes are informational: Agent Harbor cannot attach to an arbitrary existing desktop or SSH terminal.
+
+![Delete confirmation asks you to type the exact session name](screenshots/en/24-terminal-delete-confirmation.jpg)
 
 <a id="en-teams"></a>
 
@@ -339,12 +346,14 @@ my-team/
 
 Use the settings tab to configure:
 
-- **Edit agent**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks. All providers expose **Model and effort** in Agent accounts. Antigravity allows selection in both Agent accounts and Team; either screen updates the same saved selection. Efforts follow the selected model. Account settings apply to new/restored individual terminals; team settings apply to new team sessions, while existing team conversations keep their saved snapshot. Agent information shows the sharing warning and original path. Existing cloned members resolve to their source in the team configuration; create a new team session to apply this to conversations that previously used clones.
-- **Skills:** add skill directories and apply them with **Apply skills to all agents**.
+- **Agent info**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks. All providers expose **Model and effort** in Agent accounts. Antigravity allows selection in both Agent accounts and Team; either screen updates the same saved selection. Efforts follow the selected model. Account settings apply to new/restored individual terminals; team settings apply to new team sessions, while existing team conversations keep their saved snapshot. Agent information shows the sharing warning and original path. Existing cloned members resolve to their source in the team configuration; create a new team session to apply this to conversations that previously used clones.
+- **Skills:** add shared skill folders and select **Apply skills to all agents**. Removing a shared folder removes that assignment from the team’s agents. Use **Skill list** on an individual agent for private selections; a folder selected separately there remains assigned to that agent.
 - **Shared resources:** choose a provider and its Codex/Claude/Antigravity resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
 - Default workers send CLI permission requests to the leader. Ask leader also uses the stricter tool policy where available. When session full server access is enabled, only the leader gets full access and session sudo. Worker tool approvals apply to the requested action or turn.
 
 ![Skills, shared resources, and team members](screenshots/en/15-team-settings.jpg)
+
+![A separate skill list for one team agent](screenshots/en/25-team-agent-skills.jpg)
 
 ![Editing model, effort, permissions, and role instructions](screenshots/en/16-edit-agent.jpg)
 
@@ -368,23 +377,29 @@ Read removal confirmations carefully: **Remove from team** currently permanently
 
 ![Team session name, project, and participants](screenshots/en/17a-team-participants.jpg)
 
-![Team session leader, coordination prompt, and task](screenshots/en/17-create-team-session.jpg)
+![The task composer for a new team session](screenshots/en/17-create-team-session.jpg)
+
+![Session name, project folder, and shared coordination prompt](screenshots/en/17b-team-coordination.jpg)
 
 Example coordination prompt: “Analyze the request, delegate by specialty, wait for replies, request revisions if needed, and summarize results with the checks performed.” Example task: “Review app.js and propose a focused test for greeting. Report findings without changing the code.”
 
 The leader can delegate to several members in parallel, collect replies, and coordinate another round. Each member maintains its own CLI conversation within the team session. A request is bounded to 12 delegation rounds and a final synthesis turn; it is not an unlimited execution loop.
 
-**Read results and follow up:** choose a session on the left. Each session has one entry named after its first question; later questions stay inside the conversation. The web sidebar and mobile menu group sessions under their parent team. Choosing a session automatically selects its team in the team dropdown. Expand the agent exchange section to inspect shared messages. Results support Markdown, tables, and code blocks. Use the bottom composer for follow-ups: Enter sends, Shift + Enter adds a newline. Draft while the team works and submit after the current turn completes.
+**Read results and follow up:** choose a session from the left sidebar to see its conversation, creation time, and individual timestamps next to each request and response. The desktop sidebar shows only the selected team's folders and sessions. The mobile navigation groups sessions by team; choosing one also selects its team. Expand the agent exchange section to inspect messages between agents. Results support Markdown, tables, and code blocks. In the composer, Enter sends and Shift + Enter inserts a newline.
 
 ![A team conversation with Markdown results and follow-up input](screenshots/en/18-team-conversation.jpg)
 
-**Pause / Continue** interrupts the current turn in new team sessions and preserves native conversations. You can queue requests while the team works, then edit, delete, or steer them from the rows above the composer. Team steering is included in the leader’s next coordination turn; a running Codex leader also receives it directly. **Edit request** appears only for paused work and restores its text and attachments; applying it runs that revision before queued work. **Steer** while paused replaces the interrupted request with the selected queued request. **Cancel request** interrupts the current request and holds the remaining queue without resuming the canceled work. Existing active sessions with older runtimes keep their previous controls until the current turn finishes or you start a new session. Interrupting an agent does not undo file changes or completed commands. **Session configuration** lets you change a session's name, project, participants, leader, or coordination prompt when permitted; changes apply to the next request and preserve history. **End session** temporarily stops the agents while retaining history, queued requests, and attachments. Choose **Resume session** to reopen it. Completed processing returns to Awaiting command; after 1 idle hour the team pauses directly, retaining history. Teams no longer have a separate hibernation state. Resume session reopens them ready for the next request; it does not replay work. Active and paused work keep their status. Team history is retained while paused. **Delete session** appears only beside entries in the team session list (web and mobile). After confirmation it permanently removes the session and its app-managed conversation memory, history, queue, and attachments; agent profiles and project files remain. On mobile, **Information** contains Agent list, Agent flow, and Session configuration; status and End/Resume session stay beside it.
+![The robot menu and the agents in the selected session](screenshots/en/23-team-agents-roster.jpg)
+
+The header’s **robot** menu contains **Agent list** and **Agent flow**. The **checklist** opens session tools; **···** contains **Session details**, **Pause / Resume session**, and **End session**. Session details opens the configuration editor for the project, participants, leader, and coordination prompt when edits are allowed. Pausing saves the conversation and queue; the team resumes without replaying completed work. Teams pause automatically after one idle hour. **End session** or **×** in a session row permanently removes that session’s app-managed history, memory, queue, and attachments after you type its exact name. Agent profiles and project files stay in place.
+
+While a request is running, Enter queues another request. Use **Steer**, **Edit**, or **Cancel** above the composer. Team steering is included in the leader’s next coordination turn; a running Codex leader can also receive it directly. **Edit request** for paused work restores its text and attachments so the revision runs before queued requests. **Cancel request** discards the current continuation and holds the rest of the queue. Older runtimes may not have all queue controls. None of these actions rolls back files already changed.
 
 ![Editing an existing team session](screenshots/en/22-team-session-settings.jpg)
 
 Only enable leader **full access + sudo** when administrator actions are required. The password is verified on the execution host, kept in memory, and expires when the session ends or the service restarts; workers route privileged requests through the leader. The repository includes an administrator sudo setup script; it is not required for the quickstart.
 
-**Inspect coordination:** click **Agent flow**, or the **Agent flow · live coordination** tab. Select a node/message to inspect assignments, activity, PID, session/thread IDs, and shared exchanges. These are coordination messages, not a model's private chain of thought.
+**Inspect coordination:** use the **robot → Agent flow** menu, or the **Agent flow · live coordination** tab. Select a node/message to inspect assignments, activity, PID, session/thread IDs, and shared exchanges. These are coordination messages, not a model's private chain of thought.
 
 ![Leader, Team Runner, and workers in the coordination graph](screenshots/en/19-team-flow.jpg)
 
@@ -396,7 +411,7 @@ The runner reuses acknowledged native context and sends instructions, roster, an
 
 ### 8. Usage, quota, and cost
 
-Within a team session, open **Agent list** and click an agent name or quota ring to see its **Input tokens** and **Output tokens** for the current team session. Account quota remains separate. A modal dialog blurs the background and shows the saved session’s role (including agent.md instructions), model, effort, and effective permissions. Input tokens include context and history sent again on each turn; five-hour and weekly quota is shared across the account’s sessions. Counts refresh while the dialog is open; missing data stays **—** and incomplete history is explicitly marked. **Latest model call** separates **Input read from cache** and **Input outside cache**; one model call is not necessarily an entire user request. Session totals accumulate and continue increasing across calls. Native Antigravity totals now include CLI-reported cache reads, consistent with Codex/Claude; old totals may rise from this accounting correction without new calls. Input outside cache does not replace provider quota or billing metrics.
+Within a team session, open **robot → Agent list** and click an agent name or quota ring to see its **Input tokens** and **Output tokens** for the current team session. Account quota remains separate. A modal dialog blurs the background and shows the saved session’s role (including agent.md instructions), model, effort, and effective permissions. Input tokens include context and history sent again on each turn; five-hour and weekly quota is shared across the account’s sessions. Counts refresh while the dialog is open; missing data stays **—** and incomplete history is explicitly marked. **Latest model call** separates **Input read from cache** and **Input outside cache**; one model call is not necessarily an entire user request. Session totals accumulate and continue increasing across calls. Native Antigravity totals now include CLI-reported cache reads, consistent with Codex/Claude; old totals may rise from this accounting correction without new calls. Input outside cache does not replace provider quota or billing metrics.
 
 Open **Agent Teams → Usage** and click **Refresh usage**. Antigravity reads live quota through `agy usage --json`, preserving each model group’s five-hour and weekly limits. Reset times appear only when supplied by the CLI; account token totals remain unknown when no source is available. Measurements belong to source accounts and may include activity outside the team. Clones can share an account's quota: **do not add their quota percentages together**. Unavailable data is displayed as unknown, not zero.
 
@@ -410,7 +425,9 @@ The terminal request queue sits above **Direct interaction**. It starts collapse
 
 On desktop, drag to select terminal text and use Ctrl+C/Cmd+C, the browser Copy menu or **Copy**. The selected text stays stable through Codex/TUI redraws; clear the selection to see the latest screen again. **Select all** captures all currently available terminal history for copying. The agent keeps running while text is selected. Mobile retains native device selection.
 
-**Agent flow → Raw prompt log** lists actual Harbor dispatches in chronological order. Filter a leader/worker and select a row to inspect the complete text with configured model/effort/access. Steering and isolated leader reviews are included. Direct API entries also show each outgoing model JSON and reported usage when available. Recording begins with turns after the update; logs stay outside agent context. Internal CLI/provider context is not reconstructed. See the [input/cache walkthrough](team-input-tokens.vi.md) (Vietnamese).
+**Agent flow → Raw prompt log** lists actual Harbor dispatches in chronological order. Filter a leader/worker and select a row to inspect the complete text with configured model/effort/access. Steering and isolated leader reviews are included. Direct API entries also show each outgoing model JSON and reported usage when available. Recording begins with turns after the update; logs stay outside agent context. Internal CLI/provider context is not reconstructed. See the [input/cache walkthrough](team-input-tokens.md).
+
+![Raw prompt log with a selected dispatch and sample token data](screenshots/en/24-team-raw-prompt.jpg)
 
 ### Code review and local web preview
 
