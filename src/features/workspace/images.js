@@ -2,20 +2,49 @@ import { clientId } from '../../app/client-id.js';
 import { ui } from '../../app/i18n.js';
 import { pasteComposerText } from '../../components/composer-paste.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import { createFileViewerFrame, viewerAction, viewerElement } from './file-viewer-ui.js';
+import { bindMediaHistory } from './media-history.js';
 const previews = new Map();
 const scopeGenerations = new Map();
 let previewGeneration = 0;
 let viewer;
 function showImage(dataUrl, name, scope) {
-  if (!viewer) {
-    viewer = document.createElement('dialog'); viewer.className = 'image-viewer';
-    const close = document.createElement('button'); close.type = 'button'; close.className = 'secondary'; close.textContent = ui('Đóng'); close.onclick = () => viewer.close();
-    const image = document.createElement('img'); viewer.append(close, image); document.body.append(viewer);
-    viewer.onclick = event => { if (event.target === viewer) viewer.close(); };
+  if (viewer) { viewer.close(); viewer.remove(); }
+  const modal = viewer = viewerElement('dialog', 'session-media-preview session-media-legacy');
+  modal.dataset.imageScope = scope || '';
+  modal.setAttribute('aria-label', ui('Xem trước'));
+  modal.tabIndex = -1;
+  const data = /^data:(image\/(?:png|jpeg|webp|gif));base64,([a-z0-9+/=]+)$/i.exec(dataUrl);
+  const size = data ? Math.floor(data[2].length * .75) - (data[2].match(/=+$/)?.[0].length || 0) : undefined;
+  const file = { name, mime: data?.[1], size, tab: 'images' };
+  const { box, actions, body } = createFileViewerFrame(file);
+  const image = viewerElement('img', 'session-media-image');
+  image.src = dataUrl; image.alt = name || ui('Ảnh trong phiên'); image.referrerPolicy = 'no-referrer';
+  body.append(image); modal.append(box); document.body.append(modal);
+  let url;
+  if (data) {
+    try {
+      const blob = new Blob([Uint8Array.from(atob(data[2]), char => char.charCodeAt(0))], { type: data[1] });
+      url = URL.createObjectURL(blob);
+      const save = viewerAction('download', 'Tải xuống');
+      save.onclick = () => {
+        const link = viewerElement('a'); link.href = url; link.download = name || 'image.' + data[1].split('/')[1];
+        modal.append(link); link.click(); link.remove();
+      };
+      actions.append(save);
+    } catch {}
   }
-  viewer.dataset.imageScope = scope || '';
-  const image = viewer.querySelector('img'); image.src = dataUrl; image.alt = name || ui('Ảnh trong phiên');
-  if (!viewer.open) viewer.showModal();
+  if (url || /^https:\/\//i.test(dataUrl)) actions.append(viewerAction('external', 'Mở từ thiết bị', url || dataUrl));
+  const close = viewerAction('close', 'Đóng'); actions.append(close);
+  const navigation = bindMediaHistory(() => modal.close());
+  close.onclick = () => modal.close();
+  modal.onclick = event => { if (event.target === modal) modal.close(); };
+  modal.addEventListener('close', () => {
+    navigation?.dispose();
+    if (url) URL.revokeObjectURL(url);
+    modal.remove(); if (viewer === modal) viewer = undefined;
+  }, { once: true });
+  modal.showModal(); modal.focus({ preventScroll: true });
 }
 function thumbnail(dataUrl, name, scope, label) {
   const button = document.createElement('button'); button.type = 'button'; button.className = 'image-thumbnail'; button.title = name || ui('Xem ảnh');
@@ -187,13 +216,13 @@ async function readPreview(api, scope, source, version = '') {
   }
   return previews.get(key);
 }
-export function hydrateImages(root, api, scope, available = true) {
+export function hydrateImages(root, api, scope, available = true, openMedia) {
   root.querySelectorAll('img[data-image-source]').forEach(image => {
     if (!available) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Ảnh đã được dọn khi kết thúc phiên'); image.replaceWith(note); return; }
     if (image.dataset.loading) return; image.dataset.loading = 'true';
     image.dataset.imageScope = scope;
     const source = image.dataset.imageSource; image.referrerPolicy = 'no-referrer';
-    readPreview(api, scope, source).then(result => { if (image.isConnected && image.dataset.imageScope === scope) { image.src = result.dataUrl; image.className = 'response-image'; image.onclick = () => showImage(result.dataUrl, image.alt, scope); } }).catch(() => { if (image.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Không xem được ảnh: ') + (image.alt || source); image.replaceWith(note); } });
+    readPreview(api, scope, source).then(result => { if (image.isConnected && image.dataset.imageScope === scope) { image.src = result.dataUrl; image.className = 'response-image'; image.onclick = () => { if (!openMedia?.(source, image)) showImage(result.dataUrl, image.alt, scope); }; } }).catch(() => { if (image.isConnected) { const note = document.createElement('span'); note.className = 'image-error'; note.textContent = ui('Không xem được ảnh: ') + (image.alt || source); image.replaceWith(note); } });
   });
 }
 export async function openSessionImage(api, scope, source) {

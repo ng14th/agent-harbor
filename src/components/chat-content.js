@@ -1,20 +1,24 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { isDocumentLink } from '../../shared/document-links.js';
+import { sessionMediaSource } from '../../shared/session-media-links.js';
 
 // Provider output is untrusted, including any embedded HTML or links.
-export function renderMarkdown(text) {
+export function renderMarkdown(text, mediaScope) {
   const escape = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const renderer = new marked.Renderer();
   const link = renderer.link;
   renderer.link = function(token) {
+    if (mediaScope && sessionMediaSource(token.href, mediaScope)) {
+      return '<a href="#session-media" data-media-source="' + escape(encodeURIComponent(token.href)) + '">' + this.parser.parseInline(token.tokens) + '</a>';
+    }
     if (!isDocumentLink(token.href)) return link.call(this, token);
     return '<a href="#workspace-document" data-document-source="' + escape(token.href) + '">' + this.parser.parseInline(token.tokens) + '</a>';
   };
   renderer.image = ({ href, text }) => '<img data-image-source="' + escape(href) + '" alt="' + escape(text) + '" loading="lazy">';
   return DOMPurify.sanitize(marked.parse(String(text || ''), { gfm: true, breaks: true, renderer }), {
     ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'code', 'a', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img'],
-    ALLOWED_ATTR: ['href', 'title', 'start', 'align', 'alt', 'loading', 'data-image-source', 'data-document-source'],
+    ALLOWED_ATTR: ['href', 'title', 'start', 'align', 'alt', 'loading', 'data-image-source', 'data-document-source', 'data-media-source'],
     ALLOW_DATA_ATTR: false,
   });
 }

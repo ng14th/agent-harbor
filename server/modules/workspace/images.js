@@ -67,6 +67,26 @@ export function createImageStore(dataDir, getScope) {
     rmSync(join(root, entry), { force: true });
   }
   return {
+    // Scope is resolved by the session-media route before it asks for descriptors.
+    scopedMedia(scope, source) {
+      const id = typeof source === 'string' && /^harbor-(?:image|file):([a-f0-9-]{36})$/.exec(source)?.[1];
+      if (source && (!id || !uuid.test(id))) return [];
+      const entries = id ? [id + '.json'] : metadata().slice(-2000);
+      return entries.flatMap(entry => {
+        try {
+          const meta = JSON.parse(readFileSync(join(root, entry), 'utf8'));
+          if (meta.scope !== scope || !['file', 'png', 'jpeg', 'gif', 'webp'].includes(meta.ext)) return [];
+          const token = entry.slice(0, -5), file = meta.ext === 'file';
+          const key = 'harbor-' + (file ? 'file:' : 'image:') + token;
+          if (source && key !== source) return [];
+          if (file && (basename(meta.name) !== meta.name || /^\.+$/.test(meta.name))) return [];
+          const relativePath = file ? join(token, meta.name) : token + '.' + meta.ext;
+          const path = join(root, relativePath);
+          if (realpathSync(path) !== path) return [];
+          return [{ key, path, root, relativePath, name: meta.name, origin: meta.kind === 'generated' ? 'agent' : 'user' }];
+        } catch { return []; }
+      });
+    },
     attachments(scopeId, items = []) {
       const scope = scopeFor(scopeId);
       if (!Array.isArray(items) || items.length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
@@ -129,7 +149,11 @@ export function createImageStore(dataDir, getScope) {
       writeFileSync(join(root, id + '.json'), JSON.stringify({ scope: scope.key, ext, name, kind: 'input', createdAt: Date.now(), wasActive: scope.active === true }), { mode: 0o600, flag: 'wx' });
       return { source: 'harbor-image:' + id, name, path };
     },
-    read(scopeId, source) {
+    reference(scopeId, source) {
+      const { path, name } = this.read(scopeId, source, true);
+      return { path, name, ...(source.startsWith('harbor-image:') ? { source } : {}) };
+    },
+    read(scopeId, source, referenceOnly = false) {
       const scope = scopeFor(scopeId);
       if (scope.active === false) { const error = new Error('Ảnh đã được dọn khi kết thúc phiên.'); error.status = 410; throw error; }
       let image;
@@ -152,6 +176,7 @@ export function createImageStore(dataDir, getScope) {
           image = { ...imageFile(path), path, name: basename(path) };
         }
       }
+      if (referenceOnly) return { name: image.name, path: image.path };
       return { name: image.name, dataUrl: 'data:' + image.mime + ';base64,' + image.data.toString('base64') };
     },
     list(scopeId) {

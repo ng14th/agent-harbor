@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, linkSync, rmSync, chmodSync, existsSync } from 'node:fs';
 import { basename, join, isAbsolute, dirname } from 'node:path';
@@ -481,16 +482,25 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     catch { throw failure('Không đọc được thư viện team. Khôi phục thư viện trước khi mở phiên.'); }
     const original = new Map();
     const compatible = (saved, agent) => agent.provider === saved.provider && (agent.connectionMode || 'cli') === (saved.connectionMode || 'cli');
-    const missing = payload.job.members.filter(saved => {
+    const options = [];
+    for (const saved of payload.job.members) {
       const agent = agents.find(agent => agent.id === saved.sourceId);
-      if (!agent || !compatible(saved, agent) || agent.accountId !== saved.accountId || archiveFingerprint(agent) !== saved.fingerprint) return true;
-      original.set(saved.id, agent.id);
-      return false;
-    });
-    const options = missing.map(saved => ({ id: saved.id, name: saved.name, provider: saved.provider,
-      options: agents.filter(agent => compatible(saved, agent) && ![...original.values()].includes(agent.id))
-        .map(({ id, name, provider }) => ({ id, name, provider })),
-    }));
+      const sameAccount = agent && compatible(saved, agent) && agent.accountId === saved.accountId;
+      // A model/effort selection or a display name is not an agent identity.
+      // Compare the original fingerprint using the archived display/preferences so
+      // existing archives work too. Keep every identity/access/role check intact.
+      const sameConfiguration = sameAccount && (archiveFingerprint(agent) === saved.fingerprint ||
+        archiveFingerprint({ ...agent, name: saved.name, model: saved.model, effort: saved.effort }) === saved.fingerprint);
+      if (sameConfiguration) original.set(saved.id, agent.id);
+      else options.push({ id: saved.id, name: saved.name, provider: saved.provider,
+        reason: sameAccount ? 'configuration' : agent ? 'identity' : 'unavailable' });
+    }
+    const assigned = new Set(original.values());
+    for (const slot of options) {
+      const saved = payload.job.members.find(member => member.id === slot.id);
+      slot.options = agents.filter(agent => compatible(saved, agent) && !assigned.has(agent.id))
+        .map(({ id, name, provider }) => ({ id, name, provider }));
+    }
     return { original, options };
   }
   function archiveRequiresSudo(sessionId) {
@@ -725,6 +735,45 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const updated = { ...record, phase, phaseChangedAt: now(), lastActiveAt: now() };
     store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
     return { run: state(updated, true) };
+  }
+  async function removeRuntime(terminalId) {
+    const record = findRun(terminalId);
+    if ((record.terminalId || record.sessionId) !== terminalId) return false;
+    const ownedPane = () => terminals.list().find(row => row.id === terminalId && row.kind === 'team');
+    const terminal = ownedPane();
+    if (!terminal) return false;
+    if (terminal.statusKnown === false) throw failure('Chưa xác nhận được trạng thái tiến trình team.');
+    const pid = terminal.pid;
+    const runner = fileURLToPath(new URL('./team-runner.js', import.meta.url));
+    const job = join(runPath(record), 'job.json');
+    const expected = [process.execPath, runner, job].join(' ');
+    const stillOwnsRunner = () => {
+      if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return false;
+      try {
+        return execFileSync('/bin/ps', ['-ww', '-p', String(pid), '-o', 'command='], {
+          encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim() === expected;
+      } catch { return false; }
+    };
+    const queue = promptQueue(terminalId);
+    removing.add(record.id);
+    try {
+      // Closing the tty first can leave detached provider CLIs alive on macOS.
+      // Signal only the job-specific runner independently verified both as the
+      // owned tmux pane PID and by its exact OS command line.
+      if (terminal.status === 'running' && stillOwnsRunner()) {
+        try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        for (let i = 0; i < 100 && stillOwnsRunner(); i++) await delay(20);
+        if (stillOwnsRunner()) throw failure('Agent chưa dừng hoàn toàn. Thử dừng phiên lại.');
+        const remainingPane = ownedPane();
+        if (remainingPane?.statusKnown === false || remainingPane?.pid && remainingPane.pid !== pid) {
+          throw failure('Tiến trình team đã thay đổi. Thử dừng phiên lại.');
+        }
+      }
+      if (!terminals.remove(terminalId)) return false;
+      queue.clear();
+      return true;
+    } finally { removing.delete(record.id); }
   }
   async function remove(sessionId) {
     const record = findRun(sessionId, true), current = record.archivedAt ? { terminalId: record.terminalId || record.sessionId } : state(record, true);
@@ -964,10 +1013,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    if (current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion)) resume(sessionId, true);
+    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    if (upgrade) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
-    try { resume(sessionId); }
+    // The first replacement may not have written its new state yet. Resuming
+    // again would see the legacy checkpoint and kill that replacement mid-turn.
+    try { if (!upgrade) resume(sessionId); }
     catch (error) { rmSync(join(path, 'next-prompt.json'), { force: true }); throw error; }
     return { queued: true, sessionId };
   }
@@ -1036,5 +1088,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

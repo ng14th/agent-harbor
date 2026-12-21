@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createMonitor } from '../server/index.js';
@@ -57,10 +57,27 @@ test('archives protect privileged restores and allow an authenticated Shell rest
     ws.send(JSON.stringify({type:'input',data:"printf 'harbor_socket_%s\\n' '" + marker.split('_').at(-1) + "'\r"}));
     assert.equal(await Promise.race([received, new Promise(resolve => setTimeout(() => resolve(false), 1800).unref())]), true);
     monitor.store.db.prepare("UPDATE terminals SET provider='shell' WHERE id=?").run(id);
+    const artifact = join(root, 'fixture-output.md');
+    await writeFile(artifact, '# Archive me');
+    ws.send(JSON.stringify({type:'input',data:"printf '%s\\n' 'fixture-output.md'\r"}));
+    for (let attempt = 0; attempt < 20 && !output.includes('fixture-output.md'); attempt++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.match(output, /fixture-output\.md/);
     const closed=once(ws,'close');
     const archive=await api('/sessions/'+id+'/archive','POST',{});
     assert.equal(archive.status,200,JSON.stringify(archive.body));
     assert.equal((await closed)[0],4003);
+    const mediaPath = '/session-tools/' + id + '/media';
+    assert.equal((await api(mediaPath,'GET',undefined,{},false)).status,401);
+    const archivedFiles = await api(mediaPath);
+    assert.equal(archivedFiles.status,200,JSON.stringify(archivedFiles.body));
+    const savedFile = archivedFiles.body.items.find(item=>item.key==='fixture-output.md');
+    assert.ok(savedFile?.retained, JSON.stringify(archivedFiles.body));
+    // Archive must make its own copy, even if the gallery was never opened.
+    await rm(artifact);
+    const fileUrl = mediaPath + '/read?' + new URLSearchParams({key:savedFile.key,version:savedFile.version});
+    assert.equal((await api(fileUrl+'&purpose=preview')).body.text,'# Archive me');
+    assert.equal((await api(fileUrl+'&purpose=reply')).status,409);
+
     assert.ok((await api('/session-archives')).body.terminals.some(row=>row.id===id && row.status==='archived'));
     assert.ok(!(await api('/overview')).body.sessions.some(row=>row.id===id));
     assert.equal((await api('/sessions/'+id+'/resume','POST',{})).status,409);
@@ -81,7 +98,13 @@ test('archives protect privileged restores and allow an authenticated Shell rest
     assert.equal((await api(path,'POST',{sudoPassword:'should-not-be-forwarded'},{'X-Forwarded-For':'198.51.100.10'})).status,403);
     assert.equal((await api(path,'POST',{}, {'X-Forwarded-For':'198.51.100.10'})).status,200);
     assert.equal(verifications,0);
+    assert.equal((await api(fileUrl+'&purpose=preview')).body.text,'# Archive me');
+    await writeFile(artifact,'# User-owned workspace file');
     assert.equal((await api('/sessions/'+id,'DELETE')).status,200);
+    await assert.rejects(access(join(root,'session-media',id)), {code:'ENOENT'});
+    assert.equal(await readFile(artifact, 'utf8'),'# User-owned workspace file');
+    assert.equal((await api(mediaPath)).status,404);
+
 
     const fixture = join(root,'fake-codex.cjs');
     await writeFile(fixture,'process.stdin.resume();');

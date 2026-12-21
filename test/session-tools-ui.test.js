@@ -6,8 +6,9 @@ import { resetImageCaches } from '../src/features/workspace/images.js';
 import { setLanguage } from '../src/app/i18n.js';
 import DOMPurify from 'dompurify';
 
-class Element {
+class Element extends EventTarget {
   constructor(tag) {
+    super();
     this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.attributes = {}; this.className = ''; this.value = '';
     this.classList = { add: (...names) => { this.className = [...new Set([...this.className.split(' ').filter(Boolean), ...names])].join(' '); } };
   }
@@ -24,9 +25,10 @@ class Element {
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
   showModal() { this.open = true; }
-  close() { this.open = false; }
+  close() { this.open = false; this.dispatchEvent(new Event('close')); }
   requestSubmit() { return this.onsubmit?.({ preventDefault() {} }); }
   focus() {}
+  scrollIntoView() {}
 }
 
 function fixture(t, api, saved = new Map()) {
@@ -93,27 +95,37 @@ test('switching session closes its old viewer and releases only its preview gran
   assert.equal(calls.filter(path => path.endsWith('/preview')).length, 1);
 });
 
-test('Session images opens a fullscreen gallery and closes the session tools menu', async t => {
+test('Session media opens a fullscreen picker with four separate categories', async t => {
   let lists = 0;
-  const app = fixture(t, async path => path.startsWith('/images?') ? (++lists, { images: [{ source: 'harbor-image:demo', name: 'demo.png', kind: 'workspace', version: String(lists) }] }) : { name: 'demo.png', dataUrl: 'data:image/png;base64,demo' });
-  const menu = app.root.querySelector('details');
-  assert.equal(menu.querySelector('summary').getAttribute('aria-label'), 'Session tools');
-  assert.equal(Boolean(menu.open), false);
-  menu.open = true;
+  const app = fixture(t, async path => path.endsWith('/media') ? (++lists, { items: [
+    { key: 'pic.png', name: 'pic.png', tab: 'images', format: 'image', version: '1' },
+    { key: 'clip.mp4', name: 'clip.mp4', tab: 'videos', format: 'video', version: '1' },
+    { key: 'voice.m4a', name: 'voice.m4a', tab: 'audio', format: 'audio', version: '1' },
+    { key: 'notes.md', name: 'notes.md', tab: 'other', format: 'markdown', version: '1' },
+  ] }) : { text: '# Preview' });
+  const menu = app.root.querySelector('details'); menu.open = true;
   app.actions[0].onclick(); await nextTick();
-  const dialog = app.body.querySelector('dialog'); assert.ok(dialog.className.includes('session-images-viewer')); assert.equal(dialog.open, true);
-  assert.equal(dialog.querySelector('details').open, true); assert.equal(dialog.querySelectorAll('img').length, 1); assert.equal(menu.open, false);
+  const dialog = app.body.querySelector('dialog'); assert.ok(dialog.className.includes('session-media-viewer')); assert.ok(dialog.open);
+  assert.equal(menu.open, false);
+  const tabs = () => dialog.querySelector('.session-media-tabs').querySelectorAll('button');
+  const file = () => dialog.querySelector('.session-media-name').textContent;
+  assert.equal(tabs().length, 4);
+  assert.equal(file(), 'pic');
+  assert.equal(dialog.querySelector('.session-media-extension').textContent, '.png');
+  tabs()[1].onclick(); assert.equal(file(), 'clip');
+  tabs()[2].onclick(); assert.equal(file(), 'voice');
+  tabs()[3].onclick(); assert.equal(file(), 'notes');
   await dialog.querySelector('header').querySelectorAll('button')[1].onclick(); await nextTick(); assert.equal(lists, 2);
   dialog.querySelector('button').onclick(); assert.equal(app.body.querySelector('dialog'), undefined);
 });
 
-test('empty galleries and image API errors remain visible in the fullscreen view', async t => {
+test('empty media and API errors stay visible', async t => {
   let failed = false;
-  const app = fixture(t, async () => { if (failed) throw new Error('Images unavailable'); return { images: [] }; });
+  const app = fixture(t, async () => { if (failed) throw new Error('Media unavailable'); return { items: [] }; });
   app.actions[0].onclick(); await nextTick();
-  const dialog = app.body.querySelector('dialog'); assert.equal(dialog.querySelector('.image-gallery-empty').textContent, 'No images in this session yet.');
+  const dialog = app.body.querySelector('dialog'); assert.equal(dialog.querySelector('.session-media-list').querySelector('p').textContent, 'No files in this category.');
   failed = true; await dialog.querySelector('header').querySelectorAll('button')[1].onclick();
-  assert.equal(dialog.querySelector('.image-error').textContent, 'Images unavailable'); assert.equal(dialog.querySelector('details').hidden, false);
+  assert.equal(dialog.querySelector('.session-tool-help').textContent, 'Media unavailable');
 });
 
 test('Markdown opens in a fullscreen reader with a Back button and renders report text', async t => {

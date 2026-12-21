@@ -21,7 +21,7 @@ Run Codex, Claude Code, and Antigravity on your own machines. Open a terminal, c
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/user-guide.en.md">Full user guide</a></p>
 
-<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#demos">Demos</a> · <a href="#highlight-features">Features</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
+<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#demos">Demos</a> · <a href="#highlight-features">Features</a> · <a href="#session-files-and-storage">Session files</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
 
 ---
 
@@ -34,6 +34,12 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 - **Review work and get notified.** Inspect Git changes, images, and web previews alongside the session. Enable notifications to find out when a terminal, agent, or team finishes.
 
 ## Demos
+
+### Session media: preview and download
+
+25-second English demo in a sample Team conversation: open an image, play video and audio, preview a PDF, and download the original file.
+
+![Session media: preview and download](docs/demos/en/session-media.gif)
 
 **Terminal · 25-second demo:** connect to a machine, add a profile, create all four terminals, run commands, and manage sessions. [Connection guide](docs/user-guide.en.md#en-servers).
 
@@ -52,9 +58,27 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
 | Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
+| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search or filter by format, download files, or select several to reference in a reply. [Storage and deletion](#session-files-and-storage) |
 | Review in context | Inspect Git changes, session images, and local/SSH web previews alongside the work. |
 
 English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
+
+### Session files and storage
+
+Open **Session tools → Session media** in a Terminal Agent or Team session. Images, video, and playable audio have separate tabs; source code and documents such as Python and JSON appear under **Other**. Code previews show plain text and never run the file.
+
+Files live on the **Agent Harbor host that executes the session**, not on the browser device. For SSH sessions, this is the remote host. The default data directory is `~/.local/share/terminal-monitor` for the service account. If `DATA_DIR` is configured, use that location instead.
+
+| File origin | Location under the data directory |
+| --- | --- |
+| Images pasted or uploaded to the session | `images/<attachment-id>.<ext>` |
+| Other files uploaded to the session | `images/<attachment-id>/<original-name>` |
+| New agent deliverables saved to the session output folder | `session-media/<session-key>/output/<relative-path>` |
+| Managed copies of files the session references in its project | `session-media/<session-key>/artifacts/<relative-path>` |
+
+Uploads are linked to their session by metadata. Agent Harbor directs new deliverables to the session output folder and keeps related filenames and directories intact. Project edits stay in the project; unrelated workspace files are not copied.
+
+**Pause or archive:** stored files are retained. In an archived session, **Session media** is read-only: preview or download where supported. **Delete session:** Agent Harbor removes the files and copies it manages for that session. Original project files and copies you've already downloaded are not deleted. Download anything you need to keep before deleting the session.
 
 ## Requirements and libraries
 
@@ -134,64 +158,23 @@ For development, use `npm ci`, then `npm run install:native` (or `npm run build:
 
 ## Versions and updates
 
-The current release is [v1.2.1](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.1). [Release notes](docs/release/v1.2.1.md).
+Current release: [v1.2.2](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.2) · [Release notes](docs/release/v1.2.2.md)
 
-Versioning starts at **1.0.0**, using `MAJOR.MINOR.PATCH`. `package.json` supplies
-the server, browser build, and `agent-harbor --version` version.
-
-An open, authenticated app checks for updates every minute and when focused.
-When its server has a newer version, a banner offers **Reload app**. When the
-server is behind the official GitHub `main` version, the banner shows the update
-command; release checks are cached on the server for five minutes. Existing
-notification opt-in and browser permission also enable a system notification
-once per version. The app never reloads or runs update commands automatically.
-
-`agent-harbor update` requires a clean Git checkout and a tracking branch. It
-runs `git pull --ff-only`, `npm ci`, installs/verifies the matching native release, runs `npm run build`, then restarts the existing
-default service without rewriting its port or deleting data. Custom deployments
-and manual runs must restart their own process after the build. For Docker, run
-`git pull --ff-only && docker compose up -d --build` from the host checkout.
-Replace packaged releases using their distribution process.
-
-For a checkout predating the update command, bootstrap once with
-`git pull --ff-only`, `npm ci`, and `npm run build`, then restart your existing
-service. Browsers opened before 1.0.0 need one manual reload to receive the
-version checker. Maintainers bump with `npm version patch --no-git-tag-version`
-(or `minor`/`major`), verify, commit, and push; each release uses a `vX.Y.Z` tag.
+Run `agent-harbor update` from a clean checkout with a tracking branch. It installs the matching native runtimes, rebuilds the app, and restarts the default service without changing its port or data. The app checks for updates but never installs or reloads them automatically.
 
 ## Configuration
 
-| Area | Configuration |
-| --- | --- |
-| SSH host | Prepare dependencies, clone the repo, and run `npm ci` on the destination. Test `ssh user@host` from the service host and verify its fingerprint. In **Servers → Add SSH server**, set host/alias, user/port, authentication, proxy, and remote checkout path. Keys and `known_hosts` belong to the service user. The worker runs over SSH stdio; no separate remote web service or public web port is needed. |
-| Agent profiles | **Agent accounts → Add account** supports a separate profile, CLI login, configuration import, installation command, or the host default profile. Codex imports `config.toml`, `auth.json`, and model catalogs; Claude imports `settings.json`. Antigravity has no JSON import option here. Web login and CLI login are separate. |
-| Skills and shared resources | Select skill folders and provider resource folders (`.codex`, `.claude`, `.gemini`). Shared resources do not share authentication. |
-| Teams | Select 2–10 authenticated profiles and an empty team folder. Configure role instructions in `agent.md`, model, effort, permissions, skills, and a leader for each session. Codex/Claude members receive private profile copies. All agent accounts offer model/effort settings. Antigravity uses its original sign-in, synchronizes model/effort between Account and Team, and is reserved for one team until unlinked. |
-| Subagents | Team session settings support 1–10 parallel leader review helpers and optional provider model/effort. Native Codex/Claude terminals expose per-session overrides in the **Subagents** tab; running CLI changes apply on paused-session restore. [Provider support and limits](docs/terminal-subagents.md) |
-| Permissions | Default preserves CLI policy; Full access expands tool permissions; Ask leader routes approvals to the leader. New Codex/Claude terminals use Full access; Antigravity requests Auto mode with terminal sandbox, falling back to Default mode when unavailable. Native terminal **Session details** can authorize session sudo using the execution account password, retained only in memory and revoked on pause/end/service restart. |
-| Session changes | Model/skill/library changes apply to new sessions; use **Session details** for terminal sudo/subagents and **Session configuration** for supported Team changes to an existing session. |
-| Data | Default: `~/.local/share/terminal-monitor/`; manual runs can override it with `DATA_DIR`. Personal/team profiles use your chosen host folders; default profiles are `~/.codex`, `~/.claude`, and `~/.gemini`. Projects stay on the execution host. |
-| Network | The installed service binds to loopback. Keep deployment-specific VPN, domain, TLS, and service settings outside the repository. [Network configuration](docs/network-access.md) |
-
-[Detailed SSH setup](docs/user-guide.en.md#en-servers) · [Profile configuration](docs/user-guide.en.md#en-agents) · [Team configuration](docs/user-guide.en.md#en-teams)
+- **Servers:** add this machine or an [SSH host](docs/user-guide.en.md#en-servers).
+- **Agents and Teams:** configure [profiles](docs/user-guide.en.md#en-agents), [Team roles and skills](docs/user-guide.en.md#en-teams), and [subagents](docs/terminal-subagents.md).
+- **Storage and network:** data defaults to `~/.local/share/terminal-monitor/` (`DATA_DIR` for manual runs). The installed service binds to localhost. See [network configuration](docs/network-access.md).
 
 ## Operations and further reading
 
-```sh
-agent-harbor status
-agent-harbor stop
-agent-harbor start
-agent-harbor restart
-agent-harbor uninstall
-```
+Use `agent-harbor status`, `start`, `stop`, or `restart`. Web-service restarts leave tmux sessions running; a host reboot does not.
 
-Uninstalling stops and removes the web service and permanently deletes `~/.local/share/terminal-monitor/`, including images, messages, the database and profiles stored inside it. Projects and profiles outside that directory are kept. Tmux sessions are not stopped; their socket is moved to a private sibling directory and its path is printed for manual `tmux -S <path> attach`. Deleted web session records are not restored on reinstall. Running agents that depend on deleted files may fail or recreate data. Browser disconnects and web-service restarts leave tmux processes running; a host reboot does not preserve live processes. Removing a team-owned member can permanently delete its cloned profile; see the [team guide](docs/user-guide.en.md#en-teams).
+**Back up first:** `agent-harbor uninstall` permanently deletes the app data directory. Projects and profiles outside it are kept.
 
-Logs: macOS `~/.local/share/terminal-monitor/service.log` and `service-error.log`; Linux `journalctl --user -u agent-harbor -f`. Do not commit credentials or runtime data. `docker compose down -v` deletes the Docker volume.
-
-[Full user guide and troubleshooting](docs/user-guide.en.md) · [Project structure](docs/project-structure.md) · [Infrastructure](docs/infrastructure.md) · [API](docs/api.md) · [Verification](docs/verification.md)
-
-Developer checks: `npm test`, `npm run build`.
+[User guide and troubleshooting](docs/user-guide.en.md) · [Infrastructure](docs/infrastructure.md) · [API](docs/api.md) · [Verification](docs/verification.md)
 
 ## License
 

@@ -16,9 +16,10 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
     }, { archive: true });
   }
 
-  function modal(title, body) {
+  function modal(title, body, variant = '') {
     const dialog = document.createElement('dialog');
     dialog.className = 'session-archive-dialog';
+    if (variant) dialog.classList.add(variant);
     dialog.setAttribute('aria-labelledby', 'session-archive-dialog-title');
     dialog.innerHTML = ui`<div class="dialog-heading"><h2 id="session-archive-dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-close-archive aria-label="Đóng">${icon('close')}</button></div>${body}`;
     const close = dialog.querySelector('[data-close-archive]');
@@ -30,7 +31,7 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
   }
 
   function restore(row, id, route, isTeam, onRestore) {
-    const dialog = modal(ui('Bỏ lưu trữ phiên'), ui`<form class="archive-restore-form"><p class="dialog-description">${esc(row.name || id)}</p><div data-archive-replacements></div><label data-archive-password hidden>Mật khẩu sudo trên máy chủ<input type="password" name="sudoPassword" autocomplete="off" disabled></label><p data-archive-status class="subtle" role="status"></p><p data-archive-error class="error" role="alert"></p><div class="dialog-actions"><button class="primary" type="submit" disabled>Bỏ lưu trữ phiên</button></div></form>`);
+    const dialog = modal(ui('Bỏ lưu trữ phiên'), ui`<form class="archive-restore-form"><p class="dialog-description">${esc(row.name || id)}</p><div data-archive-replacements></div><label data-archive-password hidden>Mật khẩu sudo trên máy chủ<input type="password" name="sudoPassword" autocomplete="off" disabled></label><p data-archive-status class="subtle" role="status"></p><p data-archive-error class="error" role="alert"></p><div class="dialog-actions"><button class="primary" type="submit" disabled>Bỏ lưu trữ phiên</button></div></form>`, 'archive-restore-dialog');
     const form = dialog.querySelector('form'), password = form.elements.namedItem('sudoPassword');
     const submit = form.querySelector('[type="submit"]'), close = dialog.querySelector('[data-close-archive]');
     const status = form.querySelector('[data-archive-status]'), errorField = form.querySelector('[data-archive-error]');
@@ -88,7 +89,7 @@ export function createSessionArchive({ api, esc, icon, openDialog, toast }) {
         password.disabled = !requiresSudo;
         password.required = requiresSudo;
         if (replacementsRequired.length) {
-          form.querySelector('[data-archive-replacements]').innerHTML = ui`<p class="dialog-description">Một số agent đã thay đổi hoặc bị xóa. Chọn agent tương thích trước khi mở lại phiên.</p>${replacementsRequired.map(member => ui`<label>${esc(member.name || member.id)}${member.provider ? ` · ${esc(member.provider)}` : ''}<select required data-archive-member="${esc(member.id)}"><option value="">Chọn agent thay thế</option>${(member.options || []).map(option => `<option value="${esc(option.id)}">${esc(option.name || option.id)}</option>`).join('')}</select></label>`).join('')}`;
+          form.querySelector('[data-archive-replacements]').innerHTML = ui`<p class="dialog-description">Xác nhận agent cho các vị trí bên dưới trước khi mở lại phiên.</p>${replacementsRequired.map(member => ui`<label><span>${esc(member.name || member.id)}${member.provider ? ` · ${esc(member.provider === 'gemini' ? 'Antigravity' : member.provider)}` : ''}</span>${member.reason ? `<small class="subtle">${esc(ui(({ configuration: 'Cấu hình agent khác lúc lưu trữ.', identity: 'Hồ sơ agent không còn khớp.', unavailable: 'Không tìm thấy agent trong team.' })[member.reason] || 'Cần xác nhận lại agent.'))}</small>` : ''}<select required data-archive-member="${esc(member.id)}"><option value="">Chọn agent thay thế</option>${(member.options || []).map(option => `<option value="${esc(option.id)}">${esc(option.name || option.id)}</option>`).join('')}</select></label>`).join('')}`;
           if (replacementsRequired.some(member => !member.options?.length)) {
             errorField.textContent = ui('Chưa có agent tương thích. Hãy cấu hình agent thay thế rồi thử lại.');
             return;

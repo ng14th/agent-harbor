@@ -47,7 +47,9 @@ import { createTerminalOutput } from './features/terminals/terminal-output.js';
 import { createTerminalUsage } from './features/terminals/terminal-usage.js';
 import { createServerControls } from './features/servers/servers.js';
 import { trackWorkspaceViewport } from './app/workspace-viewport.js';
+import { appendMediaReferences } from './features/workspace/session-media.js';
 import { createSessionTools } from './features/workspace/session-tools.js';
+import { clearMediaReturn, clearMediaWorkspace, readMediaReturn, readMediaWorkspace, rememberMediaWorkspace } from './features/workspace/media-return.js';
 import './features/workspace/session-tools.css';
 import { renderServerMonitoring } from './features/servers/server-monitoring.js';
 import './features/servers/server-monitoring.css';
@@ -55,6 +57,7 @@ import './components/voice-input.css';
 import './components/composer-paste.css';
 import './components/prompt-queue.css';
 import './styles/session-selection.css';
+import { sessionMediaSource } from '../shared/session-media-links.js';
 import { isDocumentLink } from '../shared/document-links.js';
 import { bindTerminalDocuments } from './features/terminals/terminal-documents.js';
 import { createLiveSocket } from './app/live-socket.js';
@@ -73,6 +76,13 @@ trackWorkspaceViewport(window);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const names = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity', shell: 'Shell' };
 const terminalSessions = () => (overview?.sessions || []).filter(session => session.kind !== 'team');
+const terminalProviderLabel = session => names[session.provider] || session.provider;
+function terminalAgentLabel(session) {
+  return session.provider !== 'shell' && session.accountId
+    ? agentAccounts.find(account => account.id === session.accountId)?.name || terminalProviderLabel(session)
+    : terminalProviderLabel(session);
+}
+
 const terminalState = session => session.status === 'running' && session.paused ? 'paused' : session.status;
 const terminalStateLabel = session => ui(({ running: 'Đang chạy', hibernated: 'Tạm dừng phiên', paused: 'Đã tạm dừng', stopped: 'Đã dừng' })[terminalState(session)] || 'Đã dừng');
 const marks = {
@@ -224,6 +234,8 @@ async function changeLanguage(previous) {
 }
 
 function renderAuth() {
+  clearMediaReturn();
+  clearMediaWorkspace();
   disposeMobileSessionSwipe?.(); disposeMobileSessionSwipe = undefined;
   disposeSessionRowHold?.(); disposeSessionRowHold = undefined;
   closeRowActions();
@@ -264,7 +276,10 @@ function renderShell(preserveUI = false) {
   terminalUsage?.dispose();
   terminalUsage = createTerminalUsage(api, accountId => { viewProfileUsage(accountId).catch(error => toast(error.message)); });
   sessionTools?.dispose();
-  sessionTools = createSessionTools({ api, serverId: selectedServer, triggerIcon: 'checklist', menuGroup: 'terminal-header-menu' });
+  sessionTools = createSessionTools({ api, serverId: selectedServer, triggerIcon: 'checklist', menuGroup: 'terminal-header-menu', onMediaReply: (session, files) => {
+    if (view !== 'terminals' || selected !== session.id || session.provider === 'shell') throw new Error(ui('Mở phiên để phản hồi cho agent.'));
+    return appendMediaReferences(root.querySelector('#terminal-command'), files);
+  } });
   const inputState = preserveUI ? terminalInput?.captureState() : undefined;
   const teamState = preserveUI ? teamsView?.captureState() : undefined;
   terminalInput?.dispose();
@@ -459,7 +474,7 @@ function renderMobileNavigation() {
   const teamGroups = teamsView?.listRunGroups() || [];
   const pins = terminalPins(), teamPins = createSessionPins(selectedServer, 'team');
   const list = document.querySelector('#mobile-nav-sessions');
-  list.innerHTML = ui`<section data-mobile-session-kind="terminals" aria-label="Terminals" ${sessionFilter === "teams" ? "hidden" : ""}><div class="mobile-nav-section-heading"><h3>Terminals</h3><div class="mobile-archive-heading-actions"><button type="button" data-mobile-create-terminal aria-label="Tạo terminal">${icon('plus', 18)}</button><button type="button" data-mobile-archive-terminal aria-label="Phiên đã lưu trữ" title="Phiên đã lưu trữ">${icon('archive', 18)}</button></div></div>${renderTerminalFolders(list, terminalRows, session => `<div class="mobile-nav-run" data-session-state="${esc(terminalState(session))}"><button type="button" data-mobile-terminal="${esc(session.id)}" data-session-state="${esc(terminalState(session))}" class="mobile-nav-session ${selected === session.id && view === 'terminals' ? 'active' : ''}">${badge(session.provider)}<span><strong><span class="session-pin-title">${esc(session.name)}</span>${pins.marker('session', session.id)}</strong><small>${terminalStateLabel(session)}</small></span></button>${rowActionsTrigger('terminal:' + session.id, session.name, `data-mobile-terminal-actions="${esc(session.id)}"`, esc)}</div>`) || ui('<p>Chưa có phiên terminal.</p>')}</section><section data-mobile-session-kind="teams" aria-label="Agent Teams" ${sessionFilter === "terminals" ? "hidden" : ""}><div class="mobile-nav-section-heading"><h3>Agent Teams</h3><div class="mobile-archive-heading-actions"><button type="button" data-mobile-create-team aria-label="Tạo phiên team">${icon('plus', 18)}</button><button type="button" data-mobile-archive-team aria-label="Phiên đã lưu trữ" title="Phiên đã lưu trữ">${icon('archive', 18)}</button></div></div>${teamGroups.map(team => `<details class="mobile-team-group" data-mobile-team-group="${esc(team.key)}" ${team.collapsed ? '' : 'open'} aria-label="${esc(team.name)}"><summary>${icon('users', 18)}<span>${esc(team.name)}</span></summary><div class="mobile-team-sessions">${team.folders.map(folder => `<details class="session-folder" data-mobile-team-group="${esc(folder.key)}" ${folder.collapsed ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}">${renderSessionFolderSummary(folder.path, { esc, icon, ...teamPins.folderSummary(folder.path, folder.name, esc, folder.key) })}<div class="session-folder-runs">${folder.runs.map(run => `<div class="mobile-nav-run" data-session-state="${esc(run.status)}"><button type="button" data-mobile-run="${esc(run.sessionId)}" aria-current="${view === 'teams' && mobileSelectedRun === run.sessionId}" class="mobile-nav-session ${view === 'teams' && mobileSelectedRun === run.sessionId ? 'active' : ''}">${icon('message', 17)}<span><strong><span class="session-pin-title">${esc(teamSessionTitle(run))}</span>${teamPins.marker('session', run.sessionId)}</strong><small class="team-run-meta"><span>${esc(run.stateLabel)}</span>${renderTeamTime(run.createdAt, esc, { session: true })}</small></span></button>${rowActionsTrigger('team:' + run.sessionId, teamSessionTitle(run), `data-mobile-team-actions="${esc(run.sessionId)}"`, esc)}</div>`).join('')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}</section>`;
+  list.innerHTML = ui`<section data-mobile-session-kind="terminals" aria-label="Terminals" ${sessionFilter === "teams" ? "hidden" : ""}><div class="mobile-nav-section-heading"><h3>Terminals</h3><div class="mobile-archive-heading-actions"><button type="button" data-mobile-create-terminal aria-label="Tạo terminal">${icon('plus', 18)}</button><button type="button" data-mobile-archive-terminal aria-label="Phiên đã lưu trữ" title="Phiên đã lưu trữ">${icon('archive', 18)}</button></div></div>${renderTerminalFolders(list, terminalRows, session => `<div class="mobile-nav-run" data-session-state="${esc(terminalState(session))}"><button type="button" data-mobile-terminal="${esc(session.id)}" data-session-state="${esc(terminalState(session))}" class="mobile-nav-session ${selected === session.id && view === 'terminals' ? 'active' : ''}">${badge(session.provider)}<span><strong><span class="session-pin-title">${esc(session.name)}</span>${pins.marker('session', session.id)}</strong><small>${session.provider === 'shell' ? '' : esc(terminalAgentLabel(session)) + ' · '}${terminalStateLabel(session)}</small></span></button>${rowActionsTrigger('terminal:' + session.id, session.name, `data-mobile-terminal-actions="${esc(session.id)}"`, esc)}</div>`) || ui('<p>Chưa có phiên terminal.</p>')}</section><section data-mobile-session-kind="teams" aria-label="Agent Teams" ${sessionFilter === "terminals" ? "hidden" : ""}><div class="mobile-nav-section-heading"><h3>Agent Teams</h3><div class="mobile-archive-heading-actions"><button type="button" data-mobile-create-team aria-label="Tạo phiên team">${icon('plus', 18)}</button><button type="button" data-mobile-archive-team aria-label="Phiên đã lưu trữ" title="Phiên đã lưu trữ">${icon('archive', 18)}</button></div></div>${teamGroups.map(team => `<details class="mobile-team-group" data-mobile-team-group="${esc(team.key)}" ${team.collapsed ? '' : 'open'} aria-label="${esc(team.name)}"><summary>${icon('users', 18)}<span>${esc(team.name)}</span></summary><div class="mobile-team-sessions">${team.folders.map(folder => `<details class="session-folder" data-mobile-team-group="${esc(folder.key)}" ${folder.collapsed ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}">${renderSessionFolderSummary(folder.path, { esc, icon, ...teamPins.folderSummary(folder.path, folder.name, esc, folder.key) })}<div class="session-folder-runs">${folder.runs.map(run => `<div class="mobile-nav-run" data-session-state="${esc(run.status)}"><button type="button" data-mobile-run="${esc(run.sessionId)}" aria-current="${view === 'teams' && mobileSelectedRun === run.sessionId}" class="mobile-nav-session ${view === 'teams' && mobileSelectedRun === run.sessionId ? 'active' : ''}">${icon('message', 17)}<span><strong><span class="session-pin-title">${esc(teamSessionTitle(run))}</span>${teamPins.marker('session', run.sessionId)}</strong><small class="team-run-meta"><span>${esc(run.stateLabel)}</span>${renderTeamTime(run.createdAt, esc, { session: true })}</small></span></button>${rowActionsTrigger('team:' + run.sessionId, teamSessionTitle(run), `data-mobile-team-actions="${esc(run.sessionId)}"`, esc)}</div>`).join('')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}</div></details>`).join('') || ui('<p>Chưa có phiên team.</p>')}</section>`;
   bindTerminalFolders(list);
   teamPins.bindFolders(list.querySelector('[data-mobile-session-kind=teams]'), () => {
     teamsView?.renderRunList();
@@ -486,8 +501,9 @@ function renderMobileNavigation() {
     button.onclick = () => teamsView.openSessionRowActions(button, button.dataset.mobileTeamActions, closeMobileNavigation);
   });
 }
-function changeView(next) {
+function changeView(next, { restoringWorkspace = false } = {}) {
   if (!selectedServer) return;
+  if (next !== view && !restoringWorkspace) clearMediaWorkspace();
   closeRowActions();
   closeTerminalArchives();
   if (next !== 'terminals') {
@@ -542,7 +558,7 @@ function renderSessions() {
   const list = sessions.filter(terminalListMatches);
   document.querySelectorAll('[data-filter]').forEach(button => button.classList.toggle('selected', button.dataset.filter === filter));
   const sessionList = document.querySelector('#sessions'), pins = terminalPins();
-  sessionList.innerHTML = list.length ? renderTerminalFolders(sessionList, list, s => `<div class="terminal-run-row" data-session-state="${esc(terminalState(s))}"><button type="button" class="session-card workspace-session-card ${selected === s.id ? 'selected' : ''}" data-session="${esc(s.id)}" data-session-state="${esc(terminalState(s))}"><div class="session-card-top">${badge(s.provider)}<span class="session-name">${esc(s.name)}</span>${pins.marker('session', s.id)}<span class="workspace-session-dot" aria-hidden="true"></span></div><div class="workspace-session-meta"><span>${names[s.provider]}</span><span class="workspace-session-stamp"><span class="session-state-label">${terminalStateLabel(s)}</span><span aria-hidden="true">·</span>${renderTeamTime(s.createdAt, esc, { session: true })}</span></div></button>${rowActionsTrigger('terminal:' + s.id, s.name, `data-terminal-row-actions="${esc(s.id)}"`, esc)}</div>`, Boolean(query)) : ui`<div class="empty-list">${icon('terminal', 28)}<strong>${sessions.length ? ui('Không có phiên phù hợp') : ui('Workspace sẵn sàng')}</strong><p>${sessions.length ? ui('Thử đổi bộ lọc hoặc từ khóa.') : ui('Tạo terminal đầu tiên để bắt đầu.')}</p><button id="empty-create" class="text-button">${icon('plus', 15)}Tạo terminal</button></div>`;
+  sessionList.innerHTML = list.length ? renderTerminalFolders(sessionList, list, s => `<div class="terminal-run-row" data-session-state="${esc(terminalState(s))}"><button type="button" class="session-card workspace-session-card ${selected === s.id ? 'selected' : ''}" data-session="${esc(s.id)}" data-session-state="${esc(terminalState(s))}"><div class="session-card-top">${badge(s.provider)}<span class="session-name">${esc(s.name)}</span>${pins.marker('session', s.id)}<span class="workspace-session-dot" aria-hidden="true"></span></div><div class="workspace-session-meta"><span class="terminal-account-label" title="${esc(terminalAgentLabel(s))}">${esc(terminalAgentLabel(s))}</span><span class="workspace-session-stamp"><span class="session-state-label">${terminalStateLabel(s)}</span><span aria-hidden="true">·</span>${renderTeamTime(s.createdAt, esc, { session: true })}</span></div></button>${rowActionsTrigger('terminal:' + s.id, s.name, `data-terminal-row-actions="${esc(s.id)}"`, esc)}</div>`, Boolean(query)) : ui`<div class="empty-list">${icon('terminal', 28)}<strong>${sessions.length ? ui('Không có phiên phù hợp') : ui('Workspace sẵn sàng')}</strong><p>${sessions.length ? ui('Thử đổi bộ lọc hoặc từ khóa.') : ui('Tạo terminal đầu tiên để bắt đầu.')}</p><button id="empty-create" class="text-button">${icon('plus', 15)}Tạo terminal</button></div>`;
   bindTerminalFolders(sessionList);
   document.querySelectorAll('[data-session]').forEach(button => button.onclick = () => selectSession(button.dataset.session));
   sessionList.querySelectorAll('[data-terminal-row-actions]').forEach(button => {
@@ -591,7 +607,10 @@ function openTerminalRowActions(anchor, id, beforeAction = () => {}) {
   const endpoint = `/sessions/${encodeURIComponent(id)}`;
   openRowActions(anchor, [
     terminalPins().action('session', id, redrawTerminalPins),
-    session.kind === 'agent' && session.provider !== 'shell' && action('info', 'Thông tin', row => editTerminalSession(row, { api, esc, openDialog, toast, refresh })),
+    session.kind === 'agent' && session.provider !== 'shell' && action('info', 'Thông tin', row => {
+      const accountName = terminalAgentLabel(row), providerName = terminalProviderLabel(row);
+      return editTerminalSession(row, { api, esc, openDialog, toast, refresh, agentLabel: accountName === providerName ? providerName : accountName + ' · ' + providerName });
+    }),
     session.status === 'hibernated' && action('resume', 'Tiếp tục', async () => {
       await api(endpoint + '/resume', { method: 'POST' });
       terminalInput?.resetStream(id); await refresh();
@@ -617,7 +636,7 @@ function renderTerminalHeader(session) {
     <span id="socket-state" class="socket-state composer-queue-status" role="status"></span>
     ${session.backend !== 'windows-conpty' ? '<aside id="terminal-session-tools" class="session-tools"></aside>' : ''}
   </div>`;
-  sessionTools.bind(heading.querySelector('#terminal-session-tools'), session.backend === 'windows-conpty' ? null : session);
+  sessionTools.bind(heading.querySelector('#terminal-session-tools'), session.backend === 'windows-conpty' ? null : { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' });
   updateSocketState(session.status === 'hibernated' ? 'hibernated' : socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'stopped' ? 'stopped' : 'connecting');
   if (session.status === 'hibernated') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đã tạm dừng phiên để giải phóng RAM và tiến trình. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
@@ -673,6 +692,9 @@ function selectSession(id, force = false, archiveHistory = null) {
   // Links from accounts, archives or notifications follow the target provider.
   if (switchProvider) filter = session.provider;
   selected = id;
+  if (view === "terminals" && !archiveHistory && session.backend !== "windows-conpty") {
+    rememberMediaWorkspace({ id, kind: "terminal", serverId: selectedServer });
+  }
   if (switchProvider) renderMobileNavigation();
   document.querySelector('.terminal-layout').classList.remove('sessions-open');
   document.querySelector('#toggle-terminal-sessions').setAttribute('aria-expanded', 'false');
@@ -690,7 +712,9 @@ function selectSession(id, force = false, archiveHistory = null) {
     allowNonHttpProtocols: true,
     activate(event, source) {
       event.preventDefault();
-      if (/\.(png|jpe?g|webp|gif)(?:[?#].*)?$/i.test(source)) openSessionImage(api, id, source).catch(error => toast(error.message));
+      const media = sessionMediaSource(source, { origin: location.origin, cwd: session.cwd });
+      if (media) sessionTools.showMedia({ ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' }, media.startsWith('harbor-') ? media : media.split('/').map(encodeURIComponent).join('/'));
+      else if (/\.(png|jpe?g|webp|gif)(?:[?#].*)?$/i.test(source)) openSessionImage(api, id, source).catch(error => toast(error.message));
       else if (isDocumentLink(source)) sessionTools.showDocument(session, source);
       else if (/^https?:\/\//i.test(source)) window.open(source, '_blank', 'noopener,noreferrer');
     },
@@ -702,7 +726,7 @@ function selectSession(id, force = false, archiveHistory = null) {
     const copy = document.querySelector('#terminal-copy');
     if (copy) copy.disabled = !terminalClipboard?.hasSelection();
   });
-  terminalDocuments = bindTerminalDocuments(terminal, source => sessionTools.showDocument(session, source),
+  terminalDocuments = bindTerminalDocuments(terminal, source => sessionMediaSource(source) ? sessionTools.showMedia({ ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' }, source) : sessionTools.showDocument(session, source),
     session.provider === 'codex' ? label => api(`/session-tools/${session.id}/document-link?label=${encodeURIComponent(label)}`).then(result => result.source) : null);
   terminalTouch = bindTerminalTouch(terminal, { openDocumentAt: event => terminalDocuments?.openAt(event) });
   terminalClipboard = bindTerminalClipboard(terminal, {
@@ -1258,9 +1282,10 @@ async function refresh() {
   try { await refreshing; }
   finally { refreshing = null; }
 }
-async function switchServer(id) {
+async function switchServer(id, { restoreWorkspace = false } = {}) {
   if (switchingServer) { const selector = document.querySelector('#active-server'); if (selector) selector.value = selectedServer; return; }
   if (id === selectedServer) return;
+  if (!restoreWorkspace) { clearMediaWorkspace(); clearMediaReturn(); }
   resetImageCaches();
   switchingServer = true; clearInterval(poll); sessionTools?.dispose(); teamsView?.dispose(); disposeTerminal(); serverEpoch++; accountQuotaChecked.clear(); accountQuotaRefresh = null;
   mobileSelectedRun = null; closeMobileNavigation();
@@ -1315,10 +1340,17 @@ async function start({ preserveUI = false } = {}) {
       await serverControls.refresh();
       return;
     }
+    const mediaReturn = destination ? null : readMediaReturn() || readMediaWorkspace();
+    if (mediaReturn && mediaReturn.serverId !== selectedServer &&
+        profiles.some(profile => profile.id === mediaReturn.serverId) && !switchingServer && !preserveUI) {
+      await switchServer(mediaReturn.serverId, { restoreWorkspace: true });
+      return;
+    }
     await refresh();
     document.querySelector('.page-content').inert = false;
     if (destination?.serverId === selectedServer) {
       clearNotificationDestination();
+      clearMediaReturn();
       if (destination.kind === 'team') {
         changeView('teams');
         if (!await teamsView.openRun(destination.id)) toast(ui('Không mở được phiên trong thông báo.'));
@@ -1326,7 +1358,19 @@ async function start({ preserveUI = false } = {}) {
         changeView('terminals');
         selectSession(destination.id);
       } else toast(ui('Không mở được phiên trong thông báo.'));
-    } else if (selected && overview.sessions.some(s => s.id === selected)) selectSession(selected);
+    } else {
+      const media = !preserveUI && mediaReturn;
+      if (media) clearMediaReturn();
+      if (media?.serverId === selectedServer && media.kind === 'team') {
+        changeView('teams', { restoringWorkspace: true });
+        if (media.mode === 'session') await teamsView.openRun(media.id);
+        else await teamsView.restoreMedia(media);
+      } else if (media?.serverId === selectedServer && terminalSessions().some(session => session.id === media.id && session.backend !== 'windows-conpty')) {
+        changeView('terminals');
+        selectSession(media.id);
+        if (media.mode !== 'session') sessionTools.restoreMedia(media);
+      } else if (selected && overview.sessions.some(s => s.id === selected)) selectSession(selected);
+    }
     clearInterval(poll);
     poll = setInterval(() => refresh().catch(() => {
       const status = document.querySelector('#host-status'); if (status) status.textContent = ui('Mất kết nối');

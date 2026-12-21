@@ -51,3 +51,6 @@
 .workspace-session-stamp .session-state-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-session-stamp time{flex:none}
 #team-run-list{padding:8px}
+
+.main[data-view] .terminal-run-row .workspace-session-meta{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
+.terminal-account-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -17,3 +17,11 @@ button.archive-action:is(#archive-terminal,#chat-archive-session){color:var(--ar
 #submit-dialog.archive-confirm-button:hover:not(:disabled){background:#ffc38c;border-color:#ffc38c}
 
 .archive-restore-form [data-archive-password][hidden]{display:none!important}
+
+dialog.archive-restore-dialog{width:min(420px,calc(100% - 24px));height:fit-content;min-height:0;padding:18px 20px}
+.archive-restore-dialog .archive-restore-form{display:grid;grid-template-rows:none;grid-auto-rows:max-content;align-content:start;gap:12px;margin-top:10px}
+.archive-restore-dialog .dialog-description,.archive-restore-dialog .dialog-actions,.archive-restore-dialog form label{margin:0}
+.archive-restore-dialog .dialog-description{line-height:1.5}
+.archive-restore-dialog [data-archive-replacements]:empty{display:none}
+.archive-restore-dialog [data-archive-replacements] small{font-size:.75rem}
+.archive-restore-dialog .dialog-actions button{min-height:40px;padding:8px 12px}

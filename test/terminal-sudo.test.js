@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openStore } from '../server/infrastructure/store.js';
 import { createTerminals } from '../server/modules/terminals/terminals.js';
+import { sessionOutputInstruction } from '../server/modules/workspace/session-output.js';
 import { writeActivity } from '../server/modules/terminals/terminal-activity.js';
 import { createSudoSession } from '../server/modules/teams/team-sudo.js';
 import { terminalSudoBridge, writeTerminalSudoGrant } from '../server/modules/terminals/terminal-sudo.js';
@@ -23,7 +24,7 @@ test('sudo-enabled terminal prompts preserve user text without adding a repeated
       const prompt = `Yêu cầu ${provider}\nGiữ nguyên nội dung.`;
       await terminals.submitPrompt({ id: 'tm-prompt', provider, accountId: 'account' }, prompt, steer);
       const calls = readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse);
-      assert.equal(calls.at(-2).at(-1), '\x1b[200~' + prompt + '\x1b[201~');
+      assert.equal(calls.at(-2).at(-1), '\x1b[200~' + prompt + '\n\n' + sessionOutputInstruction(join(realpathSync(path), 'session-media', 'tm-prompt', 'output')) + '\x1b[201~');
       assert.equal(calls.at(-1).at(-1), !steer || provider === 'codex' ? '\r' : provider === 'claude' ? '\x18\x13' : '\x1bm');
       assert.equal(store.get('terminalLifecycle')['tm-prompt'].fullServerAccess, true);
     }

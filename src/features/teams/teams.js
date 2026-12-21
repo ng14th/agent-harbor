@@ -1,3 +1,4 @@
+import { rememberMediaWorkspace } from "../workspace/media-return.js";
 import { renderModelEffort, bindModelEffort } from '../../components/model-effort.js';
 import { bindSessionListResize } from '../../components/session-list-resize.js';
 import { ui } from '../../app/i18n.js';
@@ -9,7 +10,9 @@ import { watchTeamRun } from './team-live.js';
 import { conversationTurns, renderMarkdown } from '../../components/chat-content.js';
 import { renderTeamUsage, teamUsageAccounts } from './team-usage.js';
 import { matchesAgentName } from '../../components/agent-search.js';
+import { appendMediaReferences } from '../workspace/session-media.js';
 import { createSessionTools } from '../workspace/session-tools.js';
+import { sessionMediaSource } from '../../../shared/session-media-links.js';
 import { createVoiceInput } from '../../components/voice-input.js';
 import { createComposerQueue, renderComposerAction } from '../../components/prompt-queue.js';
 import { teamSessionTitle } from '../../../shared/team-session-title.js';
@@ -17,6 +20,7 @@ import { teamAgentName } from '../../../shared/agent-names.js';
 import { createTeamMemberUsage } from './team-member-usage.js';
 import { renderTeamHarness, isTeamStatusQuery, readTeamProgress, renderTeamProgress } from './team-harness.js';
 import { bindTeamCommands } from './team-commands.js';
+import { appendTeamReply, createTeamReply, readTeamReply } from './team-message-reply.js';
 import { teamConversationTimeline } from './team-conversation.js';
 import { renderTeamTime } from './team-time.js';
 import { renderLeaderSubagents } from './leader-subagents.js';
@@ -65,7 +69,10 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     updateLive();
   }
   const root = document.querySelector('#teams-view');
-  const sessionTools = createSessionTools({ api, serverId, triggerIcon: 'checklist', menuGroup: 'team-header-menu' });
+  const sessionTools = createSessionTools({ api, serverId, kind: 'team', triggerIcon: 'checklist', menuGroup: 'team-header-menu', onMediaReply: (session, files) => {
+    if (currentRun?.sessionId !== session.id || !currentRun.canContinue) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
+    return appendMediaReferences(root.querySelector('#team-followup-prompt'), files);
+  } });
   const memberUsage = createTeamMemberUsage(api, () => { closeInfo(); selectTab('usage'); }, badge);
   const selected = new Set(initialState?.selected);
   const deletedRuns = new Set();
@@ -89,6 +96,20 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   const promptLog = createTeamPromptLog({ api, esc, badge, isVisible: () => visible && currentTab === 'flow' && !disposed });
   let promptQueue;
   const editBackups = new Map(initialState?.editBackups);
+  const replyDrafts = new Map(initialState?.replyDrafts);
+  function showReplyDraft(id) {
+    const form = root.querySelector('#team-followup-form'), bar = form?.querySelector('.team-reply-draft');
+    if (!bar || currentRun?.sessionId !== id) return;
+    const quote = replyDrafts.get(id);
+    bar.hidden = !quote;
+    if (!quote) return;
+    bar.querySelector('strong').textContent = quote.author === 'user' ? ui('Trả lời bạn') : ui('Trả lời Agent Harbor');
+    bar.querySelector('span').textContent = quote.excerpt;
+  }
+  function setReplyDraft(id, quote) {
+    if (quote) replyDrafts.set(id, quote); else replyDrafts.delete(id);
+    showReplyDraft(id);
+  }
   const images = createImageInput(api, () => activeRun, updateTeamSend);
   const voice = createVoiceInput(() => activeRun);
   const drafts = new Map(initialState?.drafts), reading = new Map(initialState?.reading), sending = new Set();
@@ -109,11 +130,14 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       if (kind === 'cancel') {
         const backup = editBackups.get(id); editBackups.delete(id);
         textarea.value = backup?.text || ''; images.restoreState([[id, backup?.images || []]]);
+        setReplyDraft(id, backup?.quote);
       } else {
-        if (!editBackups.has(id)) editBackups.set(id, { text: textarea.value, images: images.snapshot() });
+        if (!editBackups.has(id)) editBackups.set(id, { text: textarea.value, images: images.snapshot(), quote: replyDrafts.get(id) });
         await images.restoreAttachments(id, item.attachments);
         if (disposed || currentRun?.sessionId !== id || activeRun !== id) return;
-        textarea.value = item.text;
+        const saved = readTeamReply(item.prompt || item.text);
+        setReplyDraft(id, saved.quote);
+        textarea.value = saved.quote && item.text === item.prompt ? saved.text : item.text;
       }
       drafts.set(id, textarea.value); textarea.oninput(); updateTeamSend(); textarea.focus({ preventScroll: true });
     },
@@ -598,7 +622,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     }
     activeRun = id; runVersion = ''; flowSelection = { node: 'system:runner', message: null }; updateLive();
     root.querySelectorAll('[data-team-run]').forEach(button => button.classList.toggle('active', button.dataset.teamRun === id));
-    try { const run = await api(`/team-runs/${encodeURIComponent(id)}`); if (activeRun === id) renderRun(run); return run; }
+    try { const run = await api(`/team-runs/${encodeURIComponent(id)}`); if (activeRun === id) { renderRun(run); if (visible) rememberMediaWorkspace({ id, kind: "team", serverId }); } return run; }
     catch (error) { toast(error.message); }
   }
   async function openRun(id) {
@@ -683,7 +707,18 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const turns = conversationTurns(run), paused = ['paused', 'pausing'].includes(run.status), busy = run.status === 'running' || paused || run.pending;
     const timeline = teamConversationTimeline(run, progressReplies.get(run.sessionId) || [], busy);
     const memberName = id => run.members.find(member => member.id === id)?.name || ({ user: ui('Bạn'), system: ui('Hệ thống') })[id] || id;
-    const text = (value, error = false) => error ? `<pre class="team-error-detail">${esc(value)}</pre>` : `<div class="chat-markdown">${renderMarkdown(value)}</div>`;
+    const text = (value, error = false) => error ? `<pre class="team-error-detail">${esc(value)}</pre>` : `<div class="chat-markdown">${renderMarkdown(value, { origin: globalThis.location?.origin, cwd: run.cwd })}</div>`;
+    const replyTargets = [];
+    function replyButton(author, value) {
+      const target = run.canContinue && createTeamReply(author, value);
+      if (!target) return '';
+      const index = replyTargets.push(target) - 1;
+      return ui`<button type="button" class="team-reply-message" data-team-reply="${index}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 7 5 12l5 5m-5-5h10a4 4 0 0 1 4 4v2"/></svg>Trả lời tin nhắn</button>`;
+    }
+    function questionBody(value) {
+      const saved = readTeamReply(value), quote = saved.quote;
+      return (quote ? `<blockquote class="team-reply-quote"><strong>${quote.author === 'user' ? ui('Trả lời bạn') : ui('Trả lời Agent Harbor')}</strong><span>${esc(quote.excerpt)}</span></blockquote>` : '') + text(saved.text);
+    }
     const memberIdentity = (id, suffix = '') => { const member = run.members?.find(member => member.id === id); return `<span class="team-message-agent">${member ? badge(member.provider) : ''}<span>${esc(memberName(id) + suffix)}</span></span>`; };
     const agentList = ui`<div class="team-header-agents"><button type="button" id="team-header-agents-trigger" class="secondary team-action" aria-expanded="false" aria-controls="team-header-agent-list">${icon('robot', 14)}Danh sách agent</button><div id="team-header-agent-list" class="team-header-agent-list" role="region" aria-label="Agents trong phiên" hidden><p>Agents trong phiên</p>${run.members.map(member => `<div class="team-header-member" data-team-member="${esc(member.id)}"><button type="button" class="team-header-member-info" aria-label="${esc(ui('Usage của agent') + ': ' + member.name)}" aria-expanded="false" aria-haspopup="dialog" aria-controls="team-member-usage-popover">${badge(member.provider)}<span><strong>${esc(member.name)}</strong><small>${member.id === run.leaderId ? ui('Trưởng nhóm') : ui('Thành viên')} · ${esc(providerNames[member.provider] || member.provider)}</small></span></button><div class="terminal-usage team-member-usage"><button type="button" class="icon-button team-member-usage-trigger" aria-label="${esc(ui('Usage của agent') + ': ' + member.name)}" aria-expanded="false" aria-haspopup="dialog" aria-controls="team-member-usage-popover"></button></div></div>`).join('')}</div></div>`;
     const header = ui`<header class="team-chat-header">
@@ -700,7 +735,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
         <aside class="session-tools team-session-tools"></aside>
       </div>
     </header>`;
-    const markup = ui`${header}<div class="team-conversation" role="region" aria-label="Hội thoại team" tabindex="0">${run.harness ? renderTeamHarness(run, esc, expanded) : ''}${timeline.map(turn => turn.type === 'progress' ? ui`<article class="chat-turn">${renderTeamProgress(turn.progress, esc)}</article>` : ui`<article class="chat-turn" data-chat-turn="${turn.index}">${turn.question !== null ? ui`<div class="chat-user-message"><span class="chat-user-meta"><span>Bạn</span>${renderTeamTime(turn.questionAt, esc)}</span><div>${text(turn.question)}</div></div>` : ''}${turn.exchanges.length ? ui`<details class="chat-agent-exchanges" data-exchanges="${turn.key}" ${expanded.has(turn.key) && previousId === run.sessionId ? 'open' : ''}><summary>${turn.exchanges.length} trao đổi giữa các agent</summary>${turn.exchanges.map(message => ui`<section><header><strong class="team-exchange-participants">${memberIdentity(message.agentId)}${message.target ? `<span aria-hidden="true">→</span>${memberIdentity(message.target)}` : ''}</strong>${renderTeamTime(message.at, esc)}<button type="button" class="text-button" data-flow-message="${message.index}">Xem trên sơ đồ</button></header>${text(message.text)}</section>`).join('')}</details>` : ''}${turn.answers.map(message => `<div class="chat-assistant-message ${message.kind === 'error' ? 'chat-error' : ''}"><header><span class="chat-assistant-mark">${icon('grid', 17)}</span><strong>${message.kind === 'error' ? ui('Có lỗi trong lượt này') : 'Agent Harbor'}</strong>${renderTeamTime(message.at, esc)}${message.kind === 'error' ? '' : `<span class="team-response-kind">${ui('Kết quả của team')}</span>`}</header>${text(message.text, message.kind === 'error')}</div>`).join('')}${turn.working ? `<div class="chat-working" role="status"><span class="flow-working-dot" aria-hidden="true"></span>${paused ? esc(run.status === 'pausing' ? ui('Đang chờ lượt agent hiện tại kết thúc để tạm dừng…') : ui('Team đã tạm dừng. Bấm Tiếp tục để làm việc tiếp.')) : run.activity?.agentId ? memberIdentity(run.activity.agentId, run.activity.phase === 'approving' ? ui(' đang duyệt quyền thao tác…') : ui(' đang xử lý…')) : esc(ui('Team đang xử lý yêu cầu…'))}</div>` : ''}</article>`).join('') || ui('<div class="chat-welcome"><h2>Hội thoại đang bắt đầu</h2><p>Phân công và kết quả sẽ xuất hiện tại đây.</p></div>')}${run.error && !turns.some(turn => turn.answers.some(answer => answer.kind === 'error')) ? `<p class="team-folder-error">${esc(run.error)}</p>` : ''}</div><div class="team-chat-bottom"><section class="team-prompt-queue"></section>${run.canContinue ? ui`<form id="team-followup-form" class="team-followup chat-composer"><label class="sr-only" for="team-followup-prompt">Yêu cầu tiếp theo trong phiên này</label><div class="team-composer-row"><section class="image-input"></section><div class="composer-text-field"><textarea id="team-followup-prompt" name="prompt" rows="1" maxlength="6000" placeholder="Nhắn cho team…"></textarea></div><span class="voice-input-control"><button type="button" class="voice-input-button" aria-haspopup="menu" aria-expanded="false"></button><span class="voice-input-language-menu" role="menu" aria-label="Ngôn ngữ giọng nói" hidden><button type="button" role="menuitemradio" data-voice-language="vi-VN" aria-checked="true">Tiếng Việt</button><button type="button" role="menuitemradio" data-voice-language="en-US" aria-checked="false">English</button></span></span><button class="primary" type="submit" aria-label="Gửi yêu cầu" ${sending.has(run.sessionId) ? 'disabled' : ''}><span aria-hidden="true">↑</span></button></div><p class="voice-input-status" role="status" aria-live="polite"></p><p class="error" id="team-followup-error" role="alert"></p></form>` : ui('<p class="chat-empty-note">Hội thoại đã lưu. Tạo phiên team mới để tiếp tục làm việc.</p>')}</div>`;
+    const markup = ui`${header}<div class="team-conversation" role="region" aria-label="Hội thoại team" tabindex="0">${run.harness ? renderTeamHarness(run, esc, expanded) : ''}${timeline.map(turn => turn.type === 'progress' ? ui`<article class="chat-turn">${renderTeamProgress(turn.progress, esc)}</article>` : ui`<article class="chat-turn" data-chat-turn="${turn.index}">${turn.question !== null ? ui`<div class="chat-user-message"><span class="chat-user-meta"><span>Bạn</span>${renderTeamTime(turn.questionAt, esc)}</span><div>${questionBody(turn.question)}</div>${replyButton('user', turn.question)}</div>` : ''}${turn.exchanges.length ? ui`<details class="chat-agent-exchanges" data-exchanges="${turn.key}" ${expanded.has(turn.key) && previousId === run.sessionId ? 'open' : ''}><summary>${turn.exchanges.length} trao đổi giữa các agent</summary>${turn.exchanges.map(message => ui`<section><header><strong class="team-exchange-participants">${memberIdentity(message.agentId)}${message.target ? `<span aria-hidden="true">→</span>${memberIdentity(message.target)}` : ''}</strong>${renderTeamTime(message.at, esc)}<button type="button" class="text-button" data-flow-message="${message.index}">Xem trên sơ đồ</button></header>${text(message.text)}</section>`).join('')}</details>` : ''}${turn.answers.map(message => `<div class="chat-assistant-message ${message.kind === 'error' ? 'chat-error' : ''}"><header><span class="chat-assistant-mark">${icon('grid', 17)}</span><strong>${message.kind === 'error' ? ui('Có lỗi trong lượt này') : 'Agent Harbor'}</strong>${renderTeamTime(message.at, esc)}${message.kind === 'error' ? '' : `<span class="team-response-kind">${ui('Kết quả của team')}</span>`}</header>${text(message.text, message.kind === 'error')}${message.kind === 'result' ? replyButton('harbor', message.text) : ''}</div>`).join('')}${turn.working ? `<div class="chat-working" role="status"><span class="flow-working-dot" aria-hidden="true"></span>${paused ? esc(run.status === 'pausing' ? ui('Đang chờ lượt agent hiện tại kết thúc để tạm dừng…') : ui('Team đã tạm dừng. Bấm Tiếp tục để làm việc tiếp.')) : run.activity?.agentId ? memberIdentity(run.activity.agentId, run.activity.phase === 'approving' ? ui(' đang duyệt quyền thao tác…') : ui(' đang xử lý…')) : esc(ui('Team đang xử lý yêu cầu…'))}</div>` : ''}</article>`).join('') || ui('<div class="chat-welcome"><h2>Hội thoại đang bắt đầu</h2><p>Phân công và kết quả sẽ xuất hiện tại đây.</p></div>')}${run.error && !turns.some(turn => turn.answers.some(answer => answer.kind === 'error')) ? `<p class="team-folder-error">${esc(run.error)}</p>` : ''}</div><div class="team-chat-bottom"><section class="team-prompt-queue"></section>${run.canContinue ? ui`<form id="team-followup-form" class="team-followup chat-composer"><section class="team-reply-draft" aria-live="polite" hidden><div><strong></strong><span></span></div><button type="button" class="team-reply-cancel" aria-label="Bỏ trả lời tin nhắn" title="Bỏ trả lời tin nhắn">×</button></section><label class="sr-only" for="team-followup-prompt">Yêu cầu tiếp theo trong phiên này</label><div class="team-composer-row"><section class="image-input"></section><div class="composer-text-field"><textarea id="team-followup-prompt" name="prompt" rows="1" maxlength="6000" placeholder="Nhắn cho team…"></textarea></div><span class="voice-input-control"><button type="button" class="voice-input-button" aria-haspopup="menu" aria-expanded="false"></button><span class="voice-input-language-menu" role="menu" aria-label="Ngôn ngữ giọng nói" hidden><button type="button" role="menuitemradio" data-voice-language="vi-VN" aria-checked="true">Tiếng Việt</button><button type="button" role="menuitemradio" data-voice-language="en-US" aria-checked="false">English</button></span></span><button class="primary" type="submit" aria-label="Gửi yêu cầu" ${sending.has(run.sessionId) ? 'disabled' : ''}><span aria-hidden="true">↑</span></button></div><p class="voice-input-status" role="status" aria-live="polite"></p><p class="error" id="team-followup-error" role="alert"></p></form>` : ui('<p class="chat-empty-note">Hội thoại đã lưu. Tạo phiên team mới để tiếp tục làm việc.</p>')}</div>`;
     if (reuseComposer) {
       // Keep the focused textarea connected while live messages update around it.
       // Replacing it dismisses mobile Paste/IME and loses pending clipboard input.
@@ -709,9 +744,14 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       const form = detail.querySelector('#team-followup-form'), replacement = next.querySelector('#team-followup-form');
     } else detail.innerHTML = markup;
     detail.querySelector('#team-leader-subagents').innerHTML = renderLeaderSubagents(run, esc, expanded.has('leader-subagents'));
-    hydrateImages(detail, api, run.sessionId, run.canContinue);
-    sessionTools.bindDocuments(detail, { id: run.sessionId, name: run.name, cwd: run.cwd });
-    sessionTools.bind(detail.querySelector('.team-session-tools'), { id: run.sessionId, name: run.name, cwd: run.cwd });
+    const mediaSession = { id: run.sessionId, name: run.name, cwd: run.cwd, canMediaReply: run.canContinue };
+    hydrateImages(detail, api, run.sessionId, run.canContinue, (source, image) => {
+      if (!sessionMediaSource(source)) return false;
+      sessionTools.showMedia(mediaSession, source, undefined, image.closest('.chat-user-message') ? 'user' : 'agent', image);
+      return true;
+    });
+    sessionTools.bindDocuments(detail, mediaSession);
+    sessionTools.bind(detail.querySelector('.team-session-tools'), { id: run.sessionId, name: run.name, cwd: run.cwd, canMediaReply: run.canContinue });
     renderRunList();
     const conversation = detail.querySelector('.team-conversation'), position = reading.get(run.sessionId);
     conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0;
@@ -735,6 +775,13 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     detail.querySelectorAll('[data-flow-message]').forEach(button => { button.onclick = () => showFlow(Number(button.dataset.flowMessage)); });
     if (!run.canContinue) { voice.stop(); return; }
     const form = detail.querySelector('#team-followup-form'), textarea = form.querySelector('textarea');
+    showReplyDraft(run.sessionId);
+    form.querySelector('.team-reply-cancel').onclick = () => { setReplyDraft(run.sessionId, null); textarea.focus(); };
+    conversation.querySelectorAll('[data-team-reply]').forEach(button => { button.onclick = () => {
+      if (currentRun?.sessionId !== run.sessionId || activeRun !== run.sessionId) return;
+      setReplyDraft(run.sessionId, replyTargets[Number(button.dataset.teamReply)]);
+      textarea.focus();
+    }; });
     textarea.placeholder = ui(run.status === 'running' ? '/status để xem tiến độ hoạt động của team' : 'Nhắn cho team…');
     promptQueue.mount(detail.querySelector('.team-prompt-queue'), `/team-runs/${encodeURIComponent(run.sessionId)}/prompts`, run.sessionId);
     images.bind(textarea, form.querySelector('.image-input'), { attachmentMenu: true });
@@ -772,15 +819,16 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       voice.stop();
       const draft = textarea.value; if (!draft.trim() && !images.hasImages) return;
       if (images.pending) { detail.querySelector('#team-followup-error').textContent = ui('Đợi đính kèm xử lý xong trước khi gửi.'); return; }
-      const attached = images.snapshot();
+      const attached = images.snapshot(), quote = replyDrafts.get(run.sessionId);
       const button = form.querySelector('[type="submit"], [data-action]'); sending.add(run.sessionId); button.disabled = true;
       try {
-        const prepared = await images.prepare(run.sessionId, attached), prompt = images.prompt(draft, prepared);
+        const prepared = await images.prepare(run.sessionId, attached), prompt = appendTeamReply(images.prompt(draft, prepared), quote);
         if (prompt.length > 6000) throw new Error(ui('Nội dung kèm đính kèm vượt 6.000 ký tự.'));
         if (disposed || activeRun !== run.sessionId || currentRun?.sessionId !== run.sessionId) return;
         if (promptQueue.supported) await promptQueue.submit({ text: draft, prompt, attachments: prepared });
         else await api(`/team-runs/${encodeURIComponent(run.sessionId)}/messages`, { method: 'POST', body: JSON.stringify({ prompt }) });
         images.clear(run.sessionId, attached);
+        if (replyDrafts.get(run.sessionId) === quote) setReplyDraft(run.sessionId, null);
         editBackups.delete(run.sessionId);
         if (drafts.get(run.sessionId) === draft) drafts.delete(run.sessionId);
         const input = detail.querySelector('#team-followup-prompt'); if (currentRun?.sessionId === run.sessionId && input?.value === draft) input.value = '';
@@ -795,7 +843,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     return archives.confirm(`/team-runs/${encodeURIComponent(run.sessionId)}/archive`, async () => {
       const id = run.sessionId;
       allRuns = allRuns.filter(row => row.sessionId !== id); runs = runs.filter(row => row.sessionId !== id);
-      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id);
+      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id); replyDrafts.delete(id);
       promptQueue.forget(id);
       if (activeRun === id) {
         voice.stop(); closeInfo(); memberUsage.close(); sessionTools.close();
@@ -846,7 +894,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     openDialog(ui(archived ? 'Xóa phiên đã lưu trữ?' : 'Kết thúc phiên team?'), ui`<p class="dialog-description">Xóa phiên, lịch sử hội thoại, bộ nhớ, hàng đợi và đính kèm do ứng dụng quản lý. Không thể tiếp tục lại phiên sau khi xóa.</p>${confirmation.markup}`, ui(archived ? 'Xóa phiên' : 'Kết thúc phiên'), async () => {
       const result = await api(`/team-runs/${encodeURIComponent(id)}`, { method: 'DELETE' });
       deletedRuns.add(id);
-      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id);
+      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id); replyDrafts.delete(id);
       promptQueue.forget(id);
       for (const scope of result.imageScopeIds || []) {
         clearImageScope(scope);
@@ -977,11 +1025,12 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       return attached.length ? attachments.prompt(text, await attachments.prepare(sessionId, attached)) : text;
     }
     const subagentsField = renderSubagentSettings(configuration, esc);
-    const taskField = ui`<section class="session-config-section"><h3>Nhiệm vụ</h3><div class="team-task-composer"><label>Nhiệm vụ của team<textarea name="${configuration ? 'taskPrompt' : 'prompt'}" rows="8" maxlength="6000" placeholder="Mô tả kết quả bạn muốn nhận…" required>${esc(configuration?.taskPrompt || '')}</textarea></label></div><section class="team-task-attachments" aria-label="Ảnh và tệp"><strong>Ảnh và tệp</strong><p class="directory-help">Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 4 đính kèm.</p><section class="image-input"></section></section>${configuration ? ui('<p class="directory-help">Lưu khi đang chạy sẽ điều chỉnh nhiệm vụ hiện tại; khi chờ lệnh sẽ tạo yêu cầu tiếp theo. Phiên tạm dừng giữ yêu cầu đến khi tiếp tục. Lịch sử và kết quả đã làm được giữ lại.</p>') : ''}</section>`;
+    const coordinationField = ui`<label>Prompt điều phối chung<textarea name="coordinationPrompt" rows="4" maxlength="6000" ${configuration?.configurationLocked ? 'disabled' : 'required'}>${esc(configuration?.coordinationPrompt || (configuration?.configurationLocked ? '' : library.coordinationPrompt))}</textarea></label>`;
+    const taskField = ui`<section class="session-config-section"><h3>Nhiệm vụ</h3><div class="team-task-composer"><label>Nhiệm vụ của team<textarea name="${configuration ? 'taskPrompt' : 'prompt'}" rows="8" maxlength="6000" placeholder="Mô tả kết quả bạn muốn nhận…" required>${esc(configuration?.taskPrompt || '')}</textarea></label></div><section class="team-task-attachments" aria-label="Ảnh và tệp"><strong>Ảnh và tệp</strong><p class="directory-help">Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 4 đính kèm.</p><section class="image-input"></section></section>${configuration ? ui('<p class="directory-help">Lưu khi đang chạy sẽ điều chỉnh nhiệm vụ hiện tại; khi chờ lệnh sẽ tạo yêu cầu tiếp theo. Phiên tạm dừng giữ yêu cầu đến khi tiếp tục. Lịch sử và kết quả đã làm được giữ lại.</p>') : ''}${coordinationField}</section>`;
     let subagents;
     const savedCatalogPath = model => `/team-runs/${encodeURIComponent(sessionId)}/leader-subagent-models${model ? `?model=${encodeURIComponent(model)}` : ''}`;
     if (configuration?.configurationLocked) {
-      openDialog(ui('Cấu hình phiên team'), ui`<p class="dialog-description">Phiên đang xử lý. Bạn có thể sửa nhiệm vụ và tùy chọn subagents; các cấu hình khác chỉnh sau khi lượt hiện tại kết thúc.</p>${taskField}<section class="session-config-section"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(configuration.name || '')}</dd><dt>Folder project</dt><dd>${esc(configuration.cwd || '')}</dd></dl></section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, ui('Lưu cấu hình'), async fields => {
+      openDialog(ui('Cấu hình phiên team'), ui`<p class="dialog-description">Phiên đang xử lý. Bạn có thể sửa nhiệm vụ và tùy chọn subagents; các cấu hình khác chỉnh sau khi lượt hiện tại kết thúc.</p><section class="session-config-section"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(configuration.name || '')}</dd><dt>Folder project</dt><dd>${esc(configuration.cwd || '')}</dd></dl></section>${taskField}<section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, ui('Lưu cấu hình'), async fields => {
         fields.taskPrompt = await prepareTask(fields.taskPrompt);
         const result = await api(`/team-runs/${encodeURIComponent(sessionId)}/leader-subagents`, { method: 'PUT', body: JSON.stringify({ enabled: fields.leaderSubagentsEnabled === 'on', settings: subagents.value(), revision: configuration.leaderSubagentsRevision, ...(fields.taskPrompt !== undefined && fields.taskPrompt !== configuration.taskPrompt ? { taskPrompt: fields.taskPrompt, taskRevision: configuration.taskRevision } : {}) }) });
         await refreshWorkspace(); toast(ui(result.taskChanged ? 'Đã lưu nhiệm vụ mới. Leader sẽ nhận điều chỉnh ở lượt xử lý kế tiếp.' : result.deferred ? 'Đã lưu. Phiên dùng runner cũ cần tạm dừng rồi tiếp tục để áp dụng subagents.' : 'Đã cập nhật subagents cho công việc mới.'));
@@ -997,7 +1046,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const initialLeader = initial.has(configuration?.leaderId) ? configuration.leaderId : members.find(member => initial.has(member.id))?.id || '';
     const sudoAuthorized = configuration?.sudoAuthorized === true;
     const sudoFields = ui`<label class="agent-pick"><input type="checkbox" role="switch" class="session-switch" name="fullServerAccess" id="team-full-server-access" ${configuration?.fullServerAccess ? 'checked' : ''}>Leader chạy thao tác cần full access + sudo trên máy chủ</label><div id="team-sudo-fields" class="session-option-fields" aria-disabled="${!configuration?.fullServerAccess}"><label>Mật khẩu sudo của tài khoản trên máy chủ đang thực thi<input type="password" name="sudoPassword" autocomplete="off" maxlength="1024" placeholder="${sudoAuthorized ? ui('Để trống để giữ quyền sudo hiện tại') : ui('Nhập mật khẩu để cấp quyền sudo')}" disabled></label><p class="directory-help">Xác thực trên máy chủ đang chọn khi bấm ${configuration ? ui('Lưu cấu hình') : ui('Bắt đầu team')}. Với máy chủ SSH, dùng mật khẩu tài khoản SSH chạy agent. Chỉ leader giữ quyền sudo; worker gửi yêu cầu lên leader. Mật khẩu chỉ giữ trong bộ nhớ, hết hiệu lực khi kết thúc phiên hoặc restart dịch vụ.${sudoAuthorized ? ui(' Nhập mật khẩu mới để cấp lại quyền; tắt để thu hồi.') : ''}</p></div>`;
-    openDialog(configuration ? ui('Cấu hình phiên team') : ui('Tạo phiên team'), ui`<p class="dialog-description">Chọn 2–10 agents, đặt tên phiên và chọn folder project. Trưởng nhóm giao việc cho một hoặc nhiều thành viên chạy song song, nhận đủ phản hồi rồi điều phối tiếp; tối đa 12 vòng phân công. Phiên tiếp tục chạy khi đóng web.</p>${taskField}<section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" maxlength="80" value="${esc(configuration?.name || '')}" required></label><label for="team-cwd">Folder project</label><div class="directory-input"><input id="team-cwd" name="cwd" value="${esc(configuration?.cwd || defaultCwd())}" readonly><button type="button" id="browse-team-cwd" class="secondary" aria-expanded="false" aria-controls="team-cwd-picker">${icon('folder', 16)}Chọn folder project</button></div><section id="team-cwd-picker" class="folder-picker" aria-label="Chọn thư mục làm việc của team trên máy chủ" hidden></section>${sudoFields}<label>Prompt điều phối chung<textarea name="coordinationPrompt" rows="4" maxlength="6000" required>${esc(configuration?.coordinationPrompt || library.coordinationPrompt)}</textarea></label>${configuration ? ui('<p class="directory-help">Cấu hình áp dụng từ yêu cầu tiếp theo. Lịch sử được giữ lại; các agent mở kết nối mới theo cấu hình đã lưu.</p>') : ''}<p class="directory-help">Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và tài khoản lấy từ cấu hình từng agent.</p></section><section class="session-config-section"><h3>Thành viên và Leader</h3><fieldset class="team-session-agents"><legend>Agents tham gia phiên · chọn 2–10</legend><input type="hidden" id="team-session-leader" name="leaderId" value="${esc(initialLeader)}">${members.map(member => `<div class="session-agent-row"><label class="agent-pick"><input type="checkbox" role="switch" class="session-switch" name="sessionAgent" value="${esc(member.id)}" ${initial.has(member.id) ? 'checked' : ''}>${badge(member.provider)}<span><strong>${esc(member.name)}</strong><small>${esc(providerNames[member.provider] || member.provider)} · ${esc(member.model || ui('Mặc định'))}</small></span></label><button type="button" class="session-leader-toggle" role="switch" data-session-leader="${esc(member.id)}" aria-label="Leader: ${esc(member.name)}" aria-checked="${member.id === initialLeader}" ${initial.has(member.id) ? '' : 'disabled'}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button></div>`).join('')}</fieldset></section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, configuration ? ui('Lưu cấu hình') : ui('Bắt đầu team'), async fields => {
+    openDialog(configuration ? ui('Cấu hình phiên team') : ui('Tạo phiên team'), ui`<p class="dialog-description">Chọn 2–10 agents, đặt tên phiên và chọn folder project. Trưởng nhóm giao việc cho một hoặc nhiều thành viên chạy song song, nhận đủ phản hồi rồi điều phối tiếp; tối đa 12 vòng phân công. Phiên tiếp tục chạy khi đóng web.</p><section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" maxlength="80" value="${esc(configuration?.name || '')}" required></label><label for="team-cwd">Folder project</label><div class="directory-input"><input id="team-cwd" name="cwd" value="${esc(configuration?.cwd || defaultCwd())}" readonly><button type="button" id="browse-team-cwd" class="secondary" aria-expanded="false" aria-controls="team-cwd-picker">${icon('folder', 16)}Chọn folder project</button></div><section id="team-cwd-picker" class="folder-picker" aria-label="Chọn thư mục làm việc của team trên máy chủ" hidden></section>${sudoFields}${configuration ? ui('<p class="directory-help">Cấu hình áp dụng từ yêu cầu tiếp theo. Lịch sử được giữ lại; các agent mở kết nối mới theo cấu hình đã lưu.</p>') : ''}<p class="directory-help">Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và tài khoản lấy từ cấu hình từng agent.</p></section>${taskField}<section class="session-config-section"><h3>Thành viên và Leader</h3><fieldset class="team-session-agents"><legend>Agents tham gia phiên · chọn 2–10</legend><input type="hidden" id="team-session-leader" name="leaderId" value="${esc(initialLeader)}">${members.map(member => `<div class="session-agent-row"><label class="agent-pick"><input type="checkbox" role="switch" class="session-switch" name="sessionAgent" value="${esc(member.id)}" ${initial.has(member.id) ? 'checked' : ''}>${badge(member.provider)}<span><strong>${esc(member.name)}</strong><small>${esc(providerNames[member.provider] || member.provider)} · ${esc(member.model || ui('Mặc định'))}</small></span></label><button type="button" class="session-leader-toggle" role="switch" data-session-leader="${esc(member.id)}" aria-label="Leader: ${esc(member.name)}" aria-checked="${member.id === initialLeader}" ${initial.has(member.id) ? '' : 'disabled'}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button></div>`).join('')}</fieldset></section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, configuration ? ui('Lưu cấu hình') : ui('Bắt đầu team'), async fields => {
       const agentIds = [...document.querySelectorAll('#dialog-form [name="sessionAgent"]:checked')].map(input => input.value);
       if (agentIds.length < 2 || agentIds.length > 10) throw new Error(ui('Chọn từ 2 đến 10 agents cho phiên.'));
       if (!agentIds.includes(fields.leaderId)) throw new Error(ui('Chọn trưởng nhóm trong các agents tham gia phiên.'));
@@ -1059,5 +1108,5 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       button: document.querySelector('#browse-team-cwd'), picker: document.querySelector('#team-cwd-picker'),
     });
   }
-  return { get busy() { return voice.active || images.busy || taskImages?.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, drafts: [...drafts], reading: [...reading], progressReplies: [...progressReplies], selected: [...selected], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, deleteRun, openSessionRowActions, openArchived, listRunGroups, renderRunList, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { closeArchiveWorkspace(); voice.stop(); closeSessionMenu(); closeInfo(); sessionTools.close(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose() { closeArchiveWorkspace(); disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(); taskImages?.dispose(); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
+  return { get busy() { return voice.active || images.busy || taskImages?.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, drafts: [...drafts], replyDrafts: [...replyDrafts], reading: [...reading], progressReplies: [...progressReplies], selected: [...selected], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, async restoreMedia(state) { if (await openRun(state.id)) sessionTools.restoreMedia(state); }, deleteRun, openSessionRowActions, openArchived, listRunGroups, renderRunList, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { closeArchiveWorkspace(); voice.stop(); closeSessionMenu(); closeInfo(); sessionTools.close(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose() { closeArchiveWorkspace(); disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(); taskImages?.dispose(); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
 }

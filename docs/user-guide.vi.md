@@ -298,6 +298,14 @@ Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng
 
 **Đính kèm ảnh từ thiết bị đang dùng:** dán ảnh chụp màn hình bằng Ctrl+V (Windows/Linux) hoặc Cmd+V (macOS), hoặc dùng **Thêm ảnh** để chọn file trên thiết bị. Hỗ trợ PNG, JPEG, WebP và GIF, tối đa 4 đính kèm mỗi lượt; mỗi ảnh gốc tối đa 12 MB và được tối ưu xuống 1 MB khi cần. Nếu trình duyệt không cung cấp dữ liệu ảnh khi copy file từ trình quản lý file, hãy dùng **Thêm ảnh**. HEIC/TIFF cần chuyển sang định dạng được hỗ trợ.
 
+#### Tệp phương tiện trong phiên
+
+Xem [Tệp phương tiện và nơi lưu](../README.vi.md#tệp-phương-tiện-và-nơi-lưu) để biết vị trí trên máy thực thi và khi nào tệp bị xóa.
+
+Trong Terminal Agent hoặc Team, mở **Công cụ phiên → Tệp phương tiện** để xem các tab **Hình ảnh**, **Video**, **Audio** và **Khác**. Có thể nghe M4A, MP3, WAV và các định dạng mà trình duyệt hỗ trợ ngay trong phiên. Danh mục hiển thị ảnh của phiên và những tệp được phiên nhắc đến trong thư mục làm việc, không quét toàn bộ máy. Nếu thiếu một tệp kết quả, yêu cầu agent ghi đường dẫn rồi làm mới danh sách. Agent Harbor lưu bản sao riêng trên máy chạy phiên, tối đa 64 MiB mỗi tệp và 512 MiB/512 tệp mỗi phiên. Phiên lưu trữ vẫn xem và tải được các bản sao ở chế độ chỉ đọc. Xóa phiên sẽ dọn bản sao của phiên, không xóa tệp gốc trong project.
+
+Có thể xem trước ảnh, video mà trình duyệt hỗ trợ, Markdown, PDF, văn bản và phần chữ của Word DOCX. Các định dạng khác như Word DOC cũ có thể tải xuống. Giới hạn mỗi tệp là 64 MiB. Chọn nhiều tệp ở các tab rồi bấm **Phản hồi cho agent** để chèn đường dẫn vào ô nhập; tệp vẫn ở máy thực thi và chỉ gửi tham chiếu khi bạn bấm gửi. Trong Team, có thể bấm **Trả lời** dưới tin nhắn của mình hoặc của Agent Harbor để trích dẫn tin nhắn đó.
+
 #### Phiên shell
 
 Trong cùng form tạo terminal, chọn **Shell**, đặt tên và chọn project. Shell dùng quyền của user chạy backend/SSH; không cần tài khoản AI. Có thể chạy `git status`, script của project hoặc lệnh kiểm thử tại đây.

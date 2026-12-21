@@ -358,24 +358,50 @@ test('stopping and reopening a team restores every native session without replay
 test('an older idle runner upgrades on follow-up and seeds its saved conversation once', async () => {
   const id = await launch('codex');
   const before = await idle(id);
-  await request(`/sessions/${id}`, 'DELETE');
-  await until(() => before.agentSessions.every(row => { try { process.kill(row.pid, 0); return false; } catch { return true; } }));
   const record = monitor.store.get('teamRuns').find(row => row.sessionId === id);
   const path = join(directory, 'team-runs', record.id);
+  const deliverable = join(directory, 'session-media', record.id, 'output', 'legacy-note.txt');
+  writeFileSync(deliverable, 'keep the Team deliverable');
+  const upload = await request('/files', 'POST', { scopeId: id, name: 'team-upload.txt', dataUrl: 'data:text/plain;base64,aGVsbG8=' });
+  assert.equal(upload.status, 201);
+  const removeRuntime = await request(`/sessions/${id}`, 'DELETE');
+  assert.equal(removeRuntime.status, 200);
+  assert.deepEqual(removeRuntime.body.imageScopeIds, []);
+  assert.equal(readFileSync(upload.body.path, 'utf8'), 'hello');
+  assert.equal(readFileSync(deliverable, 'utf8'), 'keep the Team deliverable');
+  await until(() => before.agentSessions.every(row => { try { process.kill(row.pid, 0); return false; } catch { return true; } }));
+  const stopped = JSON.parse(readFileSync(join(path, 'state.json'), 'utf8'));
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.runnerPid, before.runnerPid);
+  assert.ok(stopped.agentSessions.every(agent => !agent.pid));
   const legacyState = { status: 'idle', lastStatus: 'completed', messages: before.messages, result: before.result, error: null };
   writeFileSync(join(path, 'state.json'), JSON.stringify(legacyState));
   rmSync(join(path, 'agent-sessions.json'));
-  const legacy = monitor.terminals.create({ name: 'Legacy idle runner', provider: 'codex', accountId: record.accountIds[0], cwd: directory }, 'team', { command: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'] });
+  const legacyReady = join(path, 'legacy-fixture-ready');
+  const legacy = monitor.terminals.create({ name: 'Legacy idle runner', provider: 'codex', accountId: record.accountIds[0], cwd: directory }, 'team', { command: process.execPath, args: ['-e', "require('fs').writeFileSync(process.argv[1],String(process.pid));setInterval(()=>{},1000)", legacyReady] });
+  await until(() => existsSync(legacyReady));
   monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(row => row.sessionId === id ? { ...row, terminalId: legacy.id } : row));
-  assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Upgrade and continue legacy history' })).status, 202);
-  await until(async () => { const state = (await request(`/team-runs/${id}`)).body; return state.status === 'idle' && state.messages.filter(row => row.kind === 'task').length === 2 && state.agentSessions?.every(row => row.sessionId); });
+  const restart = monitor.terminals.restart, restarted = [];
+  monitor.terminals.restart = (target, launch) => { restarted.push(target); return restart(target, launch); };
+  try {
+    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Upgrade and continue legacy history' })).status, 202);
+  } finally { monitor.terminals.restart = restart; }
+  assert.deepEqual(restarted, [legacy.id], 'one follow-up must replace the old runner exactly once');
+  let upgradeState;
+  await until(async () => {
+    upgradeState = (await request(`/team-runs/${id}`)).body;
+    return upgradeState.status === 'idle' && upgradeState.messages.filter(row => row.kind === 'task').length === 2 && upgradeState.agentSessions?.every(row => row.sessionId);
+  }).catch(error => { throw new Error(`Legacy upgrade did not finish: ${JSON.stringify({ status: upgradeState?.status, lastStatus: upgradeState?.lastStatus, error: upgradeState?.error, messages: upgradeState?.messages?.map(row => row.kind), agents: upgradeState?.agentSessions?.map(row => row.status) })}`, { cause: error }); });
   const after = (await request(`/team-runs/${id}`)).body;
   assert.equal(after.result, 'codex_TEAM_OK');
   assert.deepEqual(after.messages.slice(0, before.messages.length), before.messages);
   const pid = monitor.terminals.list().find(row => row.id === legacy.id).pid;
   assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).body.session.id, legacy.id);
   assert.equal(monitor.terminals.list().find(row => row.id === legacy.id).pid, pid);
-  await request(`/sessions/${legacy.id}`, 'DELETE');
+  assert.equal(readFileSync(deliverable, 'utf8'), 'keep the Team deliverable');
+  assert.equal((await request(`/team-runs/${id}`, 'DELETE')).status, 200);
+  assert.equal(existsSync(deliverable), false);
+  assert.equal(existsSync(upload.body.path), false);
 });
 
 test('a crashed native process reconnects to the same session ID for each provider', async () => {

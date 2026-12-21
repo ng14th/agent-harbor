@@ -145,6 +145,7 @@ test('team archive checkpoints native history without replay and requires a comp
   const id = created.body.session.id, run = '/team-runs/' + id;
   const role = join(library, 'builder', 'agent.md'), original = readFileSync(role, 'utf8');
   const runDir = join(directory, 'team-runs', created.body.run.id);
+  const config = join(library, 'builder', 'config.json'), originalConfig = readFileSync(config, 'utf8');
   try {
     await until(async () => (await request(run)).body.status === 'idle');
     const saved = (await request(run)).body;
@@ -172,7 +173,13 @@ test('team archive checkpoints native history without replay and requires a comp
     assert.equal((await request(previewPath + '?before=1')).body.messages.length, 1);
     assert.equal((await request(previewPath + '?before=bad')).status, 400);
     assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
-    assert.equal((await request(run + '/restore-archive')).body.requiresSudo, false);
+    const preflight = (await request(run + '/restore-archive')).body;
+    assert.equal(preflight.requiresSudo, false);
+    assert.deepEqual(preflight.replacementsRequired, []);
+    writeFileSync(config, JSON.stringify({ ...JSON.parse(originalConfig), name: 'Builder renamed', model: 'fixture-alt', effort: 'high' }));
+    const changedPreferences = await request(run + '/restore-archive');
+    assert.equal(changedPreferences.status, 200);
+    assert.deepEqual(changedPreferences.body.replacementsRequired, [], 'same account keeps its history across display/model preferences');
     const restored = await request(run + '/restore-archive', 'POST', {});
     assert.equal(restored.status, 200, JSON.stringify(restored.body));
     assert.deepEqual(restored.body.run.messages, saved.messages);
@@ -186,6 +193,7 @@ test('team archive checkpoints native history without replay and requires a comp
     assert.equal(options.status, 200, JSON.stringify(options.body));
     assert.deepEqual(options.body.replacementsRequired.map(({ id }) => id), ['builder']);
     assert.equal(options.body.requiresSudo, true);
+    assert.equal(options.body.replacementsRequired[0].reason, 'configuration');
     assert.equal((await request(run + '/restore-archive', 'POST', { sudoPassword: 'incorrect' })).status, 403);
     assert.equal((await request(run + '/restore-archive', 'POST', {})).status, 400);
     assert.ok(options.body.replacementsRequired[0].options.some(agent => agent.id === 'builder'));
@@ -200,6 +208,7 @@ test('team archive checkpoints native history without replay and requires a comp
     assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
   } finally {
     writeFileSync(role, original);
+    writeFileSync(config, originalConfig);
     await request(run, 'DELETE');
   }
 });

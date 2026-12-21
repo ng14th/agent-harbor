@@ -17,7 +17,7 @@ function fixture(sessions, selected = null) {
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
   const context = vm.createContext({
     ui, renderTeamTime, createSessionPins, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, switchingServer: false, filter: 'all', statusFilter: 'all', query: '', changeView() {},
-    names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
+    agentAccounts: [], names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
     document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { getItem: () => selected, removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
     sessionTools: { bind(host, session) { toolBindings.push([host, session]); } }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
     disposeTerminal() { context.mountedId = null; },
@@ -134,4 +134,13 @@ test('provider tabs choose only their own sessions and an empty tab detaches the
   vm.runInContext('showTerminalProvider("all");', f.context);
   assert.deepEqual(picked, ['claude', 'shell']);
   assert.equal(f.node('#total-count').textContent, 3);
+});
+
+test('Terminal row shows the selected agent account name with provider fallback', () => {
+  const f = fixture([{ ...row('work','agent'), accountId:'codex-profile' }, row('shell','agent','shell')]);
+  f.context.agentAccounts = [{ id:'codex-profile',name:'My & agent' }];
+  f.context.esc = value => String(value).replaceAll('&','&amp;');
+  vm.runInContext('renderSessions();', f.context);
+  assert.match(f.node('#sessions').innerHTML,/title="My &amp; agent">My &amp; agent/);
+  assert.match(f.node('#sessions').innerHTML,/title="Shell">Shell/);
 });

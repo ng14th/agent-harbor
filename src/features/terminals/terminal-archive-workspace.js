@@ -3,9 +3,11 @@ import { locale, ui, localizeError } from '../../app/i18n.js';
 import { createSessionPins } from '../../components/session-pins.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../../components/session-folders.js';
 import { bindSessionListResize } from '../../components/session-list-resize.js';
+import { createSessionTools } from '../workspace/session-tools.js';
 
 export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, back, restore, remove, toast, widthKey, kind = 'terminal', teamId, serverId = 'local', provider = 'all' }) {
   const team = kind === 'team', pins = createSessionPins(serverId, kind);
+  const tools = createSessionTools({ api, serverId, kind });
   const title = ui(team ? 'Phiên team đã lưu trữ' : 'Phiên terminal đã lưu trữ');
   const logLabel = ui(team ? 'Hội thoại đã lưu' : 'Lịch sử dòng lệnh');
   const getPath = id => team ? `/session-archives/teams/${encodeURIComponent(id)}/conversation` : `/session-archives/${encodeURIComponent(id)}/output`;
@@ -73,6 +75,13 @@ export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, 
     if (!selected) { heading.textContent = logLabel; return; }
     const row = selected;
     heading.innerHTML = ui`<div class="terminal-title terminal-title-name">${rowBadge(row)}<strong title="${esc(row.name || row.id)}">${esc(row.name || row.id)}</strong></div>`;
+    if (row.status !== 'archiving') {
+      const media = document.createElement('button');
+      media.type = 'button'; media.className = 'secondary';
+      media.textContent = ui('Tệp phương tiện');
+      media.onclick = () => tools.showMedia({ id: row.id, name: row.name || row.id, cwd: row.cwd, canMediaReply: false, archived: true });
+      heading.append(media);
+    }
   }
   function openActions(anchor, row) {
     const pin = pins.action('session', row.id, renderList);
@@ -123,7 +132,7 @@ export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, 
     }
   }
   function select(row) {
-    request?.abort(); request = null; selected = row;
+    tools.close(); request?.abort(); request = null; selected = row;
     before = null; earlier.hidden = pre.hidden = true; pre.textContent = '';
     renderHeading(); renderList();
     if (!row) noteText(ui('Chưa có phiên lưu trữ.'));
@@ -167,5 +176,5 @@ export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, 
   host.append(page);
   const stopResize = bindSessionListResize(get('.archive-workspace-layout'), get('.archive-session-resize'), widthKey);
   void reload();
-  return () => { closeRowActions(); lifetime.abort(); request?.abort(); stopResize(); page.remove(); };
+  return () => { tools.dispose(); closeRowActions(); lifetime.abort(); request?.abort(); stopResize(); page.remove(); };
 }

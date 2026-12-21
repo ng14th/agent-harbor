@@ -31,6 +31,7 @@ import { createNativeHost } from './runtime/native-runtime.js';
 import { createWindowsSessions, windowsSessionsRequested } from './runtime/windows-sessions.js';
 import { readSessionDocument } from './modules/workspace/documents.js';
 import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
+import { createSessionMedia } from './modules/workspace/session-media.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
 import { subagentSettings } from '../shared/leader-subagent-settings.js';
@@ -125,6 +126,39 @@ export async function createMonitor(options = {}) {
     const output = () => terminals.imageOutput(run?.terminalId || run?.sessionId || session.id);
     return session ? { key: run?.id || session.id, cwd: session.cwd, createdAt: session.createdAt, canResume: Boolean(run?.canContinue || session.canResume), active: Boolean(run?.canContinue) || terminals.list().some(row => row.id === (run?.terminalId || run?.sessionId || session.id) && (['running', 'hibernated'].includes(row.status) || row.statusKnown === false)), generatedImages: account ? () => codexImages(accounts.configPath(account), output(), session.createdAt) : undefined, workspaceImages: () => sessionWorkspaceImages(session.cwd, output()) } : null;
   });
+  function mediaScope(id) {
+    const record = teamArchiveRecord(id);
+    if (archivePending.has(id) || record && archivePending.has(record.sessionId)) return null;
+    if (record && teams.archiveStatus(record.sessionId) === 'archived') {
+      return { key: record.id, archived: true };
+    }
+    if (!record && archiveTerminal(id) && terminals.listArchives().some(row => row.id === id && row.status === 'archived')) {
+      return { key: id, archived: true };
+    }
+    const workspace = sessionForTools(id);
+    if (!workspace) return null;
+    return { ...workspace, output: () => {
+      const run = record && teams.get(id);
+      const related = (run?.messages || []).slice(-120).map(message => String(message.text || '').slice(-12000));
+      return [terminals.mediaOutput(record?.terminalId || id), ...related, String(run?.result || '').slice(-20000)].join('\n');
+    } };
+  }
+  const media = createSessionMedia(mediaScope, images, dataDir);
+  const clearMedia = id => media.clear(id).catch(() => console.error('Không dọn được kho tệp phiên.'));
+  let mediaScan, mediaCursor = 0;
+  const mediaCapture = setInterval(() => {
+    if (mediaScan || closing) return;
+    mediaScan = Promise.resolve().then(async () => {
+      const ids = [...new Set([
+        ...terminals.records().filter(row => row.kind === 'agent' && !archiveTerminal(row.id)).map(row => row.id),
+        ...teams.records().filter(row => !isTeamArchived(row)).map(row => row.sessionId),
+      ])];
+      if (!ids.length) return;
+      const scope = mediaScope(ids[(mediaCursor++) % ids.length]);
+      if (scope && !scope.archived) await media.capture(scope);
+    }).catch(() => {}).finally(() => { mediaScan = null; });
+  }, 4000);
+  mediaCapture.unref();
   function reapImages() {
     const sessions = terminals.list();
     const active = new Set(sessions.filter(session => ['running', 'hibernated'].includes(session.status) || session.statusKnown === false).map(session => session.id));
@@ -151,7 +185,7 @@ export async function createMonitor(options = {}) {
   function publishLifecycle(events) {
     for (const event of events) {
       if (['hibernate', 'stop'].includes(event.action)) { revokeSudo(event.id); }
-      if (event.action === 'remove') { revokeSudo(event.id); images.clear(event.id); }
+      if (event.action === 'remove') { revokeSudo(event.id); images.clear(event.id); void clearMedia(event.id); }
       for (const ws of wss.clients) if (!ws.serverId && ws.sessionId === event.id) {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'lifecycle', action: event.action }));
         ws.close(4003, event.action === 'hibernate' ? 'Terminal hibernated' : event.action === 'stop' ? 'Session stopped' : 'Session removed');
@@ -198,7 +232,7 @@ export async function createMonitor(options = {}) {
     res.set({
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; font-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https: blob:; media-src 'self' blob:; font-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     if (!networkAllowed(req)) return res.status(403).json({ error: 'Cần kết nối Cloudflare One Client/WARP của tổ chức để truy cập.' });
     if (!allowedHosts.has(req.headers.host)) return res.status(421).json({ error: 'Host không được phép.' });
@@ -323,7 +357,7 @@ export async function createMonitor(options = {}) {
     if (!id || id === 'local') return next();
     if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
     try {
-      if (/^\/session-archives\/[^/]+\/output$/.test(req.path)) res.set('Cache-Control', 'no-store');
+      if (/^\/session-archives\/[^/]+\/output$/.test(req.path) || /^\/session-tools\/[^/]+\/media(?:\/read)?$/.test(req.path)) res.set('Cache-Control', 'no-store');
       const response = await servers.request(id, { path: req.originalUrl, method: req.method, ...(req.body === undefined ? {} : { body: req.body }) });
       if (req.path === '/overview' && response.status === 200) Object.assign(response.body, { accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1', server: { id, name: servers.get(id).name, type: 'ssh' } });
       res.status(response.status === 401 ? 502 : response.status).json(response.status === 401 ? { error: 'Phiên SSH đã hết hiệu lực. Kết nối lại máy chủ.' } : response.body);
@@ -426,9 +460,11 @@ export async function createMonitor(options = {}) {
         const id = team ? row.sessionId : row.id, terminalId = team ? row.terminalId || row.sessionId : id;
         const ids = new Set([id, terminalId]);
         if (archivePending.has(id)) return archiveResponseError(res, archiveBusy());
+        const captureScope = mediaScope(id);
         for (const key of ids) archivePending.add(key);
         archivePendingAccounts.set(id, team ? row.accountIds || [] : [row.accountId]);
         try {
+          if (captureScope && !captureScope.archived) await media.capture(captureScope, true);
           const result = team ? await teams.archive(id) : await terminalPrompts.archiveSession(id, () => terminals.archive(id));
           disconnectArchived(ids);
           revokeSudo(terminalId);
@@ -722,6 +758,19 @@ export async function createMonitor(options = {}) {
       res.status(201).json({ path });
     } catch (error) { res.status(error.code === 'EEXIST' ? 409 : 400).json({ error: error.code === 'EEXIST' ? 'Folder đã tồn tại.' : 'Không tạo được folder trên Mac.' }); }
   });
+  app.get('/api/session-tools/:id/media', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await media.list(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được tệp phương tiện.' }); }
+  });
+  app.get('/api/session-tools/:id/media/read', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const { key, version, purpose, offset = '0' } = req.query;
+      const start = typeof offset === 'string' && /^\d{1,9}$/.test(offset) ? Number(offset) : NaN;
+      res.json(await media.read(req.params.id, key, version, purpose, start));
+    } catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được tệp phương tiện.' }); }
+  });
   app.get('/api/session-tools/:id/context', (req, res) => {
     const session = sessionForTools(req.params.id);
     if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
@@ -895,12 +944,19 @@ export async function createMonitor(options = {}) {
         return res.json({ ok: true, imageScopeIds: [id] });
       } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
     }
-    const run = teams.get(req.params.id);
-    if (!(run ? terminals.remove(id) : await terminalPrompts.removeSession(id, () => terminals.remove(id)))) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
+    const teamRuntime = teams.records().some(row => (row.terminalId || row.sessionId) === id);
+    let removed;
+    try { removed = teamRuntime ? await teams.removeRuntime(id) : await terminalPrompts.removeSession(id, () => terminals.remove(id)); }
+    catch (error) { return res.status(error.status || 400).json({ error: error.code ? 'Không dừng được phiên.' : error.message }); }
+    if (!removed) return res.status(404).json({ error: 'Không tìm thấy phiên.' });
     revokeSudo(req.params.id);
-    images.clear(run?.id || req.params.id);
-    if (run) teams.promptQueue(run.sessionId).clear();
-    res.json({ ok: true, imageScopeIds: [...new Set([req.params.id, run?.sessionId, run?.terminalId].filter(Boolean))] });
+    // Removing a Team's tmux runtime does not remove the saved conversation.
+    // Its uploads and deliverables are cleared by the Team deletion route only.
+    if (!teamRuntime) {
+      images.clear(id);
+      await clearMedia(id);
+    }
+    res.json({ ok: true, imageScopeIds: teamRuntime ? [] : [id] });
   });
   app.get('/api/sessions/:id/history', (req, res) => {
     const session = terminals.list().find(row => row.id === req.params.id && row.kind === 'agent');
@@ -992,7 +1048,7 @@ export async function createMonitor(options = {}) {
     try {
       const result = await teams.remove(req.params.id);
       for (const id of result.imageScopeIds) {
-        images.clear(id); sudoSessions.get(id)?.close(); sudoSessions.delete(id);
+        images.clear(id); await clearMedia(id); sudoSessions.get(id)?.close(); sudoSessions.delete(id);
         for (const ws of wss.clients) if (!ws.serverId && (ws.teamRunId === id || ws.sessionId === id)) ws.close(4003, 'Session deleted');
       }
       res.json(result);
@@ -1239,7 +1295,8 @@ export async function createMonitor(options = {}) {
     clearInterval(terminalCleanup);
     clearInterval(pushTimer);
     clearInterval(loginCleanup);
-    await Promise.allSettled([idleScan, loginScan, pushScan, terminalPrompts.close()]);
+    clearInterval(mediaCapture);
+    await Promise.allSettled([idleScan, loginScan, pushScan, mediaScan, terminalPrompts.close()]);
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();

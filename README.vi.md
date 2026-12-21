@@ -21,7 +21,7 @@ Chạy Codex, Claude Code và Antigravity trên máy của bạn. Mở terminal,
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong> · <a href="docs/user-guide.vi.md">Hướng dẫn đầy đủ</a></p>
 
-<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#minh-họa">Minh họa</a> · <a href="#highlight-features">Tính năng</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
+<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#minh-họa">Minh họa</a> · <a href="#highlight-features">Tính năng</a> · <a href="#tệp-phương-tiện-và-nơi-lưu">Tệp phương tiện</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
 
 ---
 
@@ -34,6 +34,12 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 - **Xem kết quả và nhận thông báo.** Xem thay đổi Git, ảnh và bản xem trước trang web ngay trong phiên. Bật thông báo để biết khi terminal, agent hoặc nhóm hoàn tất công việc.
 
 ## Minh họa
+
+### Tệp phương tiện: xem trước và tải xuống
+
+Demo tiếng Anh khoảng 25 giây trong phiên Team mẫu: mở ảnh, phát video và audio, xem PDF rồi tải tệp gốc.
+
+![Tệp phương tiện: xem trước và tải xuống](docs/demos/en/session-media.gif)
 
 **Terminal · demo 25 giây (tiếng Anh):** kết nối máy, thêm hồ sơ, tạo đủ bốn loại terminal, chạy lệnh và quản lý phiên. [Hướng dẫn kết nối](docs/user-guide.vi.md#vi-servers).
 
@@ -52,9 +58,27 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 | Điều phối trực tiếp | Theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung. |
 | Tiến độ theo phiên | Theo dõi nhiệm vụ và nghiệm thu của trưởng nhóm theo từng yêu cầu. Gửi `/status` trong chat Team để xem tiến độ ngay khi agents vẫn đang làm việc. [Chi tiết](docs/team-session-harness.md) |
 | Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
+| Tệp phương tiện trong Team và Terminal Agent | Xem ảnh, phát video và audio (kể cả M4A), mở PDF, DOCX, Markdown và mã nguồn ngay trong phiên. Tìm kiếm, lọc theo định dạng, tải xuống hoặc chọn nhiều tệp để phản hồi cho agent. [Vị trí lưu và cách xóa](#tệp-phương-tiện-và-nơi-lưu) |
 | Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ](docs/user-guide.vi.md)
+
+### Tệp phương tiện và nơi lưu
+
+Trong phiên Terminal Agent hoặc Team, mở **Công cụ phiên → Tệp phương tiện**. Ảnh, video và âm thanh có tab riêng; có thể nghe ngay trong phiên. Mã nguồn và tài liệu như Python, JSON nằm trong **Khác**. Bản xem trước mã nguồn chỉ hiển thị văn bản, không chạy tệp.
+
+Tệp nằm trên **máy chủ Agent Harbor thực thi phiên**, không phải máy đang mở trình duyệt. Với phiên SSH, đó là máy từ xa. Thư mục dữ liệu mặc định là `~/.local/share/terminal-monitor` của tài khoản chạy dịch vụ. Nếu đã cấu hình `DATA_DIR`, dùng đường dẫn đã cấu hình.
+
+| Nguồn tệp | Vị trí bên trong thư mục dữ liệu |
+| --- | --- |
+| Ảnh dán (paste) hoặc tải lên phiên | `images/<mã-tệp>.<đuôi>` |
+| Tệp khác tải lên phiên | `images/<mã-tệp>/<tên-gốc>` |
+| Tệp kết quả mới agent lưu vào thư mục của phiên | `session-media/<mã-phiên>/output/<đường-dẫn-tương-đối>` |
+| Bản sao do Agent Harbor lưu của tệp được phiên nhắc đến trong project | `session-media/<mã-phiên>/artifacts/<đường-dẫn-tương-đối>` |
+
+Tệp tải lên được gắn với đúng phiên qua thông tin lưu kèm. Agent Harbor hướng agent lưu tệp kết quả mới vào thư mục của phiên và giữ nguyên tên, cấu trúc thư mục. Các thay đổi mã nguồn vẫn ở project; app không sao chép tệp workspace không liên quan.
+
+**Tạm dừng hoặc lưu trữ:** tệp vẫn được giữ. Trong phiên đã lưu trữ, **Tệp phương tiện** ở chế độ chỉ đọc, cho xem hoặc tải xuống nếu định dạng hỗ trợ. **Xóa phiên:** Agent Harbor xóa các tệp và bản sao do phiên quản lý. Tệp gốc trong project và bản đã tải về máy bạn không bị xóa. Hãy tải xuống tệp cần giữ trước khi xóa phiên.
 
 ## Môi trường và thư viện
 
@@ -134,63 +158,23 @@ agent-harbor update
 
 ## Phiên bản và cập nhật
 
-Bản hiện tại là [v1.2.1](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.1). [Ghi chú phát hành](docs/release/v1.2.1.md).
+Bản hiện tại: [v1.2.2](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.2) · [Ghi chú phát hành](docs/release/v1.2.2.md)
 
-Bắt đầu từ **1.0.0**, app dùng dạng `MAJOR.MINOR.PATCH`. Phiên bản trong
-`package.json` được dùng chung cho máy chủ, bản build trình duyệt và lệnh
-`agent-harbor --version`.
-
-App đang mở và đăng nhập kiểm tra mỗi phút và khi quay lại cửa sổ. Nếu máy chủ
-đã lên bản mới, banner có nút **Tải lại app**. Nếu máy chủ cũ hơn phiên bản trên
-nhánh `main` chính thức, banner hiển thị lệnh cập nhật; máy chủ lưu kết quả kiểm
-tra GitHub trong 5 phút. Người đã bật chuông và cấp quyền còn nhận thông báo hệ
-thống một lần cho mỗi phiên bản. App không tự tải lại hoặc tự chạy lệnh cập nhật.
-
-`agent-harbor update` yêu cầu checkout Git sạch và nhánh có upstream. Lệnh chạy
-`git pull --ff-only`, `npm ci`, tải/kiểm tra native đúng phiên bản, `npm run build`, rồi restart dịch vụ mặc định đã
-cài, giữ nguyên cổng và dữ liệu. Triển khai riêng hoặc chạy thủ công cần tự
-restart tiến trình sau khi build. Với Docker, chạy
-`git pull --ff-only && docker compose up -d --build` tại checkout trên máy host.
-Bản đóng gói được thay bằng bản mới theo cách phân phối tương ứng.
-
-Với bản cũ chưa có lệnh update, chạy một lần `git pull --ff-only`, `npm ci` và
-`npm run build`, rồi restart dịch vụ đang dùng. Trình duyệt mở từ trước 1.0.0
-cần tải lại một lần để nhận bộ kiểm tra phiên bản. Khi phát hành, tăng bằng
-`npm version patch --no-git-tag-version` (hoặc `minor`/`major`), kiểm tra, commit
-và push; mỗi bản phát hành có tag `vX.Y.Z`.
+Chạy `agent-harbor update` từ checkout sạch có nhánh theo dõi. Lệnh cài native runtime đúng phiên bản, build và khởi động lại dịch vụ mặc định, giữ nguyên cổng và dữ liệu. App kiểm tra bản mới nhưng không tự cài hay tải lại.
 
 ## Cấu hình
 
-| Thành phần | Thiết lập |
-| --- | --- |
-| Máy SSH | Chuẩn bị dependency, clone repo và chạy `npm ci` và `npm run install:native` trên máy đích. Thử `ssh user@host` từ máy chạy dịch vụ và xác minh fingerprint. Trong **Máy chủ → Thêm máy SSH**, điền host/alias, user/port, xác thực, proxy và đường dẫn checkout. Key và `known_hosts` thuộc user chạy dịch vụ. Worker chạy qua SSH stdio; không cần dịch vụ web riêng hay mở cổng web trên máy đích. |
-| Hồ sơ agent | **Tài khoản agents → Thêm tài khoản** hỗ trợ hồ sơ riêng, đăng nhập CLI, nhập cấu hình, lệnh cài hoặc hồ sơ mặc định trên máy. Codex nhập `config.toml`, `auth.json` và model catalog; Claude nhập `settings.json`. Antigravity chưa có tùy chọn nhập JSON ở đây. Đăng nhập web và CLI là hai bước riêng. |
-| Skills và tài nguyên chung | Áp dụng nhiều thư mục skills chung hoặc mở **Danh sách skills** dưới từng agent để chọn riêng. Bấm **Bỏ** cạnh thư mục đã áp dụng để gỡ khỏi team ngay, không đổi skills riêng. Chọn nguồn tài nguyên provider (`.codex`, `.claude`, `.gemini`). Tài nguyên chung không chia sẻ xác thực. |
-| Team | Chọn 2–10 hồ sơ đã xác thực và folder team trống. Cấu hình vai trò trong `agent.md`, model, effort, quyền, skills và trưởng nhóm cho mỗi phiên. Codex/Claude nhận bản sao riêng. Tất cả tài khoản agent có phần chọn model/effort. Antigravity dùng đăng nhập gốc, đồng bộ model/effort giữa Tài khoản và Team, chỉ thuộc một team cho đến khi được gỡ. |
-| Quyền | Mặc định giữ chính sách CLI; Full access mở rộng quyền công cụ; Ask leader chuyển phê duyệt cho trưởng nhóm. Terminal Codex/Claude mới dùng Full access; Antigravity yêu cầu Auto mode với terminal sandbox, dùng Default mode nếu không hỗ trợ. |
-| Thay đổi phiên | Thay đổi thư viện/model/skills áp dụng cho phiên mới; dùng **Cấu hình phiên** để sửa các mục được hỗ trợ trong phiên có sẵn. |
-| Dữ liệu | Mặc định: `~/.local/share/terminal-monitor/`; bản chạy thủ công có thể đổi bằng `DATA_DIR`. Hồ sơ cá nhân/team dùng folder đã chọn; hồ sơ mặc định ở `~/.codex`, `~/.claude`, `~/.gemini`. Project nằm trên máy thực thi. |
-| Mạng | Dịch vụ đã cài chỉ lắng nghe loopback. Cấu hình VPN, domain, TLS và dịch vụ riêng của từng máy cần đặt ngoài repo. [Cấu hình truy cập mạng](docs/network-access.md) |
-
-[Thiết lập SSH chi tiết](docs/user-guide.vi.md#vi-servers) · [Cấu hình hồ sơ](docs/user-guide.vi.md#vi-agents) · [Cấu hình team](docs/user-guide.vi.md#vi-teams)
+- **Máy chủ:** thêm máy hiện tại hoặc [máy qua SSH](docs/user-guide.vi.md#vi-servers).
+- **Agent và Team:** thiết lập [hồ sơ](docs/user-guide.vi.md#vi-agents), [vai trò và skills của Team](docs/user-guide.vi.md#vi-teams), và [subagents](docs/terminal-subagents.md).
+- **Dữ liệu và mạng:** mặc định lưu tại `~/.local/share/terminal-monitor/` (bản chạy thủ công dùng được `DATA_DIR`). Dịch vụ cài sẵn chỉ lắng nghe trên localhost. Xem [cấu hình mạng](docs/network-access.md).
 
 ## Vận hành và tài liệu
 
-```sh
-agent-harbor status
-agent-harbor stop
-agent-harbor start
-agent-harbor restart
-agent-harbor uninstall
-```
+Dùng `agent-harbor status`, `start`, `stop` hoặc `restart`. Restart dịch vụ web giữ phiên tmux đang chạy; khởi động lại máy thì không.
 
-Gỡ cài đặt dừng và xóa dịch vụ web, đồng thời xóa vĩnh viễn `~/.local/share/terminal-monitor/`, gồm ảnh, message, database và hồ sơ nằm bên trong. Project và hồ sơ ngoài thư mục này được giữ. Các phiên tmux không bị dừng; socket được chuyển sang thư mục riêng bên cạnh và lệnh in đường dẫn để attach thủ công bằng `tmux -S <path> attach`. Cài lại không khôi phục danh sách phiên trên web. Agent đang chạy phụ thuộc file đã xóa có thể lỗi hoặc tạo lại dữ liệu. Đóng trình duyệt hoặc restart dịch vụ web vẫn giữ tiến trình tmux; khởi động lại máy không giữ tiến trình sống. Gỡ thành viên do team tạo có thể xóa vĩnh viễn folder clone; xem [hướng dẫn team](docs/user-guide.vi.md#vi-teams).
+**Sao lưu trước khi gỡ:** `agent-harbor uninstall` xóa vĩnh viễn thư mục dữ liệu app. Project và hồ sơ nằm ngoài thư mục đó vẫn được giữ.
 
-Log: macOS `~/.local/share/terminal-monitor/service.log` và `service-error.log`; Linux `journalctl --user -u agent-harbor -f`. Không commit thông tin xác thực hoặc dữ liệu chạy. `docker compose down -v` xóa volume Docker.
-
-[Hướng dẫn đầy đủ và xử lý lỗi](docs/user-guide.vi.md) · [Cấu trúc project](docs/project-structure.md) · [Hạ tầng](docs/infrastructure.md) · [API](docs/api.md) · [Kiểm chứng](docs/verification.md)
-
-Kiểm tra cho người phát triển: `npm test`, `npm run build`.
+[Hướng dẫn và xử lý lỗi](docs/user-guide.vi.md) · [Hạ tầng](docs/infrastructure.md) · [API](docs/api.md) · [Kiểm chứng](docs/verification.md)
 
 ## Giấy phép
 

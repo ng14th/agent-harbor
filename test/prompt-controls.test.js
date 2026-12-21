@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
 import { executable } from '../server/modules/terminals/terminals.js';
+import { sessionOutputInstruction } from '../server/modules/workspace/session-output.js';
 
 let monitor, directory, base, cookie, account, profile, team, agents;
 const savedPath = process.env.PATH, savedDecoder = process.env.HARBOR_FIXTURE_DECODER;
@@ -22,6 +23,7 @@ async function call(path, method = 'GET', body, authenticated = true) {
 async function until(check) { for (let n = 0; n < 250; n++) { const value = await check(); if (value) return value; await delay(40); } throw new Error('Prompt control timeout'); }
 const entry = text => ({ id: randomUUID(), text, prompt: text, attachments: [] });
 const supported = Boolean(executable('tmux'));
+const wirePrompt = (id, text) => text + '\n\n' + sessionOutputInstruction(join(realpathSync(directory), 'session-media', id, 'output'));
 before(async () => {
   if (!supported) return;
   delete process.env.TLS_CERT_FILE; delete process.env.TLS_KEY_FILE;
@@ -81,9 +83,9 @@ test('terminal prompts queue while busy, retain image ownership, edit/delete saf
   assert.equal((await call('/overview')).body.sessions.find(session => session.id === id).paused, false);
   await until(async () => { const state = (await call(endpoint)).body; return !state.processing && !state.items.length; });
   const events = readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(events.filter(event => event.prompt === held.prompt).length, 1);
-  assert.equal(events.filter(event => event.prompt === 'revised image').length, 1);
-  assert.ok(!events.some(event => event.prompt === discarded.prompt));
+  assert.equal(events.filter(event => event.prompt === wirePrompt(id, held.prompt)).length, 1);
+  assert.equal(events.filter(event => event.prompt === wirePrompt(id, 'revised image')).length, 1);
+  assert.ok(!events.some(event => event.prompt === wirePrompt(id, discarded.prompt)));
   const other = await terminal();
   assert.equal((await call('/sessions/' + other + '/prompts', 'POST', { ...entry('foreign image'), attachments: [image] })).status, 400);
   const usage = await call('/sessions/' + id + '/usage'); assert.equal(usage.body.windows[0].remainingPercent, 77);
@@ -103,8 +105,8 @@ test('an idle streamed draft is cleared before queued submission and retries pre
     assert.equal((await call(endpoint)).body.processing, false, 'newlines inside a streamed paste are still an unsent draft');
     assert.equal((await call(endpoint, 'POST', first)).status, 202);
     await until(async () => !(await call(endpoint)).body.processing);
-    assert.equal(events().filter(event => event.prompt === draft).length, 1);
-    assert.ok(!events().some(event => event.prompt === draft + draft));
+    assert.equal(events().filter(event => event.prompt === wirePrompt(id, draft)).length, 1);
+    assert.ok(!events().some(event => event.prompt === wirePrompt(id, draft + draft)));
     const next = 'next live draft';
     ws.send(JSON.stringify({ type: 'input', data: next }));
     await until(() => screen().includes(next));
@@ -112,7 +114,7 @@ test('an idle streamed draft is cleared before queued submission and retries pre
     assert.equal((await call(endpoint, 'POST', { ...entry('invalid stream'), streamedCharacters: -1 })).status, 400);
     ws.send(JSON.stringify({ type: 'input', data: '\r' }));
     await until(() => events().some(event => event.prompt === next));
-    assert.equal(events().filter(event => event.prompt === draft).length, 1);
+    assert.equal(events().filter(event => event.prompt === wirePrompt(id, draft)).length, 1);
   } finally { ws.terminate(); await call('/sessions/' + id, 'DELETE'); }
 });
 
@@ -125,7 +127,7 @@ test('steering a terminal consumes exactly the selected queued request and keeps
   await until(async () => !(await call(endpoint)).body.processing);
   assert.equal(monitor.terminals.list().find(row => row.id === id).pid, pid);
   const events = readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(events.filter(event => event.type === 'steer' && event.prompt === steer.prompt).length, 1);
+  assert.equal(events.filter(event => event.type === 'steer' && event.prompt === wirePrompt(id, steer.prompt)).length, 1);
   await call('/sessions/' + id, 'DELETE');
 });
 
@@ -152,8 +154,8 @@ test('terminal Apply and paused Steer replace the interrupted request; Cancel ho
     await delay(900);
     assert.deepEqual((await call(endpoint)).body.items.map(item => item.id), [waiting.id]);
     const prompts = readFileSync(join(profile, 'prompt-events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).map(event => event.prompt);
-    for (const text of [original.prompt, revised.prompt, selected.prompt]) assert.equal(prompts.filter(prompt => prompt === text).length, 1);
-    assert.equal(prompts.includes(waiting.prompt), false);
+    for (const text of [original.prompt, revised.prompt, selected.prompt]) assert.equal(prompts.filter(prompt => prompt === wirePrompt(id, text)).length, 1);
+    assert.equal(prompts.includes(wirePrompt(id, waiting.prompt)), false);
   } finally { await call('/sessions/' + id, 'DELETE'); }
 });
 

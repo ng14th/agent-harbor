@@ -1,16 +1,22 @@
 import { ui } from '../../app/i18n.js';
 import { refreshImageGallery } from './images.js';
+import { mountSessionMedia } from './session-media.js';
+import { clearMediaReturn, mediaSessionHref, rememberMediaWorkspace, saveMediaReturn } from './media-return.js';
+import { bindMediaHistory } from './media-history.js';
 import { renderMarkdown } from '../../components/chat-content.js';
+import { sessionMediaSource } from '../../../shared/session-media-links.js';
 import { renderReviewFileTree } from './review-file-tree.js';
 
-export function createSessionTools({ api, serverId = 'local', triggerIcon = 'lines', menuGroup }) {
-  let viewer, previewToken, generation = 0, boundSession, menu;
+export function createSessionTools({ api, serverId = 'local', kind = 'terminal', triggerIcon = 'lines', menuGroup, onMediaReply }) {
+  let viewer, previewToken, generation = 0, boundSession, mediaSession, menu, mediaHistory, mediaOpen = false;
   function releasePreview() {
     if (previewToken) { api('/session-previews/' + previewToken, { method: 'DELETE' }).catch(() => {}); previewToken = null; }
   }
   function close() {
     if (menu) menu.open = false;
     generation++;
+    if (mediaOpen) { clearMediaReturn(); mediaOpen = false; }
+    mediaHistory?.dispose(); mediaHistory = null;
     releasePreview();
     viewer?.close(); viewer?.remove(); viewer = null;
   }
@@ -20,7 +26,7 @@ export function createSessionTools({ api, serverId = 'local', triggerIcon = 'lin
     const header = document.createElement('header'); header.className = 'session-tool-header';
     const back = button('Quay lại terminal', 'secondary session-tool-back', 'back'); back.onclick = close;
     const heading = document.createElement('div'), name = document.createElement('strong'), directory = document.createElement('small');
-    name.textContent = title + ' · ' + session.name; directory.textContent = session.cwd; heading.append(name, directory); header.append(back, heading);
+    name.textContent = ui(title) + ' · ' + session.name; directory.textContent = session.cwd; heading.append(name, directory); header.append(back, heading);
     const content = document.createElement('section'); content.className = 'session-tool-content';
     dialog.append(header, content); document.body.append(dialog); viewer = dialog;
     dialog.oncancel = event => { event.preventDefault(); close(); };
@@ -37,21 +43,57 @@ export function createSessionTools({ api, serverId = 'local', triggerIcon = 'lin
     }
     return element;
   }
-  function showImages(session) {
-    const { dialog, header, content, current } = open(ui('Ảnh trong phiên'), session);
-    dialog.classList.add('session-images-viewer');
-    const reload = button('Làm mới', 'secondary', 'refresh'); header.append(reload);
-    async function load() {
-      reload.disabled = true;
-      const loading = document.createElement('p'); loading.className = 'session-tool-help'; loading.setAttribute('role', 'status'); loading.textContent = ui('Đang tải ảnh…');
-      const gallery = document.createElement('details'); gallery.className = 'image-gallery'; gallery.open = true; gallery.dataset.keepEmpty = 'true'; gallery.dataset.manualToggle = 'true';
-      content.replaceChildren(loading, gallery);
-      await refreshImageGallery(gallery, api, session.id);
-      if (current()) { loading.remove(); reload.disabled = false; }
+  function showMedia(session, initialSource, restoreState, origin, trigger) {
+    let view;
+    if (initialSource) {
+      close();
+      const dialog = document.createElement('dialog');
+      dialog.className = 'session-media-preview session-media-direct';
+      document.body.append(dialog); viewer = dialog; dialog.showModal();
+      view = { dialog, content: dialog, current: () => viewer === dialog && dialog.isConnected };
+    } else {
+      view = open('Tệp phương tiện', session);
+      view.dialog.classList.add('session-media-viewer');
     }
-    reload.onclick = load; load();
+    mediaOpen = true;
+    const onReply = session.canMediaReply === false ? null : onMediaReply;
+    const target = { serverId, kind, id: session.id };
+    const checkpoint = session.archived ? undefined : state => saveMediaReturn({ ...state, ...target });
+    // An unexpected document reload while inspecting a file must not fall
+    // through to the app's default view. Explicit handoffs save the gallery too.
+    if (!session.archived) rememberMediaWorkspace(target);
+    checkpoint?.({ tab: 'images', mode: 'session' });
+    const backHref = session.archived ? '' : mediaSessionHref(target);
+    let mounted;
+    mediaHistory = bindMediaHistory(depth => {
+      if (depth === 1 && mounted?.closeNestedPreview()) return;
+      close();
+    });
+    mounted = mountSessionMedia({ ...view, api, session, close, onReply, initialSource, restoreState, checkpoint, origin, trigger,
+      navigation: mediaHistory, backHref, onLegacy: initialSource ? undefined : showLegacyImages });
+  }
+  function showLegacyImages(session) {
+    const { dialog, header, content } = open('Tệp phương tiện', session);
+    dialog.classList.add('session-images-viewer');
+    const status = document.createElement('p'); status.className = 'session-tool-help';
+    status.textContent = ui('Máy chủ chưa hỗ trợ tệp phương tiện. Hiện chỉ xem được ảnh.');
+    const gallery = document.createElement('details'); gallery.className = 'image-gallery';
+    gallery.open = true; gallery.dataset.keepEmpty = 'true'; gallery.dataset.manualToggle = 'true';
+    const reload = button('Làm mới', 'secondary', 'refresh');
+    reload.onclick = () => refreshImageGallery(gallery, api, session.id);
+    header.append(reload); content.append(status, gallery); void reload.onclick();
   }
   function bindDocuments(root, session, base) {
+    root.querySelectorAll("a[data-media-source], .chat-markdown a[href], .session-document-body a[href]").forEach(link => {
+      link.onclick = event => {
+        let source = link.getAttribute("href");
+        try { if (link.dataset.mediaSource) source = decodeURIComponent(link.dataset.mediaSource); } catch { return; }
+        const path = sessionMediaSource(source, { origin: globalThis.location?.origin, cwd: session.cwd });
+        if (!path) return;
+        event.preventDefault();
+        showMedia(session, path.startsWith('harbor-') ? path : path.split('/').map(encodeURIComponent).join('/'), undefined, link.closest('.chat-user-message') ? 'user' : 'agent', link);
+      };
+    });
     root.querySelectorAll('[data-document-source]').forEach(link => {
       link.onclick = event => { event.preventDefault(); showDocument(session, link.dataset.documentSource, base); };
     });
@@ -193,11 +235,16 @@ export function createSessionTools({ api, serverId = 'local', triggerIcon = 'lin
       document.removeEventListener('keydown', escapeMenu, true);
       menu?.remove(); menu = null;
     },
-    showDocument, bindDocuments,
+    showDocument, bindDocuments, showMedia,
+    restoreMedia(state) {
+      if (!mediaSession || mediaSession.id !== state.id) return;
+      showMedia(mediaSession, typeof state.source === 'string' ? state.source : undefined, state);
+    },
     bind(root, session) {
+      mediaSession = root ? session : null;
       if (boundSession !== session?.id) { close(); boundSession = session?.id; }
       if (!root || !session) { menu?.remove(); menu = null; return; }
-      const sessionKey = JSON.stringify([session.id, session.name, session.cwd]);
+      const sessionKey = JSON.stringify([session.id, session.name, session.cwd, session.canMediaReply]);
       if (menu?.dataset.sessionKey === sessionKey) {
         if (root.querySelector('.session-tools-menu') !== menu) root.append(menu);
         return;
@@ -214,7 +261,7 @@ export function createSessionTools({ api, serverId = 'local', triggerIcon = 'lin
         : '<path d="M4 6h16M4 12h16M4 18h16"/>';
       trigger.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${glyph}</svg>`;
       const actions = document.createElement('div'); actions.className = 'session-tool-buttons';
-      const items = [['Ảnh trong phiên', showImages], ['Code change', showChanges], ['Web preview', showPreview]];
+      const items = [['Tệp phương tiện', showMedia], ['Code change', showChanges], ['Web preview', showPreview]];
       const symbols = ['<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>', '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>', '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M6 5.5h.01M9 5.5h.01"/>'];
       items.forEach(([text, openTool], index) => {
         const control = button(text, 'session-tool-action');

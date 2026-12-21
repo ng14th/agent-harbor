@@ -36,11 +36,11 @@ export function bindTerminalSubagents(root, { api, esc, account, provider }) {
   return { value: controls.value, refreshAccount() { supported(); controls.refreshLeader(); } };
 }
 
-export async function editTerminalSession(session, { api, esc, openDialog, toast, refresh }) {
+export async function editTerminalSession(session, { api, esc, openDialog, toast, refresh, agentLabel = session.provider }) {
   try {
     const configuration = await api(`/sessions/${session.id}/configuration`);
     let controls;
-    openDialog(ui('Thông tin phiên'), ui`<section class="session-config-section terminal-edit-details"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(session.name || session.id)}</dd><dt>Agent</dt><dd>${esc(session.provider)}</dd><dt>Folder project</dt><dd>${esc(session.cwd || '')}</dd></dl>${terminalSudoFields(configuration, esc)}</section><section class="session-config-section"><h3>Subagents</h3>${terminalSubagentFields(configuration, esc)}</section>`, ui('Lưu cấu hình'), async fields => {
+    openDialog(ui('Thông tin phiên'), ui`<section class="session-config-section terminal-edit-details"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(session.name || session.id)}</dd><dt>Agent</dt><dd>${esc(agentLabel)}</dd><dt>Folder project</dt><dd>${esc(session.cwd || '')}</dd></dl>${terminalSudoFields(configuration, esc)}</section><section class="session-config-section"><h3>Subagents</h3>${terminalSubagentFields(configuration, esc)}</section>`, ui('Lưu cấu hình'), async fields => {
       try { await api(`/sessions/${session.id}/configuration`, { method: 'PUT', body: JSON.stringify({ enabled: fields.leaderSubagentsEnabled === 'on', settings: controls.value(), fullServerAccess: fields.fullServerAccess === 'on', sudoPassword: fields.sudoPassword, revision: configuration.revision }) }); }
       finally { const password = document.querySelector('#dialog-form [name="sudoPassword"]'); if (password) password.value = ''; }
       await refresh(); toast(ui('Đã lưu thông tin phiên. Cấu hình subagents áp dụng khi khôi phục phiên.'));

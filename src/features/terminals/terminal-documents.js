@@ -1,3 +1,4 @@
+import { sessionMediaLinks } from '../../../shared/session-media-links.js';
 import { documentLinks } from '../../../shared/document-links.js';
 
 export function bindTerminalDocuments(terminal, open, resolveLabel) {
@@ -27,7 +28,8 @@ export function bindTerminalDocuments(terminal, open, resolveLabel) {
       if (!buffer.getLine(index)) { callback(undefined); return; }
       // A phone often wraps an absolute path across several physical terminal rows.
       const { text, positions } = content(index);
-      const links = documentLinks(text.trimEnd()).map(link => ({
+      const media = sessionMediaLinks(text.trimEnd());
+      const links = [...documentLinks(text.trimEnd()).filter(link => !media.some(item => item.start < link.end && link.start < item.end)), ...media].map(link => ({
         text: link.source,
         range: { start: positions[link.start].start, end: positions[link.end - 1].end },
         activate(event) { event.preventDefault(); open(link.source); },
@@ -37,7 +39,7 @@ export function bindTerminalDocuments(terminal, open, resolveLabel) {
   });
   return {
     openAt(event) {
-      if (disposed || !resolveLabel) return false;
+      if (disposed) return false;
       const rect = terminal.element.querySelector('.xterm-screen').getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom) return false;
       const x = Math.floor((event.clientX - rect.left) * terminal.cols / rect.width) + 1;
@@ -45,7 +47,10 @@ export function bindTerminalDocuments(terminal, open, resolveLabel) {
       if (!terminal.buffer.active.getLine(y - 1)) return false;
       const { text, positions } = content(y - 1);
       const index = positions.findIndex(pos => pos.start.y === y && pos.start.x <= x && pos.end.x >= x);
-      if (index < 0 || !positions[index].underline) return false;
+      if (index < 0) return false;
+      const media = sessionMediaLinks(text).find(link => link.start <= index && link.end > index);
+      if (media) { event.preventDefault?.(); open(media.source); return true; }
+      if (!resolveLabel || !positions[index].underline) return false;
       let first = index, last = index;
       while (first > 0 && positions[first - 1].underline) first--;
       while (last + 1 < positions.length && positions[last + 1].underline) last++;

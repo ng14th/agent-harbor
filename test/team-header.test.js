@@ -181,7 +181,7 @@ test('mobile session list opens the saved conversation directly and closes navig
   const list = { id: 'mobile-nav-sessions', querySelector: () => ({ querySelectorAll: () => [] }), querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileTeamActions: 'one' } }, opened = [], deleted = [];
   let closed = 0;
   const context = vm.createContext({
-    pins: testPins(), createSessionPins: testPins, toast() {}, redrawPins() {}, ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', rowActionsTrigger, selectedServer: 'local', view: 'teams', filter: 'all', overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
+    pins: testPins(), createSessionPins: testPins, toast() {}, redrawPins() {}, ui, esc, teamSessionTitle, renderTeamTime, renderSessionFolderSummary, sessionFolderName, collapsedRunGroups: new Set(), icon: name => `<svg data-icon="${name}"></svg>`, badge: () => '', rowActionsTrigger, selectedServer: 'local', view: 'teams', filter: 'all', names: { codex: 'Codex', shell: 'Shell' }, agentAccounts: [], overview: { sessions: [{ id: 'paused-terminal', kind: 'agent', name: 'Paused terminal', cwd: '/home/Project', status: 'running', paused: true }, { id: 'sleeping-terminal', kind: 'agent', name: 'Sleeping terminal', cwd: '/home/Project', status: 'hibernated', paused: true }, { id: 'stopped-terminal', kind: 'agent', name: 'Stopped terminal', cwd: 'C:\\work\\Project', status: 'stopped', paused: true }] }, selected: null, mobileSelectedRun: 'one',
     teamsView: { listRunGroups: () => [{ id: 'alpha', name: 'Team <Alpha>', folders: [{ path: '/work/Project & docs', name: 'Project & docs', runs: [run] }] }, { id: 'empty', name: 'Empty team', folders: [] }], openRun: async id => opened.push(id), openSessionRowActions: (_button, id, after) => { deleted.push(id); after(); } },
     changeView: value => assert.equal(value, 'teams'), closeMobileNavigation: () => closed++,
     document: {
@@ -245,6 +245,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
     stopLive: () => { stopped = true; }, watchedRun: id, stopEdges: null, root: { querySelector: () => detail },
     refreshWorkspace: async () => { refreshed = true; }, toast() {},
   });
+  context.replyDrafts = new Map([[id, { author: 'user', excerpt: 'old' }]]);
   vm.runInContext(section('  function deleteRun(', '  function renderRunList(') + '\ndeleteRun("team/original");', context);
   for (const sessionConfirmation of ['', '<first>', '<First>\nHàng hai', '<first>\nHàng hai ']) {
     assert.equal(canSubmit({ sessionConfirmation }), false);
@@ -258,6 +259,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
   assert.equal(context.drafts.size, 0); assert.equal(context.reading.size, 0); assert.equal(context.editBackups.size, 0);
   assert.equal(context.progressReplies.size, 0);
   assert.equal(context.activeRun, null); assert.equal(context.currentRun, null); assert.equal(context.allRuns.length, 0);
+  assert.equal(context.replyDrafts.size, 0);
   vm.runInContext(section('  function renderRun(', '  function deleteRun(') + '\nrenderRun({ sessionId: "team/original" });', context);
   assert.equal(context.currentRun, null, 'a late watcher reply cannot restore the deleted session');
 });
@@ -405,7 +407,8 @@ test('an expired sudo grant exposes an enabled required password field when sess
     vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ name: 'Saved team', cwd: '/project', agentIds: ['leader', 'worker'], leaderId: 'leader', fullServerAccess: true, sudoAuthorized: ${sudoAuthorized}, coordinationPrompt: 'Coordinate' }, 'saved-session');`, context);
     assert.match(body, /type="password" name="sudoPassword"/);
     assert.match(body, /data-provider="codex"/); assert.match(body, /data-provider="gemini"/);
-    assert.ok(body.indexOf('<h3>Task</h3>') < body.indexOf('<h3>Session details</h3>'));
+    assert.ok(body.indexOf('<h3>Session details</h3>') < body.indexOf('<h3>Task</h3>'));
+    assert.ok(body.indexOf('<h3>Task</h3>') < body.indexOf('name="coordinationPrompt"'));
     assert.match(body, /role="switch" class="session-switch" name="fullServerAccess"/);
     assert.equal(fields['aria-disabled'], 'false'); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized);
     password.value = 'typed-password'; fullAccess.checked = false; fullAccess.onchange();
@@ -439,7 +442,8 @@ test('running configuration exposes task and subagent sections and submits only 
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
   assert.match(dialog.body, /name="leaderSubagentsEnabled" checked/);
-  assert.ok(dialog.body.indexOf('<h3>Nhiệm vụ</h3>') < dialog.body.indexOf('<h3>Thông tin phiên</h3>'));
+  assert.ok(dialog.body.indexOf('<h3>Thông tin phiên</h3>') < dialog.body.indexOf('<h3>Nhiệm vụ</h3>'));
+  assert.match(dialog.body, /name="coordinationPrompt"[^>]*disabled/);
   assert.match(dialog.body, /<h3>Nhiệm vụ<\/h3>.*name="taskPrompt".*>Existing task<\/textarea>/);
   assert.doesNotMatch(dialog.body, /name="name"|name="cwd"|name="sudoPassword"|name="leaderId"/);
   await dialog.submit({ leaderSubagentsEnabled: 'on' });
@@ -476,4 +480,13 @@ test('the new-team task binds the attachment composer and sends local resources 
   assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
   assert.deepEqual(calls[0].body.attachments, drafts.map(({ source, ...item }) => item));
   assert.equal(context.activeRun, 'new-session'); onClose(); assert.equal(disposed, true);
+});
+
+test('Team setup starts with session details and keeps common coordination in the Task section', () => {
+  const setup = section('    openDialog(configuration ?', '      const agentIds =');
+  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{taskField\}[\s\S]*?Thành viên và Leader/);
+  assert.doesNotMatch(setup, /name="coordinationPrompt"/);
+  const task = section('    const coordinationField =', '    let subagents;');
+  assert.match(task, /name="coordinationPrompt"/);
+  assert.match(task, /<h3>Nhiệm vụ<\/h3>[\s\S]*?\$\{coordinationField\}<\/section>/);
 });

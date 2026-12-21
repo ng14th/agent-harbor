@@ -9,6 +9,8 @@ import { homedir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
+import { mediaReferences } from '../workspace/session-media.js';
+import { ensureSessionOutput, sessionOutputInstruction } from '../workspace/session-output.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews, clearSessionReviews } from '../workspace/workspace-review.js';
 import { shellColorDefaults } from './shell-colors.js';
@@ -39,7 +41,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   const socket = join(directory, 'tmux.sock');
   // launchd may have no UTF-8 locale; preserve tmux output and terminal text.
   const baseArgs = ['-u', '-S', socket, '-f', '/dev/null'];
-  const imageNames = new Map();
+  const imageNames = new Map(), mediaNames = new Map();
   const submissions = new Map();
   const lifecycle = store.get('terminalLifecycle') || {};
   const persist = () => store.set('terminalLifecycle', lifecycle);
@@ -138,6 +140,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (!launch && kind === 'agent' && provider === 'shell') Object.assign(scope.values, shellColorDefaults(command));
     if (['login', 'logout', 'check'].includes(kind)) Object.assign(scope.values, { BROWSER: '/usr/bin/false', NO_BROWSER: 'true' });
     const id = restoring?.id || `tm-${randomUUID()}`;
+    if (kind === 'agent') scope.values.HARBOR_SESSION_OUTPUT = ensureSessionOutput(directory, id);
     submissions.delete(id);
     if (!restoring && (kind === 'agent' || kind === 'team')) captureSessionReview(store, { key: id, cwd });
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
@@ -240,7 +243,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (row.kind === 'agent') clearSessionReviews(store, [id]);
     store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
     pendingOverview = null;
-    imageNames.delete(id);
+    imageNames.delete(id); mediaNames.delete(id);
     submissions.delete(id);
     delete lifecycle[id]; persist();
     rmSync(lifecycleDir(id), { recursive: true, force: true });
@@ -481,7 +484,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       // don't keep them once the owned session ended.
       if (/^[a-f\d-]{36}\.json(?:\.(?:settings|statusline|notify)\.json)?$/i.test(entry)) rmSync(join(lifecycleDir(id), entry), { force: true });
     }
-    submissions.delete(id); imageNames.delete(id);
+    submissions.delete(id); imageNames.delete(id); mediaNames.delete(id);
     return true;
   }
   async function archive(id) {
@@ -675,6 +678,17 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     } catch { for (const name of imageReferences(history(id))) names.add(name); }
     return [...names].map(name => `[image](<${name}>)`).join('\n');
   }
+  function mediaOutput(id) {
+    if (isArchived(id) || !store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return '';
+    const names = mediaNames.get(id) || new Set();
+    let output;
+    try { output = run(['capture-pane', '-p', '-J', '-S', '-2000', '-t', id]); }
+    catch { output = history(id); }
+    for (const name of mediaReferences(output)) names.add(name);
+    while (names.size > 120) names.delete(names.values().next().value);
+    mediaNames.set(id, names);
+    return [...names].map(name => '[file](<' + name + '>)').join('\n');
+  }
   function activity(id) { return readActivity(lifecycle[id]?.activityFile); }
   function markBusy(id, busy) {
     if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
@@ -694,7 +708,9 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   async function submitPrompt(session, prompt, steer = false) {
     markBusy(session.id, true);
-    input(session.id, '\x1b[200~' + prompt + '\x1b[201~');
+    const text = session.provider === 'shell' ? prompt
+      : prompt + '\n\n' + sessionOutputInstruction(ensureSessionOutput(directory, session.id));
+    input(session.id, '\x1b[200~' + text + '\x1b[201~');
     await delay(session.provider === 'codex' ? 250 : 100);
     const api = accounts.get(session.accountId)?.connectionMode === 'api';
     const enter = !steer || api || session.provider === 'codex' ? '\r' : session.provider === 'claude' ? '\x18\x13' : '\x1bm';
@@ -707,5 +723,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, touch, history, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }
