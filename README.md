@@ -35,19 +35,23 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 
 ## Demos
 
-### Session media: preview and download
+### Terminal
 
-25-second English demo in a sample Team conversation: open an image, play video and audio, preview a PDF, and download the original file.
+Connect to a host, add agent profiles, and open Codex, Claude, Antigravity, or a project Shell. [Connection guide](docs/user-guide.en.md#en-servers).
 
-![Session media: preview and download](docs/demos/en/session-media.gif)
+![Opening and switching between agent terminals and Shell](docs/demos/en/agent-terminal-dark.gif)
 
-**Terminal · 25-second demo:** connect to a machine, add a profile, create all four terminals, run commands, and manage sessions. [Connection guide](docs/user-guide.en.md#en-servers).
+### Team
 
-![Agent terminal, project Shell, and switching between sessions](docs/demos/en/agent-terminal-dark.gif)
+Set up roles and skills, choose a leader, and follow a request from delegation to the final result.
 
-**Team · 25-second demo:** configure skills and roles, assign a leader, follow a request through to its result, and open Agent information, usage, flow, and raw prompts.
+![Following a request from Team setup to the final result](docs/demos/en/agent-team-dark.gif)
 
-![Start an agent team, follow coordination, and read the result](docs/demos/en/agent-team-dark.gif)
+### Media
+
+Open Session media from the conversation, browse images, video, audio, and documents, then preview or download a file.
+
+![Browsing, previewing, and downloading session files](docs/demos/en/session-media.gif)
 
 ## Highlight Features
 

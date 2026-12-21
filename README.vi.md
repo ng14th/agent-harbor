@@ -35,19 +35,23 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 
 ## Minh họa
 
-### Tệp phương tiện: xem trước và tải xuống
+### Terminal
 
-Demo tiếng Anh khoảng 25 giây trong phiên Team mẫu: mở ảnh, phát video và audio, xem PDF rồi tải tệp gốc.
+Kết nối máy chủ, thêm hồ sơ agent và mở Codex, Claude, Antigravity hoặc Shell của project. [Hướng dẫn kết nối](docs/user-guide.vi.md#vi-servers).
 
-![Tệp phương tiện: xem trước và tải xuống](docs/demos/en/session-media.gif)
+![Mở và chuyển giữa các terminal agent và Shell](docs/demos/en/agent-terminal-dark.gif)
 
-**Terminal · demo 25 giây (tiếng Anh):** kết nối máy, thêm hồ sơ, tạo đủ bốn loại terminal, chạy lệnh và quản lý phiên. [Hướng dẫn kết nối](docs/user-guide.vi.md#vi-servers).
+### Team
 
-![Terminal Agent, Shell của project và chuyển qua lại giữa các phiên](docs/demos/en/agent-terminal-dark.gif)
+Cấu hình vai trò và skills, chọn trưởng nhóm, rồi theo dõi yêu cầu từ lúc phân công đến khi có kết quả.
 
-**Team · demo 25 giây (tiếng Anh):** cấu hình skills và vai trò, chọn trưởng nhóm, theo dõi từ yêu cầu đến kết quả rồi mở Thông tin agent, usage, luồng và raw prompt.
+![Theo dõi yêu cầu từ khâu tạo Team đến kết quả](docs/demos/en/agent-team-dark.gif)
 
-![Bắt đầu team agent, theo dõi điều phối và đọc kết quả](docs/demos/en/agent-team-dark.gif)
+### Media
+
+Mở Tệp phương tiện từ cuộc trò chuyện, duyệt ảnh, video, audio và tài liệu, rồi xem trước hoặc tải tệp xuống.
+
+![Duyệt, xem trước và tải tệp trong phiên](docs/demos/en/session-media.gif)
 
 ## Highlight Features
 
