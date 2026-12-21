@@ -43,7 +43,6 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 | Tiến độ theo phiên | Theo dõi nhiệm vụ và nghiệm thu của trưởng nhóm theo từng yêu cầu. Gửi `/status` trong chat Team để xem tiến độ ngay khi agents vẫn đang làm việc. [Chi tiết](docs/team-session-harness.md) |
 | Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
 | Tệp phương tiện trong Team và Terminal Agent | Xem ảnh, phát video và audio (kể cả M4A), mở PDF, DOCX, Markdown và mã nguồn ngay trong phiên. Tìm kiếm, lọc theo định dạng, tải xuống hoặc chọn nhiều tệp để phản hồi cho agent. [Vị trí lưu và cách xóa](#tệp-phương-tiện-và-nơi-lưu) |
-| Review ngay trong phiên | Xem thay đổi Git, ảnh kết quả và preview web local/SSH trong lúc làm việc. |
 
 Giao diện hỗ trợ tiếng Anh và tiếng Việt, mặc định tiếng Anh. [Xem cách dùng, ảnh minh họa, usage và nhập giọng nói trong hướng dẫn đầy đủ](docs/user-guide.vi.md)
 
