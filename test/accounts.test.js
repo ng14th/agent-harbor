@@ -29,6 +29,10 @@ async function login(account) {
   const result = await request(`/accounts/${account.id}/login`, 'POST', {});
   assert.equal(result.status, 201);
   await until(() => monitor.terminals.list().find(row => row.id === result.body.session.id)?.status !== 'running');
+  // A stopped CLI can still be held by the background authentication check.
+  // Wait for successful-login cleanup before starting another account operation.
+  for (let attempt = 0; attempt < 150 && monitor.terminals.records().some(row => row.id === result.body.session.id); attempt++) await delay(30);
+  assert.ok(!monitor.terminals.records().some(row => row.id === result.body.session.id));
   return result.body.session;
 }
 before(async () => {
@@ -108,7 +112,6 @@ test('successful Codex login is automatically removed while credentials remain a
   assert.equal(JSON.stringify(check.body).includes('FIXTURE_ONLY_SECRET'), false);
   assert.equal((await request(`/accounts/${second.id}/check`, 'POST')).body.status, 'logged-out');
   assert.ok((await request('/accounts')).body.some(account => account.id === second.id));
-  for (let attempt = 0; attempt < 150 && monitor.terminals.records().some(row => row.id === session.id); attempt++) await delay(30);
   assert.ok(!monitor.terminals.records().some(row => row.id === session.id));
   assert.ok(existsSync(join(monitor.accounts.configPath(first), 'auth.json')));
 });

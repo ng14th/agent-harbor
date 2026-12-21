@@ -10,6 +10,7 @@ export function openStore(directory) {
   const db = new DatabaseSync(path);
   chmodSync(path, 0o600);
   db.exec(`
+    PRAGMA busy_timeout=3000;
     PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS logins (token TEXT PRIMARY KEY, expires INTEGER NOT NULL);
