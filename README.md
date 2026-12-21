@@ -13,6 +13,7 @@ Run Codex, Claude Code, and Antigravity on your own machines. Open a terminal, c
   <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.24 or later for native builds"></a>
   <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Rust-1.88%2B-CE422B?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later for native builds"></a>
   <a href="#requirements-and-libraries"><img src="https://img.shields.io/badge/install-macOS%20%7C%20Linux%20%7C%20WSL-64748B" alt="Service installation on macOS, Linux and WSL"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
   <a href="https://github.com/ng14th/agent-harbor/pulls"><img src="https://img.shields.io/github/issues-pr/ng14th/agent-harbor?logo=github" alt="Open pull requests"></a>
   <a href="https://github.com/ng14th/agent-harbor/graphs/contributors"><img src="https://img.shields.io/github/contributors/ng14th/agent-harbor" alt="GitHub contributors"></a>
   <a href="https://github.com/ng14th/agent-harbor/stargazers"><img src="https://img.shields.io/github/stars/ng14th/agent-harbor?logo=github" alt="GitHub stars"></a>
@@ -20,7 +21,7 @@ Run Codex, Claude Code, and Antigravity on your own machines. Open a terminal, c
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/user-guide.en.md">Full user guide</a></p>
 
-<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#demos">Demos</a> · <a href="#highlight-features">Features</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a></p>
+<p align="center"><a href="#installation">Installation</a> · <a href="#what-it-does">What it does</a> · <a href="#demos">Demos</a> · <a href="#highlight-features">Features</a> · <a href="#requirements-and-libraries">Requirements</a> · <a href="#versions-and-updates">Versions and updates</a> · <a href="#configuration">Configuration</a> · <a href="#operations-and-further-reading">Operations</a> · <a href="#license">License</a></p>
 
 ---
 
@@ -191,3 +192,7 @@ Logs: macOS `~/.local/share/terminal-monitor/service.log` and `service-error.log
 [Full user guide and troubleshooting](docs/user-guide.en.md) · [Project structure](docs/project-structure.md) · [Infrastructure](docs/infrastructure.md) · [API](docs/api.md) · [Verification](docs/verification.md)
 
 Developer checks: `npm test`, `npm run build`.
+
+## License
+
+Agent Harbor is distributed under the [MIT License](LICENSE). [Third-party asset notices](src/assets/ai/LICENSE) still apply.

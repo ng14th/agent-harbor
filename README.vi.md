@@ -13,6 +13,7 @@ Chạy Codex, Claude Code và Antigravity trên máy của bạn. Mở terminal,
   <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.24 or later for native builds"></a>
   <a href="docs/native-runtimes.md"><img src="https://img.shields.io/badge/Rust-1.88%2B-CE422B?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later for native builds"></a>
   <a href="#môi-trường-và-thư-viện"><img src="https://img.shields.io/badge/install-macOS%20%7C%20Linux%20%7C%20WSL-64748B" alt="Service installation on macOS, Linux and WSL"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="Giấy phép: MIT"></a>
   <a href="https://github.com/ng14th/agent-harbor/pulls"><img src="https://img.shields.io/github/issues-pr/ng14th/agent-harbor?logo=github" alt="Open pull requests"></a>
   <a href="https://github.com/ng14th/agent-harbor/graphs/contributors"><img src="https://img.shields.io/github/contributors/ng14th/agent-harbor" alt="GitHub contributors"></a>
   <a href="https://github.com/ng14th/agent-harbor/stargazers"><img src="https://img.shields.io/github/stars/ng14th/agent-harbor?logo=github" alt="GitHub stars"></a>
@@ -20,7 +21,7 @@ Chạy Codex, Claude Code và Antigravity trên máy của bạn. Mở terminal,
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong> · <a href="docs/user-guide.vi.md">Hướng dẫn đầy đủ</a></p>
 
-<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#minh-họa">Minh họa</a> · <a href="#highlight-features">Tính năng</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a></p>
+<p align="center"><a href="#cài-đặt">Cài đặt</a> · <a href="#agent-harbor-làm-được-gì">Agent Harbor làm được gì?</a> · <a href="#minh-họa">Minh họa</a> · <a href="#highlight-features">Tính năng</a> · <a href="#môi-trường-và-thư-viện">Yêu cầu</a> · <a href="#phiên-bản-và-cập-nhật">Phiên bản và cập nhật</a> · <a href="#cấu-hình">Cấu hình</a> · <a href="#vận-hành-và-tài-liệu">Vận hành</a> · <a href="#giấy-phép">Giấy phép</a></p>
 
 ---
 
@@ -190,3 +191,7 @@ Log: macOS `~/.local/share/terminal-monitor/service.log` và `service-error.log`
 [Hướng dẫn đầy đủ và xử lý lỗi](docs/user-guide.vi.md) · [Cấu trúc project](docs/project-structure.md) · [Hạ tầng](docs/infrastructure.md) · [API](docs/api.md) · [Kiểm chứng](docs/verification.md)
 
 Kiểm tra cho người phát triển: `npm test`, `npm run build`.
+
+## Giấy phép
+
+Agent Harbor được phát hành theo [giấy phép MIT](LICENSE). [Thông báo giấy phép của tài nguyên bên thứ ba](src/assets/ai/LICENSE) vẫn áp dụng.
