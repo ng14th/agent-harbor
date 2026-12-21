@@ -42,7 +42,7 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
 | Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
-| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search or filter by format, download files, or select several to reference in a reply. [Storage and deletion](#session-files-and-storage) |
+| Session media in Team and Terminal Agent | Preview images, play video and audio (including M4A), and open PDF, DOCX, Markdown, and source files without leaving the session. Search or filter by format, download files, or select several to reference in a reply. [Storage and deletion](docs/session-media.md#session-files-and-storage) |
 
 English and Vietnamese interfaces are available; English is the default. [Explore workflows, screenshots, usage, and voice input in the full guide](docs/user-guide.en.md)
 
@@ -65,23 +65,6 @@ Set up roles and skills, choose a leader, and follow a request from delegation t
 Open Session media from the conversation, browse images, video, audio, and documents, then preview or download a file.
 
 ![Browsing, previewing, and downloading session files](docs/demos/en/session-media.gif)
-
-### Session files and storage
-
-Open **Session tools → Session media** in a Terminal Agent or Team session. Images, video, and playable audio have separate tabs; source code and documents such as Python and JSON appear under **Other**. Code previews show plain text and never run the file.
-
-Files live on the **Agent Harbor host that executes the session**, not on the browser device. For SSH sessions, this is the remote host. The default data directory is `~/.local/share/terminal-monitor` for the service account. If `DATA_DIR` is configured, use that location instead.
-
-| File origin | Location under the data directory |
-| --- | --- |
-| Images pasted or uploaded to the session | `images/<attachment-id>.<ext>` |
-| Other files uploaded to the session | `images/<attachment-id>/<original-name>` |
-| New agent deliverables saved to the session output folder | `session-media/<session-key>/output/<relative-path>` |
-| Managed copies of files the session references in its project | `session-media/<session-key>/artifacts/<relative-path>` |
-
-Uploads are linked to their session by metadata. Agent Harbor directs new deliverables to the session output folder and keeps related filenames and directories intact. Project edits stay in the project; unrelated workspace files are not copied.
-
-**Pause or archive:** stored files are retained. In an archived session, **Session media** is read-only: preview or download where supported. **Delete session:** Agent Harbor removes the files and copies it manages for that session. Original project files and copies you've already downloaded are not deleted. Download anything you need to keep before deleting the session.
 
 ## Requirements and libraries
 

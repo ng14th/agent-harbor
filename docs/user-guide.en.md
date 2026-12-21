@@ -305,7 +305,7 @@ In agent terminals, **Enter** sends an idle request or queues it while the agent
 
 #### Session media
 
-See [Session files and storage](../README.md#session-files-and-storage) for paths on the execution host and pause, archive, and deletion behavior.
+See [Session files and storage](session-media.md#session-files-and-storage) for paths on the execution host and pause, archive, and deletion behavior.
 
 In a Terminal Agent or Team session, open **Session tools → Session media** for **Images**, **Video**, **Audio**, and **Other**. Supported audio files such as M4A, MP3 and WAV play directly in the session. The gallery shows session images and files referenced by the session in its working directory, rather than browsing the entire host. If an output file isn't listed, ask the agent to mention its file path and refresh the list. Agent Harbor keeps a private copy of referenced media on the execution host (up to 64 MiB per file and 512 MiB/512 files per session). Archived sessions keep these copies as read-only media. Deleting a session removes its managed copies, not files in the project.
 

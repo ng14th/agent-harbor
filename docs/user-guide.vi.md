@@ -300,7 +300,7 @@ Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng
 
 #### Tệp phương tiện trong phiên
 
-Xem [Tệp phương tiện và nơi lưu](../README.vi.md#tệp-phương-tiện-và-nơi-lưu) để biết vị trí trên máy thực thi và khi nào tệp bị xóa.
+Xem [Tệp phương tiện và nơi lưu](session-media.md#tệp-phương-tiện-và-nơi-lưu) để biết vị trí trên máy thực thi và khi nào tệp bị xóa.
 
 Trong Terminal Agent hoặc Team, mở **Công cụ phiên → Tệp phương tiện** để xem các tab **Hình ảnh**, **Video**, **Audio** và **Khác**. Có thể nghe M4A, MP3, WAV và các định dạng mà trình duyệt hỗ trợ ngay trong phiên. Danh mục hiển thị ảnh của phiên và những tệp được phiên nhắc đến trong thư mục làm việc, không quét toàn bộ máy. Nếu thiếu một tệp kết quả, yêu cầu agent ghi đường dẫn rồi làm mới danh sách. Agent Harbor lưu bản sao riêng trên máy chạy phiên, tối đa 64 MiB mỗi tệp và 512 MiB/512 tệp mỗi phiên. Phiên lưu trữ vẫn xem và tải được các bản sao ở chế độ chỉ đọc. Xóa phiên sẽ dọn bản sao của phiên, không xóa tệp gốc trong project.
 
