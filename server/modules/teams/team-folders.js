@@ -66,6 +66,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     store.db.exec('BEGIN IMMEDIATE');
     try {
       accounts.archiveTeamClones(id);
+      store.set('teamLeader:' + id, null);
       store.set('teamFolders', records().filter(row => row.id !== id && row.path !== team.path));
       if (store.get('agentLibrary')?.path === team.path) store.set('agentLibrary', null);
       store.db.exec('COMMIT');
@@ -270,6 +271,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members, excludedMemberIds }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
         renameSync(temp, manifest); replaced = true;
       }
+      if (catalog.leaderId === agent.id) store.set('teamLeader:' + id, null);
       if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
       else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
       const excludedKey = 'teamExcludedAgents:' + catalog.path;

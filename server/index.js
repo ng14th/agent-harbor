@@ -1009,6 +1009,10 @@ export async function createMonitor(options = {}) {
     }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
+  app.put('/api/teams/:id/leader', (req, res) => {
+    try { res.json(teams.setLeader(req.params.id, req.body?.leaderId)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
   app.post('/api/teams/:id/members', (req, res) => {
     try {
       if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang đăng nhập hoặc đăng xuất. Hoàn tất rồi thử lại.' });
@@ -1100,20 +1104,22 @@ export async function createMonitor(options = {}) {
       key = run.terminalId || run.sessionId;
       if (run.configurationLocked) { const error = new Error('Đợi phiên xử lý xong trước khi đổi cấu hình.'); error.status = 409; throw error; }
       if (input.revision !== configuration.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
+      const configuredLeader = teams.validateLeader(input, run.teamId || 'legacy');
       const fullAccess = input.fullServerAccess ?? configuration.fullServerAccess;
       if (typeof fullAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
       previousGrant = sudoSessions.get(key);
       const running = terminals.list().some(session => session.id === key && session.status === 'running');
       let boundSession = key;
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings, configuration.leaderSubagentSettings);
-      const onlyLiveSettings = typeof input.leaderSubagentsEnabled === 'boolean' &&
+      const leaderUsesDefaultAccess = !configuredLeader || run.members.some(member => member.id === configuredLeader && member.accessMode === 'full-access');
+      const onlyLiveSettings = leaderUsesDefaultAccess && typeof input.leaderSubagentsEnabled === 'boolean' &&
         ['name', 'cwd', 'coordinationPrompt', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
         Array.isArray(input.agentIds) && JSON.stringify([...input.agentIds].sort()) === JSON.stringify([...configuration.agentIds].sort());
       if (onlyLiveSettings && !sudoPassword && (!fullAccess || previousGrant && running)) {
         await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
-      if (fullAccess && (sudoPassword || !previousGrant || !running)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
+      if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
       input.leaderSubagentModels = (input.leaderSubagentsEnabled ?? configuration.leaderSubagentsEnabled) ? await teams.leaderSubagentModels(input.leaderId, run.teamId, input.leaderSubagentSettings) : [];
       const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null));
       saved = true;
@@ -1134,6 +1140,7 @@ export async function createMonitor(options = {}) {
     if (req.body) delete req.body.sudoPassword;
     let grant, sessionId;
     try {
+      teams.validateLeader(input, input.teamId || 'legacy');
       if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
       if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running') });
       if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');

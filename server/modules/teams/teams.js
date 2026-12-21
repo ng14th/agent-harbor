@@ -128,7 +128,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       saved = { path: team.agentsPath, coordinationPrompt: manifest.coordinationPrompt };
       excludedMemberIds = manifest.excludedMemberIds || [];
     }
-    const result = { path: saved.path || '', skillsPath: '', skillsPaths: [], ...Object.fromEntries(Object.values(sharedProviderFields).map(field => [field, ''])), defaultSharedCodexPath: join(homedir(), '.codex'), defaultSharedClaudePath: join(homedir(), '.claude'), defaultSharedGeminiPath: join(homedir(), '.gemini'), coordinationPrompt: !saved.coordinationPrompt || saved.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : saved.coordinationPrompt, agents: [], errors: [] };
+    const result = { path: saved.path || '', leaderId: null, skillsPath: '', skillsPaths: [], ...Object.fromEntries(Object.values(sharedProviderFields).map(field => [field, ''])), defaultSharedCodexPath: join(homedir(), '.codex'), defaultSharedClaudePath: join(homedir(), '.claude'), defaultSharedGeminiPath: join(homedir(), '.gemini'), coordinationPrompt: !saved.coordinationPrompt || saved.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : saved.coordinationPrompt, agents: [], errors: [] };
     if (!result.path) return result;
     const sharedSkills = store.get('teamSkills:' + result.path);
     const legacySkills = new Map();
@@ -204,6 +204,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const matching = result.agents.filter(agent => agent.provider === provider);
       if (matching.length && new Set(matching.map(agent => agent[field])).size === 1) result[field] = matching[0][field];
     }
+    const leader = store.get('teamLeader:' + (teamId || 'legacy'));
+    if (leader && result.agents.some(agent => agent.id === leader.id && agent.accountId === leader.accountId))
+      result.leaderId = leader.id;
     return result;
   }
   function configure(input) {
@@ -289,6 +292,25 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const agent = library(teamId).agents.find(row => row.id === id);
     if (!agent) { const error = new Error('Không tìm thấy folder agent hợp lệ.'); error.status = 404; throw error; }
     return agent;
+  }
+  function setLeader(teamId, id) {
+    folders.get(teamId);
+    if (id !== null && (typeof id !== 'string' || !id)) throw new Error('Leader không hợp lệ.');
+    const agent = id === null ? null : getAgent(id, teamId);
+    store.set('teamLeader:' + teamId, agent ? { id: agent.id, accountId: agent.accountId } : null);
+    return { leaderId: agent?.id || null };
+  }
+  function validateLeader(input, teamId) {
+    if (!store.get('teamLeader:' + teamId)) return null;
+    const { leaderId } = library(teamId);
+    if (leaderId) {
+      if (input.leaderId !== undefined && input.leaderId !== leaderId)
+        throw Object.assign(new Error('Leader của team đã thay đổi. Mở lại cấu hình phiên.'), { status: 409 });
+      if (!Array.isArray(input.agentIds) || !input.agentIds.includes(leaderId))
+        throw new Error('Leader của team phải tham gia phiên.');
+      input.leaderId = leaderId;
+    }
+    return leaderId;
   }
   async function models(id, teamId, selectedModel) {
     const agent = getAgent(id, teamId);
@@ -635,6 +657,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const coordinationPrompt = text(input.coordinationPrompt, 'Prompt điều phối', 6000);
     if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
     const catalog = library(input.teamId);
+    if (catalog.leaderId && input.leaderId !== catalog.leaderId)
+      throw Object.assign(new Error('Leader của team đã thay đổi. Mở lại cấu hình phiên.'), { status: 409 });
     const members = input.agentIds.map(id => {
       const agent = catalog.agents.find(row => row.id === id);
       if (!agent) throw new Error(`Folder agent không hợp lệ: ${String(id).slice(0, 80)}. Tải lại thư viện để kiểm tra.`);
@@ -642,7 +666,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (account.archivedAt) throw new Error(`Khôi phục hồ sơ ${account.name} trong Tài khoản agents trước khi mở phiên.`);
       const command = account.connectionMode === 'api' ? process.execPath : accounts.cliCommand(account);
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
-      return { ...agent, command, scope: accounts.environment(account), args: accounts.args(account) };
+      return { ...agent, ...(id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
     });
     folders.assertAvailable(members.map(member => accounts.get(member.accountId)), input.teamId || 'legacy', catalog.path);
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
@@ -1088,5 +1112,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, promptLog, library, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

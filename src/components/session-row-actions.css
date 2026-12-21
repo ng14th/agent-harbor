@@ -20,7 +20,15 @@
   :is(.terminal-run-row,.team-run-row,.mobile-nav-run)>:is(.session-card,.team-run-item,.mobile-nav-session){-webkit-touch-callout:none;user-select:none}
 }
 
+.session-title-actions{display:none}
 @media(max-width:720px){
+  .session-title-static{display:none}
+  .session-title-actions{display:flex;align-items:center;gap:4px;min-width:0;min-height:40px;padding:0 4px 0 0;border-radius:6px;background:transparent;color:inherit;font-size:inherit;font-weight:inherit;text-align:start}
+  .session-title-actions>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .session-title-chevron{flex:none;color:var(--muted)}
+  .session-title-actions[aria-expanded=true],.session-title-actions[aria-expanded=true] .session-title-chevron{color:var(--mint)}
+  .session-title-actions[aria-expanded=true] .session-title-chevron{transform:rotate(180deg)}
+  .terminal-title-name .session-title-actions{font-size:.875rem;font-weight:500}
   .mobile-title-actions-menu>button{min-height:44px}
   .session-row-actions-trigger:is(:hover,:active,[aria-expanded=true]){background:transparent;color:var(--muted);border:0;box-shadow:none;-webkit-tap-highlight-color:transparent}
   .session-row-actions-trigger:not(:focus-visible){outline:none}

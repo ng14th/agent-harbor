@@ -1,5 +1,5 @@
 import { createSessionPins } from '../src/components/session-pins.js';
-import { rowActionsTrigger } from '../src/components/session-row-actions.js';
+import { mobileSessionTitle, rowActionsTrigger } from '../src/components/session-row-actions.js';
 import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
@@ -34,17 +34,17 @@ test('switching from scrolled team settings reveals the session panel from its t
   assert.equal(buttons[1].tabIndex, 0);
 });
 
-test('Team leaves Agents and Tools in the header and moves session actions to the list', () => {
+test('Team keeps Agents and Tools and adds a mobile title action trigger', () => {
   for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
     setLanguage(language);
     const run = { sessionId: 'team', name: 'Review <repo>', cwd: '/work/Project & docs', status, configurationLocked: ['running', 'paused'].includes(status), pending: true, pauseRequested: true, hasTerminal: status !== 'stopped', canContinue: true, leaderId: 'one', members: [{ id: 'one', name: 'Default on Mac', provider: 'codex' }, { id: 'two', name: 'Tên tự đặt', provider: 'claude' }] };
-    const context = vm.createContext({ ui, esc, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
+    const context = vm.createContext({ ui, esc, mobileSessionTitle, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
     const declarations = source.match(/^  const states = .*$/m)[0];
     const html = vm.runInContext(declarations + '\n' + section('    const agentList = ui`', '    const markup = ui`') + '\nheader', context);
     if (status === 'idle') assert.ok(html.includes(ui('Chờ lệnh')));
     if (status === 'stopped') assert.match(html, new RegExp(`data-state="stopped" role="status">${ui('Tạm dừng')}</span>`));
     if (status === 'hibernated') assert.match(html, new RegExp(`data-state="hibernated" role="status">${ui('Tạm dừng')}</span>`));
-    assert.match(html, /<h2 class="team-header-title"[^>]*><svg data-icon="message"><\/svg><span>Review &lt;repo&gt;<\/span><\/h2>/);
+    assert.match(html, /<h2 class="team-header-title"[^>]*><svg data-icon="message"><\/svg><span class="session-title-static">Review &lt;repo&gt;<\/span><button[^>]*data-row-menu-key="team-title:team"[^>]*>[\s\S]*session-title-chevron[\s\S]*<\/button><\/h2>/);
     assert.match(html, /<button[^>]*id="team-info-trigger"[^>]*aria-controls="team-info-options"[^>]*><svg data-icon="robot"/);
     assert.match(html, /id="team-header-agents-trigger".*aria-expanded="false"/);
     assert.match(html, /id="team-header-agent-list"[^>]* hidden>/);
@@ -351,7 +351,7 @@ function runSelectionContext() {
     allRuns: [{ sessionId: 'one', teamId: 'alpha' }, { sessionId: 'two', teamId: 'beta' }, { sessionId: 'three', teamId: 'gamma' }, { sessionId: 'old' }],
     teamFolders: [{ id: 'alpha' }, { id: 'beta' }, { id: 'gamma' }, { id: 'legacy' }], selectedTeamId: 'alpha', deletedRuns: new Set(), openingRun: 0,
     root: { querySelector: id => id === '#team-session-search' ? search : id === '#team-run-detail' ? detail : selector }, ui, icon: () => '', create() {}, runVersion: 'old', renderRunList() {}, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
-    selected: new Set(['old-agent']), skillsDirty: true, selectedSkills: ['/old-team/skills'], sharedDirty: new Set(['codex']), libraryVersion: 'old', voice: { stop() {} },
+    skillsDirty: true, selectedSkills: ['/old-team/skills'], sharedDirty: new Set(['codex']), libraryVersion: 'old', voice: { stop() {} },
     activeRun: 'one', currentRun: {}, updateLive() {}, usageRequest: 0, usageLoading: true, usageErrors: new Map(), library: { agents: ['old-agent'] }, renderUsage() {}, renderSharedProvider() {}, renderSharedSkills() {}, renderLibrary() {}, usagePanel: { hidden: true },
     refresh: async () => { loaded.push(context.selectedTeamId); }, toast: message => assert.fail(message),
     selectTab: tab => assert.equal(tab, 'sessions'), showRun: async id => { opened.push([id, context.selectedTeamId, selector.value, loaded.at(-1)]); return { sessionId: id }; },
@@ -366,7 +366,7 @@ test('opening any session changes and persists its owning team before displaying
   assert.equal(search.value, ''); assert.doesNotMatch(detail.innerHTML, /old conversation|team-followup-form/); assert.match(detail.innerHTML, /id="team-create-first-session"/);
   assert.equal(run.sessionId, 'two'); assert.equal(selector.value, 'beta'); assert.equal(storage.get('selected-team:remote'), 'beta');
   assert.deepEqual(opened, [['two', 'beta', 'beta', 'beta']]); assert.deepEqual(loaded, ['beta']);
-  assert.equal(context.selected.size, 0); assert.equal(context.skillsDirty, false); assert.equal(context.selectedSkills.length, 0);
+  assert.equal(context.skillsDirty, false); assert.equal(context.selectedSkills.length, 0);
   await vm.runInContext('openRun("two")', context); assert.deepEqual(loaded, ['beta'], 'same-team navigation keeps existing agent configuration loaded');
   await vm.runInContext('openRun("old")', context); assert.equal(selector.value, 'legacy');
   await vm.runInContext('openRun("unknown")', context); assert.equal(opened.length, 3);
@@ -484,7 +484,7 @@ test('the new-team task binds the attachment composer and sends local resources 
 
 test('Team setup starts with session details and keeps common coordination in the Task section', () => {
   const setup = section('    openDialog(configuration ?', '      const agentIds =');
-  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{taskField\}[\s\S]*?Thành viên và Leader/);
+  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{taskField\}[\s\S]*?Thành viên/);
   assert.doesNotMatch(setup, /name="coordinationPrompt"/);
   const task = section('    const coordinationField =', '    let subagents;');
   assert.match(task, /name="coordinationPrompt"/);

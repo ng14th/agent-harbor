@@ -25,7 +25,7 @@ import { bindSessionListResize } from './components/session-list-resize.js';
 import { renderSessionFolderSummary, sessionFolderName } from './components/session-folders.js';
 import { bindFolderPicker } from './components/folders.js';
 import { createSessionArchive } from './components/session-archive.js';
-import { bindSessionRowHold, closeRowActions, openRowActions, rowActionsAttributes, rowActionsTrigger } from './components/session-row-actions.js';
+import { bindSessionRowHold, closeRowActions, openRowActions, mobileSessionTitle, rowActionsTrigger } from './components/session-row-actions.js';
 import './components/session-row-actions.css';
 import { createSessionPins } from './components/session-pins.js';
 import './components/session-archive.css';
@@ -633,10 +633,9 @@ function openTerminalRowActions(anchor, id, beforeAction = () => {}, { shellDeta
 function renderTerminalHeader(session) {
   const heading = document.querySelector('#terminal-heading');
   const name = session.name || session.id;
-  const menu = rowActionsAttributes('terminal-title:' + session.id, name, 'data-mobile-title-actions', esc);
   heading.innerHTML = ui`<div class="terminal-heading">
     <div class="terminal-title">
-      <div class="terminal-title-name">${badge(session.provider)}<strong class="terminal-title-static" title="${esc(name)}">${esc(name)}</strong><button type="button" class="terminal-title-actions" ${menu}><span>${esc(name)}</span></button></div>
+      <div class="terminal-title-name">${badge(session.provider)}<strong class="session-title-static" title="${esc(name)}">${esc(name)}</strong>${mobileSessionTitle('terminal-title:' + session.id, name, esc)}</div>
       <span id="terminal-usage"></span>
     </div>
     <span id="socket-state" class="socket-state composer-queue-status" role="status"></span>

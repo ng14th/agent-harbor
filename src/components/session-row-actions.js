@@ -54,6 +54,11 @@ export function rowActionsTrigger(key, label, attrs, esc, actionLabel = 'Thao t√
   return `<button type="button" class="session-row-actions-trigger" ${rowActionsAttributes(key, label, attrs, esc, actionLabel)}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>`;
 }
 
+export function mobileSessionTitle(key, name, esc) {
+  const attrs = rowActionsAttributes(key, name, 'data-mobile-title-actions', esc);
+  return `<button type="button" class="session-title-actions" ${attrs}><span>${esc(name)}</span><svg class="session-title-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+}
+
 export function openRowActions(anchor, actions, toast) {
   const key = anchor.dataset.rowMenuKey, toggle = opened?.key === key;
   closeRowActions();

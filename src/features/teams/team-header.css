@@ -217,3 +217,6 @@
 .team-reply-quote{margin:0 0 6px;font-size:.8125rem}
 .team-reply-cancel{font-size:1.25rem;min-width:36px;min-height:32px;flex:none}
 @media(max-width:720px){.team-reply-message{min-height:36px}}
+
+.team-leader-toggle{justify-self:start;padding-inline:0}
+.session-leader-label{color:var(--mint);font-size:.75rem;font-weight:600}

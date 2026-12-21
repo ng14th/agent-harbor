@@ -342,3 +342,50 @@ test('Antigravity API members inherit model changes from the original API profil
     assert.equal((await get()).model, 'updated-original-model');
   } finally { await f.close(); }
 });
+
+
+test('team leader preference is scoped, persisted and grants full access only for that role', async () => {
+  const f = await fixture();
+  try {
+    const create = async name => (await f.request('/teams', 'POST', { name, path: join(f.root, name), accountIds: f.sources.map(source => source.id) })).body;
+    const one = await create('Leader rotation');
+    const two = await create('Other team');
+    const [a, b, c] = one.members.map(member => member.id);
+    const catalog = team => f.request('/agents?teamId=' + team.id);
+    const set = (team, leaderId) => f.request('/teams/' + team.id + '/leader', 'PUT', { leaderId });
+    assert.equal((await catalog(one)).body.leaderId, null);
+    assert.equal((await set(one, 'not-a-member')).status, 404);
+    assert.equal((await set(one, '')).status, 400);
+    assert.deepEqual((await set(one, b)).body, { leaderId: b });
+    assert.equal((await catalog(two)).body.leaderId, null);
+    assert.equal((await f.request('/teams/import', 'POST', { path: one.path })).status, 200);
+    const roster = (await catalog(one)).body;
+    assert.equal(roster.leaderId, b);
+    assert.equal(roster.agents.find(agent => agent.id === b).accessMode, 'default');
+    f.monitor.accounts.cliCommand = () => process.execPath;
+    f.monitor.terminals.create = () => ({ id: 'role-test-session', status: 'running', createdAt: new Date().toISOString() });
+    const payload = { teamId: one.id, name: 'Role only', cwd: f.root, prompt: 'Fixture', coordinationPrompt: 'Coordinate', agentIds: [a, b], fullServerAccess: false };
+    assert.equal((await f.request('/team-runs', 'POST', { ...payload, leaderId: a })).status, 409);
+    assert.equal((await f.request('/team-runs', 'POST', { ...payload, agentIds: [a, c] })).status, 400);
+    const result = await f.request('/team-runs', 'POST', payload);
+    assert.equal(result.status, 201);
+    assert.equal(result.body.run.leaderId, b);
+    assert.equal(result.body.run.fullServerAccess, false);
+    assert.equal(result.body.run.members.find(agent => agent.id === b).accessMode, 'full-access');
+    assert.equal(result.body.run.members.find(agent => agent.id === a).accessMode, 'default');
+    assert.deepEqual((await set(one, a)).body, { leaderId: a });
+    const endpoint = '/team-runs/' + result.body.session.id + '/configuration';
+    const saved = (await f.request(endpoint)).body;
+    assert.equal(saved.leaderId, b, 'existing run remains unchanged until explicitly updated');
+    const revised = await f.request(endpoint, 'PUT', { ...saved, leaderId: a });
+    assert.equal(revised.status, 200);
+    assert.equal(revised.body.leaderId, a);
+    const migrated = (await f.request('/team-runs/' + result.body.session.id)).body;
+    assert.equal(migrated.members.find(agent => agent.id === a).accessMode, 'full-access');
+    assert.equal(migrated.members.find(agent => agent.id === b).accessMode, 'default');
+    assert.deepEqual((await set(one, c)).body, { leaderId: c });
+    assert.equal((await f.request('/teams/' + one.id + '/members/' + c, 'DELETE')).status, 200);
+    assert.equal((await catalog(one)).body.leaderId, null);
+    assert.deepEqual((await set(one, null)).body, { leaderId: null });
+  } finally { await f.close(); }
+});
