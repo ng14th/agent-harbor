@@ -62,6 +62,12 @@ jobs:
         working-directory: native/host
       - run: npm run build:native
       - run: node --test test/native-runtime.test.js test/native-download.test.js
+      - name: Verify Windows x64 ConPTY owner and reconnect
+        if: matrix.target == 'win32-x64'
+        run: node --test test/windows-sessions.test.js
+        env:
+          HARBOR_TEST_WINDOWS_SESSIONS: '1'
+          HARBOR_REQUIRE_NATIVE: '1'
       - run: npm run package:native
       - uses: actions/upload-artifact@v4
         with:

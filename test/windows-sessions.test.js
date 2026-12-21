@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createWindowsSessions, probeWindowsSessions, windowsSessionAdapter, windowsSessionsRequested } from '../server/runtime/windows-sessions.js';
 
@@ -107,9 +108,64 @@ test('only allowlisted Windows shells are accepted before owner start', async ()
   adapter.close();
 });
 
+// The PowerShell console may query its cursor position while initializing
+// PSReadLine. Model a terminal reply and keep split queries across reads.
+function watchPowerShell(term) {
+  const cursorQueries = ['\x1b[6n', '\x1b[?6n'];
+  let transcript = '', tail = '', exitCode;
+  term.onExit(event => { exitCode = event.exitCode; });
+  term.onData(data => {
+    transcript = (transcript + data).slice(-8192);
+    const combined = tail + data;
+    for (const match of combined.matchAll(/\x1b\[(\??)6n/g)) term.write('\x1b[' + match[1] + '1;1R');
+    tail = '';
+    for (let length = Math.min(combined.length, 4); length > 0; length--) {
+      const suffix = combined.slice(-length);
+      if (cursorQueries.some(query => query.startsWith(suffix) && suffix !== query)) {
+        tail = suffix;
+        break;
+      }
+    }
+  });
+  return async (label, ready, timeout = 12_000) => {
+    const until = performance.now() + timeout;
+    let text;
+    do {
+      text = stripVTControlCharacters(transcript);
+      if (ready(text)) return;
+      if (exitCode !== undefined) break;
+      await wait(30);
+    } while (performance.now() < until);
+    assert.fail(`Expected ${label} in ConPTY output (exit: ${exitCode ?? 'running/unknown'}). Tail: ${JSON.stringify(text.slice(-900))}`);
+  };
+}
+
+const shellPrompt = text => /(?:^|[\r\n])PS [^\r\n>]+> *$/m.test(text);
+const lineMarker = label => text => text.split(/[\r\n]+/).some(line => line.trim() === label);
+
+test('PowerShell readiness handles split cursor queries, ANSI styling and early exit', async () => {
+  let dataHandler, exitHandler;
+  const writes = [];
+  const checking = watchPowerShell({
+    onData(handler) { dataHandler = handler; },
+    onExit(handler) { exitHandler = handler; },
+    write(response) { writes.push(response); },
+  });
+  dataHandler('\x1b[');
+  dataHandler('6n\x1b[?');
+  dataHandler('6n\x1b[32mPS C:\\work\x1b[0m> ');
+  assert.deepEqual(writes, ['\x1b[1;1R', '\x1b[?1;1R']);
+  await checking('PowerShell prompt', shellPrompt);
+  assert.equal(lineMarker('OWNER-READY')("Write-Output ('OWNER'+'-READY')"), false);
+  dataHandler('\r\nOWNER-READY\r\n');
+  await checking('OWNER-READY', lineMarker('OWNER-READY'));
+  exitHandler({ exitCode: 7 });
+  await assert.rejects(checking('PERSIST-AFTER', lineMarker('PERSIST-AFTER')), /exit: 7/);
+});
+
 test('actual Windows owner: attached PowerShell survives disconnect and a new gateway bridge', {
   skip: process.platform !== 'win32' || process.env.HARBOR_TEST_WINDOWS_SESSIONS !== '1',
-  timeout: 20_000,
+  timeout: 45_000,
 }, async () => {
   const { spawn } = await import('node:child_process');
   const { randomBytes } = await import('node:crypto');
@@ -134,29 +190,14 @@ test('actual Windows owner: attached PowerShell survives disconnect and a new ga
     gateways.push(app);
     return app;
   };
-  function watch(term) {
-    let transcript = '', tail = '';
-    term.onData(data => {
-      transcript += data;
-      const combined = tail + data;
-      if (combined.includes('\x1b[6n')) { term.write('\x1b[1;1R'); tail = ''; }
-      else tail = combined.slice(-3);
-    });
-    return async marker => {
-      for (let attempt = 0; attempt < 200; attempt++) {
-        if (transcript.includes(marker)) return;
-        await wait(30);
-      }
-      assert.fail('Expected marker not found in ConPTY output: ' + marker);
-    };
-  }
   try {
     const first = gateway();
     const created = await first.create({ name: 'ConPTY test', cwd: process.cwd() });
     const original = await first.attach(created.id);
-    const waitOriginal = watch(original);
+    const waitOriginal = watchPowerShell(original);
+    await waitOriginal('the initial PowerShell prompt', shellPrompt, 18_000);
     original.write("$HarborPersist = 'PERSIST'; Write-Output ('OWNER'+'-READY')\r");
-    await waitOriginal('OWNER-READY');
+    await waitOriginal('OWNER-READY', lineMarker('OWNER-READY'));
     first.close();
 
     const second = gateway();
@@ -164,9 +205,9 @@ test('actual Windows owner: attached PowerShell survives disconnect and a new ga
     assert.equal(recovered.id, created.id);
     assert.equal(recovered.pid, created.pid);
     const attached = await second.attach(recovered.id);
-    const waitAttached = watch(attached);
+    const waitAttached = watchPowerShell(attached);
     attached.write("Write-Output ($HarborPersist+'-AFTER')\r");
-    await waitAttached('PERSIST-AFTER');
+    await waitAttached('PERSIST-AFTER', lineMarker('PERSIST-AFTER'));
     assert.equal(await second.remove(recovered.id), true);
     assert.deepEqual(await second.list(), []);
   } finally {
