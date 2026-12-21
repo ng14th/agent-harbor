@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, chmodSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -201,6 +201,22 @@ test('sign-in cookie opens the workspace and uploads a multi-chunk PNG to the se
   const tooLarge = await request('/attachments/stage', 'POST', { data: 'A'.repeat(769 * 1024) }, headers);
   assert.equal(tooLarge.response.status, 413);
   await request('/logout', 'POST', {}, headers);
+});
+
+test('discard removes staged bytes and prevents a late upload from recreating the draft', async () => {
+  const data = Buffer.alloc(attachmentChunk).toString('base64');
+  for (const last of [false, true]) {
+    const id = randomUUID();
+    const upload = { id, name: 'clip.mp4', device: 'client', kind: 'file', size: last ? attachmentChunk : attachmentChunk + 1, offset: 0, last, data };
+    const staging = join(directory, 'attachment-staging', id);
+    assert.equal((await request('/attachments/stage', 'POST', upload)).response.status, 201);
+    assert.equal((await request('/attachments/stage/' + id, 'DELETE', undefined, { Cookie: '' })).response.status, 401);
+    assert.equal(existsSync(staging), true);
+    assert.equal((await request('/attachments/stage/' + id, 'DELETE')).response.status, 200);
+    assert.equal(existsSync(staging), false);
+    assert.equal((await request('/attachments/stage', 'POST', upload)).response.status, 409);
+    assert.equal(existsSync(staging), false);
+  }
 });
 
 test('manual usage has explicit provenance and rejects invalid percentages/costs', async () => {

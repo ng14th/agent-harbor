@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createImageInput } from '../src/features/workspace/images.js';
 import { setLanguage } from '../src/app/i18n.js';
+import { attachmentChunk } from '../shared/attachment-limits.js';
 
 setLanguage('vi');
 class Element {
@@ -17,7 +18,7 @@ class Element {
   close() { this.open = false; }
   addEventListener() {}
 }
-function fixture(t, { menu = false, slow = false, filePicker = false } = {}) {
+function fixture(t, { menu = false, slow = false, onStage } = {}) {
   const previous = { document: globalThis.document, FileReader: globalThis.FileReader };
   const readers = [], document = { body: new Element(), createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
   globalThis.document = document;
@@ -27,21 +28,25 @@ function fixture(t, { menu = false, slow = false, filePicker = false } = {}) {
   let scope = 'original';
   const calls = [], input = new Element(), root = new Element();
   const images = createImageInput(async (path, options) => {
-    calls.push({ path, ...JSON.parse(options.body) });
+    const call = { path, ...JSON.parse(options.body || '{}'), signal: options.signal };
+    calls.push(call);
+    if (path === '/attachments/stage') await onStage?.(call);
     return path === '/attachments/commit' ? { items: [{ source: 'harbor-file:saved' }] } : {};
   }, () => scope);
-  images.bind(input, root, { attachmentMenu: menu, filePicker });
+  images.bind(input, root, { attachmentMenu: menu });
   const toolbar = menu ? root.children[0].children[1] : root.children[0];
   const add = toolbar.children[0], choose = root.children.find(child => child.accept);
   const fileChooser = root.children.find(child => child.type === 'file' && !child.accept && !Object.hasOwn(child.attributes, 'webkitdirectory'));
   const status = (menu ? root.children : toolbar.children).find(child => child.className === 'image-input-status');
   t.after(() => { images.dispose(); for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
-  return { images, input, root, choose, add, fileChooser, status, readers, calls, setScope: value => { scope = value; images.render(); } };
+  const cards = root.children.find(child => child.className === 'image-drafts');
+  const remove = (index = 0) => cards.children[index].children.at(-1).onclick();
+  return { images, input, root, choose, add, fileChooser, status, readers, calls, cards, remove, setScope: value => { scope = value; images.render(); } };
 }
 const file = (type = 'image/png', name = 'Ảnh Windows & Linux.png') => ({ type, name, size: 20 });
 
 test('separate attachment buttons keep image paste and file selection in the original task draft', async t => {
-  const f = fixture(t, { filePicker: true }), toolbar = f.root.children[0];
+  const f = fixture(t), toolbar = f.root.children[0];
   const fileButton = toolbar.children[1], { fileChooser } = f;
   assert.equal(toolbar.className, 'image-toolbar'); assert.equal(f.root.children.some(child => child.className === 'attachment-menu'), false);
   assert.deepEqual(toolbar.children.slice(0, 3).map(button => button.textContent), [
@@ -53,10 +58,12 @@ test('separate attachment buttons keep image paste and file selection in the ori
   fileButton.onclick();
   const picker = document.body.children[0];
   assert.equal(picker.open, true);
+  assert.equal(picker.children[0].children[1].attributes['aria-label'], 'Đóng');
+  assert.deepEqual(picker.children[1].children.map(button => button.textContent), ['Chọn tệp', 'Chọn thư mục']);
   picker.children[1].children[0].onclick();
   assert.equal(fileChooser.clicked, true);
   f.setScope('other'); fileChooser.files = [new File(['notes'], 'notes.txt', { type: 'text/plain' })]; fileChooser.value = 'selected'; fileChooser.onchange(); await tick();
-  assert.equal(fileChooser.value, ''); assert.equal(f.images.hasImages, false); assert.equal(f.calls.length, 0);
+  assert.equal(fileChooser.value, ''); assert.equal(f.images.hasImages, false); assert.equal(f.calls.length, 2);
   f.setScope('original');
   const drafts = f.images.snapshot(); assert.equal(drafts.length, 2); assert.equal(drafts[1].file, true);
   await f.images.prepare('original', drafts);
@@ -107,6 +114,7 @@ test('clipboard files without a MIME type and null clipboard items use the file 
 test('a second paste during image processing is kept instead of silently dropped', async t => {
   const f = fixture(t, { slow: true });
   for (let i = 0; i < 2; i++) assert.equal(f.images.paste({ preventDefault() {}, clipboardData: { files: [file()] } }), true);
+  await tick();
   f.readers[0].onload(); await tick();
   assert.equal(f.readers.length, 2);
   f.readers[1].onload(); await tick();
@@ -120,7 +128,8 @@ test('the media chooser rejects nonmedia files and accepts videos and camera ima
   assert.equal(f.add.disabled, false);
   const camera = [new File(['video'], 'clip.MOV'), new File(['photo'], 'camera.heic', { type: 'image/heic' })];
   f.add.onclick(); f.choose.files = camera; f.choose.onchange(); await tick();
-  assert.deepEqual(f.images.snapshot().map(item => item.blob), camera);
+  assert.deepEqual(f.calls.map(call => call.name), camera.map(blob => blob.name));
+  assert.ok(f.images.snapshot().every(item => item.staged && !item.blob));
 });
 
 
@@ -137,9 +146,11 @@ for (const [type, name, expected] of [
 test('image reader failures release processing and allow the next paste', async t => {
   const f = fixture(t, { slow: true });
   const paste = () => f.images.paste({ preventDefault() {}, clipboardData: { files: [file()] } });
-  paste(); f.readers[0].onerror(); await tick();
-  assert.equal(f.images.pending, false); assert.match(f.status.textContent, /Không đọc được ảnh/);
-  paste(); f.readers[1].onload(); await tick(); assert.equal(f.images.hasImages, true);
+  paste(); await tick(); f.readers[0].onerror(); await tick();
+  assert.equal(f.images.busy, false); assert.equal(f.images.blocked, true);
+  assert.match(f.status.textContent, /Không đọc được ảnh/);
+  f.remove(); assert.equal(f.images.blocked, false);
+  paste(); await tick(); f.readers[1].onload(); await tick(); assert.equal(f.images.hasImages, true);
 });
 
 test('large images are resized and a failed canvas export cannot be attached as an empty image', async t => {
@@ -162,8 +173,41 @@ test('ending a session discards both a processing image and its queued pastes', 
   t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
   f.add.onclick();
   for (let i = 0; i < 2; i++) f.images.paste({ preventDefault() {}, clipboardData: { files: [file()] } });
+  await tick();
   bus.dispatchEvent(new CustomEvent('harbor-image-scope-ended', { detail: 'original' }));
   f.readers[0].onload(); await tick();
   f.choose.files = [file()]; f.choose.onchange(); await tick();
-  assert.equal(f.readers.length, 1); assert.equal(f.images.hasImages, false); assert.equal(f.images.pending, false);
+  assert.equal(f.readers.length, 1); assert.equal(f.images.hasImages, false); assert.equal(f.images.blocked, false);
+});
+
+for (const complete of [false, true]) test(`removing a ${complete ? 'completed' : 'running'} upload cleans the staged file after reporting acknowledged progress`, async t => {
+  const acknowledgements = [];
+  const f = fixture(t, { onStage: () => new Promise(resolve => acknowledgements.push(resolve)) });
+  f.add.onclick();
+  f.choose.files = [new File([new Uint8Array(attachmentChunk * 2)], 'clip.mp4', { type: 'video/mp4' })];
+  f.choose.onchange();
+  assert.equal(f.images.blocked, true);
+  await tick();
+  const progress = () => f.cards.children[0].children.find(child => child.className === 'attachment-upload')?.children[0].textContent;
+  assert.match(progress(), /0%/);
+  await assert.rejects(f.images.prepare('original', f.images.snapshot()), /Đợi đính kèm/);
+  acknowledgements[0](); await tick();
+  assert.match(progress(), /50%/);
+  const last = f.calls[1];
+  assert.equal(last.last, true);
+  if (complete) {
+    acknowledgements[1](); await tick();
+    assert.equal(f.images.blocked, false);
+    assert.equal(progress(), undefined);
+  }
+  f.remove();
+  assert.equal(f.images.hasImages, false);
+  assert.equal(f.images.blocked, false);
+  assert.equal(f.calls.at(-1).path, '/attachments/stage/' + last.id);
+  if (!complete) {
+    assert.equal(last.signal.aborted, true);
+    acknowledgements[1](); await tick();
+    assert.equal(f.images.hasImages, false);
+  }
+  assert.equal(f.calls.some(call => call.path === '/attachments/commit'), false);
 });

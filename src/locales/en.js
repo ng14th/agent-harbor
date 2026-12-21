@@ -21,6 +21,8 @@ export const english = {
   "Thư mục được đính kèm để tham khảo.": "A folder is attached for reference.",
   "Thư mục chỉ lưu thông tin đính kèm.": "Only the folder name and source are stored.",
   "Không lưu được tệp hoặc thư mục.": "Could not save the file or folder.",
+  "Không xóa được đính kèm tạm.": "Could not remove the staged attachment.",
+  "Đang tải lên…": "Uploading…",
   "Kho tải tệp tạm đã đầy. Hãy thử lại sau.": "Temporary attachment storage is full. Try again later.",
   "Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 4 đính kèm.": "Paste an image into the task or use the buttons below. Up to 4 attachments.",
   "Tối đa 4 đính kèm.": "Up to 4 attachments.",

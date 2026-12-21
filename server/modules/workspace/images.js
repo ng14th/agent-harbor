@@ -39,6 +39,17 @@ export function isScopedAttachmentFile(root, scope, file) {
     return meta.scope === scope && meta.ext === 'file' && join(folder, meta.name) === file && realpathSync(file) === file;
   } catch { return false; }
 }
+export function scopedAttachmentPath(root, scope, source) {
+  const match = /^harbor-file:([a-f0-9-]{36})$/.exec(source);
+  if (!root || !scope || !match || !uuid.test(match[1])) return null;
+  const directory = realpathSync(root);
+  const [item] = listSessionAttachments(dirname(directory), scope, source);
+  if (item) return item.path;
+  const meta = JSON.parse(readFileSync(join(directory, match[1] + '.json'), 'utf8'));
+  if (meta.scope !== scope || meta.ext !== 'file' || typeof meta.name !== 'string' || basename(meta.name) !== meta.name) return null;
+  const path = join(directory, match[1], meta.name);
+  return isScopedAttachmentFile(root, scope, path) ? path : null;
+}
 export function promptImages(text, root, scope) {
   if (!root || !scope) return [];
   const sources = [...new Set([...String(text).matchAll(/harbor-(image|file):([a-f0-9-]{36})/g)].map(match => match[0]))];

@@ -1,6 +1,7 @@
 import { cliError } from './cli-errors.js';
 import { rememberAgentTokenSessions } from './session-tokens.js';
 import { promptImages, storeGeneratedImage } from '../workspace/images.js';
+import { sessionMediaDirectory } from '../workspace/session-output.js';
 import { createApiConversation } from './api-agent.js';
 import { applyApiCredential } from '../accounts/api-credentials.js';
 import { spawn } from 'node:child_process';
@@ -166,7 +167,9 @@ async function connect(member, record, job, structured, schema, changed, exited,
   } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : explicitApproval ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(explicitApproval ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
   else if (provider === 'gemini') args = ['acp', ...(access === 'full-access' ? ['--dangerously-skip-permissions'] : [])];
   else throw new Error('Loại agent không được hỗ trợ.');
-  const connection = new Connection({ ...member, command: member.command || job.command }, args, job.cwd, exited);
+  const output = job.dataDir && job.id ? join(sessionMediaDirectory(job.dataDir, job.id), 'output') : '';
+  const scope = output ? { ...member.scope, values: { ...member.scope.values, HARBOR_SESSION_OUTPUT: output } } : member.scope;
+  const connection = new Connection({ ...member, scope, command: member.command || job.command }, args, job.cwd, exited);
   connection.fullAccess = access === 'full-access';
   const readOnly = explicitApproval || restricted;
   const approvalPolicy = asksLeader ? 'on-request' : 'never';

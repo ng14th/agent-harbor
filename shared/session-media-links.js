@@ -20,6 +20,8 @@ export function sessionMediaSource(source, { origin, cwd } = {}) {
     } else path = decodeURIComponent(source.split(/[?#]/, 1)[0]);
   } catch { return null; }
   if (/^file:\/\/\//i.test(path)) path = path.slice(7);
+  if (!web && path.startsWith('output:') &&
+      path.slice('output:'.length).split('/').every(part => part && part !== '.' && part !== '..' && !/[\\\x00-\x1f\x7f]/.test(part))) return path;
   if (/[\x00-\x1f\x7f]/.test(path) || path.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(path)) return null;
   if (web && (!cwd || !path.startsWith(cwd.replace(/[\\/]+$/, "") + "/"))) return null;
   return /\.(?:svg|png|jpe?g|gif|webp|mp4|m4v|mov|webm|pdf|docx?|odt|rtf|xlsx|pptx|md|markdown|txt|csv|json|log)$/i.test(path) || audioMediaMime(path) || isSourceCodeMedia(path) ? path : null;
@@ -27,10 +29,12 @@ export function sessionMediaSource(source, { origin, cwd } = {}) {
 
 export function sessionMediaLinks(text) {
   const result = [];
-  const add = (source, start) => {
-    const end = start + source.length;
+  const add = (source, start, end = start + source.length) => {
     if (sessionMediaSource(source) && !result.some(link => link.start < end && start < link.end)) result.push({ source, start, end });
   };
+  for (const match of text.matchAll(/(?<!!)\[((?:\\.|[^\\\]\n])+)\]\((harbor-(?:image|file|folder):[a-f0-9-]{36})(?: "[^"\n]*")?\)/g)) {
+    add(match[2], match.index + 1, match.index + 1 + match[1].length);
+  }
   for (const match of text.matchAll(/\[[^\]\n]+\]\((<[^>\n]+>|[^)\n]+)\)/g)) {
     const source = match[1].replace(/^<|>$/g, '');
     add(source, match.index + match[0].indexOf(match[1]) + Number(match[1].startsWith('<')));

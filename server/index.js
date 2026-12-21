@@ -720,6 +720,10 @@ export async function createMonitor(options = {}) {
     try { res.status(201).json(attachments.stage(req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message }); }
   });
+  app.delete('/api/attachments/stage/:id', (req, res) => {
+    try { attachments.discard(req.params.id); res.json({ ok: true }); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không xóa được đính kèm tạm.' : error.message }); }
+  });
   app.post('/api/attachments/commit', (req, res) => {
     const { scopeId, ids } = req.body || {};
     const scope = typeof scopeId === 'string' && mediaScope(scopeId);

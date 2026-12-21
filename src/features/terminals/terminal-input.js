@@ -79,8 +79,8 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   if (initialState?.images) images?.restoreState(initialState.images);
   images?.bind(input, root.querySelector('.image-input'), { attachmentMenu: true });
   function updateSubmit() {
-    if (!promptControls || !imagesAvailable) { submit.disabled = !connected || sending; return; }
-    renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages, state: queue?.state, disabled: !connected || !sessionAvailable || sending || queue?.checking || queue?.busy }, action => queue.control(action));
+    if (!promptControls || !imagesAvailable) { submit.disabled = !connected || sending || Boolean(images?.blocked); return; }
+    renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages, state: queue?.state, disabled: !connected || !sessionAvailable || sending || images?.blocked || queue?.checking || queue?.busy }, action => queue.control(action));
   }
   if (promptControls && api) queue = createComposerQueue({
     api, controlsRoot: queueControlsRoot, initialState: initialState?.queue, onState() { updateSubmit(); if (!sending && !composing) syncDraft(input.value); }, onError: message => { status.textContent = message; },
@@ -208,9 +208,10 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     voice.stop();
     if (queue?.checking || queue?.busy) return;
     if (sending || composing || (!input.value.trim() && !images?.hasImages)) return;
-    if (images?.pending) { status.textContent = ui('Đợi đính kèm xử lý xong trước khi gửi.'); return; }
+    if (images?.blocked) return;
     const id = currentId, text = input.value, attached = images?.snapshot() || [];
     sending = true; submit.disabled = true; input.readOnly = true;
+    images?.setSending(id, true);
     try {
       const prepared = images ? await images.prepare(id, attached) : [];
       const prompt = images ? images.prompt(text, prepared) : text;
@@ -227,7 +228,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       status.textContent = ''; resize(); updateDirect(); input.focus({ preventScroll: true });
     } catch (error) {
       if (currentId === id) status.textContent = `${ui('Chưa gửi được. Nội dung nhập được giữ lại.')}${error.message ? ' ' + error.message : ''}`;
-    } finally { sending = false; input.readOnly = false; updateSubmit(); }
+    } finally { sending = false; input.readOnly = false; images?.setSending(id, false); updateSubmit(); }
   };
   tools.querySelectorAll('[data-terminal-key]').forEach(button => { button.onclick = () => {
     const key = keys[Number(button.dataset.terminalKey)];
@@ -275,7 +276,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     receiveDirectInput,
     get busy() { return sending || composing || voice.active || Boolean(images?.busy || queue?.busy); },
     captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], cursors: [...cursors], direct: direct.checked, images: images?.captureState(), queue: queue?.captureState(), editBackups: [...editBackups] }; },
-    dispose() { disposed = true; voice.dispose(); images?.dispose(); queue?.dispose(); drafts.clear(); streamed.clear(); cursors.clear(); },
+    dispose(options) { disposed = true; voice.dispose(); images?.dispose(options); queue?.dispose(); drafts.clear(); streamed.clear(); cursors.clear(); },
     stopVoice() { voice.stop(); },
     resetStream(id) { streamed.delete(id); cursors.delete(id); if (id === currentId) pendingSequence = ''; },
     cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); pendingSequence = ''; input.value = ''; resize(); updateDirect(); },

@@ -646,7 +646,8 @@ test('team creation scopes images and files before dispatching the first task an
     for (const item of saved.slice(0, 2)) {
       const uuid = item.source.split(':')[1];
       assert.equal(JSON.parse(readFileSync(join(images, uuid + '.json'), 'utf8')).scope, recordId);
-      assert.ok(job.prompt.includes(item.path));
+      assert.ok(job.prompt.includes('[' + item.name + '](' + item.source));
+      assert.ok(!job.prompt.includes(item.path));
     }
     assert.deepEqual(saved[2], { source: 'harbor-folder:' + folder.body.id, name: 'shared skills', path: '' });
     const media = (await request('/session-tools/' + id + '/media')).body.items;
@@ -661,7 +662,9 @@ test('team creation scopes images and files before dispatching the first task an
     assert.ok(entries.length > 0);
     const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(row => row.prompt.includes('INITIAL_ATTACHMENTS_FIXTURE'));
     assert.ok(calls.length > 0);
-    assert.ok(calls[0].prompt.includes(saved[0].source)); assert.ok(calls[0].prompt.includes(saved[1].path));
+    assert.ok(calls[0].prompt.includes(saved[0].source));
+    assert.ok(calls[0].prompt.includes(saved[1].source));
+    assert.ok(!calls[0].prompt.includes(saved[1].path));
     assert.ok((await request(`/images?scopeId=${id}`)).body.images.some(image => image.source === saved[0].source));
   } finally { await request(`/team-runs/${id}`, 'DELETE'); }
   for (const item of saved || []) assert.equal(existsSync(item.path), false);

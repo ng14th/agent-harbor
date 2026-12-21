@@ -11,10 +11,28 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createSessionMedia, mediaReferences } from '../server/modules/workspace/session-media.js';
 import { ensureSessionOutput } from '../server/modules/workspace/session-output.js';
+import { workspaceTool } from '../server/modules/agents/api-agent.js';
+import { attachmentPrompt } from '../shared/attachment-prompt.js';
+import { appendMediaReferences } from '../src/features/workspace/session-media.js';
 
 test('media references keep paths with spaces and separate bare names, without duplicated substrings', () => {
   const text = 'Created [Word](<out/My brief.docx>), ' + '\x60out/quick video.mp4\x60 and image.png';
   assert.deepEqual(mediaReferences(text), ['out/My brief.docx', 'out/quick video.mp4', 'image.png']);
+});
+
+test('new attachment text and media replies show named links without storage paths', () => {
+  const file = { source: 'harbor-file:' + randomUUID(), name: 'report [1].pdf', path: '/private/harbor/inputs/report.pdf' };
+  const prompt = attachmentPrompt('Review', [file]);
+  assert.ok(prompt.includes('[report \\[1\\].pdf](' + file.source));
+  assert.ok(!prompt.includes(file.path));
+  const [link] = sessionMediaLinks(prompt);
+  assert.equal(link.source, file.source);
+  assert.equal(prompt.slice(link.start, link.end), 'report \\[1\\].pdf');
+  const input = { value: 'Review', setSelectionRange() {}, dispatchEvent() {} };
+  appendMediaReferences(input, [file, { name: 'my clip.mp4', source: 'output:my clip.mp4', path: '/private/harbor/output/my clip.mp4' }]);
+  assert.ok(input.value.includes('[my clip.mp4](output:my%20clip.mp4'));
+  assert.ok(!input.value.includes('/private/harbor/'));
+  assert.equal(findSessionMedia([{ key: 'output:my clip.mp4' }], 'output:my%20clip.mp4').key, 'output:my clip.mp4');
 });
 test('session media scopes files to referenced workspace paths, checks revisions and returns complete binary chunks', async () => {
   const base = mkdtempSync(join(tmpdir(), 'harbor-media-test-')), cwd = join(base, 'work');
@@ -231,6 +249,10 @@ test('client and host attachments persist by session and folders retain metadata
     assert.throws(() => images.attachments('two', saved.items));
     assert.equal(isScopedAttachmentFile(join(root, 'images'), 'one', saved.items[1].path), true);
     assert.equal(isScopedAttachmentFile(join(root, 'images'), 'two', saved.items[1].path), false);
+    const attachmentScope = { root: join(root, 'images'), scope: 'one' };
+    assert.equal(workspaceTool('read_file', { path: saved.items[1].source }, root, [], false, [], attachmentScope), 'original');
+    assert.match(workspaceTool('read_file', { path: saved.items[1].source }, root, [], false, [], { ...attachmentScope, scope: 'two' }), /denied/);
+    assert.match(workspaceTool('write_file', { path: saved.items[1].source, content: 'changed' }, root, [], false, [], attachmentScope), /denied/);
     rmSync(filePath);
     const rows = (await media.list('one')).items;
     assert.equal(rows.length, 4);
@@ -282,5 +304,21 @@ test('the original host forwards selected files and folder names into an SSH ses
     assert.equal(saved.items[1].name, 'ssh');
     assert.equal(saved.items[1].path, '');
     assert.equal(existsSync(join(root, 'attachment-staging', fileResult.body.id)), false);
+
+    const cancelledId = randomUUID();
+    let acknowledge;
+    const forwarding = local.forwardHost({ id: cancelledId, device: 'host', kind: 'file', path: file }, async chunk => {
+      try {
+        const response = await send(chunk);
+        if (chunk.offset === 0) await new Promise(resolve => { acknowledge = resolve; });
+        return response;
+      } catch (error) { return { status: error.status }; }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    remote.discard(cancelledId);
+    acknowledge();
+    assert.equal((await forwarding).status, 409);
+    assert.equal(existsSync(join(destination, 'attachment-staging', cancelledId)), false);
+    assert.equal(existsSync(join(root, 'attachment-staging', cancelledId)), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

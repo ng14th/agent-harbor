@@ -1,4 +1,3 @@
-import { clientId } from '../../app/client-id.js';
 import { ui } from '../../app/i18n.js';
 import { attachmentBytes, attachmentChunk } from '../../../shared/attachment-limits.js';
 
@@ -9,9 +8,11 @@ const el = (tag, className, text = '') => {
   return node;
 };
 
-export async function stageAttachment(api, item, signal) {
-  const id = clientId();
-  const send = payload => api('/attachments/stage', { method: 'POST', signal, body: JSON.stringify({ id, name: item.storageName || item.name, ...payload }) });
+export async function stageAttachment(api, item, id, signal, onProgress) {
+  const send = payload => {
+    signal.throwIfAborted();
+    return api('/attachments/stage', { method: 'POST', signal, body: JSON.stringify({ id, name: item.storageName || item.name, ...payload }) });
+  };
   if (item.hostPath || item.folder) {
     await send({ device: item.hostPath ? 'host' : 'client', kind: item.folder ? 'folder' : 'file', path: item.hostPath, ...(item.hostPath && { rootHost: true }) });
   } else {
@@ -21,14 +22,16 @@ export async function stageAttachment(api, item, signal) {
       file = new Blob([bytes]);
     }
     if (file.size > attachmentBytes) throw new Error(ui('Tệp phương tiện tối đa 64 MiB.'));
+    onProgress(0);
     for (let offset = 0; offset < file.size || offset === 0; offset += attachmentChunk) {
+      signal.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, offset + attachmentChunk).arrayBuffer());
       let binary = '';
       for (let start = 0; start < bytes.length; start += 8192) binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
       await send({ device: 'client', kind: 'file', offset, size: file.size, last: offset + bytes.length === file.size, data: btoa(binary) });
+      onProgress(file.size ? Math.floor((offset + bytes.length) * 100 / file.size) : 100);
     }
   }
-  return id;
 }
 
 export function pickClientFolderFallback(openPicker, addName) {
@@ -61,14 +64,21 @@ export function pickClientAttachments(chooseFile, chooseFolder) {
   const dialog = el('dialog', 'attachment-host-picker');
   const heading = el('h2', '', ui('Tệp / thư mục từ thiết bị này'));
   dialog.setAttribute('aria-label', heading.textContent);
-  const actions = el('div', 'folder-actions');
-  for (const [label, choose] of [['Chọn tệp', chooseFile], ['Chọn thư mục', chooseFolder], ['Hủy', () => {}]]) {
+  const header = el('header', 'attachment-picker-header');
+  const close = el('button', 'icon-button', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', ui('Đóng'));
+  close.title = ui('Đóng');
+  close.onclick = () => dialog.close();
+  header.append(heading, close);
+  const actions = el('div', 'attachment-picker-choices');
+  for (const [label, choose] of [['Chọn tệp', chooseFile], ['Chọn thư mục', chooseFolder]]) {
     const button = el('button', 'secondary', ui(label));
     button.type = 'button';
     button.onclick = () => { dialog.close(); choose(); };
     actions.append(button);
   }
-  dialog.append(heading, actions);
+  dialog.append(header, actions);
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();

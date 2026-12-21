@@ -27,9 +27,9 @@ test('editing a prompt restores its scoped image preview and file without upload
   } finally { input.dispose(); }
 });
 
-test('clipboard images stay in memory until send and upload only to their original session', async () => {
+test('clipboard images stage immediately and commit only to the session that sends them', async () => {
   const previous = globalThis.FileReader;
-  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,Zml4dHVyZQ=='; this.onload(); } };
   try {
     let scope = 'first', finish, calls = 0;
     const api = async (path, options) => {
@@ -44,10 +44,12 @@ test('clipboard images stay in memory until send and upload only to their origin
     const input = createImageInput(api, () => scope);
     let prevented = false;
     const event = { preventDefault() { prevented = true; }, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'fixture.png' }) }] } };
-    assert.equal(input.paste(event), true); assert.equal(prevented, true); assert.equal(input.pending, true);
-    await nextTick(); assert.equal(calls, 0); assert.equal(input.hasImages, true);
-    const images = input.snapshot(), sending = input.prepare('first', images);
-    await nextTick(); assert.equal(calls, 1); scope = 'second'; finish(); const prepared = await sending;
+    assert.equal(input.paste(event), true); assert.equal(prevented, true); assert.equal(input.blocked, true);
+    await nextTick(); assert.equal(calls, 1); assert.equal(input.hasImages, true);
+    const images = input.snapshot();
+    await assert.rejects(input.prepare('first', images), /Đợi đính kèm/);
+    scope = 'second'; finish(); await nextTick();
+    const prepared = await input.prepare('first', images);
     assert.equal(input.hasImages, false); scope = 'first'; assert.equal(input.hasImages, true);
     assert.match(input.prompt('Question', prepared), /harbor-file:fixture/);
     assert.match(input.prompt('', prepared), /Hãy xem và phân tích/);
@@ -64,8 +66,8 @@ test('ordinary text paste and image paste without a selected session are left un
 
 test('rich text with an image representation remains text, while Safari image files without items are attached', async () => {
   const previous = globalThis.FileReader;
-  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
-  const input = createImageInput(async () => { throw Error('Paste must not upload before Send'); }, () => 'one');
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,Zml4dHVyZQ=='; this.onload(); } };
+  const input = createImageInput(async () => ({}), () => 'one');
   try {
     const image = { type: 'image/png', size: 10, name: 'clipboard.png' };
     const rich = { clipboardData: { getData: () => 'pasted text', items: [{ kind: 'file', type: 'image/png', getAsFile: () => image }] }, preventDefault() { assert.fail('Text must not be consumed as an attachment'); } };
@@ -83,7 +85,7 @@ test('language UI rebuild preserves image drafts in memory without uploading the
   try {
     const api = async (path, options) => {
       calls++;
-      const body = JSON.parse(options.body);
+      const body = JSON.parse(options.body || '{}');
       if (path === '/attachments/stage') {
         assert.equal(body.name, 'Đang chạy.png');
         assert.equal(body.data, 'Zml4dHVyZQ==');
@@ -96,10 +98,10 @@ test('language UI rebuild preserves image drafts in memory without uploading the
     original.paste({ preventDefault() {}, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'Đang chạy.png' }) }] } });
     await nextTick();
     const state = original.captureState();
-    original.dispose();
+    original.dispose({ preserveDrafts: true });
     restored = createImageInput(api, () => 'draft-session');
     restored.restoreState(state);
-    assert.equal(calls, 0);
+    assert.equal(calls, 1);
     assert.equal(restored.hasImages, true);
     assert.equal(restored.snapshot()[0].name, 'Đang chạy.png');
     assert.equal(restored.snapshot()[0].dataUrl, 'data:image/png;base64,Zml4dHVyZQ==');
@@ -132,19 +134,30 @@ test('pending image viewers cannot reopen after session cleanup, logout or serve
   } finally { resetImageCaches(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
 });
 
-test('ending the session releases in-memory image drafts and cancels an in-flight preparation', async () => {
+test('ending the session cancels an in-flight upload and cleans up its staged id', async () => {
   const previous = Object.fromEntries(['FileReader','addEventListener','removeEventListener','dispatchEvent'].map(key => [key, globalThis[key]]));
   const bus = new EventTarget();
   globalThis.addEventListener = bus.addEventListener.bind(bus); globalThis.removeEventListener = bus.removeEventListener.bind(bus); globalThis.dispatchEvent = bus.dispatchEvent.bind(bus);
-  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,Zml4dHVyZQ=='; this.onload(); } };
   try {
-    let finish;
-    const input = createImageInput(async () => { await new Promise(resolve => { finish = resolve; }); return { source: 'harbor-image:fixture', path: '/fixture.png' }; }, () => 'ending');
+    let finish, upload;
+    const calls = [];
+    const input = createImageInput(async (path, options) => {
+      calls.push(path);
+      if (options.method === 'POST') {
+        upload = options;
+        await new Promise(resolve => { finish = resolve; });
+      }
+      return {};
+    }, () => 'ending');
     input.paste({ preventDefault() {}, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: 10, name: 'fixture.png' }) }] } });
     await nextTick(); assert.equal(input.hasImages, true);
-    const preparing = input.prepare('ending', input.snapshot()); await nextTick();
     clearImageScope('ending'); assert.equal(input.hasImages, false); finish();
-    await assert.rejects(preparing, /Phiên đã kết thúc/); input.dispose();
+    await nextTick();
+    assert.equal(upload.signal.aborted, true);
+    assert.deepEqual(calls, ['/attachments/stage', '/attachments/stage/' + JSON.parse(upload.body).id]);
+    assert.equal(input.hasImages, false);
+    input.dispose();
   } finally { for (const [key,value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } }
 });
 
@@ -154,8 +167,8 @@ test('remote HTTP image paste works when randomUUID is unavailable', async t => 
   const uuid = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
   Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: undefined });
   t.after(() => { if (uuid) Object.defineProperty(globalThis.crypto, 'randomUUID', uuid); else delete globalThis.crypto.randomUUID; });
-  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,fixture'; this.onload(); } };
-  const input = createImageInput(async () => assert.fail('Paste must stay local until Send'), () => 'remote');
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,Zml4dHVyZQ=='; this.onload(); } };
+  const input = createImageInput(async () => ({}), () => 'remote');
   t.after(() => { input.dispose(); if (reader === undefined) delete globalThis.FileReader; else globalThis.FileReader = reader; });
   for (let i = 0; i < 2; i++) {
     assert.equal(input.paste({ preventDefault() {}, clipboardData: { files: [{ type: 'image/png', size: 10, name: 'Windows.png' }] } }), true);

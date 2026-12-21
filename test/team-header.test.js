@@ -437,7 +437,7 @@ test('running configuration exposes task and subagent sections and submits only 
   const calls = [];
   const settings = { maxConcurrent: 5, model: 'selected', effort: 'high' };
   const context = vm.createContext({ ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
-    taskImages: null, createImageInput: () => ({ bind() {}, snapshot: () => [] }), document: { querySelector: () => ({ querySelector: () => ({}), addEventListener() {} }) },
+    taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: () => ({ querySelector: () => ({}), addEventListener() {} }) },
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return {}; }, refreshWorkspace: async () => {}, toast() {},
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
@@ -456,7 +456,7 @@ test('running configuration exposes task and subagent sections and submits only 
 test('the new-team task binds the attachment composer and sends local resources with the initial start request', async () => {
   let dialog, binding, onClose, disposed = false;
   const calls = [], drafts = [{ source: 'draft:local', name: 'screen.png', dataUrl: 'data:image/png;base64,fixture' }, { source: 'draft:file', file: true, name: 'notes.txt', dataUrl: 'data:text/plain;base64,notes' }];
-  const attachments = { pending: false, snapshot: () => drafts, async stage(items) { assert.equal(items, drafts); return ['staged-image', 'staged-file']; }, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
+  const attachments = { blocked: false, snapshot: () => drafts, stage(items) { assert.equal(items, drafts); return ['staged-image', 'staged-file']; }, setSending() {}, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
   const leader = { value: 'one' }, nodes = {
     '#modal': { addEventListener: (_name, handler) => { onClose = handler; } },
     '#dialog-form': { querySelector: () => ({}) }, '#team-session-leader': leader,
@@ -466,7 +466,7 @@ test('the new-team task binds the attachment composer and sends local resources 
     ui, esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
     icon: () => '', badge: () => '', library: { agents: [{ id: 'one', name: 'Leader' }, { id: 'two', name: 'Worker' }] }, selected: new Set(), selectedTeamId: 'team', providerNames: {}, defaultCwd: () => '/project',
     document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: selector => selector.includes(':checked') ? [{ value: 'one' }, { value: 'two' }] : [] },
-    openDialog: (_title, body, _button, submit) => { dialog = { body, submit }; }, bindFolderPicker() {},
+    openDialog: (_title, body, _button, submit, { canSubmit }) => { dialog = { body, submit, canSubmit }; }, bindFolderPicker() {},
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return { session: { id: 'new-session' } }; },
     voice: { stop() {} }, activeRun: 'existing-session', runVersion: '', selectTab() {}, refreshWorkspace: async () => {}, toast() {},
   });
@@ -474,9 +474,10 @@ test('the new-team task binds the attachment composer and sends local resources 
   assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
   assert.equal(binding.length, 2); assert.equal(calls.length, 0);
   const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', leaderId: 'one' };
-  attachments.pending = true;
-  await assert.rejects(dialog.submit(fields), /đính kèm|attachments/i); assert.equal(calls.length, 0);
-  attachments.pending = false; await dialog.submit(fields);
+  attachments.blocked = true;
+  assert.equal(dialog.canSubmit(), false); assert.equal(calls.length, 0);
+  attachments.blocked = false; assert.equal(dialog.canSubmit(), true);
+  await dialog.submit(fields);
   assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
   assert.deepEqual(calls[0].body.mediaAttachments, ['staged-image', 'staged-file']);
   assert.equal(context.activeRun, 'new-session'); onClose(); assert.equal(disposed, true);

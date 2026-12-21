@@ -1,4 +1,4 @@
-import { promptImages, storeGeneratedImage, isScopedAttachmentFile } from '../workspace/images.js';
+import { promptImages, storeGeneratedImage, isScopedAttachmentFile, scopedAttachmentPath } from '../workspace/images.js';
 import { readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync, statSync, mkdirSync, lstatSync } from 'node:fs';
 import { resolve, join, dirname, relative } from 'node:path';
 import { apiKeyName, readApiCredential } from '../accounts/api-credentials.js';
@@ -16,7 +16,7 @@ export async function verifyApiKey(provider, key, fetcher = fetch) {
 }
 const parameters = { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path'], additionalProperties: false };
 const tools = [
-  { name: 'read_file', description: 'Read a UTF-8 workspace file or shared resource. Request only the relevant lines when their range is known.', parameters: { ...parameters, properties: {
+  { name: 'read_file', description: 'Read a UTF-8 workspace file, shared resource, or a harbor-file: attachment link from this session. Pass the link itself as the path. Request only the relevant lines when their range is known.', parameters: { ...parameters, properties: {
     ...parameters.properties,
     start_line: { type: 'integer', description: 'First line to read, counting from 1. Defaults to the start of the file.' },
     end_line: { type: 'integer', description: 'Last line to read, inclusive. Defaults to the end of the file.' },
@@ -31,8 +31,12 @@ const liveRoots = paths => paths.flatMap(path => {
 export function workspaceTool(name, args, cwd, skills = [], readOnly = false, resources = [], attachments = {}) {
   try {
     if (!args || typeof args.path !== 'string' || args.path.includes('\0')) throw new Error();
-    const root = realpathSync(cwd), requested = resolve(root, args.path), write = name === 'write_file';
+    const root = realpathSync(cwd), write = name === 'write_file';
     if (!['read_file', 'list_directory', 'write_file'].includes(name) || write && readOnly) throw new Error();
+    const requested = args.path.startsWith('harbor-file:')
+      ? name === 'read_file' && scopedAttachmentPath(attachments.root, attachments.scope, args.path)
+      : resolve(root, args.path);
+    if (!requested) throw new Error();
     const target = write ? join(realpathSync(dirname(requested)), requested.split('/').at(-1)) : realpathSync(requested);
     if ([apiKeyName, 'auth.json', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_ed25519'].includes(target.split('/').at(-1)) || target.includes('/ssh-secrets/')) throw new Error();
     const roots = write ? [root] : [root, ...liveRoots(skills)];

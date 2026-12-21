@@ -2,6 +2,7 @@ import { locale, ui } from '../../app/i18n.js';
 import DOMPurify from 'dompurify';
 import { findSessionMedia, sessionMediaSource } from '../../../shared/session-media-links.js';
 import { audioMediaMime } from '../../../shared/audio-media-types.js';
+import { attachmentLink } from '../../../shared/attachment-prompt.js';
 import { renderMarkdown } from '../../components/chat-content.js';
 import { createFileViewerFrame, formatViewerSize, viewerAction } from './file-viewer-ui.js';
 
@@ -15,10 +16,13 @@ const maximum = 64 * 1024 * 1024;
 export function appendMediaReferences(input, files) {
   if (!input || input.disabled || input.readOnly) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
   const lines = [...new Set(files.map(file => {
-    if (typeof file.path !== 'string' || !file.path || file.path.length > 4096 || /[\x00-\x1f\x7f]/.test(file.path)) throw new Error(ui('Đường dẫn tệp không hợp lệ.'));
-    const link = /^harbor-image:[a-f0-9-]{36}$/.test(file.source || '') ? ' ![Image](' + file.source + ')'
-      : /^harbor-file:[a-f0-9-]{36}$/.test(file.source || '') ? ' [' + ui('Mở tệp') + '](' + file.source + ')' : '';
-    return ui('Tệp đính kèm: ') + JSON.stringify(file.path) + link;
+    if (/^harbor-(?:image|file|folder):[a-f0-9-]{36}$/.test(file.source || '')) return attachmentLink(file);
+    const key = file.source || file.name;
+    const output = key.startsWith('output:');
+    const segments = (output ? key.slice('output:'.length) : key).split(/[\\/]/);
+    if (segments.some(part => !part || part === '.' || part === '..' || /[\x00-\x1f\x7f]/.test(part))) throw new Error(ui('Đường dẫn tệp không hợp lệ.'));
+    const source = (output ? 'output:' : './') + segments.map(part => encodeURIComponent(part).replaceAll('(', '%28').replaceAll(')', '%29')).join('/');
+    return attachmentLink({ ...file, source });
   }))].filter(line => !input.value.split('\n').includes(line));
   if (lines.length) {
     const at = input.value.trimEnd().length;
@@ -439,7 +443,10 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     if (files.length > 12) { message(ui('Mỗi lượt phản hồi hỗ trợ tối đa 12 tệp.')); return; }
     loading = true; updateBatch();
     try {
-      const refs = await Promise.all(files.map(file => api(endpoint + '/read?' + new URLSearchParams({ key: file.key, version: file.version, purpose: 'reply' }), { signal: lifetime.signal })));
+      const refs = await Promise.all(files.map(async file => {
+        const ref = await api(endpoint + '/read?' + new URLSearchParams({ key: file.key, version: file.version, purpose: 'reply' }), { signal: lifetime.signal });
+        return { ...ref, source: ref.source || file.key };
+      }));
       if (!current()) return;
       const focus = onReply(session, refs);
       close(); focus?.();

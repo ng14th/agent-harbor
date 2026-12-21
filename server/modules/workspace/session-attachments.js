@@ -8,6 +8,7 @@ import { ensureSessionMediaDirectory, sessionMediaDirectory } from './session-ou
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const tokenPattern = /^harbor-(file|folder):([a-f0-9-]{36})$/;
+const stagingLifetime = 30 * 60_000;
 const invalid = () => new Error('Đính kèm không hợp lệ.');
 const nameFor = value => {
   const name = typeof value === 'string' ? value.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_').trim().slice(0, 120) : '';
@@ -57,7 +58,9 @@ const reference = ({ source, name, path }) => ({ source, name, path });
 export function createSessionAttachments(dataDir) {
   dataDir = realpathSync(dataDir);
   const staging = join(dataDir, 'attachment-staging');
+  const cancelled = new Map();
   function reap(now = Date.now()) {
+    for (const [id, expires] of cancelled) if (expires <= now) cancelled.delete(id);
     let entries;
     try {
       if (realpathSync(staging) !== staging) throw invalid();
@@ -65,14 +68,23 @@ export function createSessionAttachments(dataDir) {
     } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     for (const entry of entries) {
       const path = join(staging, entry.name);
-      if (now - (lstatSync(join(path, 'attachment.json'), { throwIfNoEntry: false }) || lstatSync(path)).mtimeMs >= 30 * 60_000) rmSync(path, { recursive: true, force: true });
+      if (now - (lstatSync(join(path, 'attachment.json'), { throwIfNoEntry: false }) || lstatSync(path)).mtimeMs >= stagingLifetime) rmSync(path, { recursive: true, force: true });
     }
+  }
+  function discard(id) {
+    if (typeof id !== 'string' || !uuid.test(id)) throw invalid();
+    cancelled.set(id, Date.now() + stagingLifetime);
+    try {
+      if (realpathSync(staging) !== staging) throw invalid();
+      rmSync(join(staging, id), { recursive: true, force: true });
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   function stage(input) {
     const { id, device, kind } = input;
     if (typeof id !== 'string' || !uuid.test(id) || !['client', 'host'].includes(device) || !['file', 'folder'].includes(kind)) throw invalid();
     mkdirSync(staging, { recursive: true, mode: 0o700 });
     reap();
+    if (cancelled.has(id)) throw Object.assign(invalid(), { status: 409 });
     const dir = join(staging, id), manifest = join(dir, 'attachment.json');
     let created = false;
     try {
@@ -187,5 +199,5 @@ export function createSessionAttachments(dataDir) {
       } };
     } catch (error) { rollback(); throw error; }
   }
-  return { stage, publish, reap, forwardHost };
+  return { stage, publish, reap, forwardHost, discard };
 }

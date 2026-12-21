@@ -69,13 +69,23 @@ function imageMime(file) {
   const extension = (file.name || '').split('.').pop().toLowerCase();
   return ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' })[extension] || '';
 }
-async function imageData(file) {
+async function imageData(file, signal) {
   const type = imageMime(file);
   if (!imageTypes.includes(type) || file.size > imageLimit) throw new Error(ui('Chọn ảnh PNG, JPEG, WebP hoặc GIF tối đa 12 MB.'));
-  const raw = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error(ui('Không đọc được ảnh.'))); reader.readAsDataURL(file); });
+  const reader = new FileReader();
+  let abortRead;
+  const raw = await new Promise((resolve, reject) => {
+    abortRead = () => { reader.abort?.(); reject(signal.reason); };
+    signal.addEventListener('abort', abortRead, { once: true });
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error(ui('Không đọc được ảnh.')));
+    reader.readAsDataURL(file);
+  }).finally(() => signal.removeEventListener('abort', abortRead));
+  signal.throwIfAborted();
   const dataUrl = raw.replace(/^data:[^;]*;base64,/, `data:${type};base64,`);
   if (file.size <= 1024 * 1024) return dataUrl;
   const image = new Image(); await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error(ui('Ảnh không hợp lệ.'))); image.src = dataUrl; });
+  signal.throwIfAborted();
   if (image.width * image.height > 40000000) throw new Error(ui('Ảnh quá lớn, hãy giảm kích thước trước khi gửi.'));
   const canvas = document.createElement('canvas'); let size = 1600;
   while (size >= 400) {
@@ -86,67 +96,131 @@ async function imageData(file) {
   throw new Error(ui('Không tối ưu được ảnh xuống 1 MB.'));
 }
 export function createImageInput(api, getScope, onChange = () => {}) {
-  const drafts = new Map(), uploading = new Set(), processing = new Map(), versions = new Map(), transfers = new Map(); let mounted, disposed = false, unbindMenu;
+  const drafts = new Map(), processing = new Map(), versions = new Map(), sending = new Set(), notices = new Map();
+  let mounted, disposed = false, unbindMenu;
   const version = scope => versions.get(scope) || 0;
-  const ended = event => { const scope = event.detail; versions.set(scope, version(scope) + 1); transfers.get(scope)?.abort(); transfers.delete(scope); drafts.delete(scope); render(); };
+  const ended = event => {
+    const scope = event.detail;
+    versions.set(scope, version(scope) + 1);
+    for (const item of drafts.get(scope) || []) discard(scope, item, true);
+    drafts.delete(scope); notices.delete(scope); render();
+  };
   globalThis.addEventListener?.('harbor-image-scope-ended', ended);
   const items = () => drafts.get(getScope()) || [];
+  const uploadLabel = item => item.progress == null ? ui('Đang tải lên…') : ui`Đang tải lên… ${item.progress}%`;
+  function discard(scope, item, quiet = false) {
+    item.controller?.abort();
+    if (!item.uploadId || !item.started || item.uploaded) return;
+    const path = '/attachments/stage/' + item.uploadId;
+    void api(path, { method: 'DELETE' }).catch(error => {
+      if (disposed || quiet) return;
+      notices.set(scope, ui('Không xóa được đính kèm tạm.') + ' ' + error.message);
+      render();
+    });
+  }
   function render() {
     if (!mounted?.root.isConnected) return;
-    const { root, list, buttons, status, menu } = mounted, scope = getScope();
-    for (const button of buttons) button.disabled = !scope || uploading.has(scope) || transfers.has(scope);
+    const { root, list, buttons, status, menu, progress } = mounted, scope = getScope();
+    for (const button of buttons) button.disabled = !scope || sending.has(scope);
     if (menu && !scope) menu.open = false;
-    status.textContent = uploading.has(scope) || transfers.has(scope) ? ui('Đang xử lý đính kèm…') : ''; list.replaceChildren();
+    status.textContent = items().find(item => item.error)?.error || notices.get(scope) || '';
+    progress.clear();
+    list.replaceChildren();
     for (const item of items()) {
       const card = document.createElement('span'); card.className = 'image-draft';
-      if (item.file) { const label = document.createElement('span'); label.className = 'attachment-file'; label.textContent = (item.folder ? ui('Thư mục') + ' · ' : '') + item.name; card.append(label); }
-      else card.append(thumbnail(item.dataUrl, item.name, scope, ui('Ảnh bạn chọn · Chưa gửi')));
+      if (item.dataUrl && !item.loading) card.append(thumbnail(item.dataUrl, item.name, scope, ui('Ảnh bạn chọn · Chưa gửi')));
+      else { const label = document.createElement('span'); label.className = 'attachment-file'; label.textContent = (item.folder ? ui('Thư mục') + ' · ' : '') + item.name; card.append(label); }
+      if (item.loading) {
+        const indicator = document.createElement('span'); indicator.className = 'attachment-upload';
+        indicator.setAttribute('role', 'progressbar');
+        indicator.setAttribute('aria-label', ui('Đang tải lên…') + ' ' + item.name);
+        if (item.progress != null) indicator.setAttribute('aria-valuenow', item.progress);
+        const label = document.createElement('span'); label.textContent = uploadLabel(item);
+        indicator.append(label); card.append(indicator); progress.set(item, { indicator, label });
+      }
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'image-remove'; remove.textContent = ui('×'); remove.setAttribute('aria-label', ui('Bỏ đính kèm ') + item.name);
-      remove.onclick = () => { drafts.set(scope, items().filter(image => image.source !== item.source)); render(); }; card.append(remove); list.append(card);
+      remove.disabled = sending.has(scope);
+      remove.onclick = () => {
+        if (sending.has(scope)) return;
+        drafts.set(scope, (drafts.get(scope) || []).filter(image => image !== item));
+        discard(scope, item); render();
+      };
+      card.append(remove); list.append(card);
     }
     root.hidden = !scope;
     onChange();
   }
-  function addDrafts(scope, additions) {
+  function addDrafts(scope, additions, prepareItem = item => item, notice) {
+    if (!scope || disposed || sending.has(scope)) return;
     const previous = drafts.get(scope) || [];
-    const next = previous.concat(additions.map(item => ({ source: 'draft:' + clientId(), ...item })));
-    drafts.set(scope, next.slice(0, attachmentCount)); render();
-    if (next.length > attachmentCount && mounted) mounted.status.textContent = ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
+    const accepted = additions.slice(0, attachmentCount - previous.length).map(item => {
+      const uploadId = clientId();
+      return { ...item, source: 'draft:' + uploadId, uploadId, loading: true, controller: new AbortController() };
+    });
+    if (accepted.length < additions.length) notices.set(scope, ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'));
+    else if (notice) notices.set(scope, notice);
+    else notices.delete(scope);
+    drafts.set(scope, previous.concat(accepted)); render();
+    for (const item of accepted) {
+      const task = (processing.get(scope) || Promise.resolve()).then(async () => {
+        const { signal } = item.controller;
+        try {
+          signal.throwIfAborted();
+          const media = await prepareItem(item);
+          signal.throwIfAborted();
+          Object.assign(item, media);
+          item.started = true;
+          render();
+          await stageAttachment(api, item, item.uploadId, signal, value => {
+            item.progress = value;
+            const view = mounted?.progress.get(item);
+            if (view) {
+              view.label.textContent = uploadLabel(item);
+              view.indicator.setAttribute('aria-valuenow', value);
+            }
+          });
+          signal.throwIfAborted();
+          item.staged = item.uploadId;
+        } catch (error) {
+          if (!signal.aborted) { item.error = item.name + ' · ' + error.message; discard(scope, item, true); }
+        } finally {
+          item.loading = false;
+          delete item.controller;
+          delete item.blob;
+          if (processing.get(scope) === task) processing.delete(scope);
+          render();
+        }
+      });
+      processing.set(scope, task);
+    }
   }
   function upload(files, mode = 'image', scope = getScope()) {
-    if (!scope || disposed || !files.length) return;
-    const generation = version(scope);
-    uploading.add(scope); render();
-    async function processFiles() {
-      if (disposed || generation !== version(scope)) return;
-      try {
-        for (const file of files) {
-          if ((drafts.get(scope) || []).length >= attachmentCount) throw new Error(ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'));
-          const mime = imageMime(file);
-          if (mode === 'media' && !(mime ? /^(?:image|video)\//.test(mime) : mediaExtensions.test(file.name || ''))) throw new Error(ui('Chỉ chọn tệp ảnh hoặc video.'));
-          const asFile = mode === 'file' || mode === 'media' && (!imageTypes.includes(mime) || file.size > imageLimit);
-          if (asFile && file.size > attachmentBytes) throw new Error(ui('Tệp phương tiện tối đa 64 MiB.'));
-          const name = file.name || ui('Đính kèm');
-          const item = asFile ? { file: true, blob: file } : { dataUrl: await imageData(file) };
-          if (item.dataUrl) {
-            const type = item.dataUrl.slice(5, item.dataUrl.indexOf(';'));
-            if (imageMime({ name }) !== type) item.storageName = name.replace(/\.[^.]+$/, '') + '.' + type.split('/')[1];
-          }
-          if (disposed || generation !== version(scope)) return;
-          addDrafts(scope, [{ name, ...item }]);
-        }
-      } catch (error) { if (scope === getScope() && mounted) mounted.error = error.message; }
+    if (!files.length) return;
+    const additions = [];
+    let notice;
+    for (const blob of files) {
+      const name = blob.name || ui('Đính kèm');
+      const mime = imageMime(blob);
+      if (mode === 'media' && !(mime ? /^(?:image|video)\//.test(mime) : mediaExtensions.test(name))) {
+        notice = ui('Chỉ chọn tệp ảnh hoặc video.');
+        continue;
+      }
+      const file = mode === 'file' || mode === 'media' && (!imageTypes.includes(mime) || blob.size > imageLimit);
+      if (file && blob.size > attachmentBytes) {
+        notice = ui('Tệp phương tiện tối đa 64 MiB.');
+        continue;
+      }
+      additions.push({ name, blob, file });
     }
-    const task = processing.has(scope) ? processing.get(scope).then(processFiles) : processFiles();
-    processing.set(scope, task);
-    return task.finally(() => {
-      if (processing.get(scope) !== task) return;
-      processing.delete(scope); uploading.delete(scope); render();
-      if (mounted?.error) { mounted.status.textContent = mounted.error; mounted.error = ''; }
-    });
+    addDrafts(scope, additions, async ({ name, blob, file, controller }) => {
+      if (file) return {};
+      const dataUrl = await imageData(blob, controller.signal);
+      const type = dataUrl.slice(5, dataUrl.indexOf(';'));
+      return { dataUrl, blob: undefined, ...(imageMime({ name }) !== type && { storageName: name.replace(/\.[^.]+$/, '') + '.' + type.split('/')[1] }) };
+    }, notice);
   }
   function paste(event) {
-    if (!getScope() || disposed || event.defaultPrevented) return false;
+    if (!getScope() || disposed || sending.has(getScope()) || event.defaultPrevented) return false;
     const text = event.clipboardData?.getData?.('text/plain') || '';
     if (text && !/^(?:https?:\/\/|file:\/\/|[a-z]:[\\/]|\\\\|\/)/i.test(text.trim())) return false;
     const isImage = file => file && imageMime(file).startsWith('image/');
@@ -155,41 +229,42 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     if (!files.length) return false;
     event.preventDefault(); upload(files); return true;
   }
-  async function transfer(scope, items, draftOnly = false) {
-    const generation = version(scope), controller = new AbortController(), ids = [];
+  function stagedIds(items) {
+    const failed = items.find(item => item.error);
+    if (failed) throw new Error(failed.error);
+    const ids = items.filter(item => !item.uploaded).map(item => item.staged);
+    if (ids.some(id => !id)) throw new Error(ui('Đợi đính kèm xử lý xong trước khi gửi.'));
+    return ids;
+  }
+  async function prepare(scope, items) {
+    const generation = version(scope), ids = stagedIds(items);
     const pending = items.filter(item => !item.uploaded);
-    if (!pending.length) return draftOnly ? [] : items.map(item => item.uploaded);
-    transfers.set(scope, controller); render();
-    try {
-      for (const item of pending) {
-        try { item.staged ||= await stageAttachment(api, item, controller.signal); }
-        catch (error) { throw new Error(item.name + ' · ' + error.message); }
-        if (disposed || generation !== version(scope)) throw new Error(ui('Phiên đã kết thúc.'));
-        ids.push(item.staged);
-      }
-      if (draftOnly) return ids;
-      const result = await api('/attachments/commit', { method: 'POST', signal: controller.signal, body: JSON.stringify({ scopeId: scope, ids }) });
+    if (pending.length) {
+      const result = await api('/attachments/commit', { method: 'POST', body: JSON.stringify({ scopeId: scope, ids }) });
       if (disposed || generation !== version(scope)) throw new Error(ui('Phiên đã kết thúc.'));
       pending.forEach((item, index) => { item.uploaded = result.items[index]; });
-      return items.map(item => item.uploaded);
-    } finally {
-      if (transfers.get(scope) === controller) transfers.delete(scope);
-      render();
     }
+    return items.map(item => item.uploaded);
   }
   return {
     captureState() { return [...drafts]; },
     restoreState(state) { for (const [scope, values] of state || []) drafts.set(scope, values); render(); },
     paste,
-    dispose() { disposed = true; unbindMenu?.(); for (const transfer of transfers.values()) transfer.abort(); transfers.clear(); drafts.clear(); uploading.clear(); processing.clear(); versions.clear(); mounted = null; globalThis.removeEventListener?.('harbor-image-scope-ended', ended); },
-    prepare: transfer,
-    stage(items) { return transfer(getScope(), items, true); },
+    dispose({ preserveDrafts = false } = {}) {
+      disposed = true; unbindMenu?.();
+      if (!preserveDrafts) for (const [scope, values] of drafts) for (const item of values) discard(scope, item, true);
+      drafts.clear(); processing.clear(); versions.clear(); sending.clear(); notices.clear(); mounted = null;
+      globalThis.removeEventListener?.('harbor-image-scope-ended', ended);
+    },
+    prepare,
+    stage: stagedIds,
+    setSending(scope, value) { if (value) sending.add(scope); else sending.delete(scope); render(); },
     get hasImages() { return items().length > 0; },
-    get busy() { return uploading.size > 0 || transfers.size > 0; },
-    get pending() { return uploading.has(getScope()); },
+    get busy() { return sending.size > 0 || [...drafts.values()].some(values => values.some(item => item.loading)); },
+    get blocked() { return items().some(item => item.loading || item.error); },
     snapshot() { return [...items()]; },
     async restoreAttachments(scope, attachments = []) {
-      if (uploading.has(scope)) throw new Error(ui('Đợi đính kèm xử lý xong trước khi gửi.'));
+      if (drafts.get(scope)?.some(item => item.loading)) throw new Error(ui('Đợi đính kèm xử lý xong trước khi gửi.'));
       const generation = version(scope), restored = [];
       for (const item of attachments) {
         const folder = item.source.startsWith('harbor-folder:');
@@ -203,7 +278,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     prompt(text, images = items()) {
       return attachmentPrompt(text, images, ui);
     },
-    clear(scope, sent) { drafts.set(scope, (drafts.get(scope) || []).filter(image => !sent.some(item => item.source === image.source))); render(); },
+    clear(scope, sent) { drafts.set(scope, (drafts.get(scope) || []).filter(image => !sent.some(item => item.source === image.source))); notices.delete(scope); render(); },
     render,
     bind(input, root, { attachmentMenu = false } = {}) {
       unbindMenu?.();
@@ -292,7 +367,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       root.append(menu || toolbar, image, file, directory);
       if (menu) root.append(status);
       root.append(list);
-      mounted = { root, list, buttons, status, menu }; render();
+      mounted = { root, list, buttons, status, menu, progress: new Map() }; render();
     },
   };
 }
