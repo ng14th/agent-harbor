@@ -238,18 +238,17 @@
 .team-steer-status>p{margin:5px 0 0;white-space:pre-wrap}
 
 
-/* The processing label gently pulses between two legible, solid colors.
-   Only text is animated; agent marks, pending/paused labels stay unchanged. */
-.chat-working-active{--processing-base:#a6d9c6;--processing-dim:#85b9a7}
-:root[data-theme="light"] .chat-working-active{--processing-base:#087858;--processing-dim:#315e51}
-.chat-working-active .team-message-agent>span:last-child{color:var(--processing-base)}
+/* Visible, slow blink on the active agent text only. The phase is synchronized
+   to clock time so frequent realtime DOM refreshes cannot reset the pulse. */
+.chat-working-active .team-message-agent>span:last-child{color:var(--mint)}
 @keyframes team-working-text{
-  0%,100%{color:var(--processing-base)}
-  50%{color:var(--processing-dim)}
+  0%,28%,100%{opacity:1}
+  50%,68%{opacity:.28}
 }
 @media(prefers-reduced-motion:no-preference){
   .chat-working-active .team-message-agent>span:last-child{
-    animation:team-working-text 2.6s ease-in-out infinite
+    animation:team-working-text 1.6s ease-in-out infinite;
+    animation-delay:var(--processing-phase,0ms)
   }
 }
 
