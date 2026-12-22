@@ -1,14 +1,70 @@
 import { ui, locale } from '../../app/i18n.js';
 
+const UNKNOWN_REQUEST = 'legacy';
+export const promptRequestKey = entry => typeof entry.requestId === 'string' && entry.requestId.length ? 'request:' + entry.requestId : UNKNOWN_REQUEST;
+
+export function promptRequestGroups(entries, run = {}) {
+  const groups = new Map();
+  const context = new Map((run.messages || []).filter(message => message.kind === 'task' && message.agentId === 'user'
+    && typeof message.requestId === 'string' && typeof message.text === 'string').map(message => [message.requestId, message.text]));
+  for (const entry of entries) {
+    const key = promptRequestKey(entry);
+    if (!groups.has(key)) {
+      const requestId = key === UNKNOWN_REQUEST ? null : entry.requestId;
+      const text = requestId && context.get(requestId);
+      const preview = typeof text === 'string' ? Array.from(text.replace(/\s+/g, ' ').trim()) : [];
+      groups.set(key, { key, requestId, at: entry.at, count: 0, excerpt: preview.slice(0, 70).join('') + (preview.length > 70 ? '…' : '') });
+    }
+    groups.get(key).count++;
+  }
+  let order = 0;
+  return [...groups.values()].map(group => ({ ...group, number: group.requestId ? ++order : null }));
+}
+
+export function promptEntryMatches(entry, agent, request) {
+  return (!agent || entry.agentId === agent || entry.ownerId === agent) && (!request || promptRequestKey(entry) === request);
+}
+
 export function createTeamPromptLog({ api, esc, badge, isVisible }) {
   const root = document.createElement('section'); root.className = 'team-prompt-log';
-  root.innerHTML = ui`<header><div><h3>Nhật ký raw prompt</h3><p>Theo thứ tự gửi thực tế, không theo thứ tự agent trả lời.</p></div><button type="button" class="secondary prompt-log-refresh">Làm mới</button></header><details class="prompt-token-help"><summary>Input token được hình thành như thế nào?</summary><ol><li>Harbor ghép vai trò, điều phối, nhiệm vụ, tin nhắn mới, checkpoint và phân công. Các phần đã được agent ghi nhận có thể dùng lại hoặc tham chiếu.</li><li>CLI/API bổ sung system prompt, định nghĩa công cụ, cấu hình dự án và lịch sử riêng của agent.</li><li>Nội dung file, skill, kết quả công cụ và ảnh chỉ thành input khi thực sự được đưa vào context; có trên ổ đĩa không đồng nghĩa đã tốn token.</li><li>Nhà cung cấp xác định phần cache được tái sử dụng và phần input mới. Cache read vẫn thuộc tổng input; không cộng cache thêm lần nữa.</li><li>Mỗi vòng gọi công cụ có thể tạo thêm một lượt model với lịch sử và kết quả mới. Output của lượt trước có thể thành input của lượt sau.</li></ol><p>Prompt Harbor ghi lại không chứa toàn bộ context nội bộ CLI. Với API trực tiếp, các lần gọi HTTP có thêm bản JSON gửi đi; dữ liệu ảnh base64 được lược khỏi log. Số ký tự không phải số token.</p></details><div class="prompt-log-filter"><span>Agent</span><details class="prompt-log-agent-picker"><summary><span class="sr-only">Lọc nhật ký theo agent</span><span class="prompt-log-agent-value"></span></summary><div class="prompt-log-agent-options"></div></details></div><p class="prompt-log-status" role="status"></p><div class="prompt-log-layout"><ol class="prompt-log-timeline" aria-label="Timeline prompt đã gửi"></ol><section class="prompt-log-detail"><p class="prompt-log-meta"></p><pre class="prompt-log-raw" tabindex="0" aria-label="Raw prompt"></pre><details class="prompt-log-usage" hidden><summary>Usage do API báo</summary><pre tabindex="0"></pre></details><details class="prompt-log-payload" hidden><summary>Schema gửi kèm</summary><pre tabindex="0"></pre></details></section></div>`;
+  root.innerHTML = ui`<header><div><h3>Nhật ký raw prompt</h3><p>Theo thứ tự gửi thực tế, không theo thứ tự agent trả lời.</p></div><button type="button" class="secondary prompt-log-refresh">Làm mới</button></header><details class="prompt-token-help"><summary>Input token được hình thành như thế nào?</summary><ol><li>Harbor ghép vai trò, điều phối, nhiệm vụ, tin nhắn mới, checkpoint và phân công. Các phần đã được agent ghi nhận có thể dùng lại hoặc tham chiếu.</li><li>CLI/API bổ sung system prompt, định nghĩa công cụ, cấu hình dự án và lịch sử riêng của agent.</li><li>Nội dung file, skill, kết quả công cụ và ảnh chỉ thành input khi thực sự được đưa vào context; có trên ổ đĩa không đồng nghĩa đã tốn token.</li><li>Nhà cung cấp xác định phần cache được tái sử dụng và phần input mới. Cache read vẫn thuộc tổng input; không cộng cache thêm lần nữa.</li><li>Mỗi vòng gọi công cụ có thể tạo thêm một lượt model với lịch sử và kết quả mới. Output của lượt trước có thể thành input của lượt sau.</li></ol><p>Prompt Harbor ghi lại không chứa toàn bộ context nội bộ CLI. Với API trực tiếp, các lần gọi HTTP có thêm bản JSON gửi đi; dữ liệu ảnh base64 được lược khỏi log. Số ký tự không phải số token.</p></details><div class="prompt-log-filter"><span>Agent</span><details class="prompt-log-agent-picker"><summary><span class="sr-only">Lọc nhật ký theo agent</span><span class="prompt-log-agent-value"></span></summary><div class="prompt-log-agent-options"></div></details><label class="prompt-log-request-label"><span>Yêu cầu</span><select class="prompt-log-request" aria-label="Lọc nhật ký theo yêu cầu"><option value="">Tất cả yêu cầu</option></select></label></div><p class="prompt-log-status" role="status"></p><div class="prompt-log-layout"><ol class="prompt-log-timeline" aria-label="Timeline prompt đã gửi"></ol><section class="prompt-log-detail"><p class="prompt-log-meta"></p><pre class="prompt-log-raw" tabindex="0" aria-label="Raw prompt"></pre><details class="prompt-log-usage" hidden><summary>Usage do API báo</summary><pre tabindex="0"></pre></details><details class="prompt-log-payload" hidden><summary>Schema gửi kèm</summary><pre tabindex="0"></pre></details></section></div>`;
   const picker = root.querySelector('.prompt-log-agent-picker'), trigger = picker.querySelector('summary'), filterValue = picker.querySelector('.prompt-log-agent-value'), options = picker.querySelector('.prompt-log-agent-options');
+  const requestSelect = root.querySelector('.prompt-log-request');
   const list = root.querySelector('ol.prompt-log-timeline'), status = root.querySelector('.prompt-log-status'), meta = root.querySelector('.prompt-log-meta'), raw = root.querySelector('.prompt-log-raw'), payload = root.querySelector('.prompt-log-payload'), usage = root.querySelector('.prompt-log-usage'), reload = root.querySelector('.prompt-log-refresh');
-  let sessionId, node, entries = [], agents = [], agentSignature = '', filterAgent = '', selectedId = null, epoch = 0, detailEpoch = 0, loading = false, fingerprint = '', disposed = false;
+  let sessionId, node, entries = [], agents = [], agentSignature = '', filterAgent = '', filterRequest = '', requestSignature = '', requestContext = {}, selectedId = null, epoch = 0, detailEpoch = 0, loading = false, fingerprint = '', disposed = false;
   const labels = () => ({ turn: ui('Lượt agent'), steer: 'Steer', 'api-call': ui('Gọi API'), 'review-plan': ui('Lập kế hoạch review'), review: ui('Kiểm chứng'), approval: ui('Duyệt quyền'), dispatched: ui('Đã gửi · chưa ghi nhận kết thúc'), completed: ui('Hoàn tất'), accepted: ui('Đã nhận'), responded: ui('Đã nhận phản hồi API'), failed: ui('Thất bại'), interrupted: ui('Đã ngắt') });
   const endpoint = () => '/team-runs/' + encodeURIComponent(sessionId) + '/prompt-log';
-  const matchesAgent = entry => !filterAgent || entry.agentId === filterAgent || entry.ownerId === filterAgent;
+  const matches = entry => promptEntryMatches(entry, filterAgent, filterRequest);
+  function updateRequests() {
+    const groups = promptRequestGroups(entries, requestContext), signature = JSON.stringify(groups);
+    if (requestSignature === signature) return;
+    requestSignature = signature;
+    requestSelect.replaceChildren(new Option(ui('Tất cả yêu cầu'), ''), ...groups.map(group => {
+      const timestamp = new Date(group.at);
+      const at = Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString(locale()) : '—';
+      const text = group.requestId ? ui('Yêu cầu') + ' #' + group.number + ' · ' + at + (group.excerpt ? ' · ' + group.excerpt : '') : ui('Không rõ yêu cầu (log cũ)');
+      const option = new Option(text, group.key);
+      option.title = group.requestId ? text + ' · ' + group.requestId : text;
+      return option;
+    }));
+    if (filterRequest && !groups.some(group => group.key === filterRequest)) filterRequest = '';
+    requestSelect.value = filterRequest;
+    requestSelect.title = requestSelect.selectedOptions[0]?.title || requestSelect.selectedOptions[0]?.text || '';
+  }
+  function updateStatus() {
+    status.textContent = !entries.length ? ui('Chưa có log prompt. Bản ghi bắt đầu từ lượt chạy sau khi cập nhật; không dựng lại prompt cũ.')
+      : entries.some(matches) ? ui('Chọn một lượt để xem toàn bộ prompt đã gửi.') : ui('Không có lượt prompt phù hợp với bộ lọc.');
+  }
+  function applyFilters() {
+    updateStatus();
+    if (entries.some(entry => entry.id === selectedId && matches(entry))) { renderList(); return; }
+    void select(entries.findLast(matches)?.id);
+  }
+  requestSelect.onchange = () => {
+    filterRequest = requestSelect.value;
+    requestSelect.title = requestSelect.selectedOptions[0]?.title || requestSelect.selectedOptions[0]?.text || '';
+    applyFilters();
+  };
   const agentLabel = agent => agent ? `${badge(agent.provider)}<span>${esc(agent.name)}</span>` : `<span>${ui('Tất cả agent')}</span>`;
   function updateFilter() {
     filterValue.innerHTML = agentLabel(agents.find(agent => agent.id === filterAgent));
@@ -16,7 +72,7 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
   }
   function filterBy(id) {
     filterAgent = id; updateFilter();
-    void select(entries.find(matchesAgent)?.id);
+    applyFilters();
   }
   const dismissPicker = event => { if (!picker.contains(event.target)) picker.open = false; };
   document.addEventListener('pointerdown', dismissPicker);
@@ -56,7 +112,7 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
   }
   function renderList() {
     const scroll = list.scrollTop, focused = list.contains(document.activeElement) ? document.activeElement.dataset.promptId : null;
-    const visible = entries.filter(matchesAgent);
+    const visible = entries.filter(matches);
     list.innerHTML = visible.map(entry => `<li><button type="button" data-prompt-id="${esc(entry.id)}" aria-pressed="${entry.id === selectedId}" class="${entry.parentId ? 'prompt-log-child' : ''}"><span class="prompt-log-identity">${badge(entry.provider)}<strong>${esc(entry.agentName)}</strong><time>${esc(new Date(entry.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, fractionalSecondDigits: 3 }))}</time></span><span>#${entry.sequence + 1} · ${esc(labels()[entry.purpose] || entry.purpose)} · ${esc(entry.model)}</span><small>${esc(labels()[entry.status] || entry.status)} · ${entry.characters.toLocaleString(locale())} ${ui('ký tự')}</small></button></li>`).join('');
     list.querySelectorAll('[data-prompt-id]').forEach(button => { button.onclick = () => select(button.dataset.promptId); });
     list.scrollTop = scroll;
@@ -69,10 +125,9 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
       const result = await api(endpoint());
       if (disposed || scope !== epoch) return;
       const next = JSON.stringify(result.entries);
-      status.textContent = result.entries.length ? ui('Chọn một lượt để xem toàn bộ prompt đã gửi.') : ui('Chưa có log prompt. Bản ghi bắt đầu từ lượt chạy sau khi cập nhật; không dựng lại prompt cũ.');
-      if (next === fingerprint) return;
-      fingerprint = next; entries = result.entries; renderList();
-      if (!selectedId && entries.length) await select(entries.findLast(matchesAgent)?.id);
+      if (next === fingerprint) { updateRequests(); updateStatus(); return; }
+      fingerprint = next; entries = result.entries; updateRequests(); updateStatus(); renderList();
+      if (!entries.some(entry => entry.id === selectedId && matches(entry))) await select(entries.findLast(matches)?.id);
       else { const entry = entries.find(entry => entry.id === selectedId); if (entry) renderMeta(entry); }
     } catch (error) { if (!disposed && scope === epoch) status.textContent = error.message; }
     finally { if (scope === epoch) { loading = false; reload.disabled = false; } }
@@ -83,8 +138,10 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
     mount(container, run, selectedAgent = '') {
       root.hidden = !run.sessionId;
       if (sessionId !== run.sessionId) {
-        sessionId = run.sessionId; epoch++; detailEpoch++; loading = false; fingerprint = ''; entries = []; selectedId = null; meta.textContent = raw.textContent = ''; status.textContent = ui('Đang tải prompt…'); list.replaceChildren(); node = null; picker.open = false;
+        sessionId = run.sessionId; epoch++; detailEpoch++; loading = false; fingerprint = ''; entries = []; selectedId = null; filterRequest = ''; requestSignature = ''; requestSelect.value = ''; meta.textContent = raw.textContent = ''; status.textContent = ui('Đang tải prompt…'); list.replaceChildren(); node = null; picker.open = false;
       }
+      requestContext = { messages: run.messages };
+      updateRequests();
       const members = (run.members || []).map(({ id, name, provider }) => ({ id, name, provider })), signature = JSON.stringify(members);
       const agentsChanged = signature !== agentSignature;
       if (agentsChanged) {

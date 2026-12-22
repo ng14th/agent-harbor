@@ -30,3 +30,11 @@ test('account, terminal and team roots bind the generic picker and preserve the 
   assert.match(picker, /select\.closest\('\.account-provider-picker'\)/);
   for (const id of ['shared-provider', 'team-agent-type', 'new-team-source-provider', 'team-source-provider', 'account-provider']) assert.ok(picker.includes('select#' + id));
 });
+
+test('provider label is explicitly redirected to the logo trigger and native select is completely hidden',()=>{
+ const picker=readFileSync(new URL('../src/components/provider-select.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../src/components/provider-select.css',import.meta.url),'utf8');
+ assert.match(picker,/select\.hidden = true/);
+ assert.match(picker,/labels\.forEach\(label => \{ label\.htmlFor = trigger\.id; \}\)/);
+ assert.match(css,/\.provider-select-native\[hidden\]\{display:none!important/);
+});

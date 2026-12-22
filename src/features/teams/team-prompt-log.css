@@ -53,3 +53,14 @@
   .prompt-log-detail>details>summary{min-height:var(--mobile-control-height);font-size:var(--mobile-control-text)}
   .prompt-log-detail pre{max-height:440px}
 }
+
+/* Request and agent filters are independent; stack on narrow viewports. */
+.prompt-log-filter{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.5fr);gap:8px;align-items:center}
+.prompt-log-request-label{display:flex;flex-direction:row;align-items:center;gap:8px;margin:0;min-width:0;font-size:inherit}
+.prompt-log-request-label>span{flex:none}
+.prompt-log-request{min-width:0;min-height:44px;text-overflow:ellipsis;white-space:nowrap;font-size:inherit;flex:1}
+@media(max-width:720px){
+  .prompt-log-filter{grid-template-columns:auto minmax(0,1fr);gap:7px 8px}
+  .prompt-log-request-label{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .prompt-log-request{min-height:var(--mobile-control-height,44px)}
+}

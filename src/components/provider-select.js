@@ -17,7 +17,8 @@ export function enhanceProviderSelects(root, badge) {
     if (select.multiple || !providerSelectOptions(select).length) continue;
 
     const doc = select.ownerDocument;
-    const label = select.getAttribute('aria-label') || [...(select.labels || [])].map(node => {
+    const labels = [...(select.labels || [])];
+    const label = select.getAttribute('aria-label') || labels.map(node => {
       const copy = node.cloneNode(true); copy.querySelectorAll('select').forEach(child => child.remove()); return copy.textContent.trim();
     }).join(' ') || 'Agent';
     const wrapper = doc.createElement('span');
@@ -25,10 +26,18 @@ export function enhanceProviderSelects(root, badge) {
     select.before(wrapper); wrapper.append(select);
     select.classList.add('provider-select-native');
     select.tabIndex = -1; select.setAttribute('aria-hidden', 'true');
+    // A visually clipped select is still activated by its associated label.
+    // Hide the native control completely while preserving its FormData value.
+    select.hidden = true;
+    select.addEventListener('click', event => event.preventDefault());
 
     const trigger = doc.createElement('button'), current = doc.createElement('span'), list = doc.createElement('span');
     trigger.type = 'button'; trigger.className = 'provider-select-trigger'; trigger.setAttribute('aria-haspopup', 'listbox');
-    trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', 'provider-options-' + (++sequence));
+    const instance = ++sequence;
+    trigger.id = 'provider-trigger-' + instance;
+    trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', 'provider-options-' + instance);
+    // Clicking the title/label must open this custom list, not the original select.
+    labels.forEach(label => { label.htmlFor = trigger.id; });
     current.className = 'provider-select-value'; trigger.append(current);
     trigger.insertAdjacentHTML('beforeend', '<svg class="provider-select-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>');
     list.id = trigger.getAttribute('aria-controls'); list.className = 'provider-select-options'; list.hidden = true;

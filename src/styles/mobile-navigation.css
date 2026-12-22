@@ -65,7 +65,7 @@
   .mobile-team-group>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
   .mobile-team-group>summary{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:.875rem;color:var(--text)}
   .mobile-team-group>summary>svg{flex-shrink:0;color:var(--mint)}
-  .mobile-team-group>summary>span{min-width:0;overflow-wrap:anywhere}
+  .mobile-team-group>summary>span{min-width:0;overflow-wrap:anywhere;font-weight:700;font-style:italic}
   .mobile-team-sessions{margin-left:12px;padding-left:8px;border-left:1px solid var(--line)}
   .mobile-team-sessions>p{padding:8px 12px;font-size:.8125rem;color:var(--muted)}
   .mobile-nav-run{display:flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:9px;min-width:0}
