@@ -1,4 +1,5 @@
 export const english = {
+  "Thời gian thực hiện": "Execution time",
   "Thu gọn": "Collapse",
   "Xem tất cả": "Show all",
   "Tìm kiếm": "Search",

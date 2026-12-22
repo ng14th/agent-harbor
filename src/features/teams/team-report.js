@@ -1,4 +1,4 @@
-import { ui } from '../../app/i18n.js';
+import { ui, locale } from '../../app/i18n.js';
 
 const providerName = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' };
 const actor = id => typeof id === 'string' && id && !['system', 'user', 'harbor'].includes(id);
@@ -109,7 +109,14 @@ export function teamReport(run, turn, final) {
     else if (item.report) add('findings', item.text);
   }
 
+  // The runner writes the task timestamp immediately before execution and the
+  // final message when the result/error is emitted. Never count queue time or
+  // borrow the timestamps of another request; legacy missing times stay absent.
+  const start = typeof turn.at === 'string' ? Date.parse(turn.at) : NaN;
+  const end = typeof final.at === 'string' ? Date.parse(final.at) : NaN;
+  const durationMs = Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
   return {
+    durationMs,
     leader: { id: knownLeader, name: prefix?.[1] || leaderMeta?.name || knownLeader, provider: leaderMeta?.provider, model: leaderMeta?.model, quote: leaderQuote, interim: leaderQuote?.kind === 'leader_report' },
     workers, outcome, debate, resultContent, facts, system: ['failure', 'unattributed'].includes(outcome) ? source(final) : null,
   };
@@ -122,6 +129,15 @@ function shortSystemDiagnostic(value) {
   const wrapped = String(value || '').startsWith('Chẩn đoán hệ thống: chưa nhận được báo cáo kết thúc hợp lệ từ Leader ');
   const pos = wrapped ? value.lastIndexOf(marker) : -1;
   return pos >= 0 ? value.slice(pos + marker.length) : value;
+}
+
+export function formatTeamReportDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const unit = (value, name) => new Intl.NumberFormat(locale(), { style:'unit', unit:name, unitDisplay:'long', maximumFractionDigits:2 }).format(value);
+  if (ms < 1000) return unit(ms / 1000, 'second');
+  const seconds = Math.round(ms / 1000);
+  const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), minutes = Math.floor(seconds % 3600 / 60), rest = seconds % 60;
+  return [days && unit(days,'day'), hours && unit(hours,'hour'), minutes && unit(minutes,'minute'), (rest || !days && !hours && !minutes) && unit(rest,'second')].filter(Boolean).join(' ');
 }
 
 export function renderTeamReport(report, { esc, text, badge, expanded = new Set() }) {
@@ -138,6 +154,7 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
   };
   const quote = (citation, plain) => `<div class="team-report-evidence">${text(citation.text, plain)}${citation.permission ? '' : renderSource(citation)}</div>`;
   const result = report.resultContent;
+  const duration = formatTeamReportDuration(report.durationMs);
   const main = result ? text(report.outcome === 'failure' ? shortSystemDiagnostic(result.text) : result.text, report.outcome === 'failure') : '';
   const debate = report.debate;
   const oneLine = value => {
@@ -151,7 +168,7 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
   return `<div class="team-report">${debate ? ui`<section class="team-report-debate"><h3>Trao đổi cuối khi có lỗi</h3>
   ${debate.leader ? entry(debate.key + ':leader', 'Theo Leader', report.leader, debate.leader.text, (debate.leader.kind === 'leader_report' ? ui('<p class="team-report-note">Báo cáo giữa lượt, chưa phải kết quả cuối.</p>') : '') + quote(debate.leader, false)) : ''}
   ${debate.workers.map(worker => entry(debate.key + ':worker:' + worker.id, worker.evidence.some(item => !item.diagnostic) ? 'Theo Worker' : 'Worker', worker, worker.evidence.at(-1)?.text || ui('Chưa có báo cáo kết quả từ Worker này.'), worker.evidence.map(item => `${item.diagnostic ? ui('<p class="team-report-note">Chẩn đoán, không phải báo cáo của Worker.</p>') : item.consultation ? ui('<p class="team-report-note">Trao đổi với Leader, chưa phải báo cáo kết quả.</p>') : item.permission ? ui('<p class="team-report-note">Lý do xin quyền, chưa phải báo cáo kết quả.</p>') : ''}${quote(item, item.diagnostic)}`).join('') + (worker.hasReport ? '' : ui('<p class="team-report-note">Chưa có báo cáo kết quả từ Worker này.</p>')))).join('')}
-  </section>` : ''}<section class="team-report-main"><h3>${ui('Tổng kết của Harbor')}</h3>
+  </section>` : ''}<section class="team-report-main"><header class="team-report-heading"><h3>${ui('Tổng kết của Harbor')}</h3>${duration ? `<span class="team-report-duration"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${ui('Thời gian thực hiện')}: <strong>${esc(duration)}</strong></span></span>` : ''}</header>
   ${main}
   ${factSection('Thông tin đã ghi nhận', report.facts?.findings)}
   ${factSection('Nguyên nhân và vấn đề còn lại', report.facts?.blockers)}

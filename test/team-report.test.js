@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
-import { renderTeamReport } from '../src/features/teams/team-report.js';
+import { renderTeamReport, formatTeamReportDuration } from '../src/features/teams/team-report.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 const member = (id, name, provider, model) => ({ id, name, provider, model });
@@ -143,4 +143,33 @@ test('Harbor failure conclusion includes concrete worker findings, blocker and n
   assert.match(main,/Video not generated/);assert.match(main,/Input validated; no generator installed/);assert.match(main,/Ask client to authorize paid generation or supply clips/);
   assert.equal((markup.match(/<details class="team-report-debate-entry"/g)||[]).length,2);
   assert.ok(markup.indexOf('team-report-debate-entry')<markup.indexOf('team-report-main'));
+});
+
+test('report duration uses this request start and final timestamp, not earlier turns or steer/queue times', () => {
+  const stamped = (message, at) => ({...message, at});
+  const results = report(run([
+    stamped(task('old'), '2026-12-22T01:00:00Z'), stamped(final('old'), '2026-12-22T01:00:10Z'),
+    stamped(task('new'), '2026-12-22T06:21:36.557Z'),
+    stamped(msg('steer','user','clarify'), '2026-12-22T06:25:00Z'),
+    stamped(msg('error','one','worker failed','lead'),'2026-12-22T06:26:00Z'),
+    stamped(final('done'), '2026-12-22T06:29:52.411Z'),
+  ]));
+  assert.equal(results[0].durationMs,10000);
+  assert.equal(results[1].durationMs,495854);
+  setLanguage('vi');
+  assert.match(html(results[1]), /Thời gian thực hiện[^]*8 phút 16 giây/);
+  setLanguage('en');
+  assert.match(html(results[1]), /Execution time[^]*8 minutes 16 seconds/);
+  assert.equal(formatTeamReportDuration(3660000),'1 hour 1 minute');
+  assert.equal(formatTeamReportDuration(500),'0.5 seconds');
+  const [failure]=report(run([stamped(task('fail'),'2026-12-22T06:00:00Z'), stamped(msg('error','system','failure'),'2026-12-22T06:01:02Z')],{status:'failed'}));
+  assert.equal(failure.durationMs,62000);
+  assert.match(html(failure), /1 minute 2 seconds/);
+});
+test('legacy missing, invalid, or reversed timestamps do not invent a processing time', () => {
+  for (const [start,end] of [[undefined,undefined],['invalid','2026-12-22T00:01:00Z'],['2026-12-22T00:02:00Z','2026-12-22T00:01:00Z']]) {
+    const [result]=report(run([{...task('legacy'),at:start},{...final('done'),at:end}]));
+    assert.equal(result.durationMs,null);
+    assert.doesNotMatch(html(result), /team-report-duration/);
+  }
 });
