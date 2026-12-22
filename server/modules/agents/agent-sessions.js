@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync, existsSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createTurnActivity } from './live-activity.js';
 import { claudeAnswer } from './provider-runs.js';
 import { executionAccess, authorizeAccess, permissionReply } from '../teams/team-access.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/codex-profile.js';
@@ -304,7 +305,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
   } catch (error) { connection.close(); throw error; }
 }
 
-async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null, dispatch = () => {}) {
+async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null, dispatch = () => {}, activity) {
   const provider = member.provider || 'codex';
   const seconds = agentTimeoutSeconds(member.timeoutSeconds);
   if (provider === 'codex') {
@@ -318,6 +319,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     }, (message, finish) => {
       if (message.params?.threadId !== record.sessionId) return;
       if (turnId && message.params.turnId && message.params.turnId !== turnId) return;
+      activity?.codex(message);
       if (message.method === 'error') turnError = message.params.error;
       if (message.method === 'item/completed' && message.params.item?.type === 'agentMessage') {
         const item = message.params.item;
@@ -342,6 +344,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
       if (message.type === 'result' || message.type === 'system' && message.subtype === 'init') connection.close(new Error('Claude không khôi phục đúng mã phiên đã lưu.'));
       return;
     }
+    activity?.claude(message);
     if (message.type === 'result') {
       if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype && message.subtype !== 'success' ? message.subtype : 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
       else finish(null, claudeAnswer(message, structured));
@@ -351,6 +354,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
   connection.receiveTurn = (message, reply) => {
     const params = message.params;
     if (params?.sessionId !== record.sessionId) return;
+    activity?.acp(message);
     if (message.method === 'session/request_permission' && reply?.result?.outcome?.outcome === 'cancelled') permissionDenied = true;
     if (message.method === 'session/update' && params.update?.sessionUpdate === 'agent_message_chunk' && params.update.content?.type === 'text') {
       answer += params.update.content.text;
@@ -387,7 +391,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
     writeFileSync(file, '{}', { mode: 0o600 });
   }
   const runtime = {
-    onChange: null, onApproval: null,
+    onChange: null, onApproval: null, onActivity: null,
     createReviewRuntime: reviewJob => createAgentSessions(reviewJob, { apiFetch }),
     snapshot: () => job.members.map(member => {
       const connection = live.get(member.id), id = records[member.id]?.sessionId || null;
@@ -411,7 +415,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [...memberSkillDirectories(member), roleResourceRoot(job)], resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [...memberSkillDirectories(member), roleResourceRoot(job)], resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
           // A CLI owns a process group as soon as it is spawned, not after the
@@ -424,7 +428,9 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       if (requestRevision !== interruptRevision) throw new Error('Lượt xử lý đã tạm dừng.');
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.interruptRequested = false; connection.busy = true; runtime.onChange?.();
-      let answer, audit;
+      let answer, audit, successful = false;
+      const activity = createTurnActivity(member.id, event => runtime.onActivity?.(event));
+      connection.activity = activity;
       const metadata = promptMetadata(member, record, structured);
       connection.auditMetadata = metadata;
       const dispatch = images => { audit = startPromptLog(job.promptLogPath || job.path, { ...metadata, attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt, structured ? { outputSchema: schema } : null); };
@@ -435,11 +441,11 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
           const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
           return storeGeneratedImage(imageRoot, job.id, data);
-        }, dispatch);
+        }, dispatch, activity);
         if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
-        audit?.finish('completed');
+        audit?.finish('completed'); successful = true;
       } catch (error) { audit?.finish(connection.interruptRequested ? 'interrupted' : 'failed'); throw error; }
-      finally { connection.busy = false; runtime.onChange?.(); }
+      finally { activity.finish(successful); connection.activity = null; connection.busy = false; runtime.onChange?.(); }
       record.cursor = cursor; record.seeded = true;
       if (promptState) record.promptState = promptState;
       persist();

@@ -15,6 +15,7 @@ import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './
 import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
 import { ensureSessionOutput } from '../workspace/session-output.js';
 import { promptLogVersion } from './team-prompt-log.js';
+import { teamLiveActivityVersion } from '../agents/live-activity.js';
 
 // A marker may outlive the runner between persisting the steering update and
 // unlinking the file. Its identity distinguishes a retry from a new steer.
@@ -70,7 +71,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
     state.accessPolicyVersion = teamAccessVersion; state.promptLogVersion = promptLogVersion;
     state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
-    state.runnerPid = process.pid;
+    state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid;
     state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), join(job.path, 'state.json'));
@@ -79,6 +80,17 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.messages.push({ agentId, kind, text, target, at: new Date().toISOString() });
     save(); console.log(`\n[${agentId} · ${kind}${target ? ` → ${target}` : ''}]\n${text}\n`);
   }
+  // Per-request transient activity is separate from model history. Reuse the
+  // public state revision/event path; batch bursty provider notifications.
+  state.liveActivity = { requestId: state.requestId, events: [] };
+  let activityTimer;
+  runtime.onActivity = event => {
+    const events = state.liveActivity.events;
+    const index = events.findIndex(item => item.id === event.id);
+    if (index >= 0) events[index] = event;
+    else { events.push(event); if (events.length > 100) events.shift(); }
+    activityTimer ||= setTimeout(() => { activityTimer = null; save(); }, 200);
+  };
   runtime.onChange = save;
   function stop() { stopped = true; approvals.close(); runtime.close(); }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
@@ -391,6 +403,8 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     message(interrupted ? 'user' : hasWorkerFailure ? 'system' : error.agentId || 'system', interrupted ? 'interrupted' : 'error', interrupted ? 'Đã tạm dừng lượt xử lý. Hội thoại và công việc đã thực hiện được giữ lại.' : diagnostic);
   } finally {
     clearInterval(controlTimer);
+    if (activityTimer) { clearTimeout(activityTimer); activityTimer = null; save(); }
+    runtime.onActivity = null;
     approvals.close(); runtime.onApproval = null;
     if (ownsRuntime) runtime.close();
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(signal, stop);
@@ -423,7 +437,7 @@ export async function runConversation(job) {
     state.revision = (state.revision || 0) + 1;
     state.configurationSupported = true; state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
-    state.promptLogVersion = promptLogVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
+    state.promptLogVersion = promptLogVersion; state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), statePath);
   }

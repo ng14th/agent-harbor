@@ -15,7 +15,7 @@ const final = text => msg('result', 'lead', text);
 const report = value => teamConversationTimeline(value).flatMap(row => row.answers || []).filter(answer => answer.report).map(answer => answer.report);
 const html = value => renderTeamReport(value, { esc: value => String(value).replaceAll('<', '&lt;'), text: value => '<section>' + String(value).replaceAll('<', '&lt;') + '</section>', badge: value => `<i data-provider="${value}"></i>` });
 
-test('successful leader result quotes both assigned parallel workers and preserves exact source indices', () => {
+test('successful report displays one Harbor result without duplicating Worker reports', () => {
   const [result] = report(run([
     task('task'), msg('assignment', 'lead', 'first', 'one'), msg('assignment', 'lead', 'second', 'two'),
     msg('reply', 'two', 'second response', 'lead'), msg('reply', 'one', 'first response [file](out.md)', 'lead'), final('finished [result](result.md)'),
@@ -25,11 +25,11 @@ test('successful leader result quotes both assigned parallel workers and preserv
   assert.deepEqual(result.workers.map(row => [row.name, row.provider, row.model, row.evidence[0].index]), [['First Worker','claude','sonnet',4],['Second Worker','gemini','flash',3]]);
   setLanguage('en');
   const markup = html(result);
-  assert.match(markup, /According to the Leader[^]*Codex Lead · Codex · gpt-model/);
-  assert.match(markup, /According to the Worker[^]*First Worker · Claude · sonnet/);
+  assert.match(markup, /finished \[result\]\(result.md\)/);
+  assert.doesNotMatch(markup, /According to the Leader|According to the Worker|first response|second response|team-report-debate/);
   assert.match(markup, /Reports were received from 2\/2 Workers/);
-  assert.match(markup, /Harbor did not independently verify/);
-  assert.match(markup, /data-flow-message="4"/);
+  assert.match(markup, /complete according to the team report/);
+  assert.match(markup, /data-flow-message="5"/);
 });
 
 test('legacy incomplete prefix strips only its exact known wrapper, preserving Worker diagnostic without attributing it as a quote', () => {
@@ -42,7 +42,9 @@ test('legacy incomplete prefix strips only its exact known wrapper, preserving W
   assert.equal(result.workers[0].evidence[0].diagnostic, true);
   assert.match(html(result), /Diagnostic, not a Worker report/);
   assert.match(html(result), /No findings report was received/);
-  assert.match(html(result), /The Leader reported the request incomplete/);
+  assert.match(html(result), /The request is incomplete/);
+  assert.match(html(result), /<details class="team-report-debate-entry"[^>]*>/);
+  assert.doesNotMatch(html(result), /<details class="team-report-debate-entry"[^>]*\sopen[ >]/);
 });
 
 test('worker errors and steer are nonterminal; feedback never crosses a follow-up boundary', () => {
@@ -97,7 +99,7 @@ test('direct Leader result preserves actual quote but not Worker acceptance, eve
   assert.deepEqual(value.leader.quote,{index:3,kind:'leader_result',text:'I reviewed [the file](file.md)'});
   assert.equal(value.workers[0].hasReport,false);
   assert.match(html(value),/did not go through Worker acceptance[^]*You decide/);
-  assert.doesNotMatch(html(value),/reported the request complete/);
+  assert.doesNotMatch(html(value),/complete according to the team report/);
 });
 
 test('fallback uses the saved direct Leader result without inferring the author from current configuration', () => {
@@ -109,4 +111,36 @@ test('fallback uses the saved direct Leader result without inferring the author 
   assert.equal(item.leader.quote.text,value.result); assert.equal(item.leader.quote.index,undefined);
   assert.equal(report(run([], { result: 'Direct legacy result', resultVerification: 'leader-unverified' }))[0].outcome, 'leader-direct');
   assert.deepEqual(report({ ...value, status:'running' }), []);
+});
+
+test('failure shows only the last relevant debate, expanded state is keyed by turn, success hides recovered failures', () => {
+  const messages = [
+    task('work'), msg('assignment','lead','old','one'), msg('reply','one','older unrelated report','lead'),
+    msg('assignment','lead','retry','two'), msg('consultation_request','two','{"action":"consult_leader","question":"Final blocker?","reason":"Missing tool"}','lead'),
+    msg('error','two','latest error','lead'), msg('error','lead','Báo cáo của Leader Codex Lead (chưa hoàn tất):\nUseful partial output'),
+  ];
+  const [failed] = report(run(messages));
+  assert.equal(failed.debate.key,'debate:0');
+  assert.deepEqual(failed.debate.workers.map(row=>row.id),['two']);
+  assert.match(html(failed),/Useful partial output/); assert.match(html(failed),/latest error/);
+  assert.doesNotMatch(html(failed),/older unrelated report/);
+  const expanded = renderTeamReport(failed,{esc:String,text:String,badge:()=>'',expanded:new Set(['debate:0:worker:two'])});
+  assert.match(expanded, /<details class="team-report-debate-entry"[^>]* open>/);
+  const [success] = report(run([...messages.slice(0,-1),final('Recovered and completed')]));
+  assert.equal(success.debate,null); assert.doesNotMatch(html(success),/latest error|team-report-debate/);
+});
+
+test('Harbor failure conclusion includes concrete worker findings, blocker and next option after individually collapsed debate rows', () => {
+  const [value] = report(run([
+    task('Make video'), msg('assignment','lead','Render video','one'),
+    msg('consultation_request','one','{"action":"consult_leader","question":"Missing video tool","reason":"Input validated; no generator installed and service cost not approved","recommendation":"Ask client to authorize paid generation or supply clips"}','lead'),
+    msg('error','lead','Báo cáo của Leader Codex Lead (chưa hoàn tất):\nVideo not generated'),
+  ]));
+  assert.deepEqual(value.facts.blockers,['Input validated; no generator installed and service cost not approved']);
+  assert.deepEqual(value.facts.options,['Ask client to authorize paid generation or supply clips']);
+  const markup=html(value);
+  const main=markup.slice(markup.indexOf('class="team-report-main"'));
+  assert.match(main,/Video not generated/);assert.match(main,/Input validated; no generator installed/);assert.match(main,/Ask client to authorize paid generation or supply clips/);
+  assert.equal((markup.match(/<details class="team-report-debate-entry"/g)||[]).length,2);
+  assert.ok(markup.indexOf('team-report-debate-entry')<markup.indexOf('team-report-main'));
 });

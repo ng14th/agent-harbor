@@ -278,6 +278,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
   const status = element('p', 'session-tool-help'); status.setAttribute('role', 'status');
   const list = element('div', 'session-media-list');
   const preview = direct ? dialog : element('dialog', 'session-media-preview');
+  preview.classList.add('session-media-stable-preview');
   preview.setAttribute('aria-label', ui('Xem trước'));
   preview.tabIndex = -1;
   const wrap = element('div', 'session-media-actions');
@@ -342,9 +343,13 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     wideGrid?.addEventListener('change', changeGrid);
   }
   if (direct) {
-    const loadingPanel = element('div', 'session-media-enlarged');
+    const initialName = path && !/^harbor-(?:image|file|folder):/.test(path)
+      ? path.replace(/^output:/, '').split(/[\\/]/).pop() : ui('Tệp phương tiện');
+    const { box, actions, body } = createFileViewerFrame({ name: initialName, tab: 'other' });
     const cancel = viewerAction('close', 'Đóng'); cancel.onclick = dismissPreview;
-    loadingPanel.append(cancel, status); dialog.append(loadingPanel);
+    status.classList.add('session-media-preview-pending');
+    status.dataset.loading = 'true';
+    body.append(status); actions.append(cancel); dialog.append(box);
   } else { content.append(wrap, filtersBar, status, list, pager); dialog.append(mobileReply, preview); positionReply(); }
   function updateFilter(change) {
     filters.set(tab, { ...filter(), ...change }); pages.delete(tab); renderList();
@@ -541,7 +546,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     save.disabled = item.size > maximum;
     save.onclick = async () => {
       save.disabled = true;
-      try { await download(item, error => { if (previewTimer === controller) { pending.textContent = error; panel.append(pending); } }); }
+      try { await download(item, error => { if (previewTimer === controller) showError(error); }); }
       finally { save.disabled = false; }
     };
     actions.append(save);
@@ -557,13 +562,31 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     open.disabled = item.size > maximum;
     open.onclick = () => openInNewTab(item);
     actions.append(open, hide);
-    const pending = element('p', 'session-tool-help', ui('Đang đọc tệp…'));
+    const pending = element('p', 'session-tool-help session-media-preview-pending', ui('Đang đọc tệp…'));
+    pending.setAttribute('role', 'status'); pending.dataset.loading = 'true';
     panel.append(pending);
     preview.focus({ preventScroll: true });
     function showError(error) {
       if (previewTimer !== controller) return;
+      pending.dataset.loading = 'false';
+      pending.classList.remove('session-media-preview-buffering');
       pending.textContent = error;
       if (!pending.isConnected) panel.append(pending);
+    }
+    function waitForMedia(media, event) {
+      const ready = media.tagName === 'IMG' ? media.complete && media.naturalWidth > 0 : media.readyState >= 1;
+      if (ready) return;
+      pending.dataset.loading = 'true';
+      // Keep native playback controls usable even if the browser defers
+      // preload until a user gesture (particularly mobile Safari).
+      pending.classList.toggle('session-media-preview-buffering', media.tagName !== 'IMG');
+      panel.append(pending);
+      media.addEventListener(event, () => {
+        if (previewTimer === controller && pending.dataset.loading === 'true') pending.remove();
+      }, { once: true, signal: controller.signal });
+      if (media.tagName === 'IMG') {
+        media.addEventListener('error', () => showError(ui('Tệp này chỉ hỗ trợ tải xuống.')), { once: true, signal: controller.signal });
+      }
     }
     function useNativePreview() {
       const standalone = viewerAction('external', 'Mở từ thiết bị', previewURL);
@@ -584,7 +607,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       if (item.format === 'svg' && typeof result.text === 'string') {
         previewURL = URL.createObjectURL(imageBlob(item, result)); urls.add(previewURL);
         const image = element('img', 'session-media-image session-media-svg'); image.alt = item.name; image.src = previewURL;
-        panel.append(image); return;
+        panel.append(image); waitForMedia(image, 'load'); return;
       }
       if (typeof result.text === 'string') {
         if (item.format === 'markdown') {
@@ -598,7 +621,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       previewURL = stream || URL.createObjectURL(result.blob);
       if (!stream) urls.add(previewURL);
       if (item.tab === 'images') {
-        const image = element('img', 'session-media-image'); image.alt = item.name; image.src = previewURL; panel.append(image); useNativePreview();
+        const image = element('img', 'session-media-image'); image.alt = item.name; image.src = previewURL; panel.append(image); waitForMedia(image, 'load'); useNativePreview();
       } else if (item.tab === 'audio') {
         const stage = element('div', 'session-file-audio-stage');
         const mark = element('div', 'session-file-audio-mark'); mark.append(icon('audio', 38));
@@ -607,7 +630,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         if (stream) controller.signal.addEventListener('abort', () => { player.removeAttribute('src'); player.load(); }, { once: true });
         player.setAttribute('aria-label', ui('Nghe âm thanh') + ': ' + item.name);
         player.onerror = () => showError(ui('Trình duyệt không phát được âm thanh này. Hãy tải xuống để mở.'));
-        stage.append(mark, player); panel.append(stage); useNativePreview();
+        stage.append(mark, player); panel.append(stage); waitForMedia(player, 'loadedmetadata'); useNativePreview();
       } else if (item.tab === 'videos') {
         const stage = element('div', 'session-file-video-stage');
         const video = element('video', 'session-media-video');
@@ -624,10 +647,9 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         video.onerror = () => {
           if (previewTimer !== controller) return;
           play.hidden = true;
-          pending.textContent = ui('Trình duyệt không phát được video này. Hãy tải xuống để mở.');
-          panel.append(pending);
+          showError(ui('Trình duyệt không phát được video này. Hãy tải xuống để mở.'));
         };
-        stage.append(video, play); panel.append(stage); useNativePreview();
+        stage.append(video, play); panel.append(stage); waitForMedia(video, 'loadedmetadata'); useNativePreview();
         if (playOnOpen) play.onclick();
         const cacheKey = JSON.stringify([item.key, item.version]);
         const frame = posters.get(cacheKey) || (!stream && await videoThumbnail(result.blob, controller.signal));
@@ -645,8 +667,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       }
     } catch (error) {
       if (current() && previewTimer === controller) {
-        pending.textContent = error.message || ui('Không xem trước được PDF.');
-        if (!pending.isConnected) panel.append(pending);
+        showError(error.message || ui('Không xem trước được PDF.'));
 
       }
     }
@@ -823,11 +844,15 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         if (!direct) render();
         if (Number.isFinite(restoring?.scroll)) content.scrollTop = Math.max(0, restoring.scroll);
         restoring = null;
+        if (direct) status.dataset.loading = 'false';
         message(pendingSource ? ui('Không tìm thấy tệp này trong danh sách phương tiện của phiên.') : '');
       }
     } catch (error) {
       if (current() && error.code === 'API_NOT_FOUND' && onLegacy) onLegacy(session);
-      else message(error.message);
+      else {
+        if (direct) status.dataset.loading = 'false';
+        message(error.message);
+      }
     }
   }
   batch.onclick = () => reply([...selected.values()]);

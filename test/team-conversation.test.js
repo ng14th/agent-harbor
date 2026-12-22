@@ -1,4 +1,5 @@
 import { renderTeamReport } from '../src/features/teams/team-report.js';
+import { renderTeamLiveActivity } from '../src/features/teams/team-live-activity.js';
 import { teamSessionPaused } from '../src/components/session-pause-notice.js';
 import { appendTeamReply, createTeamReply, readTeamReply } from '../src/features/teams/team-message-reply.js';
 import { renderTeamTime } from '../src/features/teams/team-time.js';
@@ -84,12 +85,12 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    composerPaused: teamSessionPaused(value.status), ui, renderTeamReport, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
+    composerPaused: teamSessionPaused(value.status), ui, renderTeamReport, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
   const html = render(run);
-  assert.match(html, /team-exchange-participants[^]*data-provider="codex"[^]*data-provider="gemini"/);
+  assert.doesNotMatch(html, /team-exchange-participants|Inspect source/);
   const order = ['first-status', '>test<', 'Team đang xử lý yêu cầu', 'second-status'].map(value => html.indexOf(value));
   assert.ok(order.every(value => value >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.doesNotMatch(html, /chat-user-message[^]*?\/status/);
@@ -107,9 +108,8 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
     { kind: 'coordinator_validation', agentId: 'system', target: 'leader', text: 'Missing evidence' },
     { kind: 'error', agentId: 'leader', text: 'Final attributed error' },
   ] });
-  assert.match(recovered, /team-leader-report[^]*?Báo cáo của trưởng nhóm[^]*?Progress from leader/);
-  assert.match(recovered, /chat-agent-exchanges[^]*?Kiểm tra điều phối[^]*?Missing evidence/);
-  assert.match(recovered, /chat-error[^]*?Báo cáo tổng hợp[^]*?Theo Leader[^]*?data-provider="codex"[^]*?Báo cáo giữa lượt[^]*?Chẩn đoán hệ thống[^]*?Final attributed error/);
+  assert.doesNotMatch(recovered, /team-leader-report|chat-agent-exchanges|Missing evidence/);
+  assert.match(recovered, /chat-error[^]*?Báo cáo tổng hợp[^]*?team-report-debate[^]*?Theo Leader[^]*?Progress from leader[^]*?Final attributed error/);
   assert.doesNotMatch(recovered, /Kết quả của team/);
   const denied = render({ ...run, leaderId: 'leader', messages: [
     task('Review a deployment'), { kind: 'approval_denied', agentId: 'system', text: 'Worker deployment denied: missing release approval.' },
@@ -118,7 +118,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.doesNotMatch(denied, /chat-agent-exchanges|Kết quả của team/);
   const reply = appendTeamReply('Follow-up', createTeamReply('harbor', '<script>quoted</script>'));
   const markup = render({ ...run, status: 'idle', canContinue: true, messages: [task(reply), { kind: 'result', text: 'Response' }, { kind: 'error', text: 'internal' }] });
-  assert.equal((markup.match(/data-team-reply="/g) || []).length, 2, 'only the user and final result can be replied to');
+  assert.equal((markup.match(/data-team-reply="/g) || []).length, 2, 'only the user and final Harbor report can be replied to');
   assert.match(markup, /team-reply-cancel/);
   assert.match(markup, /Trả lời Agent Harbor/);
   assert.doesNotMatch(markup, /Reply context \(quoted message/);
@@ -128,7 +128,8 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
     task('Direct task'), { kind: 'leader_result', agentId: 'leader', text: 'A direct result with [a file](result.md)' },
   ] });
   assert.match(direct, /Leader trả kết quả · Chưa nghiệm thu qua Worker/);
-  assert.match(direct, /Theo Leader:[^]*?data-provider="codex"[^]*?A direct result/);
+  assert.match(direct, /team-report-main[^]*?A direct result/);
+  assert.doesNotMatch(direct, /Theo Leader:|team-report-debate/);
   assert.equal((direct.match(/data-team-reply="/g) || []).length, 2);
   assert.doesNotMatch(direct, /Leader báo đã hoàn tất yêu cầu/);
 
@@ -199,4 +200,16 @@ test('tool denial remains immediately visible and never becomes the final answer
   assert.deepEqual(timeline.map(item => item.type), ['turn', 'approval_denied', 'turn']);
   assert.equal(timeline[1].message.agentId, 'system');
   assert.ok(timeline.every(item => !item.answers?.length));
+});
+
+test('compact timeline suppresses normal dialogue and duplicate answers, but retains the latest live denial and current progress', () => {
+  const messages = [task('test'), {kind:'assignment',agentId:'lead',target:'worker',text:'Work'}, {kind:'approval_denied',agentId:'system',target:'worker',text:'Earlier denied'}, {kind:'approval_denied',agentId:'system',target:'worker',text:'Latest denial'}];
+  const live = teamConversationTimeline({status:'running',messages}, [report(1,'snapshot')], true, {compact:true});
+  assert.equal(live.filter(row=>row.type==='approval_denied').length,1);
+  assert.equal(live.find(row=>row.type==='approval_denied').message.text,'Latest denial');
+  assert.equal(live.find(row=>row.type==='progress').key,'status:1:snapshot');
+  const closed = teamConversationTimeline({status:'idle',messages:[...messages,{kind:'reply',agentId:'worker',target:'lead',text:'Recovered'}, {kind:'result',agentId:'lead',text:'done'}]}, [], false,{compact:true});
+  assert.equal(closed.flatMap(row=>row.answers||[]).length,1);
+  assert.equal(closed.flatMap(row=>row.exchanges||[]).length,0);
+  assert.equal(closed.some(row=>row.type==='approval_denied'),false);
 });

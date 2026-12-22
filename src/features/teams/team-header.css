@@ -158,8 +158,18 @@
 .team-harness dt{font-size:.75rem;margin-top:8px}
 .team-harness dd{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .team-harness [data-task-state="accepted"]>span{color:var(--mint)}
-.team-progress-reply{margin-top:20px;padding:16px;border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:10px;background:var(--mint-bg);font-family:'JetBrains Mono',monospace;font-size:.8rem;line-height:1.6;overflow-wrap:anywhere}
-.team-progress-reply header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
+.team-progress-reply{margin-top:20px;padding:0;border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:10px;background:var(--mint-bg);font-family:'JetBrains Mono',monospace;font-size:.8rem;line-height:1.6;overflow-wrap:anywhere}
+.team-progress-reply>summary{display:grid;grid-template-columns:10px minmax(0,1fr);align-items:center;gap:3px 10px;cursor:pointer;list-style:none;padding:10px 12px;min-height:44px;border-radius:inherit}
+.team-progress-reply>summary::-webkit-details-marker{display:none}
+.team-progress-reply>summary::before{content:'';width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);grid-row:1;grid-column:1;color:var(--mint)}
+.team-progress-reply[open]>summary::before{transform:rotate(45deg)}
+.team-progress-reply>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.team-progress-heading{grid-column:2;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;justify-content:space-between}
+.team-progress-status{grid-column:2;color:var(--muted);font-size:.75rem}
+.team-progress-body{border-top:1px solid var(--line);padding:10px 12px}
+.team-progress-body>p{margin:0 0 10px}
+.team-progress-body>p:last-child{margin-bottom:0}
+.team-progress-body>ul{margin:10px 0;padding-inline-start:20px}
 .team-progress-reply time{font-size:.75rem;color:var(--muted)}
 .team-progress-reply :is(p,li,pre){font-family:inherit;font-size:inherit}
 .team-progress-reply pre{white-space:pre-wrap;overflow-wrap:anywhere}

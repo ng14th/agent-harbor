@@ -110,13 +110,13 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
 
-test('v9 replaces the v8 bootstrap once and reuses acknowledged task and policy', () => {
+test('v10 replaces the v9 bootstrap once and reuses acknowledged task and policy', () => {
   const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
   configured.members.forEach(member => {
     const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
     assert.equal(prompt.promptState.version, teamPromptVersion);
-    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 8 } });
-    assert.match(migrated, /v9 bootstrap replaces earlier Harbor team rules/);
+    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 9 } });
+    assert.match(migrated, /v10 bootstrap replaces earlier Harbor team rules/);
     assert.doesNotMatch(migrated, /USER TASK:|SESSION SUBAGENTS:/);
     const reused = prompt.build({ seeded: true, cursor: 7, promptState: prompt.promptState });
     assert.doesNotMatch(reused, /ROLE DIRECTORY from|SHARED COORDINATION|TEAM:/);

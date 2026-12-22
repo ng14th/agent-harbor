@@ -37,6 +37,7 @@ import { createSessionAttachments } from '../workspace/session-attachments.js';
 import { createImageStore } from '../workspace/images.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
 import { teamMission, resolvedMissionAttachment } from './team-mission.js';
+import { teamLiveActivityVersion } from '../agents/live-activity.js';
 
 export const teamIdlePauseAfter = 60 * 60 * 1000;
 
@@ -1041,7 +1042,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -1112,7 +1113,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (upgrade) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
@@ -1136,7 +1137,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const noActiveTurn = !promptQueue(sessionId).read().active;
     const outdatedMemberPolicy = noActiveTurn && ['idle', 'paused'].includes(current.status) && (!current.memberPolicySupported || !current.steerStatusSupported);
     const outdatedAccess = ['idle', 'paused'].includes(current.status) && current.accessPolicyVersion !== teamAccessVersion;
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || current.status === 'idle' && (current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || current.status === 'idle' && (current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     ensurePromptRunner(sessionId);

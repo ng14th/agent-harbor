@@ -35,8 +35,20 @@ export function bindTeamCommands(textarea) {
     else return false;
     event.preventDefault(); event.stopPropagation(); return true;
   } };
+  function execute(event) {
+    if (menu.hidden) return; // A synthetic click can follow a touch pointer activation.
+    event.preventDefault();
+    select();
+    textarea.form.requestSubmit();
+  }
+  const option = menu.querySelector('button');
+  // Keep focus in the composer: blur would hide the option before activation.
   menu.onpointerdown = event => event.preventDefault();
-  menu.querySelector('button').onclick = select;
+  // Touch browsers may not dispatch click after preventing pointerdown.
+  option.onpointerup = event => {
+    if (event.isPrimary !== false && event.pointerType === 'touch') execute(event);
+  };
+  option.onclick = execute;
   textarea.onfocus = update; textarea.onblur = hide;
   bindings.set(textarea, binding); update(); return binding;
 }

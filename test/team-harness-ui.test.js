@@ -58,3 +58,31 @@ test('direct Leader completion never appears as Worker-accepted progress', async
   assert.equal(progress.resultVerification,'leader-unverified');
   assert.match(renderTeamProgress(progress,esc),/Leader result · No Worker acceptance/);
 });
+
+test('status snapshots collapse by default with localized status, counts and time still visible', () => {
+  const progress = {
+    at: '2026-12-22T06:09:00.000Z', status: 'running', rounds: 2, active: ['Worker <name>'],
+    tasks: [
+      { status: 'accepted', member: 'Leader', task: 'Read source' },
+      { status: 'running', member: 'Worker <name>', task: 'Inspect <source>', error: 'Task <error>' },
+    ], error: 'Session <error>',
+  };
+  for (const language of ['en', 'vi']) {
+    setLanguage(language);
+    const markup = renderTeamProgress(progress, esc, { key: 'status:<unique>' });
+    assert.match(markup, /^<details class="team-progress-reply chat-assistant-message" data-exchanges="status:&lt;unique&gt;">/);
+    const summary = markup.match(/<summary>(.*?)<\/summary>/s)?.[1];
+    assert.ok(summary.includes(language === 'en' ? 'Current progress' : 'Tiến độ hiện tại'));
+    assert.ok(summary.includes(language === 'en' ? 'Working' : 'Đang làm việc'));
+    assert.match(summary, /<time datetime="2026-12-22T06:09:00\.000Z">[^<]+<\/time>/);
+    assert.match(summary, /1\/2 · 2\/12/);
+    assert.doesNotMatch(summary, /Inspect|Worker &lt;name&gt;|error&gt;/);
+    const body = markup.match(/<div class="team-progress-body">(.*?)<\/div><\/details>/s)?.[1];
+    assert.match(body, /Worker &lt;name&gt;/);
+    assert.match(body, /Inspect &lt;source&gt;/);
+    assert.match(body, /Task &lt;error&gt;/);
+    assert.match(body, /Session &lt;error&gt;/);
+    assert.match(renderTeamProgress(progress, esc, { key: 'status:<unique>', open: true }), /data-exchanges="status:&lt;unique&gt;" open>/);
+  }
+  assert.equal(renderTeamProgress(null, esc), '');
+});

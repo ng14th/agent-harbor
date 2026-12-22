@@ -4,12 +4,12 @@ import { bindTeamCommands } from '../src/features/teams/team-commands.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 function fixture(value = '/') {
-  const button = {}, menus = [];
+  const button = {}, menus = [], submissions = [];
   const menu = { attrs: {}, hidden: true, setAttribute(key, value) { this.attrs[key] = value; }, querySelector: () => button };
   const doc = { createElement: () => menu };
   const input = new EventTarget();
   Object.assign(input, {
-    id: 'team-input', value, attrs: {}, ownerDocument: doc, form: { prepend: node => menus.push(node) },
+    id: 'team-input', value, attrs: {}, ownerDocument: doc, form: { prepend: node => menus.push(node), requestSubmit: () => submissions.push(input.value) },
     setAttribute(key, value) { this.attrs[key] = value; }, removeAttribute(key) { delete this.attrs[key]; },
     focus() { doc.activeElement = this; this.onfocus?.(); },
     setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
@@ -20,7 +20,7 @@ function fixture(value = '/') {
     const event = { key, ...extra, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
     return { handled: binding.keydown(event), event };
   };
-  return { input, menu, button, doc, menus, binding, key };
+  return { input, menu, button, doc, menus, submissions, binding, key };
 }
 
 test('slash suggestions filter command prefixes and ignore full commands, unknown commands and ordinary text', () => {
@@ -40,7 +40,7 @@ test('Enter and Tab complete the suggestion without submitting; the next Enter f
     assert.equal(event.handled, true); assert.equal(event.event.prevented, true); assert.equal(event.event.stopped, true);
     assert.equal(app.input.value, '/status'); assert.equal(app.menu.hidden, true); assert.equal(changes, 1);
     assert.equal(app.input.selectionStart, 7); assert.equal(app.input.selectionEnd, 7);
-    assert.equal(app.key('Enter').handled, false);
+    assert.equal(app.key('Enter').handled, false); assert.deepEqual(app.submissions, []);
   }
 });
 
@@ -65,8 +65,28 @@ test('pointer selection keeps focus in the composer and blur hides suggestions u
   app.menu.onpointerdown(event); assert.equal(event.prevented, true);
   app.doc.activeElement = null; app.input.onblur(); assert.equal(app.menu.hidden, true);
   app.input.focus(); assert.equal(app.menu.hidden, false);
-  app.button.onclick(); assert.equal(app.input.value, '/status'); assert.equal(app.doc.activeElement, app.input);
+  app.button.onclick(event); assert.deepEqual(app.submissions, ['/status']); assert.equal(app.input.value, '/status'); assert.equal(app.doc.activeElement, app.input);
   assert.equal(app.menu.hidden, true);
+});
+
+test('touch release executes /status exactly once, keeping focus; the following synthetic click is ignored', () => {
+  const app = fixture('/st'); let changes = 0;
+  app.input.addEventListener('input', () => { changes++; app.binding.update(); });
+  const event = { pointerType: 'touch', isPrimary: true, preventDefault() { this.prevented = true; } };
+  app.menu.onpointerdown(event);
+  app.button.onpointerup(event); app.button.onclick(event);
+  assert.equal(event.prevented, true);
+  assert.equal(app.input.value, '/status'); assert.equal(app.input.selectionStart, 7);
+  assert.equal(app.doc.activeElement, app.input); assert.equal(app.menu.hidden, true);
+  assert.equal(changes, 1); assert.deepEqual(app.submissions, ['/status']);
+});
+
+test('desktop mouse release waits for click and ignores secondary touch pointers', () => {
+  const app = fixture('/st');
+  const event = { pointerType: 'mouse', isPrimary: true, preventDefault() {} };
+  app.button.onpointerup(event); app.button.onpointerup({ ...event, pointerType: 'touch', isPrimary: false });
+  assert.deepEqual(app.submissions, []); assert.equal(app.input.value, '/st');
+  app.button.onclick(event); assert.deepEqual(app.submissions, ['/status']);
 });
 
 test('suggestion descriptions use the selected UI language', () => {

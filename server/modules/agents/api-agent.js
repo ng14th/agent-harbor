@@ -68,7 +68,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, teamPromptCaching = false }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, onActivity, teamPromptCaching = false }) {
   const useClaudeCache = teamPromptCaching && provider === 'claude';
   let history = [], tokenUsage = null, tokenUsageIncomplete = false, lastClaudeRequestStartedAt;
   if (existsSync(file)) {
@@ -169,11 +169,15 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         }
         if (calls.length > 16) throw new Error('API yêu cầu quá nhiều công cụ trong một lượt.');
         const results = [];
-        for (const call of calls) {
+        for (const [index, call] of calls.entries()) {
+          const activityKey = `api:${turn}:${index}`;
+          onActivity?.(activityKey, call.name, 'started');
           let args; try { args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args; } catch {}
           const approved = call.name !== 'write_file' || !authorizeWrite || await authorizeWrite({ method: 'write_file', path: args?.path, content: args?.content });
           if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
-          results.push({ ...call, output: approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.' });
+          const output = approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.';
+          onActivity?.(activityKey, call.name, approved && !output.startsWith('Tool denied or unavailable:') ? 'completed' : 'failed');
+          results.push({ ...call, output });
         }
         if (provider === 'codex') messages.push(...results.map(call => ({ role: 'tool', tool_call_id: call.id, content: call.output })));
         else if (provider === 'claude') messages.push({ role: 'user', content: results.map(call => ({ type: 'tool_result', tool_use_id: call.id, content: call.output })) });

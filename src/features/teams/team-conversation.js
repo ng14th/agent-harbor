@@ -3,7 +3,7 @@ import { conversationTurns } from '../../components/chat-content.js';
 import { ui, getLanguage } from '../../app/i18n.js';
 
 // A status snapshot is anchored between observed server messages, never to the bottom of a turn.
-export function teamConversationTimeline(run, progress = [], busy = false) {
+export function teamConversationTimeline(run, progress = [], busy = false, { compact = false } = {}) {
   const turns = conversationTurns(run), count = run.messages?.length || 0, events = [];
   const failed = run.status === 'failed' || run.status === 'idle' && run.lastStatus === 'failed';
   if (failed && typeof run.error === 'string' && run.error &&
@@ -17,20 +17,27 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
       (!assigned.has(message.agentId) || (turn === turns.at(-1) && failed && message.text === run.error));
     const final = turn.answers.findLast(isAnswer);
     events.push({ position: turn.index * 2 + 1, kind: 'question', turn });
-    for (const message of [...turn.exchanges, ...turn.answers]) events.push({
+    const messages = [...turn.exchanges, ...turn.answers];
+    const latestDenial = !final && messages.findLast(message => message.kind === 'approval_denied');
+    for (const message of messages) {
+      // Keep live denial notices and user steering/progress, but put the
+      // final report alone at the end of a completed turn. Flow still has all messages.
+      if (compact && message !== final && message !== latestDenial && !['steer', 'steer_status'].includes(message.kind)) continue;
+      events.push({
       position: Number.isInteger(message.index) ? message.index * 2 + 1 : count * 2 - 0.75,
       kind: ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : isAnswer(message) ? 'answer' : 'exchange', turn,
       message: message === final ? { ...message, report: teamReport(run, turn, message) } : message,
     });
+    }
   }
   if (busy && turns.length) events.push({ position: count * 2 - 0.5, kind: 'working', turn: turns.at(-1) });
-  for (const item of progress) events.push({ position: item.after * 2, kind: 'progress', progress: item.progress });
+  for (const [index, item] of progress.entries()) events.push({ position: item.after * 2, kind: 'progress', key: 'status:' + item.after + ':' + (item.progress.at || index), progress: item.progress });
   events.sort((a, b) => a.position - b.position);
   const timeline = [];
   let fragment = null;
   for (const event of events) {
     if (event.kind === 'progress') {
-      timeline.push({ type: 'progress', progress: event.progress }); fragment = null; continue;
+      timeline.push({ type: 'progress', key: event.key, progress: event.progress }); fragment = null; continue;
     }
     if (['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(event.kind)) {
       timeline.push({ type: event.kind, message: event.message }); fragment = null; continue;
