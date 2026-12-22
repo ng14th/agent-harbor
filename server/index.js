@@ -182,6 +182,9 @@ export async function createMonitor(options = {}) {
   const attachments = createSessionAttachments(dataDir);
   const clearMedia = id => media.clear(id).catch(() => console.error('Không dọn được kho tệp phiên.'));
   let mediaScan, mediaCursor = 0;
+  accounts.refreshResources();
+  const resourceRefresh = setInterval(accounts.refreshResources, 15 * 60_000);
+  resourceRefresh.unref();
   const mediaCapture = setInterval(() => {
     if (mediaScan || closing) return;
     mediaScan = Promise.resolve().then(async () => {
@@ -593,13 +596,15 @@ export async function createMonitor(options = {}) {
   function finishRemoval(account) {
     if (account.system) { store.set('pendingAccountRemovals', pendingRemovals().filter(id => id !== account.id)); return account; }
     const family = accounts.family(account), ids = new Set(family.map(profile => profile.id));
-    return teams.folders.detachAccounts([...ids], () => {
+    const result = teams.folders.detachAccounts([...ids], () => {
       const completed = store.get('completedAccountRemovals') || {};
       for (const profile of family) { const archived = accounts.archive(profile); completed[profile.id] = archived.archivedAt; }
       store.set('completedAccountRemovals', completed);
       store.set('pendingAccountRemovals', pendingRemovals().filter(id => !ids.has(id)));
       return accounts.get(account.id);
     });
+    accounts.removeOwnedProfiles(family);
+    return result;
   }
   async function finishPendingRemovals() {
     for (const id of pendingRemovals()) {
@@ -1591,6 +1596,7 @@ export async function createMonitor(options = {}) {
     clearInterval(pushTimer);
     clearInterval(loginCleanup);
     clearInterval(mediaCapture);
+    clearInterval(resourceRefresh);
     await Promise.allSettled([idleScan, loginScan, pushScan, mediaScan, terminalPrompts.close()]);
     clearInterval(heartbeat);
     clearInterval(imageCleanup);

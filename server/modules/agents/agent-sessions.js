@@ -15,7 +15,7 @@ import { claudeAnswer } from './provider-runs.js';
 import { executionAccess, authorizeAccess, permissionReply } from '../teams/team-access.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/codex-profile.js';
 import { startPromptLog, promptLogPayload } from '../teams/team-prompt-log.js';
-import { memberSkillDirectories, prepareTeamRoleResources, roleResourceRoot, sharedResourceDirectories, resourceManifestScope } from '../teams/team-resources.js';
+import { memberSkillDirectories, sharedResourceDirectories } from '../teams/team-resources.js';
 
 import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
 import { processTree } from '../terminals/terminal-lifecycle.js';
@@ -35,10 +35,10 @@ function stopOwnedDescendants(pid) {
   visit(pid);
   for (const child of descendants) try { process.kill(child, 'SIGKILL'); } catch {}
 }
-async function apiTurnWithDeadline(connection, member, prompt, seconds, resourceRevision) {
+async function apiTurnWithDeadline(connection, member, prompt, seconds) {
   let timer;
   try {
-    return await Promise.race([connection.api.request(prompt,{resourceRevision}), new Promise((_, reject) => {
+    return await Promise.race([connection.api.request(prompt), new Promise((_, reject) => {
       timer = setTimeout(() => { const error = timeoutError(member, seconds); connection.close(); reject(error); }, seconds * 1000);
     })]);
   } finally { clearTimeout(timer); }
@@ -374,7 +374,6 @@ async function turn(connection, member, record, prompt, structured, schema, imag
 }
 
 export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {}) {
-  prepareTeamRoleResources(job);
   const file = join(job.path, 'agent-sessions.json'), live = new Map();
   const imageRoot = join(job.dataDir || dirname(dirname(job.path)), 'images');
   let interruptRevision = 0;
@@ -417,7 +416,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [roleResourceRoot(job)], manifestScope: resourceManifestScope(job,member), resourceLibraries: memberSkillDirectories(member), resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onResponse: (...args) => connection.onRawResponse?.(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, role: member.instructions, resourceLibraries: member.resourceHome ? [member.resourceHome] : memberSkillDirectories(member), resources: member.resourceHome ? [] : sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onResponse: (...args) => connection.onRawResponse?.(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
           // A CLI owns a process group as soon as it is spawned, not after the
@@ -440,7 +439,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       const dispatch = images => { audit = startPromptLog(job.promptLogPath || job.path, { ...metadata, attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt, structured ? { outputSchema: schema } : null); };
       try {
         if (connection.api) { dispatch([]); connection.auditParent = audit.id; }
-        answer = connection.api ? await apiTurnWithDeadline(connection, member, prompt, agentTimeoutSeconds(member.timeoutSeconds),promptState?.resources) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
+        answer = connection.api ? await apiTurnWithDeadline(connection, member, prompt, agentTimeoutSeconds(member.timeoutSeconds)) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
           if (!item.savedPath && !item.result) return null;
           if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
           const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');

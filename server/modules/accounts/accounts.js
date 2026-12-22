@@ -11,6 +11,7 @@ import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
 import { accountResources, sharedProviderFields } from './account-resources.js';
 import { prepareSharedProvider } from './shared-provider.js';
+import { decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from './codex-profile.js';
 
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
@@ -154,7 +155,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     const path = configPath(account);
     const resolved = existsSync(path) ? realpathSync(path) : path;
     if (account.archivedAt && list().some(row => row.id !== account.id && (existsSync(configPath(row)) ? realpathSync(configPath(row)) : configPath(row)) === resolved)) throw new Error('Folder hồ sơ đang được tài khoản khác sử dụng.');
+    const created = !existsSync(path);
     mkdirSync(path, { recursive: true, mode: 0o700 });
+    if (created) recordOwnedProfile(account, path);
+    prepareResources({ ...account, archivedAt: null }, account.resources, null);
     store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(account.id);
     return get(account.id);
   }
@@ -163,9 +167,62 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (!account.system) return account.profilePath || join(directory, 'accounts', account.id.slice(-16), account.provider);
     return ({ codex: process.env.CODEX_HOME || join(home, '.codex'), claude: process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), gemini: home })[account.provider];
   }
-  function prepareResources(account, resources = account.resources) {
-    if (account.system || account.connectionMode === 'api' || !resources) return { args: [], instructions: '' };
-    return prepareSharedProvider(account.provider, resources[sharedProviderFields[account.provider]], configPath(account), { skillsPaths: resources.skillsPaths, instructions: true });
+  let lookupMember = () => null;
+  function setMemberLookup(lookup) { lookupMember = lookup; }
+  function prepareResources(account, resources = account.resources, member = lookupMember(account), saveRole = false) {
+    if (account.system || account.archivedAt) return { args: [], instructions: '' };
+    const path = configPath(account), field = sharedProviderFields[account.provider];
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory() || realpathSync(path) !== (account.profilePath || join(realpathSync(directory), 'accounts', account.id.slice(-16), account.provider))) throw new Error('Folder hồ sơ riêng không hợp lệ.');
+    if (account.provider === 'gemini') antigravityDirectory(path);
+    const skillsPaths = [...new Set([...(member?.skillsPaths || []), ...(resources?.skillsPaths || [])])];
+    let role = member?.instructions;
+    const localRole = join(realpathSync(path), 'agent.md');
+    const clone = store.get('accountOrigins')?.[account.id]?.teamId;
+    const imported = resources?.skillsPaths?.find(file => /\.md$/i.test(file) && lstatSync(file, { throwIfNoEntry: false })?.isFile());
+    if (imported && imported !== localRole) {
+      if (statSync(imported).size > 64 * 1024) throw new Error('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
+      role = decodeAgentMarkdown(readFileSync(imported));
+      resources.skillsPaths = resources.skillsPaths.map(file => file === imported ? localRole : file);
+      saveRole = true;
+    }
+    if ((clone && role) || imported) {
+      const info = lstatSync(localRole, { throwIfNoEntry: false });
+      if (info && (!info.isFile() || info.size > 64 * 1024)) throw new Error('agent.md riêng không hợp lệ.');
+      if (!info || saveRole) {
+        const temporary = localRole + '.' + randomUUID();
+        try {
+          writeFileSync(temporary, role, { flag: 'wx', mode: 0o600 });
+          renameSync(temporary, localRole);
+        } finally { rmSync(temporary, { force: true }); }
+      } else role = readFileSync(localRole, 'utf8');
+    }
+    return prepareSharedProvider(account.provider, member?.[field] || resources?.[field], path, { skillsPaths: skillsPaths.filter(file => file !== imported), role });
+  }
+  function refreshResources() {
+    for (const account of list()) {
+      if (account.system) continue;
+      try { prepareResources(account); }
+      catch { console.warn('Không đồng bộ được tài nguyên:', account.id); }
+    }
+  }
+  function recordOwnedProfile(account, path) {
+    const { dev, ino } = statSync(path);
+    store.set('ownedProfiles', { ...(store.get('ownedProfiles') || {}), [account.id]: { path, canonical: realpathSync(path), dev, ino } });
+  }
+  function removeOwnedProfiles(profiles) {
+    const owned = store.get('ownedProfiles') || {};
+    for (const account of profiles) {
+      const path = configPath(account), saved = owned[account.id];
+      if (account.system || !saved || saved.path !== path) continue;
+      const info = lstatSync(path, { throwIfNoEntry: false });
+      if (!info?.isDirectory() || realpathSync(path) !== saved.canonical || info.dev !== saved.dev || info.ino !== saved.ino) continue;
+      const origin = store.get('accountOrigins')?.[account.id];
+      const target = origin?.teamId && basename(path) === 'auth' && basename(dirname(dirname(path))) === 'agents' ? dirname(path) : path;
+      if (list().some(row => configPath(row) === target || configPath(row).startsWith(target + '/'))) continue;
+      rmSync(target, { recursive: true, force: true });
+      delete owned[account.id];
+    }
+    store.set('ownedProfiles', owned);
   }
   function saveResources(account, resources) {
     prepareResources(account, resources);
@@ -225,16 +282,18 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     }
     if (store.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE archivedAt IS NULL').get().count >= 32) throw new Error('Tối đa 32 tài khoản thêm mới.');
     const path = configPath(account);
+    const created = !existsSync(path);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
     if (provider === 'codex' && !existsSync(join(path, 'config.toml'))) writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
     if (provider === 'gemini') antigravityDirectory(path);
     if (imported) saveProfileFiles(path, imported);
-    if (resources) prepareResources(account, resources);
+    prepareResources(account, resources, null);
     store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, account.profilePath || null);
     if (authMode === 'api-key') saveKey(account, apiKey);
     store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode, connectionMode, model } });
     if (resources) store.set('accountResources', { ...(store.get('accountResources') || {}), [account.id]: resources });
+    if (created) recordOwnedProfile(account, path);
     return { ...account, resources };
   }
   function cliCommand(account) {
@@ -553,5 +612,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, archiveDetachedAntigravityClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
+  return { setMemberLookup, refreshResources, removeOwnedProfiles, list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, archiveDetachedAntigravityClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
 }

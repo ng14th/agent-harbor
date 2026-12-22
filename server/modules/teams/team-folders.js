@@ -62,6 +62,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
   }
   function remove(id) {
     const team = get(id);
+    const clones = accounts.teamClones(id);
     if (legacyLibrary(id, true).agents.some(agent => agent.provider === 'gemini' && busy(agent.accountId))) throw Object.assign(new Error('Dừng các phiên đang dùng Antigravity của team trước khi xóa team.'), { status: 409 });
     store.db.exec('BEGIN IMMEDIATE');
     try {
@@ -71,6 +72,8 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       if (store.get('agentLibrary')?.path === team.path) store.set('agentLibrary', null);
       store.db.exec('COMMIT');
     } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+    accounts.removeOwnedProfiles(clones);
+    accounts.refreshResources();
     return { ok: true };
   }
   function copyMember(source, team, agentsPath, position, inherited, createdFolders) {
@@ -123,6 +126,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       const team = { id, name: input.name.trim(), path, agentsPath, createdAt, members };
       writeFileSync(join(path, 'team.json'), JSON.stringify({ ...team, coordinationPrompt: input.coordinationPrompt || legacyLibrary().coordinationPrompt }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
       store.set('teamFolders', [...records(), team]);
+      for (const agent of legacyLibrary(id).agents) accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
       store.db.exec('COMMIT');
       return team;
     } catch (error) {
@@ -224,7 +228,9 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
       renameSync(temp, manifest); replaced = true;
       store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
-      rememberSkills(); store.db.exec('COMMIT');
+      rememberSkills();
+      for (const agent of legacyLibrary(id).agents) if (added.some(row => row.id === agent.id)) accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
+      store.db.exec('COMMIT');
       return updated;
     } catch (error) {
       store.db.exec('ROLLBACK');
@@ -291,6 +297,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       throw error;
     } finally { if (temp) rmSync(temp, { force: true }); }
     if (staged) rmSync(staged, { recursive: true, force: true });
+    else if (account && !account.system) accounts.prepareResources(account);
     return updated;
   }
   function detachAccounts(accountIds, commit) {

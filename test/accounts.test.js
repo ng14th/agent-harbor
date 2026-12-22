@@ -141,8 +141,7 @@ test('logout requires confirmation and clears only the selected Codex profile', 
   assert.equal(result.body.removed, true);
   assert.ok(!(await request('/accounts')).body.some(account => account.id === first.id));
   assert.ok((await request('/accounts/archived')).body.some(account => account.id === first.id));
-  assert.ok(existsSync(join(monitor.accounts.configPath(first), 'config.toml')));
-  assert.ok(existsSync(join(monitor.accounts.configPath(first), 'agent-start.json')));
+  assert.equal(existsSync(monitor.accounts.configPath(first)), false);
   assert.equal((await request(`/accounts/${second.id}/check`, 'POST')).body.status, 'logged-in');
 });
 
@@ -267,7 +266,7 @@ test('personal profiles persist skill and shared-folder choices and link only pr
   assert.deepEqual(created.body.resources.skillsPaths, [realpathSync(extra)]);
   assert.equal(readFileSync(join(path, 'skills', 'extra', 'SKILL.md'), 'utf8'), 'Extra skill');
   assert.equal(readFileSync(join(path, 'skills', 'shared', 'SKILL.md'), 'utf8'), 'Shared skill');
-  assert.equal(readFileSync(join(path, 'AGENTS.md'), 'utf8'), 'Shared guidance');
+  assert.match(readFileSync(join(path, 'AGENTS.md'), 'utf8'), /Shared guidance/);
   assert.equal(existsSync(join(path, 'auth.json')), false);
   assert.equal((await request('/accounts')).body.find(row => row.id === id).resources.sharedGeminiPath, realpathSync(geminiHome));
 

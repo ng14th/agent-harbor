@@ -2,12 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, readdirSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { join, win32 } from 'node:path';
-import { discoverResourceLibraries, resourceLibraryGuidance, relativeResourcePath } from '../server/modules/accounts/resource-library.js';
+import { discoverResourceLibraries, relativeResourcePath } from '../server/modules/accounts/resource-library.js';
 import { accountResources } from '../server/modules/accounts/account-resources.js';
 import { prepareSharedProvider } from '../server/modules/accounts/shared-provider.js';
 import { workspaceTool, createApiConversation } from '../server/modules/agents/api-agent.js';
 import { createTeamPrompt } from '../server/modules/teams/team-prompts.js';
-import { parse } from 'smol-toml';
 
 function fixture(t) {
   const root = realpathSync(mkdtempSync('/tmp/harbor-rules-skills-'));
@@ -38,10 +37,6 @@ test('rule-only, skill-only, mixed and overlapping legacy-selected paths resolve
   assert.equal(selection.skillsPaths.length,4);
   assert.deepEqual(resolved.skills,[f.p('mixed/skills/helper'),f.p('solo-skill')]);
   assert.deepEqual(resolved.rules,[f.canonical,f.nested,f.solo]);
-  const guidance = resourceLibraryGuidance(resolved);
-  for (const expected of resolved.rules) assert.ok(guidance.includes(expected));
-  for (const rejected of ['SECRET','UNRELATED','NATIVE EXECUTION POLICY','credentials.md','danger.rules','escape.md','auth.json']) assert.ok(!guidance.includes(rejected));
-  assert.match(guidance,/do not change permissions/);
 });
 test('resource containment rejects sibling and cross-volume paths on native Windows', () => {
   const root = 'C:/Users/Harbor/library';
@@ -62,41 +57,29 @@ test('native profile rules/skills preserve private guides and do not link generi
     const nativeRules=provider==='codex'?null:join(home,provider==='claude'?'rules':'config/rules');
     const privateRule=nativeRules&&join(nativeRules,'private.md');
     if (privateRule) { mkdirSync(nativeRules,{recursive:true}); writeFileSync(privateRule,'PRIVATE RULE'); }
-    let generatedManifest;
-    const result=prepareSharedProvider(provider, '', profile, {skillsPaths:paths,instructions:true});
-    assert.equal(readFileSync(guide,'utf8'),'PRIVATE ORIGINAL');
-    assert.equal(readFileSync(join(home,'skills/helper/SKILL.md'),'utf8'),'HELPER');
-    assert.equal(readFileSync(join(home,'skills/solo-skill/SKILL.md'),'utf8'),'SOLO');
-    if (provider==='codex') {
-      const profileName=result.args[result.args.indexOf('--profile')+1];
-      assert.match(profileName,/^agent-harbor-resources-/); assert.doesNotMatch(JSON.stringify(result.args),/PRIVATE DEVELOPER|STYLE|REVIEW/);
-      const overlay=join(home,profileName+'.config.toml');
-      assert.equal(statSync(overlay).mode&0o777,0o600);
-      const instructions=parse(readFileSync(overlay,'utf8')).developer_instructions;
-      assert.match(instructions,/PRIVATE DEVELOPER/);assert.ok(instructions.includes(f.solo));
-      assert.equal(readFileSync(join(home,'config.toml'),'utf8'),'developer_instructions = "PRIVATE DEVELOPER"\nmodel = "private-model"\n');
-      assert.equal(existsSync(join(home,'rules')),false);
-    } else {
-      const rules=join(home,provider==='claude'?'rules':'config/rules');
-      const entries=readdirSync(rules);
-      assert.ok(entries.some(name=>name.endsWith('-style.md')));
-      assert.ok(entries.some(name=>name.endsWith('-review.md')));
-      assert.ok(!entries.some(name=>name.endsWith('.rules')||name.includes('credential')));
-      if(provider==='claude') assert.ok(result.args[result.args.indexOf('--append-system-prompt')+1].includes(f.nested));
-      if(provider==='gemini') {
-        const manifest=entries.find(name=>name.startsWith('agent-harbor-references-'));
-        generatedManifest=realpathSync(join(rules,manifest));
-        const content=readFileSync(join(rules,manifest),'utf8');
-        assert.match(content,/trigger: always_on/);assert.ok(content.includes(f.solo));assert.doesNotMatch(content,/NATIVE EXECUTION POLICY/);
-      }
+    const result=prepareSharedProvider(provider, '', profile, {skillsPaths:paths,role:'ROLE'});
+    assert.deepEqual(result.args, []);
+    const base = provider === 'gemini' ? join(home,'config') : home;
+    assert.match(readFileSync(guide,'utf8'),/^PRIVATE ORIGINAL[\s\S]*ROLE/);
+    if(provider==='codex') assert.match(readFileSync(guide,'utf8'),/STYLE/);
+    for (const [name, expected] of [['skills/helper/SKILL.md','HELPER'],['skills/helper/reference.txt','REFERENCE'],['skills/solo-skill/SKILL.md','SOLO'],['rules/nested/review.md','REVIEW'],['rules/style.md','STYLE']]) {
+      const dest = join(base,name);
+      assert.equal(readFileSync(dest,'utf8'),expected);
+      assert.equal(realpathSync(dest),dest);
     }
-    prepareSharedProvider(provider, '', profile, {skillsPaths:[],instructions:true});
+    assert.ok(!existsSync(join(base,'rules/danger.rules')));
+    assert.ok(!existsSync(join(base,'rules/credentials.md')));
+    f.put('mixed/skills/helper/reference.txt','UPDATED');
+    assert.equal(readFileSync(join(base,'skills/helper/reference.txt'),'utf8'),'REFERENCE');
+    prepareSharedProvider(provider, '', profile, {skillsPaths:paths});
+    assert.equal(readFileSync(join(base,'skills/helper/reference.txt'),'utf8'),'UPDATED');
+    f.put('mixed/skills/helper/reference.txt','REFERENCE');
+    prepareSharedProvider(provider, '', profile, {skillsPaths:[]});
     if (privateRule) {
       assert.deepEqual(readdirSync(nativeRules),['private.md']);
       assert.equal(readFileSync(privateRule,'utf8'),'PRIVATE RULE');
     }
-    if (generatedManifest) assert.ok(existsSync(generatedManifest),'immutable manifest remains available to ongoing sessions');
-    assert.equal(existsSync(join(home,'skills/helper')),false);
+    assert.equal(existsSync(join(base,'skills/helper')),false);
     assert.equal(readFileSync(guide,'utf8'),'PRIVATE ORIGINAL');
   }
 });
@@ -105,8 +88,7 @@ test('Team context includes only recognized references; API lists/reads rules an
   const member={id:'worker',provider:'gemini',instructions:'ROLE',skillsPaths:[f.p('mixed'),f.p('team-rules')]};
   const job={id:'job',path:f.p('run'),leaderId:'leader',members:[member],prompt:'Task'};
   const prompt=createTeamPrompt(job,member,[],'Work',null).build({});
-  const manifest=JSON.parse(readFileSync(JSON.parse(prompt.match(/RESOURCE MANIFEST: ([^\n]+)/)[1])));
-  assert.ok(manifest.rules.some(rule=>join(manifest.roots[rule.root],rule.entry)===f.solo));assert.ok(manifest.rules.some(rule=>join(manifest.roots[rule.root],rule.entry)===f.nested));assert.ok(manifest.skills.some(skill=>join(manifest.roots[skill.root],skill.entry)===f.p('mixed/skills/helper/SKILL.md')));
+  assert.doesNotMatch(prompt,/RESOURCE MANIFEST|ROLE DIRECTORY/);
   assert.ok(!prompt.includes(f.solo));assert.ok(!prompt.includes(f.nested));
   for(const rejected of ['STYLE','REVIEW','NATIVE EXECUTION POLICY','credentials.md','notes.md'])assert.ok(!prompt.includes(rejected));
   const library=discoverResourceLibraries(member.skillsPaths);
@@ -132,13 +114,13 @@ for (const provider of ['codex','claude','gemini']) test('direct '+provider+' AP
     fetcher:async (_url,options)=>{
       bodies.push(JSON.parse(options.body));
       const first=bodies.length===1;
-      const args={path:f.solo};
+      const args={path:'rule-0:style.md'};
       const data=provider==='codex'?{choices:[{message:first?{content:null,tool_calls:[{id:'read1',type:'function',function:{name:'read_file',arguments:JSON.stringify(args)}}]}:{content:'ok'}}]}:provider==='claude'?{content:first?[{type:'tool_use',id:'read1',name:'read_file',input:args}]:[{type:'text',text:'ok'}]}:{candidates:[{content:{role:'model',parts:first?[{functionCall:{name:'read_file',args}}]:[{text:'ok'}]}}]};
       return {ok:true,text:async()=>JSON.stringify(data)};
     }});
   await conversation.request('Do work');
   const body=bodies[0],system=provider==='codex'?body.messages[0].content:provider==='claude'?body.system:body.systemInstruction.parts[0].text;
-  assert.ok(system.includes(f.solo));assert.ok(system.includes(f.p('mixed/skills/helper')));assert.doesNotMatch(system,/FIXTURE_KEY|STYLE|NATIVE EXECUTION POLICY/);
+  assert.ok(!system.includes(f.root));assert.match(system,/rule-0:style.md/);assert.doesNotMatch(system,/FIXTURE_KEY|STYLE|NATIVE EXECUTION POLICY/);
   assert.equal(bodies.length,2);
   assert.ok(JSON.stringify(bodies[1]).includes('STYLE'),'the provider actually receives the requested rule in its tool result');
   conversation.close();

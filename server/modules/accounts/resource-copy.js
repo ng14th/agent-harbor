@@ -1,0 +1,126 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { hasLocalParents } from './account-resources.js';
+import { discoverResourceLibraries, relativeResourcePath, safeResourceEntryName } from './resource-library.js';
+import { syncGuide } from './native-guide.js';
+
+const info = file => lstatSync(file, { throwIfNoEntry: false });
+const hash = buffer => createHash('sha256').update(buffer).digest('hex');
+const guides = { codex: 'AGENTS.md', claude: 'CLAUDE.md', gemini: 'GEMINI.md' };
+
+function replace(file, data, mode = 0o600) {
+  const temp = file + '.' + randomUUID();
+  try {
+    writeFileSync(temp, data, { flag: 'wx', mode });
+    renameSync(temp, file);
+  } finally { rmSync(temp, { force: true }); }
+}
+
+export function copyResources(provider, profile, source, { skillsPaths = [], role = '' } = {}) {
+  const gemini = provider === 'gemini', codex = provider === 'codex';
+  const home = gemini ? join(profile, '.gemini') : profile;
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (!info(home).isDirectory()) throw new Error('Hồ sơ không hợp lệ.');
+  const canonical = realpathSync(home);
+  const ledger = join(home, codex ? '.agent-harbor-shared.json' : '.agent-harbor-shared-resources.json');
+  if (info(ledger) && !info(ledger).isFile()) throw new Error('Ledger không hợp lệ.');
+  const previous = info(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')) : {};
+  const files = new Map(), dirs = new Set(), documents = new Set(), oldDirs = new Set(previous.dirs);
+  const allowed = key => typeof key === 'string' && /^(skills|rules|agents|commands|plugins\/cache|\.tmp\/marketplaces|config\/(skills|rules|agents|plugins)|antigravity-cli\/skills)(\/|$)/.test(key) && !key.includes('\\') && !key.split('/').some(part => !part || part === '.' || part === '..');
+  const base = gemini ? 'config/' : '';
+  const skills = base + 'skills', rules = base + 'rules';
+  if (source) source = realpathSync(source);
+  if (source === canonical) source = '';
+  const library = discoverResourceLibraries(skillsPaths);
+  const shared = discoverResourceLibraries(source ? [source] : []);
+  for (const root of [...library.roots, ...shared.roots]) {
+    if (relativeResourcePath(root, canonical) !== null || relativeResourcePath(canonical, root) !== null) throw new Error('Thư viện và hồ sơ riêng không được lồng nhau.');
+  }
+  // Migrate only links recorded by the old installer, never private links.
+  for (const link of previous.links || []) {
+    if (!allowed(link.path) && !Object.values(guides).includes(link.path)) continue;
+    const file = join(home, link.path);
+    if (hasLocalParents(home, file) && info(file)?.isSymbolicLink() && readlinkSync(file) === link.source) unlinkSync(file);
+  }
+  function directory(key) {
+    const dest = join(home, key);
+    if (!allowed(key) || !hasLocalParents(home, dest)) return false;
+    const stat = info(dest);
+    if (stat && !stat.isDirectory()) return false;
+    if (!stat || oldDirs.has(key)) dirs.add(key);
+    mkdirSync(dest, { recursive: true, mode: 0o700 });
+    return true;
+  }
+  function copy(from, key) {
+    const stat = info(from);
+    if (!stat || !allowed(key)) return;
+    if (stat.isDirectory()) {
+      if (directory(key)) for (const name of readdirSync(from)) {
+        if (safeResourceEntryName(name) || name === '.claude-plugin' || name === '.codex-plugin') copy(join(from, name), key + '/' + name);
+      }
+      return;
+    }
+    const dest = join(home, key);
+    if (!stat.isFile() || files.has(key) || !hasLocalParents(home, dest)) return;
+    if (key.startsWith(rules + '/') && /\.rules$/i.test(key) && (!source || relativeResourcePath(source, from) === null)) return;
+    if (codex && key.startsWith('rules/') && /\.md$/i.test(key) && stat.size <= 128 * 1024) documents.add(from);
+    const local = info(dest), old = previous.files?.[key];
+    if (local && (!local.isFile() || !old || hash(readFileSync(dest)) !== old)) return;
+    const data = readFileSync(from), revision = hash(data);
+    if (!local || revision !== old) replace(dest, data, stat.mode & 0o111 ? 0o700 : 0o600);
+    files.set(key, revision);
+  }
+  for (const key of [skills, rules, base + 'agents']) directory(key);
+  for (const skill of library.skillLinks) {
+    if (library.roots.includes(skill.path) || basename(skill.path) !== skill.name || !library.roots.some(root => dirname(skill.path) === root || dirname(skill.path) === join(root, 'skills'))) copy(skill.path, skills + '/' + skill.name);
+  }
+  for (const root of library.roots) {
+    if (info(join(root, 'SKILL.md'))?.isFile()) continue;
+    const isRules = /(?:^|[-_. ])rules?(?:$|[-_. ])/i.test(basename(root));
+    if (isRules) { copy(root, rules); continue; }
+    if (basename(root) === 'skills') { copy(root, skills); continue; }
+    const mixed = ['skills', 'rules', 'config/skills', 'config/rules', 'agents'].some(name => hasLocalParents(root, join(root, name)) && info(join(root, name))?.isDirectory());
+    if (!mixed && !library.rules.some(file => dirname(file) === root)) copy(root, skills);
+    for (const name of ['skills', 'rules', 'agents']) {
+      copy(join(root, name), base + name);
+      if (info(join(root, 'config'))?.isDirectory()) copy(join(root, 'config', name), base + name);
+    }
+    for (const file of library.rules.filter(file => dirname(file) === root)) {
+      if (/^(AGENTS?(?:\.override)?|CLAUDE|GEMINI)\.md$/i.test(basename(file))) documents.add(file);
+      else copy(file, rules + '/' + basename(file));
+    }
+  }
+  if (source) {
+    const folders = codex ? ['skills', 'agents', 'plugins/cache', '.tmp/marketplaces'] : gemini ? ['config/skills', 'config/agents', 'config/rules', 'config/plugins', 'commands'] : ['skills', 'agents', 'commands', 'rules'];
+    for (const key of folders) {
+      const from = join(source, key);
+      if (hasLocalParents(source, from)) copy(from, key);
+    }
+    if (gemini) {
+      copy(join(source, 'skills'), skills);
+      if (info(join(source, 'antigravity-cli'))?.isDirectory()) copy(join(source, 'antigravity-cli/skills'), skills);
+    }
+    if (codex && info(join(source, 'rules'))?.isDirectory()) {
+      for (const name of readdirSync(join(source, 'rules'))) {
+        if (!safeResourceEntryName(name)) continue;
+        const key = 'rules/' + name;
+        const collision = info(join(home, key)) && !previous.files?.[key];
+        copy(join(source, key), collision && name.endsWith('.rules') ? 'rules/agent-harbor-' + name : key);
+      }
+    }
+  }
+  for (const file of shared.rules) if (dirname(file) === source) documents.add(file);
+  const guide = syncGuide(home, guides[provider], role, [...documents], previous.guide);
+  for (const [key, revision] of Object.entries(previous.files || {})) {
+    if (!allowed(key) || files.has(key)) continue;
+    const file = join(home, key);
+    if (hasLocalParents(home, file) && info(file)?.isFile() && hash(readFileSync(file)) === revision) unlinkSync(file);
+  }
+  for (const key of (previous.dirs || []).reverse()) {
+    if (!allowed(key) || dirs.has(key)) continue;
+    const dir = join(home, key);
+    if (hasLocalParents(home, dir) && info(dir)?.isDirectory() && !readdirSync(dir).length) rmdirSync(dir);
+  }
+  replace(ledger, JSON.stringify({ guide, files: Object.fromEntries(files), dirs: [...dirs] }));
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { openStore } from '../server/infrastructure/store.js';
 import { createAccounts } from '../server/modules/accounts/accounts.js';
@@ -25,6 +25,59 @@ function fixture() {
   f.close = () => { f.store.db.close(); rmSync(root, { recursive: true, force: true }); };
   return f;
 }
+
+test('account Markdown imports persist the local path for all private provider homes', () => {
+  const f = fixture();
+  try {
+    for (const [provider, guide] of [['codex','AGENTS.md'], ['claude','CLAUDE.md'], ['gemini','.gemini/GEMINI.md']]) {
+      const source = join(f.root, 'import.md');
+      writeFileSync(source, 'Imported');
+      const account = f.accounts.create({ name: provider, provider, resources: { skillsPaths: [source] } });
+      const home = f.accounts.configPath(account);
+      assert.deepEqual(f.accounts.get(account.id).resources.skillsPaths, [join(home,'agent.md')]);
+      writeFileSync(source, 'External edit');
+      f.accounts.refreshResources();
+      assert.equal(readFileSync(join(home, guide),'utf8'), 'Imported');
+      writeFileSync(join(home,'agent.md'), 'My edit');
+      f.accounts.refreshResources();
+      assert.equal(readFileSync(join(home, guide),'utf8'), 'My edit');
+    }
+  } finally { f.close(); }
+});
+
+test('clones refresh real native copies from team directories without replacing imported Markdown', async () => {
+  const f = fixture();
+  try {
+    const team = f.teams.folders.create({ name: 'Copies', path: join(f.root, 'Copies'), accountIds: [f.sources[0].id, f.sources[1].id] });
+    const source = join(f.root, 'resources'), role = join(source, 'agent.md');
+    mkdirSync(join(source, 'skills', 'demo', 'scripts'), { recursive: true });
+    mkdirSync(join(source, 'rules', 'nested'), { recursive: true });
+    writeFileSync(join(source, 'skills/demo/SKILL.md'), 'First');
+    writeFileSync(join(source, 'skills/demo/scripts/run.sh'), 'script');
+    writeFileSync(join(source, 'rules/nested/style.md'), 'Style');
+    writeFileSync(role, 'Review');
+    const [agent] = f.teams.setSkills({ paths: [join(source,'skills'), join(source,'rules')] }, team.id).agents;
+    await f.teams.update(agent.id, { revision: agent.revision, model: agent.model, effort: agent.effort, instructions: readFileSync(role,'utf8') }, team.id);
+    const home = f.accounts.configPath(f.accounts.get(agent.accountId));
+    const skill = join(home, 'skills/demo/SKILL.md');
+    assert.equal(realpathSync(skill), skill);
+    assert.equal(readFileSync(join(home, 'skills/demo/scripts/run.sh'), 'utf8'), 'script');
+    assert.equal(readFileSync(join(home, 'rules/nested/style.md'), 'utf8'), 'Style');
+    writeFileSync(join(source,'skills/demo/SKILL.md'), 'Second');
+    writeFileSync(role, 'Updated');
+    rmSync(join(source,'rules/nested/style.md'));
+    assert.equal(readFileSync(skill, 'utf8'), 'First');
+    f.accounts.refreshResources();
+    assert.equal(readFileSync(skill, 'utf8'), 'Second');
+    assert.equal(readFileSync(join(home,'AGENTS.md'),'utf8'), 'Review');
+    assert.equal(readFileSync(join(agent.path,'agent.md'),'utf8'), 'Review');
+    assert.equal(readFileSync(join(home,'agent.md'),'utf8'), 'Review');
+    writeFileSync(join(home,'agent.md'), 'Local edit');
+    f.accounts.refreshResources();
+    assert.equal(readFileSync(join(home,'AGENTS.md'),'utf8'), 'Local edit');
+    assert.equal(statSync(join(home,'rules/nested/style.md'), { throwIfNoEntry:false }), undefined);
+  } finally { f.close(); }
+});
 
 test('adding agents preserves pre-existing common skills and effective skills after restart and reopening', () => {
   const f = fixture();
@@ -67,10 +120,10 @@ test('linked members inherit team skills without rewriting their original profil
     const second = f.teams.folders.open(f.accounts.configPath(f.sources[1]));
     f.teams.setSkills({ paths: [f.skills[1]] }, second.id);
     const source = f.accounts.configPath(f.sources[2]), files = readdirSync(source);
-    const snapshots = files.map(file => readFileSync(join(source, file)));
+    const snapshots = files.map(file => statSync(join(source,file)).isFile() ? readFileSync(join(source, file)) : null);
     f.teams.folders.addMembers(first.id, { accountIds: [f.sources[2].id] });
     assert.deepEqual(readdirSync(source), files);
-    files.forEach((file, index) => assert.deepEqual(readFileSync(join(source, file)), snapshots[index]));
+    files.forEach((file, index) => { if (snapshots[index]) assert.deepEqual(readFileSync(join(source, file)), snapshots[index]); });
     assert.deepEqual(f.teams.library(first.id).skillsPaths, [f.skills[0]]);
     assert.ok(f.teams.library(first.id).agents.every(agent => agent.skillsPaths.includes(f.skills[0])));
     assert.deepEqual(f.teams.library(second.id).skillsPaths, [f.skills[1]]);

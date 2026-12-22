@@ -75,16 +75,14 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method==='turn/start'){
   const thread=sessions[m.params.threadId],prompt=m.params.input[0].text,leader=!!m.params.outputSchema;
   thread.history+=prompt+'\\n';save();const input=thread.history;
-  const roleDirectory=JSON.parse([...input.matchAll(/ROLE DIRECTORY: ([^\\n]+)/g)].at(-1)[1]);
-  if(thread.roleDirectory!==roleDirectory){thread.role=fs.readFileSync(path.join(roleDirectory,'role.md'),'utf8');thread.roleDirectory=roleDirectory;save();}
-  const resourceFile=JSON.parse([...input.matchAll(/RESOURCE MANIFEST: ([^\\n]+)/g)].at(-1)[1]);
-  const resources=JSON.parse(fs.readFileSync(resourceFile,'utf8'));
-  const resourceReferences=JSON.stringify(resources);
-  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!resourceReferences.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
+  if(/ROLE DIRECTORY:|RESOURCE MANIFEST:|roleDirectory/.test(prompt))process.exit(6);
+  thread.role=fs.readFileSync(path.join(process.env.CODEX_HOME,'AGENTS.md'),'utf8');
+  const resourceReferences=thread.role;
+  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
   if(!input.includes('SESSION_MODEL_EDIT_FIXTURE')&&thread.settings.model!==(input.includes('SESSION_MODEL_FIXTURE')&&!leader?'fixture-alt':('fixture-'+(leader?'planner':'builder'))))process.exit(9);
   if(input.includes('SESSION_MODEL_FIXTURE')&&!leader&&m.params.effort!=='high')process.exit(10);
-  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,model:thread.settings.model,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:resourceReferences.includes('Shared Codex'),extraSkills:resourceReferences.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
+  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,model:thread.settings.model,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:resourceReferences.includes('RTK_SHARED_FIXTURE'),extraSkills:fs.existsSync(path.join(process.env.CODEX_HOME,'skills','second','SKILL.md')),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
   if(input.includes('BOUND_SUDO_FIXTURE')){
@@ -616,7 +614,7 @@ test('real tmux team delegates, revises, scopes models/accounts and survives bac
   assert.equal(session.kind, 'team');
   assert.equal((await request(`/accounts/${worker.id}/logout`, 'POST', { confirmed: true })).status, 409);
   // The runner is already reading its snapshot; later folder edits must not affect it.
-  writeFileSync(join(library, 'builder', 'agent.md'), 'ROLE_CHANGED_AFTER_START');
+  writeFileSync(join(library, 'builder', 'agent.md'), 'ROLE_builder UPDATED_AFTER_START');
   const builderConfig = join(library, 'builder', 'config.json');
   writeFileSync(builderConfig, JSON.stringify({ ...JSON.parse(readFileSync(builderConfig, 'utf8')), model: 'fixture-alt', effort: 'xhigh' }));
   await monitor.close(); await start();
@@ -1220,14 +1218,14 @@ test('renaming a team validates names and persists across restart and folder reo
   assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.name, 'Renamed team');
 });
 
-test('deleting a team archives its clones while preserving originals, files and history', async () => {
+test('deleting a team removes managed clone folders while preserving originals and history', async () => {
   await request('/agent-library', 'PUT', { path: library });
   const created = await request('/teams', 'POST', { name: 'Remove safely', path: join(directory, 'Remove safely'), accountIds: [leader.id, worker.id] });
   assert.equal(created.status, 201);
   const team = created.body;
   const agents = (await request(`/agents?teamId=${team.id}`)).body.agents;
   const accountRows = monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all();
-  const files = [join(team.path, 'team.json'), ...[leader.id, worker.id, ...team.members.map(row => row.accountId)].flatMap(id => {
+  const files = [join(team.path, 'team.json'), ...[leader.id, worker.id].flatMap(id => {
     const path = monitor.accounts.configPath(monitor.accounts.get(id));
     return ['config.toml', 'auth.json'].map(file => join(path, file)).filter(existsSync);
   })];
@@ -1249,6 +1247,7 @@ test('deleting a team archives its clones while preserving originals, files and 
   assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
   assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all().map(row => ({ ...row, archivedAt: null })), accountRows.map(row => ({ ...row, profilePath: team.members.some(member => member.accountId === row.id) ? null : row.profilePath })));
   for (const file of contents) assert.deepEqual(readFileSync(file.file), file.content);
+  for (const agent of agents) assert.equal(existsSync(agent.path), false);
   assert.ok((await request(`/team-runs/${run.body.session.id}`)).body.messages.length);
   assert.equal((await request('/teams/import', 'POST', { path: team.path })).status, 400);
 });
@@ -1297,7 +1296,7 @@ test('unknown runs and missing files fail without launching a terminal', async (
 test('multiple skills and shared Codex settings persist and reach real runner prompts without sharing credentials', async () => {
   folder('builder', worker.id); folder('planner', leader.id);
   await request('/agent-library', 'PUT', { path: library });
-  const secondSkills = join(skills, 'SECOND_SKILLS_FIXTURE'); mkdirSync(secondSkills);
+  const secondSkills = join(skills, 'SECOND_SKILLS_FIXTURE'); mkdirSync(join(secondSkills,'second'), { recursive:true }); writeFileSync(join(secondSkills,'second','SKILL.md'),'Second');
   const common = join(directory, 'Shared Codex'); mkdirSync(common);
   for (const path of ['plugins/cache/demo', '.tmp/marketplaces/demo', 'rules', 'skills']) mkdirSync(join(common, path), { recursive: true });
   writeFileSync(join(common, 'auth.json'), 'COMMON_AUTH_MUST_NOT_COPY');
@@ -1331,7 +1330,7 @@ test('multiple skills and shared Codex settings persist and reach real runner pr
     assert.ok(calls.some(call => call.shared && call.extraSkills));
     const jobFile = join(directory, 'team-runs', run.run.id, 'job.json'), job = readFileSync(jobFile);
     for (const member of JSON.parse(job).members) {
-      assert.equal(member.skillsPaths.length, 2); assert.ok(member.sharedInstructions.includes(realpathSync(common))); assert.doesNotMatch(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
+      assert.equal(member.skillsPaths.length, 2); assert.equal(member.sharedInstructions, ''); assert.doesNotMatch(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
       assert.ok(member.args.some(arg => arg.startsWith('plugins=')));
       assert.ok(!JSON.stringify(member).includes('COMMON_AUTH_MUST_NOT_COPY'));
     }
@@ -1461,7 +1460,7 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
   assert.equal(accounts.find(account => account.id === nested).status, 'logged-in');
   assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);
-  assert.equal(readFileSync(join(parentClonePath, 'auth.json'), 'utf8'), '{"fixture":"LINEAGE_SECRET"}');
+  assert.equal(existsSync(parentClonePath), false);
 });
 
 test('session configuration edits preserve history, validate changes and apply on the next turn', async () => {

@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { relative } from 'node:path';
 import { harnessRoundLimit } from './team-harness.js';
-import { roleDirectory, roleResourceRoot, teamResourceReferences } from './team-resources.js';
 
 export const teamPromptVersion = 11;
 export const teamPromptFormatVersion = 5;
@@ -32,14 +30,12 @@ const referenceProtocol = 'Exact refs: userTask=true means USER TASK; sharedMess
 // a successful turn. Reconnects retain context; failed sends conservatively resend it.
 export function createTeamPrompt(job, member, conversation, assignment, harness) {
   const leader = member.id === job.leaderId;
-  const roles = roleResourceRoot(job);
-  const roster = job.members.filter(other => other.id !== member.id).map(other => ({ id: other.id, name: other.name, roleDirectory: relative(roles, roleDirectory(job, other)), provider: other.provider || 'codex', model: other.model }));
+  const roster = job.members.filter(other => other.id !== member.id).map(other => ({ id: other.id, name: other.name, provider: other.provider || 'codex', model: other.model }));
   const coordination = effectiveCoordinationRule(job.coordinationPrompt);
-  const resources = teamResourceReferences(job, member);
+  const resources = member.systemProfile ? member.instructions : '';
   const context = [
     `You are agent ${JSON.stringify(member.id)} in a managed team. This v11 bootstrap replaces earlier Harbor team rules, preserving user constraints and native history. The shared coordination rule below governs this session; it supersedes previous coordination rules without changing permissions or the required protocol. TEAM lists other agents; coordinator ID: ${JSON.stringify(job.leaderId)}.`,
     `SHARED COORDINATION RULE:\n${coordination}`,
-    `TEAM roleDirectory paths are relative to ${JSON.stringify(roles)}.`,
     `TEAM: ${JSON.stringify(roster)}`,
     leader ? coordinatorPolicy : workerPolicy,
     leader ? harness ? harnessProtocol : legacyProtocol : '',

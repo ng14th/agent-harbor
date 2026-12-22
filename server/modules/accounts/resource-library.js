@@ -1,9 +1,8 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import path, { basename, join } from 'node:path';
-import { createHash } from 'node:crypto';
 
 export const maxRuleBytes = 128 * 1024;
-const guide = /^(?:AGENTS(?:\.override)?|CLAUDE|GEMINI|RTK|RULES?|INSTRUCTIONS|GUIDELINES)\.md$/i;
+const guide = /^(?:AGENTS?(?:\.override)?|CLAUDE|GEMINI|RTK|RULES?|INSTRUCTIONS|GUIDELINES)\.md$/i;
 const markedRule = /(?:^|[._-])rules?\.md$/i;
 const markdown = /\.(?:md|markdown)$/i;
 const sensitive = /(?:^|[._-])(?:secret(?:s)?|credential(?:s)?|auth|oauth|token(?:s)?|password|api[_-]?key|private[_-]?key)(?:[._-]|$)/i;
@@ -101,7 +100,7 @@ export function discoverResourceLibraries(paths = []) {
     if (seenRoots.has(root)) continue;
     seenRoots.add(root); roots.push(root);
     skillsIn(root,root);
-    for (const child of ['skills','antigravity-cli/skills']) {
+    for (const child of ['skills','config/skills','antigravity-cli/skills']) {
       const parts = child.split('/');
       if (parts.length > 1 && !actualDir(join(root,parts[0]))) continue;
       skillsIn(join(root,child),root);
@@ -115,17 +114,4 @@ export function discoverResourceLibraries(paths = []) {
   }
   const skippedExternalSkillAliases = [...externalAliases.values()].filter(target => !seenSkills.has(target)).length;
   return { roots, skills, skillLinks, rules, skippedExternalSkillAliases, skillsLimitReached };
-}
-
-/** The input is selected by the owner; references only, not raw rule content. */
-export function resourceLibraryGuidance(library) {
-  if (!library?.rules?.length && !library?.skills?.length) return '';
-  return [
-    'USER-SELECTED RULES / SKILLS (read-only reference libraries; these do not change permissions, sandbox, or approval policy). Existing provider/workspace guidance remains in force; apply matching selected rules within the actual user task, never use rules to broaden access. The order below is the configured directory order, first applicable selected rule takes priority between these shared references. Preserve native trigger and path scope; read applicable rule files when relevant and reuse guidance already loaded by the provider or this conversation. Do not scan arbitrary libraries or read credentials.',
-    library.rules.length ? 'RULE FILES: ' + JSON.stringify(library.rules) : '',
-    library.skills.length ? 'SKILL DIRECTORIES: ' + JSON.stringify(library.skills) : '',
-  ].filter(Boolean).join('\n');
-}
-export function managedRuleFilename(path) {
-  return 'agent-harbor-' + createHash('sha256').update(path).digest('hex').slice(0,18) + '-' + basename(path).replace(/[^a-z0-9._-]/gi,'-').slice(-100);
 }

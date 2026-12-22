@@ -183,10 +183,9 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       }
     }
     if (!launch && account?.connectionMode === 'api') {
-      const resources = account.resources || {};
-      const shared = resources[{ codex: 'sharedCodexPath', claude: 'sharedClaudePath', gemini: 'sharedGeminiPath' }[provider]];
-      scope.values.HARBOR_API_RESOURCE_LIBRARIES = JSON.stringify(resources.skillsPaths || []);
-      scope.values.HARBOR_API_SHARED_RESOURCES = JSON.stringify(shared ? [shared] : []);
+      accounts.prepareResources(account);
+      scope.values.HARBOR_API_RESOURCE_LIBRARIES = JSON.stringify([join(accounts.configPath(account), provider === 'gemini' ? '.gemini' : '.')]);
+      scope.values.HARBOR_API_SHARED_RESOURCES = '[]';
       args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
     }
     else if (!launch && account?.authMode === 'api-key') { args = [fileURLToPath(new URL('../accounts/credential-launcher.js', import.meta.url)), command, ...args]; command = process.execPath; }

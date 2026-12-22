@@ -16,7 +16,7 @@ import { createTeamFolders } from './team-folders.js';
 import { discoverResourceLibraries } from '../accounts/resource-library.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from '../accounts/profile-folders.js';
-import { sharedProviderFields, inspectSharedProvider, prepareSharedProvider } from '../accounts/shared-provider.js';
+import { sharedProviderFields, inspectSharedProvider } from '../accounts/shared-provider.js';
 import { homedir } from 'node:os';
 import { providerEfforts } from '../agents/provider-runs.js';
 import { accessMode, executionAccess, teamAccessVersion } from './team-access.js';
@@ -131,6 +131,18 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       return records().filter(record => !record.archivedAt && (active.has(record.terminalId || record.sessionId) || archiving.has(record.id) || restoring.has(record.id)));
     },
   });
+  accounts.setMemberLookup?.(account => {
+    const teamId = store.get('accountOrigins')?.[account.id]?.teamId;
+    const team = folders.list().find(row => row.id === teamId || !teamId && row.members?.some(item => item.accountId === account.id));
+    if (team) return library(team.id).agents.find(agent => agent.accountId === account.id);
+    if (store.get('agentLibrary')?.path) return library().agents.find(agent => agent.accountId === account.id && !agent.metadataPending);
+  });
+  function syncAgent(agent, saveRole = false) {
+    if (agent.metadataPending) return agent;
+    const account = accounts.get(agent.accountId);
+    accounts.prepareResources?.(account, account.resources, agent, saveRole);
+    return agent;
+  }
   function library(teamId, includeArchived = false) {
     const team = teamId && teamId !== 'legacy' ? folders.get(teamId) : null;
     let saved = store.get('agentLibrary') || {}, excludedMemberIds = [];
@@ -235,6 +247,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       store.set('agentLibrary', value);
       const catalog = library();
       folders.assertAvailable(catalog.agents.map(agent => accounts.get(agent.accountId)), 'legacy', path);
+      for (const agent of catalog.agents) syncAgent(agent);
       store.db.exec('COMMIT'); return catalog;
     } catch (error) { store.db.exec('ROLLBACK'); throw error; }
   }
@@ -255,7 +268,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Skills riêng đã thay đổi. Mở lại phần chọn skills.'); error.status = 409; throw error;
     }
     store.set(personalSkillsKey(catalog.path, agent), skillDirectories(input.paths));
-    return getAgent(id, teamId);
+    return syncAgent(getAgent(id, teamId));
   }
   function setSkills(input, teamId) {
     if (input.provider !== undefined && !Object.hasOwn(sharedProviderFields, input.provider)) throw new Error('Loại agent không hợp lệ.');
@@ -302,7 +315,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         throw error;
       }
     }
-    return { ...library(teamId), updated: matching.length };
+    const updated = library(teamId);
+    for (const agent of updated.agents) if (matching.some(row => row.id === agent.id)) syncAgent(agent);
+    return { ...updated, updated: matching.length };
   }
 
   function getAgent(id, teamId) {
@@ -379,7 +394,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       try { accounts.setModelSelection(accounts.get(agent.accountId), { model, effort }, agent.modelRevision); }
       catch (error) { replaceFiles(updates.map(update => ({ file: update.file, original: update.content, content: update.original }))); throw error; }
     }
-    return getAgent(id, teamId);
+    return syncAgent(getAgent(id, teamId), true);
   }
   const records = () => store.get('teamRuns') || [];
   const removing = new Set();
@@ -824,11 +839,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const source = member[field] || account.resources?.[field];
     const skillsPaths = account.resources?.skillsPaths || [];
     member.skillsPaths = [...new Set([...(member.skillsPaths || (member.skillsPath ? [member.skillsPath] : [])), ...skillsPaths])];
-    // Clone profiles may load selected skill assets natively. An original
-    // shared profile is not modified just to install team-specific resources:
-    // the team's prompt still provides its scoped, selected references.
-    const nativePaths = account.system || member.sharedProfile ? skillsPaths : member.skillsPaths;
-    const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(account), { skillsPaths: nativePaths });
+    const shared = accounts.prepareResources?.(account, account.resources, member) ?? inspectSharedProvider(member.provider, source);
+    member.systemProfile = account.system;
+    if (!account.system && member.connectionMode === 'api') member.resourceHome = join(accounts.configPath(account), member.provider === 'gemini' ? '.gemini' : '.');
     if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
     if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
     member.sharedInstructions = shared.instructions;

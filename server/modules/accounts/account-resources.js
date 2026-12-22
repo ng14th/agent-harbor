@@ -1,6 +1,5 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { discoverResourceLibraries } from './resource-library.js';
+import { dirname, isAbsolute, resolve } from 'node:path';
 
 export const sharedProviderFields = { codex: 'sharedCodexPath', claude: 'sharedClaudePath', gemini: 'sharedGeminiPath' };
 
@@ -13,16 +12,12 @@ export function accountResources(input) {
   };
   const paths = input.skillsPaths ?? [];
   if (!Array.isArray(paths) || paths.length > 32) throw new Error('Chọn tối đa 32 thư mục skills.');
+  const selected = [...new Set(paths.map(path => typeof path === 'string' && isAbsolute(path) && /\.md$/i.test(path) && lstatSync(path, { throwIfNoEntry: false })?.isFile() ? realpathSync(path) : directory(path)))];
+  if (selected.filter(path => statSync(path).isFile()).length > 1) throw new Error('Chỉ chọn một file agent.md.');
   return {
-    skillsPaths: [...new Set(paths.map(directory))],
+    skillsPaths: selected,
     ...Object.fromEntries(Object.values(sharedProviderFields).map(field => [field, input[field] === '' || input[field] === undefined ? '' : directory(input[field])])),
   };
-}
-
-export function linkAccountSkills(paths, destination, link) {
-  // Preserve the historical field while resolving recognized skill layouts.
-  const { skillLinks } = discoverResourceLibraries(paths);
-  for (const skill of skillLinks) link(skill.path, join(destination, skill.name));
 }
 
 export function hasLocalParents(home, file) {

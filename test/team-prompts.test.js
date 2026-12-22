@@ -2,7 +2,6 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { roleDirectory, roleResourceRoot } from '../server/modules/teams/team-resources.js';
 import { createTeamPrompt, defaultCoordinationPrompt, teamPromptVersion } from '../server/modules/teams/team-prompts.js';
 
 const fixtureRoot=mkdtempSync('/tmp/harbor-prompt-manifest-');
@@ -15,7 +14,7 @@ const resolveText = (messages, text, offset = 0) => typeof text === 'string' ? t
 
 test('acknowledged native context is reused, while new tasks, changed rules and helper settings are sent', () => {
   const initial = make({ ...job, dataDir: '/fixture-data' }), first = initial.build({ cursor: 0, seeded: false });
-  assert.match(first, /TEAM:.*roleDirectory/); assert.doesNotMatch(first, /Implement and verify|Review evidence carefully/); assert.match(first, /USER TASK:\nKeep the exact user constraints/);
+  assert.doesNotMatch(first, /roleDirectory|RESOURCE MANIFEST/); assert.doesNotMatch(first, /Implement and verify|Review evidence carefully/); assert.match(first, /USER TASK:\nKeep the exact user constraints/);
   assert.doesNotMatch(first, /Agent Harbor session output directory/);
   assert.match(first, /consultation_request/); assert.match(first, /Handle privileged_request messages yourself/);
   const saved = { cursor: 0, seeded: true, promptState: initial.promptState };
@@ -28,7 +27,7 @@ test('acknowledged native context is reused, while new tasks, changed rules and 
   assert.match(changed, /SHARED COORDINATION RULE:\nUpdated user coordination rules/);
   const helpers = make({ ...job, leaderSubagentsEnabled: true, leaderSubagentSettings: { maxConcurrent: 2 } }).build(saved);
   assert.match(helpers, /up to 2 read-only review helpers/); assert.doesNotMatch(helpers, /ROLE DIRECTORY/);
-  assert.match(initial.build({ cursor: 0, seeded: true }), /ROLE DIRECTORY/, 'legacy native threads receive the current protocol once');
+  assert.match(initial.build({ cursor: 0, seeded: true }), /TEAM:/, 'legacy native threads receive the current protocol once');
 });
 
 test('checkpoint aliases preserve the complete report exactly once and never alias unrelated messages', () => {
@@ -76,7 +75,7 @@ test('leader and every worker receive lossless checkpoint updates, while retries
     const first = create(), input = first.build({ cursor: 0 });
     const roster = JSON.parse(input.match(/TEAM: ([^\n]+)/)[1]);
     assert.ok(!roster.some(row => row.id === member.id));
-    assert.ok(input.includes(roleDirectory(configured, member))); assert.ok(!input.includes(member.instructions), 'role contents stay outside the prompt');
+    assert.doesNotMatch(input, /ROLE DIRECTORY|RESOURCE MANIFEST/); assert.ok(!input.includes(member.instructions), 'role contents stay outside the prompt');
     const messages = parse(input, 'SHARED CONVERSATION');
     for (const row of parse(input, 'SESSION TASK CHECKPOINT').tasks) {
       const original = harness.request.tasks.find(task => task.id === row.id);
@@ -127,8 +126,8 @@ test('v11 replaces the v10 bootstrap once and reuses acknowledged task and polic
     assert.match(prompt.build({ cursor: 0 }), /Exact refs:/);
     const changed = createTeamPrompt(configured, { ...member, instructions: member.instructions + '\nNew exact user rule.' }, [], 'Review.', null);
     const updated = changed.build({ seeded: true, cursor: 0, promptState: prompt.promptState });
-    assert.match(updated, /ROLE DIRECTORY:/); assert.doesNotMatch(updated, /New exact user rule/);
-    assert.notEqual(changed.promptState.resources, prompt.promptState.resources);
+    assert.doesNotMatch(updated, /ROLE DIRECTORY:/); assert.doesNotMatch(updated, /New exact user rule/);
+    assert.equal(changed.promptState.resources, prompt.promptState.resources);
   });
 });
 
@@ -138,7 +137,7 @@ test('duplicate roles, default coordination and repeated protocol warnings are s
   for (const member of configured.members) {
     const text = createTeamPrompt(configured, member, [], 'Current assignment', null).build({ cursor: 0 });
     const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
-    assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.equal(join(roleResourceRoot(configured), roster[0].roleDirectory), roleDirectory(configured, member));
+    assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.ok(!('roleDirectory' in roster[0]));
     assert.ok(!text.includes(role)); assert.equal(text.split('Default on Mac').length - 1, 1);
     assert.ok(text.includes(defaultCoordinationPrompt));
     assert.equal(text.split(defaultCoordinationPrompt).length - 1, 1);
@@ -152,7 +151,7 @@ test('duplicate roles, default coordination and repeated protocol warnings are s
   }
   const distinct = { ...job, members: [job.members[0], { id: 'one', instructions: 'Same other role' }, { id: 'two', instructions: 'Same other role' }] };
   const text = make(distinct).build({ cursor: 0 }), roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
-  assert.ok(!text.includes('Same other role')); assert.equal(roster[1].roleDirectory, roster[0].roleDirectory);
+  assert.ok(!text.includes('Same other role')); assert.ok(roster.every(row => !('roleDirectory' in row)));
 });
 
 test('dispatch deduplicates long exact text and preserves attribution, unseen text and image ordering', () => {

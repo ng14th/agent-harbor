@@ -571,7 +571,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   function deleteTeamFolder() {
     const team = teamFolders.find(row => row.id === selectedTeamId);
     if (!team) return;
-    openDialog(ui`Xóa team · ${esc(team.name)}`, ui`<p class="dialog-description">Xóa team khỏi danh sách và chuyển các agent clone của team sang mục Đã gỡ. Tài khoản agent gốc, folder trên máy chủ và lịch sử được giữ. Hãy dừng các phiên của team trước khi xóa.</p><p class="directory-help">${esc(team.path)}</p>`, ui('Xóa team'), async () => {
+    openDialog(ui`Xóa team · ${esc(team.name)}`, ui`<p class="dialog-description">Xóa team khỏi danh sách và chuyển các agent clone của team sang mục Đã gỡ. Folder clone do ứng dụng tạo sẽ bị xóa vĩnh viễn. Tài khoản gốc và lịch sử team được giữ. Hãy dừng các phiên của team trước khi xóa.</p><p class="directory-help">${esc(team.path)}</p>`, ui('Xóa team'), async () => {
       await api(`/teams/${encodeURIComponent(team.id)}`, { method: 'DELETE' });
       selectedTeamId = ''; localStorage.removeItem('selected-team');
       voice.stop(); skillsDirty = false; sharedDirty.clear(); libraryVersion = ''; activeRun = null; runVersion = '';
