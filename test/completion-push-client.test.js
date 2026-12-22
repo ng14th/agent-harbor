@@ -77,7 +77,7 @@ test('a browser without notification support shows a bell with Home Screen guida
   });
   const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
-  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast);', context);
+  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   assert.equal(Boolean(button.hidden), false);
   assert.equal(headers.get('aria-pressed'), 'false');
   assert.match(button.title, /Màn hình chính/);
@@ -108,7 +108,7 @@ test('local notifications require opt-in, skip backlog, deduplicate and stop pol
   });
   const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
-  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast);', context);
+  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   assert.equal(checks, 0);
   assert.equal(requests, 0);
   await button.onclick();
@@ -172,7 +172,7 @@ test('supported browser subscribes and unsubscribes through the owner API, witho
   });
   const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
-  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast);', context);
+  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   assert.deepEqual(calls, []);
   await button.onclick();
   assert.equal(requests, 1);
@@ -205,7 +205,7 @@ test('recoverable Web Push failure leaves explicitly opted-in local notification
   });
   const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
-  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast);', context);
+  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   await button.onclick();
   assert.deepEqual(calls, ['/push/key', '/notifications/completions?language=en']);
   assert.equal(headers.get('aria-pressed'), 'true');
@@ -242,7 +242,7 @@ for (const scenario of ['restore', 'server unavailable', 'subscription missing',
   });
   const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
-  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast);', context);
+  vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   await new Promise(setImmediate);
   assert.equal(permissions, 0);
   assert.equal(subscribed, 0);
@@ -265,4 +265,76 @@ for (const scenario of ['restore', 'server unavailable', 'subscription missing',
     if (!local) assert.ok(registrations > 0, 'reload checks the service worker for updated notification assets');
   }
   assert.equal(Boolean(button.disabled), false);
+});
+
+test('explicit test push shows only valid test payloads and opens app root, not a counterfeit session', async () => {
+  const { fire, shown, opened } = fixture();
+  const valid = { kind: 'test', title: 'Agent Harbor', body: 'Test notification', tag: 'harbor-test' };
+  for (const invalid of [{ ...valid, tag: 'bad' }, { ...valid, handle: 'A'.repeat(32) }, { ...valid, title: 'fake' }, { ...valid, body: '' }]) {
+    await fire('push', { data: { json: () => invalid } });
+  }
+  assert.equal(shown.length, 0);
+  await fire('push', { data: { json: () => valid } });
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].options.data.kind, 'test');
+  await fire('notificationclick', { notification: { data: shown[0].options.data, close() {} } });
+  assert.deepEqual(opened, [origin + '/']);
+});
+
+test('test control gates opt-in and distinguishes a local browser display request from provider acceptance', async () => {
+  const saved = new Map([['harbor-completion-notifications', 'local']]), shown = [], messages = [], calls = [];
+  const worker = { showNotification: async (...args) => shown.push(args) };
+  const button = { setAttribute() {} };
+  const context = vm.createContext({
+    getLanguage: () => 'en', ui: value => value, isSecureContext: true, document: { createElement: () => button },
+    Notification: { permission: 'granted' }, localStorage: { getItem: k => saved.get(k), setItem: (k,v) => saved.set(k,v) },
+    navigator: { serviceWorker: { register: async () => {}, ready: Promise.resolve(worker) } },
+    api: async (...args) => { calls.push(args); return { accepted: true }; }, toast: message => messages.push(message)
+  });
+  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+    .replace(/^import .*\n/, '').replace(/^export /gm, '');
+  vm.runInContext(client + '\nglobalThis.runTest = () => sendCompletionTest(api).then(toast, error => toast(error.message));', context);
+  await context.runTest();
+  assert.equal(shown.length, 1); assert.equal(shown[0][1].data.kind, 'test');
+  assert.deepEqual(calls, []); assert.match(messages[0], /local mode/);
+  context.Notification.permission = 'denied';
+  await context.runTest();
+  assert.equal(shown.length, 1); assert.match(messages[1], /Enable notifications/);
+});
+
+test('push test requires the current worker to support test payloads and a current subscription before contacting server', async () => {
+  const saved = new Map([['harbor-completion-notifications', 'push']]), calls = [], messages = [];
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/test';
+  let available = true, ready = true;
+  const button = { setAttribute() {} };
+  class Channel {
+    constructor() {
+      this.port1 = { close() {} };
+      this.port2 = { postMessage: value => this.port1.onmessage({ data: value }) };
+    }
+  }
+  const worker = {
+    active: { postMessage(message, [port]) { assert.equal(message, 'harbor-test-ready'); port.postMessage(ready ? message : 'stale'); } },
+    pushManager: { getSubscription: async () => available ? { endpoint } : null },
+    showNotification() { assert.fail('Push mode must not substitute a local notification'); },
+  };
+  const context = vm.createContext({
+    getLanguage: () => 'en', ui: value => value, isSecureContext: true, document: { createElement: () => button },
+    Notification: { permission: 'granted' }, MessageChannel: Channel, setTimeout, clearTimeout,
+    localStorage: { getItem: k => saved.get(k), setItem: (k,v) => saved.set(k,v) },
+    navigator: { serviceWorker: { register: async () => {}, ready: Promise.resolve(worker) } },
+    api: async (path, options) => { calls.push([path, options.method, JSON.parse(options.body)]); return { accepted: true }; }, toast: message => messages.push(message)
+  });
+  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+    .replace(/^import .*\n/, '').replace(/^export /gm, '');
+  vm.runInContext(client + '\nglobalThis.runTest = () => sendCompletionTest(api).then(toast, error => toast(error.message));', context);
+  await context.runTest();
+  assert.deepEqual(calls, [['/push/test', 'POST', { endpoint }]]);
+  assert.match(messages.at(-1), /Web Push accepted the test/);
+  ready = false;
+  await context.runTest();
+  assert.equal(calls.length, 1); assert.match(messages.at(-1), /Reload Agent Harbor/);
+  available = false;
+  await context.runTest();
+  assert.equal(calls.length, 1); assert.match(messages.at(-1), /Subscription missing/);
 });

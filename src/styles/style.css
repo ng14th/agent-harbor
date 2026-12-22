@@ -401,6 +401,9 @@ dialog:has(.folder-picker)::backdrop{backdrop-filter:none}
 .topbar-right .completion-push[hidden]{display:none}
 .topbar-right .completion-push[aria-pressed="true"]{color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint)}
 @media(max-width:760px){.topbar-right .completion-push{order:1}}
+.notification-settings-menu{position:fixed;z-index:1500;width:230px;max-width:calc(100vw - 16px);padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 8px 24px #0005}
+.notification-settings-menu>button{display:block;width:100%;min-height:40px;padding:8px 10px;border:0;border-radius:6px;background:transparent;text-align:left;color:var(--text);font-size:.8rem}
+.notification-settings-menu>button:is(:hover,:focus-visible){background:var(--chat-input);outline:1px solid var(--mint)}
 
 .version-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--mint-bg);font-size:.8125rem;line-height:1.5}
 .version-banner[hidden],.version-banner [hidden]{display:none}

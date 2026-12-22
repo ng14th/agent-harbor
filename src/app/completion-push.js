@@ -14,6 +14,7 @@ let mode = readSetting();
 let running = false;
 let registration;
 let storageWatcher;
+let closeActiveMenu;
 let seen = [];
 
 function readSetting() {
@@ -167,7 +168,99 @@ export async function logoutCompletionPush(api) {
   }
 }
 
-export function createCompletionPushToggle(api, toast) {
+const testCopy = (vi, en) => getLanguage() === 'vi' ? vi : en;
+
+function testWorkerReady(worker) {
+  return new Promise(resolve => {
+    if (!worker.active || !globalThis.MessageChannel) return resolve(false);
+    const channel = new MessageChannel();
+    const finish = result => { clearTimeout(timer); channel.port1.close(); resolve(result); };
+    const timer = setTimeout(() => finish(false), 1500);
+    channel.port1.onmessage = event => finish(event.data === 'harbor-test-ready');
+    try { worker.active.postMessage('harbor-test-ready', [channel.port2]); }
+    catch { finish(false); }
+  });
+}
+
+export async function sendCompletionTest(api) {
+  if (!browserSupportsNotifications() || mode === 'off' || Notification.permission !== 'granted') {
+    throw new Error(testCopy('Hãy bật thông báo trên thiết bị này trước.', 'Enable notifications on this device first.'));
+  }
+  const worker = await workerRegistration();
+  if (mode === 'push') {
+    const subscription = await worker.pushManager?.getSubscription();
+    if (!subscription) throw new Error(testCopy('Đăng ký đã mất. Hãy tắt rồi bật lại thông báo.', 'Subscription missing. Turn notifications off and on again.'));
+    if (!await testWorkerReady(worker)) throw new Error(testCopy('Hãy tải lại Agent Harbor để cập nhật dịch vụ thông báo rồi thử lại.', 'Reload Agent Harbor to update notifications, then retry.'));
+    const result = await api('/push/test', { method: 'POST', body: JSON.stringify({ endpoint: subscription.endpoint }) });
+    if (result?.accepted !== true) throw new Error(testCopy('Chưa xác nhận được thông báo thử.', 'Test notification was not confirmed.'));
+    return testCopy('Dịch vụ Web Push đã chấp nhận. Kiểm tra thông báo trên thiết bị này.', 'Web Push accepted the test. Check notifications on this device.');
+  }
+  await worker.showNotification('Agent Harbor', {
+    body: testCopy('Thông báo thử từ Agent Harbor.', 'This is a test notification from Agent Harbor.'),
+    icon: '/icons/agent-harbor-192.png', tag: 'harbor-test', data: { kind: 'test' },
+  });
+  return testCopy('Đã yêu cầu trình duyệt hiển thị thông báo thử (chế độ cục bộ).', 'Browser asked to display a test notification (local mode).');
+}
+
+function openNotificationMenu(anchor, { test, disable }) {
+  closeActiveMenu?.();
+  const menu = document.createElement('div');
+  menu.className = 'notification-settings-menu';
+  menu.id = 'completion-push-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', testCopy('Thông báo', 'Notifications'));
+  const controller = new AbortController();
+  const { signal } = controller;
+  const close = (restoreFocus = false) => {
+    controller.abort();
+    menu.remove();
+    anchor.setAttribute('aria-expanded', 'false');
+    if (closeActiveMenu === close) closeActiveMenu = null;
+    if (restoreFocus && anchor.isConnected) anchor.focus();
+  };
+  closeActiveMenu = close;
+  const item = (label, id, action) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = id;
+    button.setAttribute('role', 'menuitem');
+    button.textContent = label;
+    button.onclick = () => { close(true); void action(); };
+    menu.append(button);
+    return button;
+  };
+  const items = [
+    item(testCopy('Kiểm tra thông báo', 'Test notifications'), 'completion-push-test', test),
+    item(testCopy('Tắt thông báo', 'Turn off notifications'), 'completion-push-disable', disable),
+  ];
+  document.body.append(menu);
+  anchor.setAttribute('aria-expanded', 'true');
+  const position = () => {
+    const rect = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(rect.bottom + 6, innerHeight - menu.offsetHeight - 8)) + 'px';
+  };
+  position();
+  items[0].focus({ preventScroll: true });
+  document.addEventListener('pointerdown', event => {
+    if (!menu.contains(event.target) && !anchor.contains(event.target)) close();
+  }, { signal, capture: true });
+  menu.addEventListener('keydown', event => {
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); close(true); }
+    else if (event.key === 'Tab') close();
+    else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const target = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+        (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[target].focus();
+    }
+  }, { signal });
+  globalThis.addEventListener('resize', position, { signal });
+}
+
+export function createCompletionPushToggle(api, toast, { settingsMenu = true } = {}) {
+  closeActiveMenu?.();
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'completion-push';
@@ -183,7 +276,13 @@ export function createCompletionPushToggle(api, toast) {
   }
   function show(value) {
     const label = ui(value === 'off' ? 'Bật thông báo hoàn tất' : 'Tắt thông báo hoàn tất');
-    button.setAttribute('aria-label', label);
+    if (settingsMenu) {
+      closeActiveMenu?.();
+      button.setAttribute('aria-haspopup', value === 'off' ? 'false' : 'menu');
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', 'completion-push-menu');
+    }
+    button.setAttribute('aria-label', settingsMenu && value !== 'off' ? testCopy('Cài đặt thông báo', 'Notification settings') : label);
     button.setAttribute('aria-pressed', String(value !== 'off'));
     button.title = value === 'push' ? ui('Thông báo nền đang bật') : value === 'local' ? ui('Thông báo đang bật (cần giữ tab mở)') : label;
   }
@@ -211,18 +310,35 @@ export function createCompletionPushToggle(api, toast) {
       });
     }).catch(fallback).finally(() => { button.disabled = false; });
   }
-  button.onclick = async () => {
+  async function disable() {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      if (mode !== 'off') {
-        if (mode === 'push') await unregisterBackgroundPush(api);
-        stopCompletionNotifications();
-        saveSetting('off');
-        show(mode);
-        toast(ui('Đã tắt thông báo hoàn tất.'));
-        return;
-      }
+      if (mode === 'push') await unregisterBackgroundPush(api);
+      stopCompletionNotifications();
+      saveSetting('off');
+      show(mode);
+      toast(ui('Đã tắt thông báo hoàn tất.'));
+    } catch (error) { toast(error.message); }
+    finally { button.disabled = false; button.focus?.(); }
+  }
+  async function test() {
+    if (button.disabled) return;
+    button.disabled = true;
+    try { toast(await sendCompletionTest(api)); }
+    catch (error) { toast(error.message); }
+    finally { button.disabled = false; button.focus?.(); }
+  }
+  button.onclick = async () => {
+    if (button.disabled) return;
+    if (mode !== 'off') {
+      if (!settingsMenu) return disable();
+      if (closeActiveMenu) closeActiveMenu(true);
+      else openNotificationMenu(button, { test, disable });
+      return;
+    }
+    button.disabled = true;
+    try {
       // Request immediately: the browser requires a direct user gesture.
       if (await Notification.requestPermission() !== 'granted') {
         toast(ui('Chưa cấp quyền thông báo. Kiểm tra cài đặt của trình duyệt.'));

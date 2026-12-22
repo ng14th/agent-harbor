@@ -110,10 +110,58 @@ test('authenticated Web Push works without browser polling and opens an exact fi
     const path = 'target/' + captured[0].handle;
     assert.equal((await request(path, { auth: false })).status, 401);
     assert.deepEqual(await (await request(path)).json(), { kind: 'terminal', id: shell.id, serverId: 'local' });
+    // Explicit test targets only the current authenticated browser, never a completion record.
+    const foreignCookie = 'tm_session=' + monitor.store.login().token;
+    const testRequest = (cookieValue, requestOrigin = origin) => fetch(origin + '/api/push/test', {
+      method: 'POST', headers: { Cookie: cookieValue, Origin: requestOrigin, 'Content-Type': 'application/json', Connection: 'close' },
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+    });
+    assert.equal((await testRequest('')).status, 401);
+    assert.equal((await testRequest(cookie, 'https://foreign.example')).status, 403);
+    assert.equal((await testRequest(foreignCookie)).status, 409);
+    const noticesBefore = monitor.store.get('webPushNotices');
+    assert.deepEqual(await (await testRequest(cookie)).json(), { accepted: true });
+    assert.equal(captured.length, 2);
+    assert.equal(captured.at(-1).kind, 'test');
+    assert.equal(captured.at(-1).handle, undefined);
+    assert.deepEqual(monitor.store.get('webPushNotices'), noticesBefore);
+    assert.equal((await testRequest(cookie)).status, 429);
     assert.equal((await request('subscriptions', { method: 'DELETE', body: { endpoint: sub.endpoint } })).status, 200);
   } finally {
     for (const row of monitor.terminals.list()) monitor.terminals.remove(row.id);
     await monitor.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('test notification requires readiness, rejects foreign and missing subscriptions, rate limits and sanitizes provider failures', async () => {
+  let clock = 1_000_000;
+  const store = fakeStore(), sent = [];
+  const subA = subscription('https://fcm.googleapis.com/fcm/send/test-a'), subB = subscription('https://web.push.apple.com/device/test-b');
+  let providerStatus = 0;
+  const service = createWebPush(store, { now: () => clock, deliver: async (sub, body, options) => {
+    if (providerStatus) throw Object.assign(new Error('private provider payload'), { statusCode: providerStatus });
+    const wire = webPush.generateRequestDetails(sub, body, options);
+    assert.equal(wire.headers['Content-Encoding'], 'aes128gcm');
+    sent.push({ endpoint: sub.endpoint, body: JSON.parse(body) });
+  } });
+  await assert.rejects(service.testNotification(subA.endpoint, 'a'), { status: 409 });
+  service.subscribe({ subscription: subA, language: 'vi' }, 'a');
+  service.subscribe({ subscription: subB }, 'b');
+  await assert.rejects(service.testNotification(subB.endpoint, 'a'), { status: 409 });
+  await assert.rejects(service.testNotification('https://foreign.example/a', 'a'), { status: 400 });
+  assert.deepEqual(await service.testNotification(subA.endpoint, 'a'), { accepted: true });
+  assert.deepEqual(sent.map(x => x.endpoint), [subA.endpoint]);
+  assert.deepEqual(Object.keys(sent[0].body).sort(), ['body','kind','tag','title']);
+  assert.match(sent[0].body.body, /Thông báo thử/);
+  await assert.rejects(service.testNotification(subA.endpoint, 'a'), { status: 429 });
+  assert.deepEqual(await service.testNotification(subB.endpoint, 'b'), { accepted: true });
+  assert.match(sent[1].body.body, /test notification/);
+  assert.equal(store.get('webPushNotices'), undefined);
+  clock += 30_000;
+  providerStatus = 410;
+  await assert.rejects(service.testNotification(subA.endpoint, 'a'), { status: 409 });
+  clock += 30_000;
+  providerStatus = 500;
+  await assert.rejects(service.testNotification(subA.endpoint, 'a'), error => error.status === 502 && !error.message.includes('private'));
 });

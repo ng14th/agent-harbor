@@ -345,6 +345,10 @@ export async function createMonitor(options = {}) {
       try { push.subscribe(req.body, sessionToken(req)); res.status(201).json({ ok: true }); void scanPush(); }
       catch (error) { next(error); }
     });
+    app.post('/api/push/test', async (req, res) => {
+      try { res.json(await push.testNotification(req.body?.endpoint, sessionToken(req))); }
+      catch (error) { res.status(error.status || 500).json({ error: error.status ? error.message : 'Không thể thử thông báo.' }); }
+    });
     app.delete('/api/push/subscriptions', (req, res) => {
       push.remove(req.body?.endpoint);
       res.json({ ok: true });

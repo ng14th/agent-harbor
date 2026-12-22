@@ -38,6 +38,7 @@ export function createWebPush(store, { now = Date.now, deliver = webPush.sendNot
   let subscriptions = store.get('webPushSubscriptions') || [];
   let notices = store.get('webPushNotices') || [];
   const attempts = new Map();
+  const testAttempts = new Map();
   const saveSubscriptions = () => store.set('webPushSubscriptions', subscriptions);
   const saveNotices = () => store.set('webPushNotices', notices);
   function key() {
@@ -68,6 +69,26 @@ export function createWebPush(store, { now = Date.now, deliver = webPush.sendNot
     if (!/^[A-Za-z0-9_-]{32}$/.test(handle)) return null;
     const item = notices.find(item => item.handle === handle && item.expiresAt > now());
     return item ? item.destination : null;
+  }
+  async function testNotification(endpoint, authToken) {
+    if (!validPushEndpoint(endpoint) || !authToken) throw fail(400, 'Đăng ký Web Push không hợp lệ.');
+    const authKey = hash(authToken);
+    const row = subscriptions.find(item => item.authKey === authKey && item.subscription.endpoint === new URL(endpoint).href);
+    if (!row || !keys) throw fail(409, 'Thiết bị này chưa đăng ký Web Push. Hãy bật lại thông báo.');
+    const at = now();
+    for (const [id, expires] of testAttempts) if (expires <= at) testAttempts.delete(id);
+    const limits = ['auth:' + authKey, 'endpoint:' + hash(row.subscription.endpoint)];
+    if (limits.some(id => testAttempts.has(id))) throw fail(429, 'Vui lòng đợi 30 giây trước khi thử lại.');
+    for (const id of limits) testAttempts.set(id, at + 30_000);
+    const vi = row.language === 'vi';
+    const payload = JSON.stringify({ kind: 'test', title: 'Agent Harbor', body: vi ? 'Thông báo thử từ Agent Harbor.' : 'This is a test notification from Agent Harbor.', tag: 'harbor-test' });
+    try {
+      await deliver(row.subscription, payload, { TTL: 60, timeout: 5000, topic: 'harbor-test', vapidDetails: { subject, ...keys } });
+    } catch (error) {
+      if ([404, 410].includes(error.statusCode)) throw fail(409, 'Đăng ký Web Push đã hết hạn. Hãy tắt rồi bật lại thông báo.');
+      throw fail(502, 'Dịch vụ Web Push chưa chấp nhận thông báo thử. Vui lòng thử lại.');
+    }
+    return { accepted: true };
   }
   async function publish(events) {
     if (!subscriptions.length) return;
@@ -113,5 +134,5 @@ export function createWebPush(store, { now = Date.now, deliver = webPush.sendNot
     }
     if (changed) saveNotices();
   }
-  return { get enabled() { return subscriptions.length > 0; }, key, subscribe, remove, logout, resolve, publish };
+  return { get enabled() { return subscriptions.length > 0; }, key, subscribe, remove, logout, resolve, publish, testNotification };
 }
