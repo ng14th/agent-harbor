@@ -301,6 +301,7 @@ test('image preparation can be retried after FileReader failure and keeps origin
 test('new Team attachment layout places the draft list before the three pickers', async t => {
   const f=fixture(t,{draftsFirst:true});
   assert.equal(f.root.children[0],f.cards);
+  assert.ok(Object.hasOwn(f.cards.attributes, 'data-no-session-swipe'));
   assert.equal(f.root.children[1].className,'image-toolbar');
   f.add.onclick(); f.choose.files=[new File(['sample'],'sample.mp4',{type:'video/mp4'})]; f.choose.onchange(); await tick();
   assert.equal(f.root.children[0].children[0].dataset.uploadState,'ready');

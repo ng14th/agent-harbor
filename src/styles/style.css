@@ -429,8 +429,8 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 #dialog-form.session-config-form { height: 100%; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .session-config-form>.dialog-heading, .session-config-form>.dialog-description, .session-config-form>.dialog-actions { margin: 0; flex-shrink: 0; }
 .session-config-tabs { display: flex; flex-shrink: 0; gap: 4px; min-height: 42px; overflow-x: auto; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
-.session-config-tabs>button { flex-shrink: 0; padding: 8px 10px; border-radius: 5px; background: transparent; color: var(--muted); font-size: .8125rem; white-space: nowrap; }
-.session-config-tabs>button[aria-selected="true"] { color: var(--mint); background: var(--mint-bg); font-weight: 600; }
+.session-config-tabs>button { flex-shrink: 0; padding: 8px 10px; border-radius: 5px; background: transparent; color: var(--muted); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.session-config-tabs>button[aria-selected="true"] { color: var(--mint); background: var(--mint-bg); font-weight: 700; }
 .session-config-panels { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
 .session-config-panels>.session-config-section { margin: 0; padding: 0; border: 0; }
 .session-config-panels>.session-config-section>h3 { display: none; }
@@ -466,6 +466,31 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .team-task-attachments .image-drafts:not(:empty){margin:0 0 10px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .team-task-attachments .image-input-status:empty{display:none}
 .team-task-attachments .image-drafts:empty{display:none}
+
+/* Four equally sized draft cards in a single mobile scroll strip. */
+@media(max-width:720px){
+  :root .image-input .image-drafts:not(:empty){flex-wrap:nowrap;gap:8px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline:6px;min-width:0}
+  .team-task-attachments{padding:8px}
+  .team-task-attachments .image-input .image-drafts:not(:empty){padding:8px 6px}
+  .image-input .image-drafts>.image-draft{flex:0 0 calc((100% - 24px)/4);min-width:0;height:92px;scroll-snap-align:start}
+  .image-input .image-draft>:is(.image-thumbnail,.attachment-file-card){width:100%;max-width:100%;height:100%;min-width:0;min-height:0}
+  .image-input .image-draft>.image-thumbnail{display:flex;justify-content:center}
+  .image-input .image-draft .image-thumbnail img{width:100%;max-width:100%;height:100%;min-height:0;object-fit:contain}
+  .image-input .image-draft .image-caption{display:none}
+  .image-input .image-draft>.attachment-file-card{padding:21px 3px 4px;gap:2px}
+  .image-input .attachment-file-card .session-media-file-mark{min-width:0;gap:2px}
+  .image-input .attachment-file-card .session-media-file-mark svg{width:22px;height:22px}
+  .image-input .attachment-file-card .attachment-file-name{font-size:.625rem;-webkit-line-clamp:2}
+  .image-input .image-draft>.attachment-ready{top:2px;left:2px;width:18px;height:18px}
+  .image-input .image-draft>.image-remove{top:2px;right:2px;width:20px;height:20px;min-width:0;min-height:0;padding:0}
+  .image-input .image-draft>.attachment-retry{min-width:0;max-width:100%;padding:4px 3px;font-size:.625rem;gap:2px}
+  .image-input .attachment-upload::before{width:21px;height:21px}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-input .image-draft{height:54px}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-input .attachment-file-card{padding:14px 2px 2px;grid-template-rows:auto minmax(0,1fr)}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-input .attachment-file-card .session-media-file-mark svg{width:16px;height:16px}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-input .attachment-file-card .session-media-type-badge{display:none}
+  :root[data-compact-workspace] :is(.terminal-workspace,.chat-composer) .image-input .attachment-file-card .attachment-file-name{-webkit-line-clamp:1}
+}
 
 /* Keep new-terminal identity and account fields together in a compact panel. */
 #modal:has(.terminal-create-details){height:fit-content;min-height:0;max-height:calc(100dvh - 32px);padding:20px}

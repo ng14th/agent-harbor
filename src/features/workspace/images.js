@@ -358,6 +358,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       const toolbar = document.createElement('div'); toolbar.className = 'image-toolbar';
       const status = document.createElement('span'), list = document.createElement('div'); list.className = 'image-drafts';
       status.className = 'image-input-status'; status.setAttribute('role', 'status');
+      list.setAttribute('data-no-session-swipe', '');
       const image = document.createElement('input'); image.type = 'file'; image.multiple = true; image.hidden = true;
       image.accept = 'image/*,video/*';
       const file = document.createElement('input'); file.type = 'file'; file.multiple = true; file.hidden = true;
