@@ -9,6 +9,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import './styles/style.css';
 import './styles/theme.css';
+import { renderTerminalPauseNotice } from './components/session-pause-notice.js';
 import './components/session-list-resize.css';
 import './features/terminals/terminal-workspace.css';
 import './features/teams/team-prompt-log.css';
@@ -668,7 +669,7 @@ function renderTerminalHeader(session) {
   };
   sessionTools.bind(heading.querySelector('#terminal-session-tools'), { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' });
   updateSocketState(session.status === 'hibernated' ? 'hibernated' : socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'stopped' ? 'stopped' : 'connecting');
-  if (session.status === 'hibernated') heading.insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice terminal-pause-notice">Đã tạm dừng phiên để giải phóng RAM và tiến trình. Bấm Tiếp tục phiên để mở lại. Shell chỉ khôi phục thư mục, không giữ biến trong bộ nhớ. Phiên bị xóa sau 24 giờ không hoạt động.</div>'));
+  heading.insertAdjacentHTML('beforeend', renderTerminalPauseNotice(session.status));
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
   if (['login', 'logout', 'check'].includes(session.kind)) document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui`<div class="auth-terminal-notice">Làm theo hướng dẫn CLI: mở URL đăng nhập trên thiết bị của bạn và nhập mã khi được yêu cầu. Kiểm tra lại trạng thái trong Tài khoản agents.</div>`);
   if (session.kind === 'install') document.querySelector('#terminal-heading').insertAdjacentHTML('beforeend', ui('<div class="auth-terminal-notice">Đang chạy lệnh cài CLI trong folder hồ sơ. Xem kết quả bên dưới; Kết thúc phiên để hủy cài đặt.</div>'));

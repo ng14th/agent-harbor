@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { teamSessionTitle } from '../shared/team-session-title.js';
+import { renderTeamPauseNotice } from '../src/components/session-pause-notice.js';
 import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
 import { ui, setLanguage } from '../src/app/i18n.js';
 
@@ -38,9 +39,12 @@ test('Team keeps Agents and Tools and adds a mobile title action trigger', () =>
   for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
     setLanguage(language);
     const run = { sessionId: 'team', name: 'Review <repo>', cwd: '/work/Project & docs', status, configurationLocked: ['running', 'paused'].includes(status), pending: true, pauseRequested: true, hasTerminal: status !== 'stopped', canContinue: true, leaderId: 'one', members: [{ id: 'one', name: 'Default on Mac', provider: 'codex' }, { id: 'two', name: 'Tên tự đặt', provider: 'claude' }] };
-    const context = vm.createContext({ ui, esc, mobileSessionTitle, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
+    const context = vm.createContext({ ui, esc, mobileSessionTitle, renderTeamPauseNotice, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
     const declarations = source.match(/^  const states = .*$/m)[0];
     const html = vm.runInContext(declarations + '\n' + section('    const agentList = ui`', '    const markup = ui`') + '\nheader', context);
+    if (['paused', 'stopped', 'hibernated'].includes(status)) {
+      assert.match(html, /<\/header><div class="session-pause-notice" role="status">/);
+    } else assert.doesNotMatch(html, /session-pause-notice/);
     if (status === 'idle') assert.ok(html.includes(ui('Chờ lệnh')));
     if (status === 'stopped') assert.match(html, new RegExp(`data-state="stopped" role="status">${ui('Tạm dừng')}</span>`));
     if (status === 'hibernated') assert.match(html, new RegExp(`data-state="hibernated" role="status">${ui('Tạm dừng')}</span>`));
