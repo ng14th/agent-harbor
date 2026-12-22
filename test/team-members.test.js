@@ -504,6 +504,61 @@ test('Team coordination Markdown imports are read-only; each run stores its own 
   } finally {await f.close();}
 });
 
+test('generated clone names follow owner-team rename for both catalogs and preserve originals, custom names, and profile data across restart', async () => {
+  const f=await fixture();
+  try {
+    const old='Old team', firstName='Video Creator', next='New name';
+    const original=f.monitor.accounts.create({name:'Old team · Original label',provider:'codex'});
+    const source=f.sources[0], longName='x'.repeat(65);
+    const long=f.monitor.accounts.create({name:longName,provider:'codex'});
+    const create=async(name,path,accountIds)=>(await f.request('/teams','POST',{name,path:join(f.root,path),accountIds})).body;
+    const first=await create(old,'first',[source.id,original.id,long.id]);
+    const other=await create(old,'other',[source.id,f.sources[1].id]);
+    const [legacy, custom, truncated]=first.members;
+    const raw=id=>f.monitor.store.db.prepare('SELECT name FROM accounts WHERE id=?').get(id).name;
+    const path=f.monitor.accounts.configPath(f.monitor.accounts.get(legacy.accountId));
+    writeFileSync(join(path,'auth.json'),'{"fixture":"unchanged"}');
+    const role=readFileSync(join(first.agentsPath,legacy.id,'agent.md'));
+    const config=readFileSync(join(first.agentsPath,legacy.id,'config.json'));
+    const before=raw(legacy.accountId), beforeLong=raw(truncated.accountId);
+    // Simulate the existing database: the old generated prefix survives in
+    // accounts.name, but origin.teamName was already updated by old startup.
+    const origins=f.monitor.store.get('accountOrigins');delete origins[legacy.accountId].generatedName;
+    origins[legacy.accountId].teamName=firstName; f.monitor.store.set('accountOrigins',origins);
+    // Deliberately match the legacy generated suffix: explicit name provenance must win.
+    const customName='Explicit custom · '+original.name;
+    const customPath=f.monitor.accounts.configPath(f.monitor.accounts.get(custom.accountId));
+    const changed=await f.request('/accounts','POST',{name:customName,provider:'codex',path:customPath});
+    assert.equal(changed.status,201);assert.equal(changed.body.name,customName);
+    assert.equal((await f.request('/teams/'+first.id,'PUT',{name:firstName})).status,200);
+    async function check(name) {
+      const accounts=(await f.request('/accounts')).body;
+      const catalog=(await f.request('/agents?teamId='+first.id)).body;
+      const otherCatalog=(await f.request('/agents?teamId='+other.id)).body;
+      const expected=[[legacy.accountId,name+' · '+source.name],[custom.accountId,customName],[truncated.accountId,(name+' · '+longName).slice(0,80)]];
+      for (const [id,label] of expected) {
+        assert.equal(accounts.find(row=>row.id===id).name,label);
+        assert.equal(catalog.agents.find(row=>row.accountId===id).accountName,label);
+        assert.equal(f.monitor.accounts.get(id).name,label);
+      }
+      assert.equal(accounts.find(row=>row.id===original.id).name,original.name);
+      assert.equal(otherCatalog.agents.find(row=>row.accountId===other.members[0].accountId).accountName,old+' · '+source.name);
+      assert.equal(raw(legacy.accountId),before);assert.equal(raw(truncated.accountId),beforeLong);
+      assert.equal(readFileSync(join(path,'auth.json'),'utf8'),'{"fixture":"unchanged"}');
+      assert.deepEqual(readFileSync(join(first.agentsPath,legacy.id,'agent.md')),role);
+      assert.deepEqual(readFileSync(join(first.agentsPath,legacy.id,'config.json')),config);
+    }
+    await check(firstName);
+    await f.monitor.close();await f.open();
+    await check(firstName);
+    assert.equal((await f.request('/teams/'+first.id,'PUT',{name:next})).status,200);
+    await f.monitor.close();await f.open();
+    await check(next);
+    assert.equal(f.monitor.store.get('accountOrigins')[custom.accountId].customName,true);
+    assert.equal(f.monitor.store.get('accountOrigins')[truncated.accountId].generatedName,beforeLong);
+  } finally { await f.close(); }
+});
+
 test('renamed teams report the current name, and removing legacy Antigravity retains its folder but archives the stale clone', async () => {
  const f=await fixture();
  try {

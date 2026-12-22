@@ -82,7 +82,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     createdFolders?.push(folder);
     const sharedProfile = source.provider === 'gemini';
     const account = sharedProfile ? source : accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), join(folder, 'auth'));
-    if (!sharedProfile) accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name });
+    if (!sharedProfile) accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name, generatedName: account.name });
     let role = inherited.find(agent => agent.accountId === source.id);
     for (const sourceFolder of [accounts.configPath(source), dirname(accounts.configPath(source))]) {
       if (!role && existsSync(join(sourceFolder, 'agent.md')) && existsSync(join(sourceFolder, 'config.json'))) {

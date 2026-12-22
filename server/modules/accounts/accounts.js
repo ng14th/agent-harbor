@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { apiKeyName, readApiCredential, applyApiCredential } from './api-credentials.js';
 import { accountFamilyIds } from '../../../shared/account-family.js';
+import { defaultAgentName } from '../../../shared/agent-names.js';
 import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
 import { accountResources, sharedProviderFields } from './account-resources.js';
@@ -47,7 +48,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   function recoverOrigins() {
     const origins = store.get('accountOrigins') || {}, before = JSON.stringify(origins);
     for (const team of store.get('teamFolders') || []) for (const member of team.members || []) {
-      if (member.sourceAccountId && member.accountId !== member.sourceAccountId) origins[member.accountId] = { sourceAccountId: member.sourceAccountId, teamId: team.id, teamName: team.name };
+      if (member.sourceAccountId && member.accountId !== member.sourceAccountId) {
+        const previous = origins[member.accountId];
+        origins[member.accountId] = { ...(previous?.sourceAccountId === member.sourceAccountId && previous?.teamId === team.id ? previous : {}), sourceAccountId: member.sourceAccountId, teamId: team.id, teamName: team.name };
+      }
     }
     const smallJson = path => { if (statSync(path).size > 64 * 1024) throw new Error('Metadata too large'); return JSON.parse(readFileSync(path, 'utf8')); };
     for (const account of list(true).filter(row => !row.system && !origins[row.id])) {
@@ -62,12 +66,34 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     }
     if (JSON.stringify(origins) !== before) store.set('accountOrigins', origins);
   }
+  function cloneDisplayName(account, origins, teams, profiles) {
+    const origin = origins[account.id], team = origin?.teamId && teams.get(origin.teamId);
+    if (account.system || account.archivedAt || origin?.customName || !team || team.legacy || team.profileLibrary || !team.agentsPath) return account.name;
+    const member = team.members?.find(member => member.accountId === account.id && member.sourceAccountId === origin.sourceAccountId && member.sourceAccountId !== account.id);
+    const source = member && profiles.get(member.sourceAccountId);
+    if (!member || !source || source.provider !== account.provider || account.profilePath !== join(team.agentsPath, member.id, 'auth')) return account.name;
+    const name = typeof member.name === 'string' && member.name ? member.name : defaultAgentName(source);
+    // Old versions stored only the generated account label, not its provenance;
+    // startup also refreshed origin.teamName and lost the original prefix.
+    // A legacy fallback requires the exact generated folder slug AND full
+    // member-name suffix, never a raw prefix search across account names.
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
+    const suffix = ' · ' + name;
+    const legacyGenerated = account.name === (origin.teamName + suffix).slice(0, 80) ||
+      (typeof member.name === 'string' && /^\d+-/.test(member.id) && member.id.replace(/^\d+-/, '') === slug &&
+        account.name.length > suffix.length && account.name.endsWith(suffix));
+    const generated = origin.generatedName !== undefined ? account.name === origin.generatedName : legacyGenerated;
+    return generated ? (team.name + suffix).slice(0, 80) : account.name;
+  }
   function list(includeArchived = false) {
     const connections = store.get('accountConnections') || {}, resources = store.get('accountResources') || {};
-    return [
+    const profiles = [
       ...supported.map(provider => ({ id: `mac-${provider}`, name: process.platform === 'darwin' ? 'Mặc định trên Mac' : 'Mặc định trên máy chủ', provider, system: true })),
-      ...store.db.prepare(`SELECT * FROM accounts ${includeArchived ? '' : 'WHERE archivedAt IS NULL'} ORDER BY createdAt`).all().map(row => ({ ...row, system: false })),
-    ].map(account => ({ ...account, authMode: 'cli', connectionMode: 'cli', ...(connections[account.id] || {}), resources: resources[account.id] }));
+      ...store.db.prepare('SELECT * FROM accounts ORDER BY createdAt').all().map(row => ({ ...row, system: false })),
+    ];
+    const origins = store.get('accountOrigins') || {}, teams = new Map((store.get('teamFolders') || []).map(team => [team.id, team]));
+    const byId = new Map(profiles.map(account => [account.id, account]));
+    return profiles.filter(account => includeArchived || !account.archivedAt).map(account => ({ ...account, name: cloneDisplayName(account, origins, teams, byId), authMode: 'cli', connectionMode: 'cli', ...(connections[account.id] || {}), resources: resources[account.id] }));
   }
   function get(id) { return list(true).find(account => account.id === id); }
   function family(account) {
@@ -185,7 +211,11 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
             } catch (error) { store.db.exec('ROLLBACK'); throw error; }
             statusCache.delete(existing.id);
           }
-          if (existing.name !== account.name) store.db.prepare('UPDATE accounts SET name=? WHERE id=?').run(account.name, existing.id);
+          if (existing.name !== account.name) {
+            store.db.prepare('UPDATE accounts SET name=? WHERE id=?').run(account.name, existing.id);
+            const origin = (store.get('accountOrigins') || {})[existing.id];
+            if (origin?.teamId) setOrigin(existing, { ...origin, customName: true });
+          }
           return get(existing.id);
         }
       }

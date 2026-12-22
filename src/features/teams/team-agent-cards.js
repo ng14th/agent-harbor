@@ -49,12 +49,12 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
       <button type="button" class="session-leader-toggle team-leader-toggle" role="switch" data-team-leader="${id}" aria-label="Leader: ${esc(agent.name)}" aria-checked="${leader}" ${leaderSaving ? 'disabled' : ''}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button>
     </header>
     <div class="agent-folder-info"><p class="team-agent-path" title="${path}">${icon('folder',17)}<span>${path}</span></p>
-      <div class="team-agent-metadata"><dl><dt>${icon('activity',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd>
+      <div class="team-agent-metadata"><dl class="team-agent-account-metadata"><dt>${icon('account',15)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd>
+        <dt>${icon('settings',15)}<span>Model</span></dt><dd><span class="team-agent-model" title="${esc(agent.model)}">${esc(agent.model)}</span></dd>
+        <dt>${icon('activity',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd></dl>
+        <dl class="team-agent-resource-metadata"><dt>${icon('tag',15)}<span>Rules/skills riêng</span></dt><dd>${personal}</dd>
         <dt>${icon('layers',15)}<span>Rules/skills chung</span></dt><dd>${shared}</dd>
-        <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${providerPaths}</dd></dl>
-        <dl><dt>${icon('settings',15)}<span>Model</span></dt><dd>${esc(agent.model)}</dd>
-        <dt>${icon('account',15)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd>
-        <dt>${icon('tag',15)}<span>Rules/skills riêng</span></dt><dd>${personal}</dd></dl></div>
+        <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${providerPaths}</dd></dl></div>
       ${agent.sharedProfile ? ui`<p class="directory-help">Antigravity dùng hồ sơ gốc; model/effort đồng bộ giữa Tài khoản và Team. Hồ sơ chỉ thuộc team này đến khi được gỡ.<br><code>${esc(agent.profilePath)}</code></p>` : ''}
       ${agent.metadataPending ? ui('<p class="directory-help">Chưa có cấu hình của web; sẽ tạo khi bạn lưu chỉnh sửa.</p>') : ''}
     </div>

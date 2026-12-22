@@ -64,3 +64,15 @@ test('add team agent tile uses existing members dialog and respects the ordinary
  const view=readFileSync(new URL('../src/features/teams/teams.js',import.meta.url),'utf8');
  assert.match(view,/if \(addCard\) addCard.onclick = addTeamMembers/);
 });
+
+test('team card groups account, model and effort on the left; personal, shared and provider directories on the right',()=>{
+  setLanguage('vi');
+  const html=renderTeamAgentCard(agent,opts);
+  const left=html.match(/<dl class="team-agent-account-metadata">([\s\S]*?)<\/dl>/)[1];
+  const right=html.match(/<dl class="team-agent-resource-metadata">([\s\S]*?)<\/dl>/)[1];
+  assert.ok(left.indexOf('Tài khoản')<left.indexOf('Model')&&left.indexOf('Model')<left.indexOf('Effort'));
+  assert.match(left,/class="team-agent-model" title="gpt-6">gpt-6/);
+  assert.match(left,/class="team-agent-effort">high/);
+  assert.ok(right.indexOf('Rules/skills riêng')<right.indexOf('Rules/skills chung')&&right.indexOf('Rules/skills chung')<right.indexOf('Codex dùng chung'));
+  assert.match(right,/\/tmp\/local/);assert.match(right,/\/tmp\/skills/);assert.match(right,/\/tmp\/shared/);
+});
