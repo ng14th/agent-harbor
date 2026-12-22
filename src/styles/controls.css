@@ -289,8 +289,10 @@ button.primary{font-weight:700}
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:var(--agent-action-gap);min-width:0
 }
 #agent-folders .agent-access-select{grid-column:1/-1;gap:var(--agent-action-gap);margin:0}
-#agent-folders .agent-access-heading{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--control-ink)}
-#agent-folders .agent-access-heading>svg{color:var(--mint);flex:none}
+#agent-folders :is(.agent-info-heading,.agent-access-heading){display:flex;align-items:center;gap:6px;font-weight:700;color:var(--control-ink)}
+#agent-folders :is(.agent-info-heading,.agent-access-heading)>svg{color:var(--mint);flex:none}
+#agent-folders .agent-info-heading{grid-column:1/-1}
+#agent-folders .agent-access-select{margin-top:4px}
 #agent-folders .agent-access-choices{gap:var(--agent-action-gap)}
 #agent-folders :is(.agent-access-choices>label>span,.agent-folder-controls>button){
   width:100%;min-width:0;height:var(--agent-action-height);min-height:var(--agent-action-height);margin:0;padding:5px 3px;

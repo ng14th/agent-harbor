@@ -16,6 +16,7 @@
 .main[data-view="terminals"] .section-toolbar .tabs #total-count{background:var(--control-hover);color:inherit;border-radius:6px;margin:0;padding:2px 7px}
 .main[data-view="terminals"] .section-toolbar .tabs .active #total-count{background:var(--mint);color:var(--control-primary-ink)}
 .main[data-view="terminals"] .section-toolbar .tabs button:hover{border-color:var(--workspace-frame)}
+.main[data-view="terminals"] .section-toolbar .tabs button:is(.active,[aria-pressed="true"]){background:var(--mint-bg);color:var(--mint);border-color:var(--mint);font-weight:700}
 .main[data-view="terminals"] .terminal-layout,
 .main[data-view="teams"] .team-panels .team-chat-workspace{
   border:1px solid var(--workspace-frame);border-radius:13px;background:var(--workspace-panel)
