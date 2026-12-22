@@ -208,6 +208,7 @@ async function api(path, options = {}) {
     return localizeMetadata(body);
   } finally { clearTimeout(timeout); }
 }
+api.binaryMedia = () => selectedServer === 'local';
 async function checkAuthSession() {
   const previous = auth;
   if (!previous?.authenticated) return;

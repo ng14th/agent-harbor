@@ -1,6 +1,8 @@
 import { createAccountModels } from './modules/accounts/account-models.js';
 import express from 'express';
 import { createServer } from 'node:http';
+import { thumbnail } from './modules/workspace/media-thumbnails.js';
+import { pipeline } from 'node:stream/promises';
 import { createServer as createHttpsServer } from 'node:https';
 import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'node:url';
@@ -35,12 +37,15 @@ import { createSessionAttachments } from './modules/workspace/session-attachment
 import { createSessionMedia } from './modules/workspace/session-media.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
+import { binaryAttachmentChunk } from '../shared/attachment-limits.js';
+import { mediaByteRange, unsignedDecimal } from './modules/workspace/media-byte-range.js';
 import { subagentSettings } from '../shared/leader-subagent-settings.js';
 import { createTerminalSubagentOptions, validateTerminalSubagents } from './modules/terminals/terminal-subagents.js';
 import { createTerminalPrompts } from './modules/terminals/terminal-prompts.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
+  const binaryMedia = options.binaryMedia ?? (process.env.HARBOR_MEDIA_BINARY !== '0');
   const localPort = options.localPort ?? (process.env.LOCAL_PORT ? Number(process.env.LOCAL_PORT) : null);
   const dataDir = resolve(options.dataDir || process.env.DATA_DIR || join(homedir(), '.local/share/terminal-monitor'));
   const origin = options.origin || process.env.PUBLIC_ORIGIN || `http://localhost:${port}`;
@@ -231,6 +236,7 @@ export async function createMonitor(options = {}) {
   const pushTimer = push ? setInterval(scanPush, 4000) : null;
   pushTimer?.unref();
   const failedLogins = new Map();
+  const mediaStreams = new Set();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.set({
@@ -305,6 +311,7 @@ export async function createMonitor(options = {}) {
     const token = sessionToken(req);
     push?.logout(token);
     store.logout(token);
+    for (const stream of mediaStreams) if (stream.token === token) stream.controller.abort();
     for (const client of wss.clients) if (client.token === token) client.close(4001, 'Logged out');
     setCookie(req, res, '', 0);
     res.json({ ok: true });
@@ -360,6 +367,7 @@ export async function createMonitor(options = {}) {
   app.use('/api', async (req, res, next) => {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
+    if (/^\/attachments\/stage-binary\/?$/.test(req.path) || /^\/session-tools\/[^/]+\/media\/(?:stream|thumbnail)\/?$/.test(req.path)) return res.status(404).json({ error: 'Không tìm thấy API.' });
     if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
     const forwardHost = req.method === 'POST' && /^\/attachments\/stage\/?$/.test(req.path) && req.body?.device === 'host' && req.body.rootHost === true;
     try {
@@ -720,6 +728,35 @@ export async function createMonitor(options = {}) {
     try { res.status(201).json(attachments.stage(req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message }); }
   });
+  // Keep a hard bound on aggregate buffered bodies before the raw parser runs.
+  let binaryAttachments = 0;
+  const binaryBody = express.raw({ type: 'application/octet-stream', limit: binaryAttachmentChunk, inflate: false });
+  app.post('/api/attachments/stage-binary', (req, res, next) => {
+    if (!binaryMedia) return res.status(404).json({ error: 'Không tìm thấy API.' });
+    if (!req.is('application/octet-stream') || (req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity')) return res.status(415).json({ error: 'Đính kèm không hợp lệ.' });
+    if (binaryAttachments >= 8) { res.set('Retry-After', '1'); return res.status(429).json({ error: 'Kho tải tệp tạm đã đầy. Hãy thử lại sau.' }); }
+    binaryAttachments++;
+    let released = false, processing = false;
+    const release = () => {
+      if (!released) { released = true; binaryAttachments--; }
+    };
+    res.once('close', () => { if (!processing) release(); });
+    res.locals.releaseBinaryBody = release;
+    binaryBody(req, res, error => {
+      if (res.destroyed) return release();
+      if (error) { release(); return next(error); }
+      processing = true; next();
+    });
+  }, async (req, res) => {
+    try {
+      const { id, name, offset, size, last } = req.query;
+      const bytes = Buffer.isBuffer(req.body) ? req.body : req.headers['content-length'] === '0' ? Buffer.alloc(0) : null;
+      res.status(201).json(await attachments.stageBinary({ id, name, offset: unsignedDecimal(offset), size: unsignedDecimal(size), last: last === '1' ? true : last === '0' ? false : undefined, bytes }));
+    } catch (error) {
+      if (error.status === 429) res.set('Retry-After', '1');
+      res.status(error.status || 400).json({ error: error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message });
+    } finally { res.locals.releaseBinaryBody(); }
+  });
   app.delete('/api/attachments/stage/:id', (req, res) => {
     try { attachments.discard(req.params.id); res.json({ ok: true }); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không xóa được đính kèm tạm.' : error.message }); }
@@ -793,7 +830,7 @@ export async function createMonitor(options = {}) {
   });
   app.get('/api/session-tools/:id/media', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    try { res.json(await media.list(req.params.id)); }
+    try { res.json({ ...await media.list(req.params.id), rangeStreaming: binaryMedia }); }
     catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được tệp phương tiện.' }); }
   });
   app.get('/api/session-tools/:id/media/read', async (req, res) => {
@@ -803,6 +840,61 @@ export async function createMonitor(options = {}) {
       const start = typeof offset === 'string' && /^\d{1,9}$/.test(offset) ? Number(offset) : NaN;
       res.json(await media.read(req.params.id, key, version, purpose, start));
     } catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được tệp phương tiện.' }); }
+  });
+  let thumbnailRequests = 0;
+  app.get('/api/session-tools/:id/media/thumbnail', async (req, res) => {
+    res.set({ 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin' });
+    if (!binaryMedia) return res.sendStatus(404);
+    if (closing || thumbnailRequests >= 8) return res.sendStatus(429);
+    thumbnailRequests++;
+    let file;
+    try {
+      file = await media.openStream(req.params.id, req.query.key, req.query.version, true);
+      const bytes = await thumbnail(file);
+      if (!store.authorized(sessionToken(req))) return res.sendStatus(401);
+      if (!await file.current()) return res.sendStatus(409);
+      if (!bytes) return res.status(204).end();
+      res.type('image/jpeg').send(bytes);
+    } catch (error) {
+      res.sendStatus(error.status || 400);
+    } finally {
+      thumbnailRequests--;
+      await file?.handle.close();
+    }
+  });
+  app.get('/api/session-tools/:id/media/stream', async (req, res) => {
+    if (!binaryMedia) return res.status(404).json({ error: 'Không tìm thấy API.' });
+    if (closing || mediaStreams.size >= 12) return res.status(429).set('Retry-After', '1').json({ error: 'Đang mở nhiều tệp. Hãy thử lại sau.' });
+    const controller = new AbortController(), token = sessionToken(req), entry = { token, controller };
+    mediaStreams.add(entry);
+    let file, permissionTimer;
+    try {
+      file = await media.openStream(req.params.id, req.query.key, req.query.version);
+      if (res.destroyed) return;
+      if (controller.signal.aborted || !store.authorized(token)) return res.status(401).json({ error: 'Vui lòng đăng nhập.' });
+      const { handle, size, mime } = file;
+      const etag = '"' + req.query.version + '"';
+      const range = (!req.headers['if-range'] || req.headers['if-range'] === etag) ? req.headers.range : undefined;
+      const part = mediaByteRange(range, size);
+      res.set({ 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', ETag: etag });
+      if (!part) return res.status(416).set('Content-Range', 'bytes */' + size).end();
+      const { start, end } = part;
+      const length = Math.max(0, end - start + 1);
+      if (range !== undefined) res.status(206).set('Content-Range', 'bytes ' + start + '-' + end + '/' + size);
+      res.set({ 'Content-Type': mime, 'Content-Length': String(length) });
+      if (req.method === 'HEAD' || !length) return res.end();
+      permissionTimer = setInterval(() => { if (!store.authorized(token)) controller.abort(); }, 1000);
+      permissionTimer.unref();
+      await pipeline(handle.createReadStream({ start, end, autoClose: false }), res, { signal: controller.signal });
+    } catch (error) {
+      if (res.destroyed) return;
+      if (res.headersSent) return res.destroy(error);
+      res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được tệp phương tiện.' });
+    } finally {
+      clearInterval(permissionTimer);
+      try { await file?.handle.close(); }
+      finally { mediaStreams.delete(entry); }
+    }
   });
   app.get('/api/session-tools/:id/context', (req, res) => {
     const session = sessionForTools(req.params.id);
@@ -1346,6 +1438,7 @@ export async function createMonitor(options = {}) {
   wss.on('connection', ws => { ws.alive = true; ws.on('pong', () => { ws.alive = true; }); });
   async function close() {
     closing = true;
+    for (const stream of mediaStreams) stream.controller.abort();
     clearInterval(terminalCleanup);
     clearInterval(pushTimer);
     clearInterval(loginCleanup);

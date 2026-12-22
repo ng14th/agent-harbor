@@ -364,7 +364,7 @@ export function createSessionMedia(getScope, images, dataDir) {
     return result;
   }
   const publicItem = ({ stored, storedVersion, root, relativePath, ...row }) =>
-    ({ ...row, origin: row.origin || 'agent', retained: Boolean(stored || root) });
+    ({ ...row, ...(/^harbor-(?:image|file|folder):/.test(row.key) ? { path: '' } : {}), origin: row.origin || 'agent', retained: Boolean(stored || root) });
   return {
     capture(session, strict = false) { return workspace(session, true, strict); },
     async clear(key) {
@@ -390,6 +390,30 @@ export function createSessionMedia(getScope, images, dataDir) {
           .map(item => ({ key: item.source, name: item.name, tab: 'images', format: 'legacy-image', origin: item.kind === 'input' ? 'user' : 'agent', updatedAt: item.createdAt, version: item.version }));
       } catch {}
       return { items: [...files.map(publicItem), ...legacy].sort((a, b) => b.updatedAt - a.updatedAt), limit: totalLimit };
+    },
+    async openStream(id, key, version, poster = false) {
+      const session = scopeFor(id);
+      if (typeof key !== 'string' || key.length > 4096 || typeof version !== 'string') throw fail(400, 'Tệp phương tiện không hợp lệ.');
+      const row = /^harbor-(?:image|file|folder):/.test(key)
+        ? (await uploads(session, key))[0]
+        : (await workspace(session)).find(item => item.key === key);
+      if (!row) throw fail(404, 'Không tìm thấy tệp phương tiện trong phiên.');
+      if (row.version !== version) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+      if (!(poster ? ['image', 'video'] : ['audio', 'video']).includes(row.format)) throw fail(415, 'Tệp không hỗ trợ phát trực tiếp.');
+      const { handle, info } = row.root
+        ? await checkedFile(row.root, row.relativePath)
+        : row.stored ? await checkedFile(directory(session.key), row.stored)
+          : await checkedFile(await realpath(session.cwd), key);
+      const fileVersion = row.storedVersion || version;
+      try {
+        if (revision(info) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+        if (info.size > totalLimit) throw fail(413, 'Tệp phương tiện tối đa 64 MiB.');
+        const head = Buffer.alloc(16);
+        await handle.read(head, 0, head.length, 0);
+        if (!matchesSignature(row.format, row.mime, head)) throw fail(415, 'Nội dung tệp không khớp định dạng xem trước.');
+        if (revision(await handle.stat()) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+        return { handle, size: info.size, mime: row.mime, fileVersion, current: async () => revision(await handle.stat()) === fileVersion };
+      } catch (error) { await handle.close(); throw error; }
     },
     async read(id, key, version, purpose, offset) {
       const session = scopeFor(id);

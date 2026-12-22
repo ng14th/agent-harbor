@@ -1,3 +1,4 @@
+import { teamSessionPaused } from '../src/components/session-pause-notice.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ test('only the explicit status command bypasses normal task submission', () => {
 test('status submitted while the queue is busy makes one GET and never submits, resumes or interrupts work', async () => {
   const value = run(), calls = [], textarea = { value: '/status' }, form = { isConnected: true };
   const context = vm.createContext({
+    teamSessionPaused,
     form, textarea, run: value, currentRun: value, activeRun: value.sessionId, disposed: false, deletedRuns: new Set(), busy: true,
     sending: new Set(), progressReplies: new Map(), drafts: new Map([[value.sessionId, '/status']]), reading: new Map(),
     promptQueue: { checking: true, busy: true, supported: false, submit() { throw new Error('Must not queue a progress question'); } },
@@ -44,7 +46,8 @@ test('status submitted while the queue is busy makes one GET and never submits, 
 test('a failed progress read retains the draft and reports the error without queueing a retry', async () => {
   const value = run(), textarea = { value: '/status' }, error = {}, form = { isConnected: true, querySelector: () => error };
   const context = vm.createContext({
-    form, textarea, run: value, sending: new Set(), voice: { stop() {} }, updateTeamSend() {},
+    teamSessionPaused,
+    form, textarea, run: value, currentRun: value, activeRun: value.sessionId, sending: new Set(), voice: { stop() {} }, updateTeamSend() {},
     api: async () => { throw new Error('Snapshot unavailable'); }, isTeamStatusQuery, readTeamProgress,
   });
   vm.runInContext(submit, context); await form.onsubmit({ preventDefault() {} });
@@ -54,6 +57,7 @@ test('a failed progress read retains the draft and reports the error without que
 test('status remains sendable while work or queue controls are busy', () => {
   const textarea = { value: '/status' }, options = [];
   const context = vm.createContext({
+    teamSessionPaused,
     root: { querySelector: () => ({ querySelector: selector => selector === 'textarea' ? textarea : {} }) },
     currentRun: run(), sending: new Set(), images: { hasImages: false }, isTeamStatusQuery,
     promptQueue: { supported: false, checking: true, busy: true }, renderComposerAction: (_button, value) => options.push(value),
@@ -70,13 +74,17 @@ test('late progress responses cannot restore a deleted session or overwrite anot
     const value = run(), textarea = { value: '/status' }, gate = Promise.withResolvers(), form = { isConnected: false };
     let rendered = false;
     const context = vm.createContext({
-      form, textarea, run: value, currentRun: { sessionId: 'other' }, activeRun: 'other', disposed: false,
-      deletedRuns: new Set(deleted ? [value.sessionId] : []), sending: new Set(), progressReplies: new Map(), drafts: new Map(), reading: new Map(),
+      teamSessionPaused,
+      form, textarea, run: value, currentRun: value, activeRun: value.sessionId, disposed: false,
+      deletedRuns: new Set(), sending: new Set(), progressReplies: new Map(), drafts: new Map(), reading: new Map(),
       voice: { stop() {} }, updateTeamSend() {}, renderRun: () => { rendered = true; },
       api: () => gate.promise, isTeamStatusQuery, readTeamProgress,
     });
     vm.runInContext(submit, context);
-    const pending = form.onsubmit({ preventDefault() {} }); gate.resolve(value); await pending;
+    const pending = form.onsubmit({ preventDefault() {} });
+    context.currentRun = { sessionId: 'other' }; context.activeRun = 'other';
+    if (deleted) context.deletedRuns.add(value.sessionId);
+    gate.resolve(value); await pending;
     assert.equal(rendered, false); assert.equal(textarea.value, '/status');
     assert.equal(context.progressReplies.has(value.sessionId), !deleted);
     assert.equal(context.progressReplies.has('other'), false);
