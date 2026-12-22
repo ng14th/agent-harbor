@@ -476,7 +476,7 @@ test('the new-team task binds the attachment composer and sends local resources 
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + '\nsessionDialog();', context);
   assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
-  assert.equal(binding.length, 2); assert.equal(calls.length, 0);
+  assert.equal(binding.length, 3); assert.equal(binding[2].draftsFirst, true); assert.equal(calls.length, 0);
   const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', leaderId: 'one' };
   attachments.blocked = true;
   assert.equal(dialog.canSubmit(), false); assert.equal(calls.length, 0);

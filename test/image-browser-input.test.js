@@ -18,7 +18,7 @@ class Element {
   close() { this.open = false; }
   addEventListener() {}
 }
-function fixture(t, { menu = false, slow = false, onStage } = {}) {
+function fixture(t, { menu = false, slow = false, draftsFirst = false, onStage } = {}) {
   const previous = { document: globalThis.document, FileReader: globalThis.FileReader };
   const readers = [], document = { body: new Element(), createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
   globalThis.document = document;
@@ -33,8 +33,8 @@ function fixture(t, { menu = false, slow = false, onStage } = {}) {
     if (path === '/attachments/stage') await onStage?.(call);
     return path === '/attachments/commit' ? { items: [{ source: 'harbor-file:saved' }] } : {};
   }, () => scope);
-  images.bind(input, root, { attachmentMenu: menu });
-  const toolbar = menu ? root.children[0].children[1] : root.children[0];
+  images.bind(input, root, { attachmentMenu: menu, draftsFirst });
+  const toolbar = menu ? root.children.find(child => child.className === 'attachment-menu').children[1] : root.children.find(child => child.className === 'image-toolbar');
   const add = toolbar.children[0], choose = root.children.find(child => child.accept);
   const fileChooser = root.children.find(child => child.type === 'file' && !child.accept && !Object.hasOwn(child.attributes, 'webkitdirectory'));
   const status = (menu ? root.children : toolbar.children).find(child => child.className === 'image-input-status');
@@ -249,4 +249,13 @@ test('image preparation can be retried after FileReader failure and keeps origin
   assert.equal(f.cards.children[0].dataset.uploadState,'ready');
   assert.equal(f.images.snapshot().length,1);
   assert.equal(f.calls.filter(call=>call.path==='/attachments/stage').length,1);
+});
+
+test('new Team attachment layout places the draft list before the three pickers', async t => {
+  const f=fixture(t,{draftsFirst:true});
+  assert.equal(f.root.children[0],f.cards);
+  assert.equal(f.root.children[1].className,'image-toolbar');
+  f.add.onclick(); f.choose.files=[new File(['sample'],'sample.mp4',{type:'video/mp4'})]; f.choose.onchange(); await tick();
+  assert.equal(f.root.children[0].children[0].dataset.uploadState,'ready');
+  assert.equal(f.root.children[1].children.slice(0,3).length,3);
 });

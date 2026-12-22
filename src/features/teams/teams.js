@@ -1055,7 +1055,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     };
     function bindTaskImages() {
       form = document.querySelector('#dialog-form');
-      attachments.bind(form.querySelector('.team-task-composer textarea'), form.querySelector('.team-task-attachments .image-input'));
+      attachments.bind(form.querySelector('.team-task-composer textarea'), form.querySelector('.team-task-attachments .image-input'), { draftsFirst: true });
       document.querySelector('#modal').addEventListener('close', () => attachments.dispose(), { once: true });
     }
     const stageTaskAttachments = () => attachments.stage(attachments.snapshot());

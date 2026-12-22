@@ -322,7 +322,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     },
     clear(scope, sent) { drafts.set(scope, (drafts.get(scope) || []).filter(image => !sent.some(item => item.source === image.source))); notices.delete(scope); render(); },
     render,
-    bind(input, root, { attachmentMenu = false } = {}) {
+    bind(input, root, { attachmentMenu = false, draftsFirst = false } = {}) {
       unbindMenu?.();
       root.replaceChildren();
       const toolbar = document.createElement('div'); toolbar.className = 'image-toolbar';
@@ -406,9 +406,10 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       if (input) input.onpaste = event => { if (input.isConnected !== false && !paste(event)) pasteComposerText(input, event); };
       toolbar.append(...buttons);
       if (!menu) toolbar.append(status);
+      if (draftsFirst) root.append(list);
       root.append(menu || toolbar, image, file, directory);
       if (menu) root.append(status);
-      root.append(list);
+      if (!draftsFirst) root.append(list);
       mounted = { root, list, buttons, status, menu, progress: new Map() }; render();
     },
   };
