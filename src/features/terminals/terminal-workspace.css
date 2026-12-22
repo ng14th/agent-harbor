@@ -253,3 +253,11 @@
   .terminal-usage-popover{left:8px}
   .terminal-usage-reset{left:auto;right:0;top:100%;max-width:100%}
 }
+
+/* Paused sessions keep their draft visible, but do not offer composer actions. */
+:root{--paused-composer-bg:#292b30;--paused-composer-border:#42454c;--paused-composer-text:#b4b7be;--paused-composer-button:#53565f}
+:root[data-theme="light"]{--paused-composer-bg:#f0f1f3;--paused-composer-border:#d6d8dd;--paused-composer-text:#63666f;--paused-composer-button:#d4d6dc}
+.main :is(.terminal-input-form,.chat-composer)[data-composer-paused] :is(.terminal-composer-shell,.team-composer-row){background:var(--paused-composer-bg);border-color:var(--paused-composer-border);box-shadow:none;cursor:not-allowed}
+.main :is(.terminal-input-form,.chat-composer)[data-composer-paused] .composer-text-field>textarea:disabled{color:var(--paused-composer-text);-webkit-text-fill-color:var(--paused-composer-text);opacity:1}
+.main :is(.terminal-input-form,.chat-composer)[data-composer-paused] :is(.attachment-menu>summary,.voice-input-button){color:var(--paused-composer-text);opacity:.65}
+.main :is(.terminal-input-form,.chat-composer)[data-composer-paused] :is(.terminal-input-row,.team-composer-row)>.primary:disabled{background:var(--paused-composer-button);border-color:var(--paused-composer-button)!important;color:var(--paused-composer-text);opacity:1}

@@ -66,18 +66,18 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   const streamed = new Map(initialState?.streamed);
   const cursors = new Map(initialState?.cursors);
   const modifiers = { ctrl: false, shift: false, alt: false };
-  let currentId = null, connected = false, sending = false, composing = false, disposed = false, imagesAvailable = true, sessionAvailable = false, queue, pendingSequence = '';
+  let currentId = null, connected = false, sending = false, composing = false, disposed = false, imagesAvailable = true, sessionAvailable = false, sessionPaused = false, queue, pendingSequence = '';
   const editBackups = new Map(initialState?.editBackups);
   const voice = createVoiceInput(() => currentId);
   root.innerHTML = ui`<form id="terminal-input-form" class="terminal-input-form"><label for="terminal-command">Nhắn tin cho agent</label><div class="terminal-input-tools"><label><input type="checkbox" id="terminal-direct">Tương tác trực tiếp</label><details><summary>Phím điều khiển</summary><div>${['Ctrl', 'Shift', 'Alt'].map(label => ui`<button type="button" data-terminal-modifier="${label.toLowerCase()}" class="secondary" aria-pressed="false" title="Bật ${label} cho phím tiếp theo">${label}</button>`).join('')}${['Enter', 'Tab', 'Esc', '↑', '↓', '←', '→', 'Ctrl + C'].map((label, index) => `<button type="button" data-terminal-key="${index}" class="secondary">${label}</button>`).join('')}</div></details></div><div class="terminal-composer-shell"><div class="terminal-input-row"><section class="image-input"></section><div class="composer-text-field"><textarea id="terminal-command" rows="1" maxlength="32000" placeholder="Nhập lệnh…" disabled></textarea></div><span class="voice-input-control"><button type="button" class="voice-input-button" aria-haspopup="menu" aria-expanded="false"></button><span class="voice-input-language-menu" role="menu" aria-label="Ngôn ngữ giọng nói" hidden><button type="button" role="menuitemradio" data-voice-language="vi-VN" aria-checked="true">Tiếng Việt</button><button type="button" role="menuitemradio" data-voice-language="en-US" aria-checked="false">English</button></span></span><button type="submit" class="primary" aria-label="Gửi" title="Gửi · Enter" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><p class="voice-input-status" role="status" aria-live="polite"></p><p id="terminal-input-status" role="status"></p></form>`;
   const form = root.querySelector('form'), input = root.querySelector('textarea'), submit = root.querySelector('[type="submit"]'), status = root.querySelector('#terminal-input-status');
-  const tools = root.querySelector('.terminal-input-tools');
+  const tools = root.querySelector('.terminal-input-tools'), attachmentInput = root.querySelector('.image-input');
   const direct = tools.querySelector('#terminal-direct');
-  const directEnabled = () => direct.checked;
+  const directEnabled = () => !sessionPaused && direct.checked;
   const updateDirect = (focus = false) => onDirect(directEnabled(), focus && directEnabled());
   const images = api ? createImageInput(api, () => imagesAvailable ? currentId : null, updateSubmit) : null;
   if (initialState?.images) images?.restoreState(initialState.images);
-  images?.bind(input, root.querySelector('.image-input'), { attachmentMenu: true });
+  images?.bind(input, attachmentInput, { attachmentMenu: true });
   function updateSubmit() {
     if (!promptControls || !imagesAvailable) { submit.disabled = !connected || sending || Boolean(images?.blocked); return; }
     renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages, state: queue?.state, disabled: !connected || !sessionAvailable || sending || images?.blocked || queue?.checking || queue?.busy }, action => queue.control(action));
@@ -157,6 +157,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   input.oncompositionend = () => { composing = false; input.oninput(); };
   input.onpaste = event => { if (!images?.paste(event)) pasteComposerText(input, event); };
   function sendControl(key, pressed = modifiers) {
+    if (sessionPaused) return;
     if (!interaction() && key === 'Enter' && pressed.shift && !pressed.ctrl && !pressed.alt) {
       const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
       input.value = input.value.slice(0, start) + '\n' + input.value.slice(end);
@@ -172,6 +173,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     resetModifiers(); input.focus({ preventScroll: true });
   }
   function handleKeyEvent(event) {
+    if (sessionPaused) return false;
     if (interaction() && !disposed && !sending && !composing && !event.isComposing && event.keyCode !== 229 && !event.metaKey && (keys.includes(event.key) || /^[yYnN0-9]$/.test(event.key))) {
       event.preventDefault();
       if (!event.type || event.type === 'keydown') sendControl(event.key, { ctrl: event.ctrlKey, shift: event.shiftKey, alt: event.altKey });
@@ -206,7 +208,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   form.onsubmit = async event => {
     event.preventDefault();
     voice.stop();
-    if (queue?.checking || queue?.busy) return;
+    if (sessionPaused || queue?.checking || queue?.busy) return;
     if (sending || composing || (!input.value.trim() && !images?.hasImages)) return;
     if (images?.blocked) return;
     const id = currentId, text = input.value, attached = images?.snapshot() || [];
@@ -216,7 +218,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       const prepared = images ? await images.prepare(id, attached) : [];
       const prompt = images ? images.prompt(text, prepared) : text;
       if (prompt.length > 32000) throw new Error(ui('Nội dung kèm đính kèm vượt 32.000 ký tự.'));
-      if (disposed || currentId !== id) return;
+      if (disposed || currentId !== id || sessionPaused) return;
       if (!alignCursor()) { status.textContent = ui('Chưa kết nối terminal. Nội dung nhập được giữ lại.'); return; }
       const live = !queue?.supported && syncDraft(prompt);
       const sent = queue?.supported ? connected && await queue.submit({ text, prompt, attachments: prepared, streamedCharacters: [...(streamed.get(id) || '')].length }) : connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
@@ -280,20 +282,32 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     stopVoice() { voice.stop(); },
     resetStream(id) { streamed.delete(id); cursors.delete(id); if (id === currentId) pendingSequence = ''; },
     cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); pendingSequence = ''; input.value = ''; resize(); updateDirect(); },
-    pasteImages(event) { if (!images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
-    pasteText(event) { return pasteComposerText(input, event); },
+    pasteImages(event) { if (sessionPaused || !images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
+    pasteText(event) { return !sessionPaused && pasteComposerText(input, event); },
     get direct() { return directEnabled(); },
-    update(id, online, available, allowImages = true, promptEndpoint = `/sessions/${encodeURIComponent(id)}/prompts`) {
+    update(id, online, available, allowImages = true, promptEndpoint = `/sessions/${encodeURIComponent(id)}/prompts`, paused = false) {
+      const enteringPause = paused && (!sessionPaused || id !== currentId);
+      sessionPaused = paused; connected = online && !paused;
+      input.disabled = !available || paused;
+      input.placeholder = ui(paused ? 'Tiếp tục phiên để nhập lệnh…' : 'Nhập lệnh…');
+      form.toggleAttribute('data-composer-paused', paused);
+      if (attachmentInput) {
+        attachmentInput.inert = paused;
+        const menu = attachmentInput.querySelector?.('.attachment-menu');
+        if (paused && menu) menu.open = false;
+      }
+      if (enteringPause) { streamed.delete(id); cursors.delete(id); voice.stop(); }
+      direct.disabled = paused;
       imagesAvailable = allowImages;
       sessionAvailable = available;
       if (currentId !== id) { resetModifiers(); pendingSequence = ''; if (currentId) drafts.set(currentId, input.value); currentId = id; input.value = drafts.get(id) || ''; resize(); }
       updateDirect();
       images?.render();
-      connected = online; input.disabled = !available; submit.disabled = !online || sending;
+      submit.disabled = !connected || sending;
       queue?.mount(queueRoot, promptEndpoint, id, Boolean(id && allowImages));
-      tools.querySelectorAll('[data-terminal-key]').forEach(button => { button.disabled = !online; });
-      modifierButtons.forEach(button => { button.disabled = !online; });
-      if (!online) { resetModifiers(); pendingSequence = ''; }
+      tools.querySelectorAll('[data-terminal-key]').forEach(button => { button.disabled = !connected; });
+      modifierButtons.forEach(button => { button.disabled = !connected; });
+      if (!connected) { resetModifiers(); pendingSequence = ''; }
       status.textContent = !id ? '' : !available ? ui('Phiên đã dừng.') : !online ? ui('Đang kết nối…') : '';
       voice.update();
       if (id && online && available && !sending && !composing) syncDraft(input.value);

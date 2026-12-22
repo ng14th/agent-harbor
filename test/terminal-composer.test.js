@@ -7,7 +7,7 @@ import { terminalHasInteraction } from '../src/features/terminals/terminal-inter
 
 function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api, interaction = () => false } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
-  const form = {}, submit = { dataset: {}, setAttribute() {} }, status = {}, direct = { checked: false };
+  const form = { toggleAttribute(name, value) { this[name] = value; } }, submit = { dataset: {}, setAttribute() {} }, status = {}, direct = { checked: false };
   const voiceButton = { setAttribute(name, value) { this[name] = value; } }, voiceStatus = {};
   const controls = Array.from({ length: 8 }, (_, index) => ({ dataset: { terminalKey: String(index) } }));
   const modifiers = ['ctrl', 'shift', 'alt'].map(key => ({ dataset: { terminalModifier: key }, setAttribute(name, value) { this[name] = value; } }));
@@ -34,10 +34,10 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
   const directChanges = [];
   composer = createTerminalInput(root, { initialState, api, interaction, promptControls: Boolean(api), queueRoot: elements['#terminal-prompt-queue'], send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
-  const update = (key = id, connected = online) => { id = key; online = connected; composer.update(id, online, true); };
+  const update = (key = id, connected = online, paused = false) => { id = key; online = connected; composer.update(id, online, true, true, undefined, paused); };
   update();
   return {
-    composer, input, controls, modifiers, direct, directChanges, session, sessions, update, send, voiceButton, voiceStatus, status,
+    composer, input, form, submit, attachments: elements['.image-input'], controls, modifiers, direct, directChanges, session, sessions, update, send, voiceButton, voiceStatus, status,
     type(text, event = {}) { input.value = text; input.oninput(event); },
     async key(key, extra = {}) {
       let prevented = false;
@@ -532,4 +532,23 @@ test('answered confirmations leave y/n and digits editable until a new terminal 
   assert.equal(await app.key('n'), true);
   assert.equal(app.input.value, 'ny123'); assert.equal(app.session().packets.at(-1), 'n');
   app.composer.dispose();
+});
+
+test('a paused terminal locks input even before the socket closes and retains its draft', async () => {
+  const app = fixture();
+  try {
+    app.type('keep this draft');
+    app.update('one', true, true);
+    assert.equal(app.input.disabled, true);
+    assert.equal(app.submit.disabled, true);
+    assert.equal(app.attachments.inert, true);
+    assert.equal(app.form['data-composer-paused'], true);
+    assert.equal(app.input.value, 'keep this draft');
+    await app.key('Enter');
+    assert.deepEqual(app.session().prompts, []);
+    app.update('one', false);
+    assert.equal(app.input.disabled, false);
+    assert.equal(app.attachments.inert, false);
+    assert.equal(app.input.value, 'keep this draft');
+  } finally { app.composer.dispose(); }
 });

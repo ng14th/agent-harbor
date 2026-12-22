@@ -667,7 +667,7 @@ function renderTerminalHeader(session) {
     if (window.matchMedia('(max-width:720px)').matches)
       openTerminalRowActions(event.currentTarget, session.id, undefined, { shellDetails: true });
   };
-  sessionTools.bind(heading.querySelector('#terminal-session-tools'), { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' });
+  sessionTools.bind(heading.querySelector('#terminal-session-tools'), { ...session, canMediaReply: session.kind === 'agent' && session.provider !== 'shell' && session.status !== 'hibernated' });
   updateSocketState(session.status === 'hibernated' ? 'hibernated' : socket?.readyState === WebSocket.OPEN ? 'connected' : session.status === 'stopped' ? 'stopped' : 'connecting');
   heading.insertAdjacentHTML('beforeend', renderTerminalPauseNotice(session.status));
   terminalUsage.mount(document.querySelector('#terminal-usage'), session);
@@ -686,7 +686,7 @@ function renderTerminalHeader(session) {
 }
 function updateTerminalInput() {
   const session = overview?.sessions.find(row => row.id === selected);
-  terminalInput?.update(session?.id || null, socket?.readyState === WebSocket.OPEN && mountedId === selected, Boolean(session?.attachable), session?.provider !== 'shell' && ['agent', 'team'].includes(session?.kind), `/${session?.kind === 'team' ? 'team-runs' : 'sessions'}/${encodeURIComponent(session?.id)}/prompts`);
+  terminalInput?.update(session?.id || null, socket?.readyState === WebSocket.OPEN && mountedId === selected, Boolean(session?.attachable), session?.provider !== 'shell' && ['agent', 'team'].includes(session?.kind), `/${session?.kind === 'team' ? 'team-runs' : 'sessions'}/${encodeURIComponent(session?.id)}/prompts`, session?.status === 'hibernated');
 }
 function disposeTerminal() {
   socket?.dispose(); socket = null;

@@ -5,7 +5,7 @@ import { ui } from '../../app/i18n.js';
 import { createImageInput, hydrateImages, clearImageScope } from '../workspace/images.js';
 import { bindFolderPicker } from '../../components/folders.js';
 import { sessionEndConfirmation } from '../../components/session-end-confirmation.js';
-import { renderTeamPauseNotice } from '../../components/session-pause-notice.js';
+import { renderTeamPauseNotice, teamSessionPaused } from '../../components/session-pause-notice.js';
 import { renderTeamFlow, mountFlowEdges } from './team-flow.js';
 import { watchTeamRun } from './team-live.js';
 import { conversationTurns, renderMarkdown } from '../../components/chat-content.js';
@@ -120,7 +120,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     if (!form || !currentRun) return;
     const legacyBusy = ['running', 'paused', 'pausing'].includes(currentRun.status) || currentRun.pending;
     const text = form.querySelector('textarea').value, statusQuery = isTeamStatusQuery(text);
-    renderComposerAction(form.querySelector('[type="submit"], [data-action]'), { text, hasAttachments: images.hasImages, state: promptQueue?.state, disabled: sending.has(currentRun.sessionId) || !statusQuery && (images.blocked || promptQueue?.checking || promptQueue?.busy || !promptQueue?.supported && legacyBusy) }, action => promptQueue.control(action));
+    renderComposerAction(form.querySelector('[type="submit"], [data-action]'), { text, hasAttachments: images.hasImages, state: promptQueue?.state, disabled: teamSessionPaused(currentRun.status) || sending.has(currentRun.sessionId) || !statusQuery && (images.blocked || promptQueue?.checking || promptQueue?.busy || !promptQueue?.supported && legacyBusy) }, action => promptQueue.control(action));
   }
   promptQueue = createComposerQueue({
     api, initialState: initialState?.queue, onState: updateTeamSend,
@@ -722,12 +722,13 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     if (previousId !== run.sessionId) flowSelection = { node: 'system:runner', message: null };
     renderFlow(run);
     const turns = conversationTurns(run), paused = ['paused', 'pausing'].includes(run.status), busy = run.status === 'running' || paused || run.pending;
+    const composerPaused = teamSessionPaused(run.status);
     const timeline = teamConversationTimeline(run, progressReplies.get(run.sessionId) || [], busy);
     const memberName = id => run.members.find(member => member.id === id)?.name || ({ user: ui('Bạn'), system: ui('Hệ thống') })[id] || id;
     const text = (value, error = false) => error ? `<pre class="team-error-detail">${esc(value)}</pre>` : `<div class="chat-markdown">${renderMarkdown(value, { origin: globalThis.location?.origin, cwd: run.cwd })}</div>`;
     const replyTargets = [];
     function replyButton(author, value) {
-      const target = run.canContinue && createTeamReply(author, value);
+      const target = run.canContinue && !composerPaused && createTeamReply(author, value);
       if (!target) return '';
       const index = replyTargets.push(target) - 1;
       return ui`<button type="button" class="team-reply-message" data-team-reply="${index}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 7 5 12l5 5m-5-5h10a4 4 0 0 1 4 4v2"/></svg>Trả lời tin nhắn</button>`;
@@ -761,14 +762,14 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       const form = detail.querySelector('#team-followup-form'), replacement = next.querySelector('#team-followup-form');
     } else detail.innerHTML = markup;
     detail.querySelector('#team-leader-subagents').innerHTML = renderLeaderSubagents(run, esc, expanded.has('leader-subagents'));
-    const mediaSession = { id: run.sessionId, name: run.name, cwd: run.cwd, canMediaReply: run.canContinue };
+    const mediaSession = { id: run.sessionId, name: run.name, cwd: run.cwd, canMediaReply: run.canContinue && !composerPaused };
     hydrateImages(detail, api, run.sessionId, run.canContinue, (source, image) => {
       if (!sessionMediaSource(source)) return false;
       sessionTools.showMedia(mediaSession, source, undefined, image.closest('.chat-user-message') ? 'user' : 'agent', image);
       return true;
     });
     sessionTools.bindDocuments(detail, mediaSession);
-    sessionTools.bind(detail.querySelector('.team-session-tools'), { id: run.sessionId, name: run.name, cwd: run.cwd, canMediaReply: run.canContinue });
+    sessionTools.bind(detail.querySelector('.team-session-tools'), mediaSession);
     renderRunList();
     const conversation = detail.querySelector('.team-conversation'), position = reading.get(run.sessionId);
     conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0;
@@ -799,6 +800,11 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     detail.querySelectorAll('[data-flow-message]').forEach(button => { button.onclick = () => showFlow(Number(button.dataset.flowMessage)); });
     if (!run.canContinue) { voice.stop(); return; }
     const form = detail.querySelector('#team-followup-form'), textarea = form.querySelector('textarea');
+    const attachmentInput = form.querySelector('.image-input');
+    form.toggleAttribute('data-composer-paused', composerPaused);
+    textarea.disabled = composerPaused;
+    attachmentInput.inert = composerPaused;
+    form.querySelector('.team-reply-cancel').disabled = composerPaused;
     showReplyDraft(run.sessionId);
     form.querySelector('.team-reply-cancel').onclick = () => { setReplyDraft(run.sessionId, null); textarea.focus(); };
     conversation.querySelectorAll('[data-team-reply]').forEach(button => { button.onclick = () => {
@@ -806,21 +812,23 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       setReplyDraft(run.sessionId, replyTargets[Number(button.dataset.teamReply)]);
       textarea.focus();
     }; });
-    textarea.placeholder = ui(run.status === 'running' ? '/status để xem tiến độ hoạt động của team' : 'Nhắn cho team…');
+    textarea.placeholder = ui(composerPaused ? 'Tiếp tục phiên để nhập lệnh…' : run.status === 'running' ? '/status để xem tiến độ hoạt động của team' : 'Nhắn cho team…');
     promptQueue.mount(detail.querySelector('.team-prompt-queue'), `/team-runs/${encodeURIComponent(run.sessionId)}/prompts`, run.sessionId);
-    images.bind(textarea, form.querySelector('.image-input'), { attachmentMenu: true });
+    images.bind(textarea, attachmentInput, { attachmentMenu: true });
     const resize = () => { textarea.style.height = 'auto'; textarea.style.height = `${Math.min(170, textarea.scrollHeight)}px`; };
     const value = drafts.get(run.sessionId) || ''; if (textarea.value !== value) textarea.value = value; resize();
     const commands = bindTeamCommands(textarea);
     textarea.oninput = () => { drafts.set(run.sessionId, textarea.value); resize(); updateTeamSend(); commands.update(); };
     voice.bind(textarea, form.querySelector('.voice-input-button'), form.querySelector('.voice-input-status'), form.querySelector('.voice-input-language-menu'));
+    if (composerPaused) voice.stop();
     textarea.onkeydown = event => {
-      if (commands.keydown(event)) return;
+      if (composerPaused || commands.keydown(event)) return;
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!sending.has(run.sessionId) && (isTeamStatusQuery(textarea.value) || (!busy || promptQueue.supported) && !promptQueue.checking && !promptQueue.busy)) form.requestSubmit(); }
     };
     if (focused && !reuseComposer) { textarea.focus({ preventScroll: true }); textarea.setSelectionRange(...cursor); }
     form.onsubmit = async event => {
       event.preventDefault();
+      if (activeRun !== run.sessionId || currentRun?.sessionId !== run.sessionId || teamSessionPaused(currentRun.status)) return;
       if (isTeamStatusQuery(textarea.value)) {
         if (sending.has(run.sessionId)) return;
         voice.stop(); sending.add(run.sessionId); updateTeamSend();
@@ -848,7 +856,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       try {
         const prepared = await images.prepare(run.sessionId, attached), prompt = appendTeamReply(images.prompt(draft, prepared), quote);
         if (prompt.length > 6000) throw new Error(ui('Nội dung kèm đính kèm vượt 6.000 ký tự.'));
-        if (disposed || activeRun !== run.sessionId || currentRun?.sessionId !== run.sessionId) return;
+        if (disposed || activeRun !== run.sessionId || currentRun?.sessionId !== run.sessionId || teamSessionPaused(currentRun.status)) return;
         if (promptQueue.supported) await promptQueue.submit({ text: draft, prompt, attachments: prepared });
         else await api(`/team-runs/${encodeURIComponent(run.sessionId)}/messages`, { method: 'POST', body: JSON.stringify({ prompt }) });
         images.clear(run.sessionId, attached);
