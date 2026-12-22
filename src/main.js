@@ -66,6 +66,7 @@ import { createCompletionPushToggle, resolveNotificationDestination, clearNotifi
 import { watchVersionUpdates } from './app/version-updates.js';
 import './styles/mobile-dialog-viewport.css';
 import './styles/session-config.css';
+import './styles/controls.css';
 
 const root = document.querySelector('#app');
 const mobileTabFeedback = window.matchMedia('(max-width:720px) and (any-pointer:coarse)');

@@ -27,7 +27,7 @@
 .session-config-modern .session-config-section .directory-input button{border-radius:8px}
 .session-config-modern>.dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding-top:13px;margin:0}
 .session-config-modern>.dialog-actions>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:9px;min-height:44px;font-weight:700;padding:10px 15px}
-.session-config-modern>.dialog-actions>.primary{background:linear-gradient(135deg,var(--mint),color-mix(in srgb,var(--mint) 90%,var(--session-config-ink)));color:light-dark(#fff,#0d241b)}
+.session-config-modern>.dialog-actions>.primary{background:var(--control-primary);color:var(--control-primary-ink)}
 .session-config-modern>.dialog-actions>button svg{flex:none}
 .session-config-modern>#dialog-error:empty{display:none}
 #dialog-form.session-config-modern .subagent-settings{gap:16px}
@@ -97,4 +97,17 @@
 :root:has(.main:is([data-view="terminals"],[data-view="teams"])) :is(dialog,dialog *){scrollbar-width:none}
 :root:has(.main:is([data-view="terminals"],[data-view="teams"])) :is(dialog,dialog *)::-webkit-scrollbar{display:none;width:0;height:0}
 /* Labels stay bold; the actual task/coordination prompts use normal text weight. */
-#dialog-form.session-config-modern :is(textarea[name="coordinationPrompt"],textarea[name="taskPrompt"]){font-weight:400}
+#dialog-form.session-config-modern :is(textarea[name="coordinationPrompt"],.team-task-composer textarea){font-weight:400}
+
+#dialog-form.session-config-modern .team-task-composer>label,#dialog-form.session-config-modern .team-session-agents>legend{font-weight:600;color:var(--session-config-ink)}
+.session-config-prompt-shell{display:block;min-width:0}
+@media(max-width:720px){
+  .session-config-prompt-shell{--prompt-scale:.82;position:relative;height:clamp(156px,25dvh,210px)}
+  .session-config-prompt-shell.coordination-prompt-shell{height:clamp(100px,17dvh,135px)}
+  #dialog-form.session-config-modern .session-config-prompt-shell>textarea{
+    position:absolute;inset:0 auto auto 0;width:calc(100% / var(--prompt-scale));
+    height:calc(100% / var(--prompt-scale));min-height:0;
+    font-size:16px!important;transform:scale(var(--prompt-scale));transform-origin:top left;
+    resize:none;padding:12px;line-height:1.55
+  }
+}

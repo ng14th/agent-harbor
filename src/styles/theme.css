@@ -15,9 +15,9 @@
 :root[data-theme="light"] :is(nav button,.provider-nav button,.tabs button,.team-tabs button,.text-button,.icon-button){color:#52647a}
 :root[data-theme="light"] :is(nav button:hover,.provider-nav button:hover,.icon-button:hover,.team-question-item:hover){background:#e5edf5;color:#243247}
 :root[data-theme="light"] :is(nav button.active,.provider-nav button.selected,.tabs button.active,.team-tabs button[aria-selected="true"],.team-question-item.active,.agent-folder.picked){background:#e1f3eb;border-color:#8bc6b1;color:#075e47}
-:root[data-theme="light"] :is(.secondary,.team-tabs-toggle){background:#eaf0f7;border-color:#b8c7d9!important;color:#33465d}
-:root[data-theme="light"] .secondary:hover{background:#dce7f2}
-:root[data-theme="light"] .primary{background:#087858;color:#fff}
+:root[data-theme="light"] :is(.secondary,.team-tabs-toggle){background:var(--control-secondary);border-color:var(--control-border)!important;color:var(--control-ink)}
+:root[data-theme="light"] .secondary:hover{background:var(--control-hover)}
+:root[data-theme="light"] .primary{background:var(--control-primary);color:var(--control-primary-ink)}
 :root[data-theme="light"] .primary:hover{background:#066447}
 :root[data-theme="light"] :is(.nav-count,.brand>svg,.stat-icon,.chat-assistant-mark){background:#dcefe6;color:#086347}
 :root[data-theme="light"] :is(.agent-mark.codex,.connection-tag){color:#086347;background:#e1f3eb;border-color:#9ccab8}

@@ -32,6 +32,14 @@ function decorateSessionForm(form, sections) {
   description.className = 'session-config-subtitle'; copy.append(description);
   const submit = form.querySelector('#submit-dialog');
   submit?.insertAdjacentHTML('afterbegin', sessionConfigIcon(terminal ? 'terminal' : 'team', 18));
+  // Keep the native font at 16px to avoid iOS zoom, while matching the
+  // visual size of the surrounding labels on narrow screens.
+  for (const textarea of form.querySelectorAll('.team-task-composer textarea, textarea[name="coordinationPrompt"]')) {
+    const shell = document.createElement('span');
+    shell.className = 'session-config-prompt-shell';
+    if (textarea.name === 'coordinationPrompt') shell.classList.add('coordination-prompt-shell');
+    textarea.before(shell); shell.append(textarea);
+  }
   const password = form.querySelector('[name="sudoPassword"]');
   if (password) {
     const wrapper = document.createElement('span'); wrapper.className = 'session-config-password';

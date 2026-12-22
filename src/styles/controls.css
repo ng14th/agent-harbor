@@ -1,0 +1,129 @@
+/* Shared control tokens, used by the workspaces and session dialogs alike.
+   Shape-specific controls (composer send, status chips, mobile tab bar) retain their geometry. */
+:root{
+  --control-radius:9px;
+  --control-field-radius:8px;
+  --control-input:#0f151e;
+  --control-secondary:#1b2430;
+  --control-border:#354052;
+  --control-ink:#dce3ed;
+  --control-hover:#263543;
+  --control-tab:color-mix(in srgb,var(--panel) 88%,var(--line));
+  --control-primary:linear-gradient(135deg,#80e6c1,#64cfae);
+  --control-primary-ink:#10251d;
+  --control-switch-track:#303b49;
+}
+:root[data-theme="light"]{
+  --control-input:#fff;
+  --control-secondary:#eaf0f7;
+  --control-border:#bdcadb;
+  --control-ink:#33465d;
+  --control-hover:#dce7f2;
+  --control-tab:#eef3f8;
+  --control-primary:linear-gradient(135deg,#087858,#086b50);
+  --control-primary-ink:#fff;
+  --control-switch-track:#d0dbe7;
+}
+
+/* Selected controls are always outlined in the same mint color as the dialog tabs. */
+:root .workspace .tabs button.active,
+:root .workspace #terminal-archives-tab[aria-pressed="true"]{
+  background:var(--mint-bg);color:var(--mint);border-color:var(--mint);font-weight:700
+}
+.workspace :is(.sidebar nav,.provider-nav) button:is(.active,.selected){
+  background:var(--mint-bg);color:var(--mint);font-weight:600
+}
+.workspace :is(.sidebar nav,.provider-nav) button:focus-visible{outline-offset:2px}
+.workspace input[type="checkbox"]:not(.session-switch){accent-color:var(--mint)}
+.workspace :is(.topbar-right select,.server-controls .secondary){border-radius:var(--control-field-radius)}
+#dialog-form .agent-pick input.session-switch{background-color:var(--control-switch-track)}
+#dialog-form .agent-pick input.session-switch:checked{background-color:var(--mint)}
+.session-leader-switch{width:38px;height:22px;background:var(--control-switch-track)}
+.session-leader-switch::after{width:14px;height:14px;top:4px;left:4px}
+.session-leader-toggle[aria-checked="true"] .session-leader-switch{background:var(--mint)}
+.session-leader-toggle[aria-checked="true"] .session-leader-switch::after{transform:translateX(16px)}
+
+/* Team selection and navigation share the details-dialog's soft, bordered controls. */
+.main[data-view="teams"] #teams-view>.team-selector{
+  gap:10px;background:color-mix(in srgb,var(--panel) 92%,var(--bg))
+}
+.main[data-view="teams"] #teams-view>.team-selector .team-select-control select{
+  border-radius:var(--control-field-radius);
+  border-color:var(--control-border);
+  background-color:var(--control-input)
+}
+.main[data-view="teams"] #teams-view>.team-selector .team-select-control select:focus{
+  border-color:var(--mint)
+}
+.main[data-view="teams"] .team-select-title{font-weight:600}
+.main[data-view="teams"] .team-selector #new-team-folder{
+  border-radius:var(--control-radius);background:var(--control-secondary);color:var(--control-ink)
+}
+.main[data-view="teams"] .team-selector #new-team-folder:hover:not(:disabled){
+  background:var(--mint-bg);color:var(--mint);border-color:var(--mint)!important
+}
+.main[data-view="teams"] .team-tabs [role="tab"]{
+  font-weight:600;border:1px solid transparent;color:var(--muted)
+}
+.main[data-view="teams"] .team-tabs [role="tab"]:is(:hover,:focus-visible){
+  background:var(--control-hover);color:var(--control-ink)
+}
+:root .main[data-view="teams"] .team-tabs [role="tab"][aria-selected="true"]{
+  background:var(--mint-bg);border-color:var(--mint);color:var(--mint);font-weight:700
+}
+@media(min-width:721px){
+  .main[data-view="teams"] #teams-view>.team-selector .directory-input{
+    flex:1 1 26rem;min-width:180px;max-width:43%
+  }
+  .main[data-view="teams"] #teams-view>.team-selector .team-tab-sidebar{
+    flex:0 1 auto;min-width:0;background:transparent
+  }
+  .main[data-view="teams"] .team-tabs{gap:6px;scrollbar-width:none}
+  .main[data-view="teams"] .team-tabs::-webkit-scrollbar{display:none}
+  .main[data-view="teams"] .team-tabs [role="tab"]{
+    min-height:44px;border-radius:var(--control-radius);background:var(--control-tab);padding-inline:11px
+  }
+}
+@media(max-width:720px){
+  .main[data-view="teams"] .team-tabs [role="tab"]{border-radius:20px}
+}
+
+/* Selectors in other common views keep their existing sizes and menus. */
+.workspace :is(.agent-access-select select,#shared-provider,.account-filters select,.session-media-format-trigger){border-radius:var(--control-field-radius)}
+.workspace :is(.agent-edit-button,.team-settings-actions>button,.team-skills-actions>button){border-radius:var(--control-radius)}
+
+/* Shared folder configuration matches the inset clear control in Skills rows. */
+#agent-skills-form>label,#shared-provider-form>label{font-weight:600;color:var(--control-ink)}
+#shared-provider-form .shared-provider-directory{align-items:stretch}
+.shared-provider-path-control{position:relative;flex:1;min-width:0}
+#shared-provider-form .shared-provider-path-control>input{width:100%;padding-inline-end:78px;min-height:44px}
+#shared-provider-form .shared-provider-path-control>#clear-shared-provider{
+  position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);
+  min-height:34px;height:34px;min-width:40px;max-width:70px;padding:5px 9px;
+  border-radius:7px;font-size:.75rem;white-space:nowrap
+}
+#shared-provider-form #browse-shared-provider{min-height:44px}
+@media(max-width:720px){
+  #shared-provider-form .shared-provider-directory{grid-template-columns:minmax(0,1fr)}
+  #shared-provider-form .shared-provider-path-control{grid-column:1/-1}
+  #shared-provider-form #browse-shared-provider{grid-column:1/-1;justify-self:start}
+}
+
+#agent-skills-form>label,#shared-provider-form>label{font-weight:600}
+#shared-provider-form>label select{font-weight:400}
+button.primary{font-weight:700}
+/* Dialog media filter controls use the same active state without changing file-type colors. */
+.session-media-viewer{--media-toolbar:var(--control-tab);--media-accent:var(--mint);--media-accent-fill:var(--mint-bg);--media-accent-ink:var(--mint)}
+.session-media-viewer .session-media-tabs [aria-pressed=true]{border-color:var(--mint)!important;font-weight:700}
+.session-media-viewer :is(.session-media-format-trigger,.session-media-search>input[type=search]){border-color:var(--control-border);border-radius:var(--control-field-radius)}
+.session-media-viewer .session-media-search>input[type=search]:focus{border-color:var(--mint)}
+
+/* Every switch has its description first and the switch on the trailing edge. */
+#dialog-form .agent-pick>.session-switch{margin-inline-start:auto;order:2}
+#agent-folders .agent-folder-controls>.team-leader-toggle{
+  justify-content:space-between;justify-self:stretch;
+  width:100%;flex:1 0 100%;padding-inline:0
+}
+@media(max-width:720px){
+  #agent-folders .agent-folder-controls>.team-leader-toggle{grid-column:1/-1;justify-content:space-between;padding-inline:0}
+}
