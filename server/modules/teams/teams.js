@@ -38,7 +38,7 @@ import { createSessionAttachments } from '../workspace/session-attachments.js';
 import { createImageStore } from '../workspace/images.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
 import { teamMission, resolvedMissionAttachment } from './team-mission.js';
-import { teamLiveActivityVersion } from '../agents/live-activity.js';
+import { teamLiveActivityVersion, sanitizeLiveActivity } from '../agents/live-activity.js';
 
 export const teamIdlePauseAfter = 60 * 60 * 1000;
 
@@ -750,6 +750,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const configurationLocked = !['stopped', 'hibernated'].includes(status) && !awaitingInput && (['running', 'paused', 'pausing'].includes(status) || pending || pauseRequested);
     const lastActiveAt = Math.max(record.lastActiveAt || Date.parse(record.createdAt) || 0, statSync(join(path, 'state.json'), { throwIfNoEntry: false })?.mtimeMs || 0, statSync(jobFile, { throwIfNoEntry: false })?.mtimeMs || 0);
     const pendingPolicy = record.pendingMemberPolicy && saved.configurationRevision !== record.pendingMemberPolicy.revision && session?.status === 'running';
+    if(includeMessages && saved.liveActivity){
+      const visibleMembers=pendingPolicy&&['running','pausing'].includes(status)?record.pendingMemberPolicy.previousMembers:record.members;
+      saved.liveActivity=sanitizeLiveActivity(saved.liveActivity,{cwd:record.cwd,requestId:saved.requestId,agentIds:(visibleMembers||[]).map(member=>member.id)});
+    }
     return { ...record, ...(pendingPolicy && ['running', 'pausing'].includes(status) ? { members: record.pendingMemberPolicy.previousMembers } : {}), pendingMemberPolicy: undefined, memberPolicyPending: Boolean(pendingPolicy), terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
   function completions(since) {

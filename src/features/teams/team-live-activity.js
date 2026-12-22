@@ -1,6 +1,6 @@
 import { ui, locale } from '../../app/i18n.js';
 import { renderTeamTime } from './team-time.js';
-import { teamCommandPreview } from '../../../shared/team-command-preview.js';
+import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName } from '../../../shared/team-command-preview.js';
 
 const activityLabels = {
   read: 'Đọc tệp', explore: 'Khám phá tệp', command: 'Chạy lệnh', edit: 'Chỉnh sửa tệp',
@@ -8,7 +8,7 @@ const activityLabels = {
 };
 const statusLabels = { started: 'Đang thực hiện', completed: 'Đã xong', failed: 'Có lỗi' };
 const actionLabels = { read: 'Đọc tệp', listFiles: 'Liệt kê tệp', search: 'Tìm kiếm', unknown: 'Chạy lệnh' };
-const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','read_file','list_directory','write_file','commandExecution','fileChange','agentMessage','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall']);
+const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','read_file','list_directory','write_file','commandExecution','fileChange','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall']);
 const validTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const safePath = value => typeof value === 'string' && value.length <= 180 && /^[\p{L}\p{N} _./()@+-]+$/u.test(value)
   && !value.startsWith('/') && !value.split('/').some(part => part !== '.' && (part.startsWith('.') || /secret|credential|token|password|auth|api[-_]?key|id_rsa|id_ed25519|\.pem$|\.key$/i.test(part)));
@@ -22,9 +22,15 @@ export function currentTeamActivity(run, limit = 100) {
   for (const item of activity.events) {
     if (typeof item?.id !== 'string' || typeof item.agentId !== 'string' ||
       !Object.hasOwn(activityLabels, item.kind) || !Object.hasOwn(statusLabels, item.status) || !validTime(item.at)) continue;
-    const d = item.detail || {}, detail = {
-      ...(knownTools.has(d.tool) ? {tool:d.tool} : {}),
-      ...(d.commandHidden === true ? {commandHidden:true} : teamCommandPreview(d.command)),
+    const d = item.detail || {};
+    const toolName = safeActivityToolName(d.toolName), skillName = safeActivitySkillName(d.skillName), commandName = safeActivityCommandName(d.commandName);
+    const preview = d.commandHidden === true ? {commandHidden:true} : teamCommandPreview(d.command, {cwd:run.cwd});
+    const detail = {
+      ...(item.kind !== 'processing' && knownTools.has(d.tool) ? {tool:d.tool} : {}),
+      ...(item.kind !== 'processing' && toolName ? {toolName} : {}),
+      ...(item.kind !== 'processing' && skillName ? {skillName} : {}),
+      ...(item.kind !== 'processing' && commandName ? {commandName} : {}),
+      ...(item.kind !== 'processing' ? preview : {}),
       ...(d.commandTruncated === true ? {commandTruncated:true} : {}),
       ...(Array.isArray(d.paths) ? {paths:d.paths.filter(safePath).slice(0,5)} : {}),
       ...(Array.isArray(d.actions) ? {actions:d.actions.filter(action => Object.hasOwn(actionLabels, action)).slice(0,20)} : {}),
@@ -42,26 +48,38 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
   const key = 'live:' + (run.requestId || run.harness?.currentRequestId);
   const formatDuration = ms => new Intl.NumberFormat(locale(), { style:'unit', unit:'second', maximumFractionDigits:2 }).format(ms / 1000);
   const name = id => run.members?.find(member => member.id === id);
-  const row = event => {
+  const row = (event, compact = true) => {
     const member = name(event.agentId), d = event.detail;
     const runtime = run.agentSessions?.find(session => session.id === event.agentId);
     const status = event.status === 'started' && runtime && runtime.status !== 'running' ? 'Đã bắt đầu' : statusLabels[event.status];
     const eventKey = key + ':' + event.id, duration = d.durationMs ?? (event.startedAt && event.endedAt ? Date.parse(event.endedAt) - Date.parse(event.startedAt) : null);
     const field = (label, value) => value == null || value === '' ? '' : '<div><dt>' + ui(label) + '</dt><dd>' + value + '</dd></div>';
+    const preview = d.command || d.commandName || d.skillName || d.toolName || d.paths?.[0] || d.tool;
+    const previewMarkup = preview && event.kind !== 'processing'
+      ? '<code class="team-live-preview">' + esc(preview.split(/\r?\n/,1)[0]) + '</code>'
+      : '';
+    const actionDetail = [
+      d.actions?.length ? [...new Set(d.actions)].map(a => ui(actionLabels[a])).join(', ') : ui(activityLabels[event.kind]),
+      d.skillName ? 'Skill: <code>' + esc(d.skillName) + '</code>' : '',
+      d.paths?.length ? d.paths.map(path => '<code>' + esc(path) + '</code>').join('<br>') : '',
+    ].filter(Boolean).join('<br>');
+    const commandDetail = d.command ? '<pre class="team-live-command"><code>' + esc(d.command) + '</code></pre>' + (d.commandTruncated ? '<span class="team-live-command-note">' + ui('Lệnh dài đã được rút gọn.') + '</span>' : '')
+      : (d.commandName ? '<code>' + esc(d.commandName) + '</code><br>' : '') + (d.commandHidden ? '<span class="team-live-command-note">' + ui('Đã ẩn lệnh có thể chứa thông tin nhạy cảm.') + '</span>' : event.kind === 'command' ? '<span class="team-live-command-note">' + ui('Provider chưa cung cấp câu lệnh.') + '</span>' : '');
+    const timing = '<div class="team-live-timing">' +
+      field('Bắt đầu', event.startedAt ? renderTeamTime(event.startedAt, esc) : '—') +
+      field('Kết thúc', event.endedAt ? renderTeamTime(event.endedAt, esc) : '—') +
+      field(locale().startsWith('vi') ? 'Tổng' : 'Total', Number.isFinite(duration) && duration >= 0 ? esc(formatDuration(duration)) : '—') +
+      '</div>';
     const details = [
       field('Agent', esc(member?.name || event.agentId)),
-      field('Công cụ', d.tool ? '<code>' + esc(d.tool) + '</code>' : ''),
-      field('Lệnh CLI', d.commandHidden ? '<span class="team-live-command-note">' + ui('Đã ẩn lệnh có thể chứa thông tin nhạy cảm.') + '</span>' : d.command ? '<pre class="team-live-command"><code>' + esc(d.command) + '</code></pre>' + (d.commandTruncated ? '<span class="team-live-command-note">' + ui('Lệnh dài đã được rút gọn.') + '</span>' : '') : event.kind === 'command' ? '<span class="team-live-command-note">' + ui('Provider chưa cung cấp câu lệnh.') + '</span>' : ''),
-      field('Thao tác', d.actions?.length ? [...new Set(d.actions)].map(a => ui(actionLabels[a])).join(', ') : ''),
-      field('Tệp trong project', d.paths?.length ? d.paths.map(path => '<code>' + esc(path) + '</code>').join('<br>') : ''),
-      field('Bắt đầu', event.startedAt ? renderTeamTime(event.startedAt, esc) : ''),
-      field('Kết thúc', event.endedAt ? renderTeamTime(event.endedAt, esc) : ''),
-      field('Cập nhật', renderTeamTime(event.at, esc)),
-      field('Thời lượng', Number.isFinite(duration) && duration >= 0 ? esc(formatDuration(duration)) : ''),
-      field('Mã thoát', Number.isSafeInteger(d.exitCode) ? esc(String(d.exitCode)) : ''),
+      field('Công cụ', d.toolName || d.tool ? '<code>' + esc(d.toolName || d.tool) + '</code>' : '—'),
+      field('Thao tác', actionDetail),
+      field('Lệnh CLI', commandDetail || '—'),
+      timing,
+      field('Mã thoát', Number.isSafeInteger(d.exitCode) ? esc(String(d.exitCode)) : '—'),
       field('Trạng thái', ui(status)),
     ].join('');
-    return `<li data-state="${event.status}"><details class="team-live-entry" data-exchanges="${esc(eventKey)}" ${expanded.has(eventKey) ? 'open' : ''}><summary><i class="team-live-mark" aria-hidden="true">${event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '•'}</i><span class="team-live-action">${ui(activityLabels[event.kind])}</span><small>${ui(status)}</small>${renderTeamTime(event.at, esc)}</summary><dl>${details}</dl></details></li>`;
+    return `<li data-state="${event.status}"${compact ? ' data-live-compact' : ''}><details class="team-live-entry" data-exchanges="${esc(eventKey)}" ${expanded.has(eventKey) ? 'open' : ''}><summary><i class="team-live-mark" aria-hidden="true">${event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '•'}</i><span class="team-live-action"><span>${ui(activityLabels[event.kind])}</span>${previewMarkup}</span><small>${ui(status)}</small>${renderTeamTime(event.at, esc)}</summary><dl>${details}</dl></details></li>`;
   };
   const groups = new Map();
   for (const event of events) {
@@ -70,9 +88,24 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
   }
   const groupMarkup = [...groups].map(([id, rows]) => {
     const member = name(id), groupKey = key + ':agent:' + id;
-    const older = rows.slice(0,-2), recent = rows.slice(-2);
+    // Prioritize concrete execution details over generic message bookkeeping
+    // in the collapsed view. Every event remains in the expanded history,
+    // and each subset retains its actual chronological order.
+    const meaningful = rows.filter(event => event.kind !== 'processing' && (
+      event.detail.command || event.detail.commandName || event.detail.commandHidden ||
+      event.detail.skillName || event.detail.toolName || event.detail.paths?.length ||
+      event.detail.actions?.length || ['Read','Glob','Grep','Edit','Write','Bash','read_file','list_directory','write_file'].includes(event.detail.tool)
+    ));
+    const visibleIds = new Set(meaningful.slice(-2).map(event => event.id));
+    for (const event of rows.slice().reverse()) {
+      if (visibleIds.size >= 2) break;
+      visibleIds.add(event.id);
+    }
     const heading = `<span class="team-live-group-agent">${member?.provider ? badge(member.provider) : ''}<strong>${esc(member?.name || id)}</strong><span>· ${rows.length}</span></span>`;
-    return `<section class="team-live-group" data-live-agent="${esc(id)}" aria-label="${esc(member?.name || id)}">${older.length ? `<details class="team-live-history" data-exchanges="${esc(groupKey)}" ${expanded.has(groupKey) ? 'open' : ''}><summary>${heading}<span class="team-live-show">${ui('Xem tất cả')}</span><span class="team-live-hide">${ui('Thu gọn')}</span></summary><ul>${older.map(row).join('')}</ul></details>` : `<header>${heading}</header>`}<ul class="team-live-recent">${recent.map(row).join('')}</ul></section>`;
+    // One ordered list (no duplicated activity IDs). The disclosure controls
+    // visibility of older/generic rows, so expansion never reorders events.
+    const listId = 'activity-' + encodeURIComponent(groupKey);
+    return `<section class="team-live-group" data-live-agent="${esc(id)}" aria-label="${esc(member?.name || id)}">${rows.length > 2 ? `<details class="team-live-history" data-exchanges="${esc(groupKey)}" ${expanded.has(groupKey) ? 'open' : ''}><summary aria-controls="${esc(listId)}">${heading}<span class="team-live-show">${ui('Xem tất cả')}</span><span class="team-live-hide">${ui('Thu gọn')}</span></summary></details>` : `<header>${heading}</header>`}<ul id="${esc(listId)}" class="team-live-recent">${rows.map(event => row(event, visibleIds.has(event.id))).join('')}</ul></section>`;
   }).join('');
   const heading = ui`Hoạt động realtime · ${events.length}`;
   return `<section class="team-live-activity" aria-label="${ui('Hoạt động realtime')}" role="region"><header>${heading}</header>${groupMarkup}</section>`;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createTurnActivity } from '../server/modules/agents/live-activity.js';
+import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName } from '../shared/team-command-preview.js';
+import { createTurnActivity, sanitizeLiveActivity } from '../server/modules/agents/live-activity.js';
 import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
 import { runTeam } from '../server/modules/teams/team-runner.js';
 
@@ -154,8 +155,8 @@ test('actual Codex, Claude Bash and ACP execute commands are previewed before co
   assert.equal(events.at(-1).detail.command,shell);
   codex('item/completed',{id:'c1',type:'commandExecution',exitCode:0});
   assert.equal(events.at(-1).detail.command,shell);
-  tracker.claude({type:'assistant',message:{content:[{type:'tool_use',id:'cl',name:'Bash',input:{command:'ls -la /Users/mac-dev05/project/terminal-monitor',notCommand:'INTERNAL'}}]}});
-  assert.equal(events.at(-1).detail.command,'ls -la /Users/mac-dev05/project/terminal-monitor');
+  tracker.claude({type:'assistant',message:{content:[{type:'tool_use',id:'cl',name:'Bash',input:{command:'ls -la /project',notCommand:'INTERNAL'}}]}});
+  assert.equal(events.at(-1).detail.command,'ls -la /project');
   acp({sessionUpdate:'tool_call',toolCallId:'ac',kind:'execute',status:'in_progress',rawInput:{command:'pwd',ignored:'INTERNAL'}});
   assert.equal(events.at(-1).detail.command,'pwd');
   acp({sessionUpdate:'tool_call_update',toolCallId:'ac',status:'completed',rawOutput:'INTERNAL'});
@@ -168,4 +169,87 @@ test('actual Codex, Claude Bash and ACP execute commands are previewed before co
   assert.equal(events.at(-1).detail.commandHidden,true);
   assert.equal(events.at(-1).detail.command,undefined);
   assert.doesNotMatch(JSON.stringify(events),/fakecred|pass123|INTERNAL/);
+});
+
+
+test('safe native CLI previews preserve user RTK proxy example, scoped paths and builds; private arguments stay hidden',()=>{
+  const cwd='/project', preview=value=>teamCommandPreview(value,{cwd});
+  for(const command of [
+    "/bin/zsh -lc 'rtk proxy node studio/kitten.mjs .venv/lib/python*/site-packages/imageio_ffmpeg/binaries/ffmpeg-*'",
+    "/bin/zsh -lc 'cd /project && rtk git status --short'",
+    'rtk git diff --stat', 'python3 -m py_compile src/app.py','rtk python3 scripts/build.py assets/image.png',
+    'npm run build','go test ./...','cargo check --all-targets','gcc -c src/main.c -o build/main.o',
+    'rg --files src','head -n 10 src/main.js',"sed -n '1,24p' src/main.js",'cp src/a.js src/b.js',
+  ]) {
+    const result=preview(command);assert.equal(result.command,command,command);assert.ok(safeActivityCommandName(result.commandName));
+  }
+  const examples=[
+    ['python3 -c "print(567890)"','python3'],['node -e "console.log(987654)"','node'],
+    ['echo 123456','echo'],['printf "private-note"','printf'],
+    ['git commit -m "private-message"','git commit'],['curl --data "x=567890" https://example.test','curl'],
+    ['rg -n "private-name" src','rg -n'],['npm run private-job','npm run'],
+    ['rtk proxy node studio/kitten.mjs 456789','rtk proxy node'],
+    ['cat /outside/private.txt','cat'],['cat /project/.env','cat'],
+    ['sudo -S cat /project/a.js','sudo'],['git status > /project/a.txt','git status'],
+    ["ls '&&' git status",'ls']
+  ];
+  for(const [command,name]of examples){const result=preview(command);assert.equal(result.commandHidden,true,command);assert.equal(result.command,undefined,command);assert.equal(result.commandName,name,command);}
+  assert.equal(preview('CUSTOM_AUTH=1234 git status').command,undefined);
+  assert.equal(preview('curl https://example.test?pin=123456').command,undefined);
+  const nested='rtk '.repeat(3000)+'git status';assert.equal(preview(nested).commandHidden,true);
+  assert.equal(safeActivityCommandName('fake password'),undefined);
+  assert.equal(safeActivityToolName('filesystem/read_file'),'filesystem/read_file');
+  assert.equal(safeActivityToolName('mcp__filesystem__read_file'),'mcp__filesystem__read_file');
+  assert.equal(safeActivityToolName('Bearer 123456'),undefined);
+  assert.equal(safeActivitySkillName('foo:bar'),'foo:bar');
+});
+
+test('structured tool names and skill reads use authoritative provider metadata, never raw paths/input/output or generic text',()=>{
+  const events=[], tracker=createTurnActivity('worker',event=>events.push(event),'/project');
+  const codex=(method,item)=>tracker.codex({method,params:{item}});
+  codex('item/started',{id:'skill',type:'commandExecution',command:"/bin/zsh -lc 'rtk read /home/owner/.agents/skills/video-tools/SKILL.md'",commandActions:[{type:'read',path:'/home/owner/.agents/skills/video-tools/SKILL.md',command:'rtk read /home/owner/.agents/skills/video-tools/SKILL.md'}]});
+  assert.equal(events.at(-1).detail.skillName,'video-tools');
+  assert.equal(events.at(-1).detail.commandHidden,true);
+  assert.equal(events.at(-1).detail.paths,undefined);
+  codex('item/started',{id:'list',type:'commandExecution',command:'ls /home/owner/.codex/skills',commandActions:[{type:'listFiles',path:'/home/owner/.codex/skills'}]});
+  assert.equal(events.at(-1).detail.skillName,undefined);
+  codex('item/started',{id:'collab',type:'collabAgentToolCall',tool:'spawnAgent',prompt:'PRIVATE_PROMPT',senderThreadId:'PRIVATE_THREAD'});
+  assert.equal(events.at(-1).detail.toolName,'spawnAgent');
+  codex('item/started',{id:'mcp',type:'mcpToolCall',server:'filesystem',tool:'read_file',arguments:{path:'PRIVATE_INPUT'}});
+  assert.equal(events.at(-1).detail.toolName,'filesystem/read_file');
+  codex('item/completed',{id:'mcp',type:'mcpToolCall',server:'filesystem',tool:'read_file',durationMs:250,result:{raw:'PRIVATE_OUTPUT'}});
+  assert.equal(events.at(-1).detail.durationMs,250);
+  codex('item/completed',{id:'dynamic',type:'dynamicToolCall',namespace:'harbor',tool:'inspect',success:false,contentItems:['PRIVATE_OUTPUT']});
+  assert.equal(events.at(-1).detail.toolName,'harbor/inspect');assert.equal(events.at(-1).status,'failed');
+  codex('item/completed',{id:'sub',type:'subAgentActivity',kind:'completed',agentThreadId:'PRIVATE_THREAD',agentPath:'PRIVATE_PATH'});
+  assert.equal(events.at(-1).detail.toolName,'subAgent/completed');
+  tracker.claude({type:'assistant',message:{content:[{type:'tool_use',id:'skill-explicit',name:'Skill',input:{skill:'video-tools',args:'PRIVATE_PROMPT'}}]}});
+  assert.equal(events.at(-1).detail.skillName,'video-tools');
+  tracker.claude({type:'assistant',message:{content:[{type:'tool_use',id:'skill-file',name:'Read',input:{file_path:'/home/owner/.codex/skills/caveman/SKILL.md'}}]}});
+  assert.equal(events.at(-1).detail.skillName,'caveman');
+  tracker.acp({method:'session/update',params:{update:{sessionUpdate:'tool_call',toolCallId:'acp-skill',kind:'read',status:'in_progress',locations:[{path:'/outside/skills/fixture/SKILL.md'}],title:'PRIVATE_TITLE',rawInput:'PRIVATE_INPUT'}}});
+  assert.equal(events.at(-1).detail.skillName,'fixture');
+  for(let i=0;i<8;i++)codex('item/completed',{type:'agentMessage',id:'msg'+i,text:'PRIVATE_TEXT'});
+  assert.equal(events.filter(event=>event.kind==='processing').length,1);
+  tracker.finish(true);
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE_|home\/owner|outside/);
+});
+
+
+test('legacy activity snapshot is sanitized at read time, without accepting other request/agent IDs or arbitrary persisted details',()=>{
+  const base={id:'11111111-2222-4333-8444-555555555555',agentId:'agent',kind:'command',status:'started',at:'2026-12-22T11:00:00.000Z'};
+  const activity={requestId:'req',events:[
+    {...base,detail:{command:'rtk git status --short',paths:['src/main.js','../outside','src/.env'],tool:'commandExecution',output:'PRIVATE_OUTPUT'},raw:'PRIVATE_RAW'},
+    {...base,id:'11111111-2222-4333-8444-555555555556',detail:{command:'echo 123456',toolName:'PRIVATE SECRET',skillName:'../private'}},
+    {...base,id:'PRIVATE_ID',detail:{command:'pwd'}},
+    {...base,id:'11111111-2222-4333-8444-555555555557',agentId:'outsider',detail:{command:'pwd'}},
+  ]};
+  const result=sanitizeLiveActivity(activity,{cwd:'/project',requestId:'req',agentIds:['agent']});
+  assert.equal(result.events.length,2);
+  assert.equal(result.events[0].detail.command,'rtk git status --short');
+  assert.deepEqual(result.events[0].detail.paths,['src/main.js']);
+  assert.equal(result.events[1].detail.commandName,'echo');
+  assert.equal(result.events[1].detail.commandHidden,true);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|123456|outside|\.env/);
+  assert.equal(sanitizeLiveActivity(activity,{cwd:'/project',requestId:'different',agentIds:['agent']}),undefined);
 });

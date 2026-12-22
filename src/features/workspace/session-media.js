@@ -163,45 +163,47 @@ function imageBlob(item, result) {
   parsed.documentElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   return new Blob([new XMLSerializer().serializeToString(parsed.documentElement)], { type: 'image/svg+xml' });
 }
-function videoThumbnail(blob, signal) {
+function videoThumbnail(source, signal) {
   return new Promise(resolve => {
-    if (!blob || signal.aborted) { resolve(null); return; }
+    if (!source || signal.aborted) { resolve(null); return; }
     const video = element('video');
-    if (!video.canPlayType(blob.type)) { resolve(null); return; }
-    const url = URL.createObjectURL(blob);
+    const ownsURL = typeof source !== 'string';
+    // The range endpoint supplies an authenticated same-origin URL. Let the
+    // actual decoder determine support (some browsers report MOV as unknown).
+    const url = ownsURL ? URL.createObjectURL(source) : source;
     let finished = false;
     const complete = result => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
-      video.onloadeddata = video.onseeked = video.onerror = null;
+      video.onloadedmetadata = video.onloadeddata = video.onseeked = video.onerror = null;
       video.removeAttribute('src'); video.load();
-      URL.revokeObjectURL(url);
+      if (ownsURL) URL.revokeObjectURL(url);
       resolve(result);
     };
     const cancel = () => complete(null);
     const timer = setTimeout(cancel, 7000);
     const capture = () => {
-      if (finished || !video.videoWidth || !video.videoHeight) { cancel(); return; }
+      if (finished || video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      video.onloadeddata = video.onseeked = null;
       try {
         const canvas = element('canvas');
-        const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight));
+        const scale = Math.min(1, 256 / Math.max(video.videoWidth, video.videoHeight));
         canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
         canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
         canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(complete, 'image/jpeg', .8);
+        canvas.toBlob(result => complete(result?.size <= 65536 ? result : null), 'image/jpeg', .72);
       } catch { cancel(); }
     };
     video.muted = true; video.playsInline = true; video.preload = 'auto';
     video.onerror = cancel;
-    video.onloadeddata = () => {
-      video.onloadeddata = null;
+    video.onloadedmetadata = () => {
       if (Number.isFinite(video.duration) && video.duration > .2) {
-        video.onseeked = capture;
         try { video.currentTime = Math.min(.5, video.duration * .25); } catch { capture(); }
-      } else capture();
+      }
     };
+    video.onloadeddata = video.onseeked = capture;
     signal.addEventListener('abort', cancel, { once: true });
     video.src = url;
   });
@@ -391,7 +393,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
   }
   function queueThumb(item, tile) {
     if (!thumbs?.observer) return;
-    if (!streaming || !['image', 'video'].includes(item.format) || !item.size) return;
+    if (!streaming || !['image', 'video'].includes(item.format) || !item.size || item.size > maximum) return;
     thumbs.items.set(tile, item);
     thumbs.observer.observe(tile);
   }
@@ -410,9 +412,14 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         if (!blob) {
           const query = new URLSearchParams({ key: item.key, version: item.version });
           const response = await fetch('/api' + endpoint + '/thumbnail?' + query, { signal: state.controller.signal });
-          if (response.status !== 200 || response.headers.get('content-type') !== 'image/jpeg') return;
-          blob = await response.blob();
-          if (thumbs !== state || !tile.isConnected || blob.size > 65536) return;
+          if (response.status === 200 && response.headers.get('content-type') === 'image/jpeg') blob = await response.blob();
+          else if (response.status === 204 && item.format === 'video') {
+            // A local poster may be unavailable without FFmpeg or when an
+            // MP4/MOV needs metadata beyond the bounded decoder prefix.
+            // Reuse the checked HTTP range URL; never download through /read.
+            blob = await videoThumbnail(streamURL(item), state.controller.signal);
+          } else return;
+          if (thumbs !== state || !tile.isConnected || !blob?.size || blob.size > 65536) return;
           if (posters.size >= 24) posters.delete(posters.keys().next().value);
           posters.set(cacheKey, blob);
         }

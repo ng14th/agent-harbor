@@ -339,12 +339,13 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     dispatch(images);
     connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } }))] : prompt } });
   }, (message, finish) => {
-    if (message.parent_tool_use_id) return;
+    if (message.parent_tool_use_id && message.session_id !== record.sessionId) return;
     if (message.session_id && message.session_id !== record.sessionId) {
       if (message.type === 'result' || message.type === 'system' && message.subtype === 'init') connection.close(new Error('Claude không khôi phục đúng mã phiên đã lưu.'));
       return;
     }
-    activity?.claude(message);
+    activity?.claude(message, Boolean(message.parent_tool_use_id));
+    if (message.parent_tool_use_id) return;
     if (message.type === 'result') {
       if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype && message.subtype !== 'success' ? message.subtype : 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
       else finish(null, claudeAnswer(message, structured));

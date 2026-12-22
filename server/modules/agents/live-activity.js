@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { relative, resolve, isAbsolute } from 'node:path';
-import { teamCommandPreview } from '../../../shared/team-command-preview.js';
+import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName, activitySkillFromPath } from '../../../shared/team-command-preview.js';
 
-export const teamLiveActivityVersion = 3;
+export const teamLiveActivityVersion = 4;
 
 // Only structured activity metadata and bounded, filtered CLI commands are projected.
 // Never forward reasoning, arbitrary titles, provider IDs or raw tool input/output.
 // Workspace-relative file labels are optional; sensitive and external paths are omitted.
-const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','read_file','list_directory','write_file']);
+const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','Skill','Agent','Task','read_file','list_directory','write_file']);
 const actionTypes = new Set(['read','listFiles','search','unknown']);
-const itemTypes = new Set(['commandExecution','fileChange','agentMessage','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall']);
+const itemTypes = new Set(['commandExecution','fileChange','agentMessage','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall','functionCallOutput','subAgentActivity','imageView','sleep']);
 function projectPaths(cwd, paths) {
   if (!cwd) return [];
   return [...new Set(paths.flatMap(path => {
@@ -21,13 +21,23 @@ function projectPaths(cwd, paths) {
     return [label.replaceAll('\\','/')];
   }))].slice(0,5);
 }
+const collabTools = new Set(['spawnAgent','sendInput','resumeAgent','wait','closeAgent','sendMessage','followupTask','interruptAgent','listAgents']);
+const subAgentKinds = new Set(['started','interacted','interrupted','completed']);
+const acpTools = new Set(['read','edit','delete','move','search','execute','fetch','other','switch_mode']);
+const namespacedTool = (namespace, name) => {
+  const local=safeActivityToolName(name);
+  if(!local)return undefined;
+  return namespace===null||namespace===undefined||namespace===''?local:safeActivityToolName(namespace+'/'+local);
+};
 function detail(cwd, fields = {}) {
   const paths = projectPaths(cwd, fields.paths || []);
   return { ...(fields.tool ? {tool:fields.tool} : {}), ...(paths.length ? {paths} : {}),
-    ...teamCommandPreview(fields.command),
+    ...teamCommandPreview(fields.command,{cwd}),
+    ...(safeActivityToolName(fields.toolName) ? {toolName:safeActivityToolName(fields.toolName)} : {}),
+    ...(safeActivitySkillName(fields.skillName) ? {skillName:safeActivitySkillName(fields.skillName)} : {}),
     ...(fields.actions?.length ? {actions:fields.actions.slice(0,20)} : {}),
-    ...(Number.isSafeInteger(fields.exitCode) ? {exitCode:fields.exitCode} : {}),
-    ...(Number.isSafeInteger(fields.durationMs) && fields.durationMs >= 0 ? {durationMs:fields.durationMs} : {}) };
+    ...(Number.isSafeInteger(fields.exitCode) && Math.abs(fields.exitCode)<=2147483647 ? {exitCode:fields.exitCode} : {}),
+    ...(Number.isSafeInteger(fields.durationMs) && fields.durationMs >= 0 && fields.durationMs<=7*24*60*60*1000 ? {durationMs:fields.durationMs} : {}) };
 }
 const toolKind = name => {
   switch (name) {
@@ -47,8 +57,9 @@ const codexKind = item => {
       return 'command';
     }
     case 'fileChange': return 'edit';
+    case 'imageView': return 'read';
     case 'agentMessage': return 'processing';
-    case 'mcpToolCall': case 'dynamicToolCall': case 'webSearch': case 'imageGeneration': case 'collabAgentToolCall': return 'tool';
+    case 'mcpToolCall': case 'dynamicToolCall': case 'webSearch': case 'imageGeneration': case 'collabAgentToolCall': case 'functionCallOutput': case 'subAgentActivity': case 'sleep': return 'tool';
     default: return null; // Reasoning content isn't user-visible activity.
   }
 };
@@ -62,6 +73,38 @@ const acpKind = kind => {
     default: return 'tool';
   }
 };
+
+const activityKinds = new Set(['read','explore','command','edit','tool','processing']);
+const activityStatuses = new Set(['started','completed','failed']);
+const validActivityDate = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+
+// Older attached runners may still have v3 command strings in state.json.
+// Project again at the authenticated API boundary; never expose raw persisted
+// fields while an existing runner finishes its turn.
+export function sanitizeLiveActivity(activity,{cwd,requestId,agentIds}={}) {
+  if(!activity||activity.requestId!==requestId||typeof requestId!=='string'||requestId.length>256||!Array.isArray(activity.events))return undefined;
+  const allowed=new Set(agentIds||[]);
+  const events=activity.events.slice(-100).flatMap(row=>{
+    if(!row||typeof row.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id)||
+      !allowed.has(row.agentId)||!activityKinds.has(row.kind)||!activityStatuses.has(row.status)||!validActivityDate(row.at))return [];
+    const d=row.detail&&typeof row.detail==='object'?row.detail:{};
+    const safe=detail(cwd,{
+      tool:knownTools.has(d.tool)||itemTypes.has(d.tool)?d.tool:undefined,
+      toolName:d.toolName,skillName:d.skillName,
+      paths:Array.isArray(d.paths)?d.paths.slice(0,5):[],
+      actions:Array.isArray(d.actions)?d.actions.filter(a=>actionTypes.has(a)):[],
+      exitCode:d.exitCode,durationMs:d.durationMs,
+      command:d.commandHidden===true?undefined:d.command
+    });
+    const name=safeActivityCommandName(d.commandName);
+    if(name&&!safe.commandName)safe.commandName=name;
+    if(d.commandHidden===true){safe.commandHidden=true;delete safe.command;delete safe.commandTruncated;}
+    else if(safe.command&&d.commandTruncated===true)safe.commandTruncated=true;
+    return [{id:row.id,agentId:row.agentId,kind:row.kind,status:row.status,at:row.at,
+      ...(validActivityDate(row.startedAt)?{startedAt:row.startedAt}:{}),...(validActivityDate(row.endedAt)?{endedAt:row.endedAt}:{}),detail:safe}];
+  });
+  return {requestId,events};
+}
 
 export function createTurnActivity(agentId, emit = () => {}, cwd) {
   const entries = new Map();
@@ -84,25 +127,50 @@ export function createTurnActivity(agentId, emit = () => {}, cwd) {
     emit(event);
   };
   function codex(message) {
-    const method = message.method, item = message.params?.item;
-    if (!item || !['item/started', 'item/completed'].includes(method)) return;
-    const failed = ['failed', 'declined', 'cancelled', 'interrupted'].includes(item.status) || item.type === 'commandExecution' && Number.isInteger(item.exitCode) && item.exitCode !== 0;
-    const actions = Array.isArray(item.commandActions) ? item.commandActions : [];
-    const changes = Array.isArray(item.changes) ? item.changes : [];
-    publish(item.id, codexKind(item), method === 'item/started' ? 'started' : failed ? 'failed' : 'completed', {
-      tool: itemTypes.has(item.type) ? item.type : undefined, paths: [...actions.slice(0,20).map(a => a?.path), ...changes.slice(0,20).map(c => c?.path)],
-      actions: actions.map(a => a?.type).filter(type => actionTypes.has(type)), exitCode: item.type === 'commandExecution' ? item.exitCode : undefined,
-      durationMs: item.type === 'commandExecution' ? item.durationMs : undefined, command: item.type === 'commandExecution' ? item.command : undefined,
+    const method=message.method,item=message.params?.item;
+    if(!item||!['item/started','item/completed'].includes(method))return;
+    if(item.type==='agentMessage'){
+      // One heartbeat per turn, not one generic row per text fragment.
+      publish('codex-message','processing','started');return;
+    }
+    const kind=codexKind(item);if(!kind)return;
+    const failed=['failed','declined','cancelled','interrupted'].includes(item.status)||item.success===false||item.type==='commandExecution'&&Number.isInteger(item.exitCode)&&item.exitCode!==0;
+    const actions=Array.isArray(item.commandActions)?item.commandActions.slice(0,20):[];
+    const changes=Array.isArray(item.changes)?item.changes.slice(0,20):[];
+    const actionSkill=actions.filter(action=>action?.type==='read').map(action=>activitySkillFromPath(action?.path)).find(Boolean);
+    let toolName;
+    switch(item.type){
+      case 'collabAgentToolCall': if(collabTools.has(item.tool))toolName=item.tool;break;
+      case 'mcpToolCall': toolName=namespacedTool(item.server,item.tool);break;
+      case 'dynamicToolCall': toolName=namespacedTool(item.namespace,item.tool);break;
+      case 'functionCallOutput': toolName=namespacedTool(item.namespace,item.name);break;
+      case 'subAgentActivity': if(subAgentKinds.has(item.kind))toolName='subAgent/'+item.kind;break;
+      case 'webSearch': toolName='webSearch';break;
+      case 'imageView': toolName='imageView';break;
+      case 'imageGeneration': toolName='imageGeneration';break;
+      case 'sleep': toolName='sleep';break;
+    }
+    const command=item.type==='commandExecution'?(item.command||actions.find(action=>typeof action?.command==='string')?.command):undefined;
+    publish(item.id,kind,method==='item/started'?'started':failed?'failed':'completed',{
+      tool:itemTypes.has(item.type)?item.type:undefined,toolName,skillName:actionSkill,
+      paths:[...actions.map(a=>a?.path),...changes.map(c=>c?.path),...(item.type==='imageView'?[item.path]:[])],
+      actions:actions.map(a=>a?.type).filter(type=>actionTypes.has(type)),exitCode:item.type==='commandExecution'?item.exitCode:undefined,
+      durationMs:['commandExecution','mcpToolCall','dynamicToolCall','sleep'].includes(item.type)?item.durationMs:undefined,command
     });
   }
-  function claude(message) {
+  function claude(message, nested = false) {
     if (!['assistant', 'user'].includes(message.type) || !Array.isArray(message.message?.content)) return;
     for (const block of message.message.content) {
-      if (message.type === 'assistant' && block?.type === 'tool_use') publish(block.id, toolKind(block.name), 'started', {tool:knownTools.has(block.name) ? block.name : undefined, command:block.name === 'Bash' ? block.input?.command : undefined, paths: ['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit'].includes(block.name) ? [block.input?.file_path, block.input?.path, block.input?.notebook_path] : []});
+      if(message.type==='assistant'&&block?.type==='tool_use'){
+        const toolName=knownTools.has(block.name)?block.name:typeof block.name==='string'&&block.name.startsWith('mcp__')?safeActivityToolName(block.name):undefined;
+        const paths=['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit'].includes(block.name)?[block.input?.file_path,block.input?.path,block.input?.notebook_path]:[];
+        const skillName=block.name==='Skill'?safeActivitySkillName(block.input?.skill):block.name==='Read'?paths.map(activitySkillFromPath).find(Boolean):undefined;
+        publish(block.id,toolKind(block.name),'started',{tool:knownTools.has(block.name)?block.name:undefined,toolName,skillName,command:block.name==='Bash'?block.input?.command:undefined,paths});
+      }
       if (message.type === 'user' && block?.type === 'tool_result') publish(block.tool_use_id, null, block.is_error ? 'failed' : 'completed');
     }
-    if (message.type === 'assistant' && typeof message.message.id === 'string' && message.message.content.some(block => block?.type === 'text')) {
-      publish('message:' + message.message.id, 'processing', 'completed');
+    if (!nested && message.type === 'assistant' && message.message.content.some(block => block?.type === 'text')) {
+      publish('claude-message', 'processing', 'started');
     }
   }
   function acp(message) {
@@ -114,9 +182,18 @@ export function createTurnActivity(agentId, emit = () => {}, cwd) {
     }
     if (!['tool_call', 'tool_call_update'].includes(update.sessionUpdate)) return;
     const status = update.status === 'failed' ? 'failed' : update.status === 'completed' ? 'completed' : ['pending', 'in_progress'].includes(update.status) || update.sessionUpdate === 'tool_call' && update.status === undefined ? 'started' : null;
-    if (status) publish(update.toolCallId, update.sessionUpdate === 'tool_call' || update.kind ? acpKind(update.kind) : null, status, {command: (update.kind === 'execute' || !update.kind && entries.get(update.toolCallId)?.kind === 'command') ? update.rawInput?.command ?? update.rawInput?.cmd : undefined, paths: Array.isArray(update.locations) ? update.locations.slice(0,20).map(location => location?.path) : []});
+    if(status){
+      const paths=Array.isArray(update.locations)?update.locations.slice(0,20).map(location=>location?.path):[];
+      const previous=entries.get(update.toolCallId);
+      const read=update.kind==='read'||!update.kind&&previous?.kind==='read';
+      publish(update.toolCallId,update.sessionUpdate==='tool_call'||update.kind?acpKind(update.kind):null,status,{
+        toolName:acpTools.has(update.kind)?update.kind:undefined,
+        skillName:read?paths.map(activitySkillFromPath).find(Boolean):undefined,
+        command:(update.kind==='execute'||!update.kind&&previous?.kind==='command')?update.rawInput?.command??update.rawInput?.cmd:undefined,paths
+      });
+    }
   }
-  function api(key, name, status, args) { publish(key, toolKind(name), status, {tool:knownTools.has(name) ? name : undefined, paths: ['read_file','list_directory','write_file'].includes(name) ? [args?.path] : []}); }
+  function api(key, name, status, args) { publish(key, toolKind(name), status, {tool:knownTools.has(name) ? name : undefined, toolName:knownTools.has(name)?name:undefined,skillName:name==='read_file'?activitySkillFromPath(args?.path):undefined,paths: ['read_file','list_directory','write_file'].includes(name) ? [args?.path] : []}); }
   return {
     codex, claude, acp, api,
     finish(success) {
