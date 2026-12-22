@@ -72,7 +72,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       if (store.get('agentLibrary')?.path === team.path) store.set('agentLibrary', null);
       store.db.exec('COMMIT');
     } catch (error) { store.db.exec('ROLLBACK'); throw error; }
-    accounts.removeOwnedProfiles(clones);
+    accounts.removeProfiles(clones);
     if (!team.legacy && !team.profileLibrary) rmSync(team.path, { recursive: true, force: true });
     accounts.refreshResources();
     return { ok: true };
@@ -107,7 +107,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       const account = accounts.get(id);
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
       const source = originalTeamAccount(accounts, account);
-      if (source.archivedAt) throw new Error('Khôi phục hồ sơ Antigravity gốc trước khi thêm vào team.');
+      if (source.archivedAt) throw new Error('Tài khoản Antigravity gốc đã bị xóa. Chọn tài khoản đang kết nối.');
       return source;
     });
     assertAvailable(sources);
@@ -192,7 +192,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       if (!account || account.archivedAt || !['codex', 'claude', 'gemini'].includes(account.provider)) throw new Error('Chọn tài khoản agent đang có trong danh sách.');
       if (accounts.snapshot(account).sourceAccountId) throw new Error('Chỉ chọn tài khoản gốc để thêm agent vào team.');
       const source = originalTeamAccount(accounts, account);
-      if (source.archivedAt) throw new Error('Khôi phục hồ sơ Antigravity gốc trước khi thêm vào team.');
+      if (source.archivedAt) throw new Error('Tài khoản Antigravity gốc đã bị xóa. Chọn tài khoản đang kết nối.');
       return source;
     });
     assertAvailable(sources, team.id, team.agentsPath);
@@ -254,7 +254,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     const member = team.members?.find(member => member.id === agent.id && member.accountId === account?.id);
     const sourceAccountId = snapshot?.sourceAccountId || member?.sourceAccountId;
     const owned = Boolean(sourceAccountId && sourceAccountId !== account?.id && (snapshot?.cloneTeam?.id === team.id || !snapshot?.cloneTeam && member) && !team.legacy && !team.profileLibrary);
-    let staged = null, folder = null;
+    let staged = null, folder = null, detached = [];
     if (owned) {
       if (isBusy(account)) { const error = new Error('Kết thúc các phiên đang dùng agent clone trước khi gỡ và xóa folder.'); error.status = 409; throw error; }
       folder = join(team.agentsPath, agent.id);
@@ -290,10 +290,9 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       const skillsKey = 'teamSkills:' + catalog.path;
       if (store.get(skillsKey) == null && catalog.skillsPaths.length) store.set(skillsKey, catalog.skillsPaths);
       if (owned) {
-        store.db.prepare('DELETE FROM accounts WHERE id=?').run(account.id);
-        const connections = { ...(store.get('accountConnections') || {}) }; delete connections[account.id]; store.set('accountConnections', connections);
+        accounts.forgetProfiles([account]);
       }
-      if (account?.provider === 'gemini') accounts.archiveDetachedAntigravityClones(isBusy);
+      if (account?.provider === 'gemini') detached = accounts.archiveDetachedAntigravityClones(isBusy);
       store.db.exec('COMMIT');
     } catch (error) {
       store.db.exec('ROLLBACK');
@@ -303,6 +302,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     } finally { if (temp) rmSync(temp, { force: true }); }
     if (staged) rmSync(staged, { recursive: true, force: true });
     else if (account && !account.system) accounts.prepareResources(account);
+    accounts.removeProfiles(detached);
     return updated;
   }
   function detachAccounts(accountIds, commit) {

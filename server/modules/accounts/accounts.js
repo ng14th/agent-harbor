@@ -42,6 +42,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       if (seen.has(parent) || !get(parent)) break;
       seen.add(parent); rootAccountId = parent;
     }
+    if (origin?.rootAccountId && get(origin.rootAccountId)) rootAccountId = origin.rootAccountId;
     const team = origin?.teamId ? (store.get('teamFolders') || []).find(row => row.id === origin.teamId) : null;
     // Display live team names, not the historical name from clone creation.
     const removed = !team || Array.isArray(team.members) && !team.members.some(member => member.accountId === account.id);
@@ -101,7 +102,8 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   function family(account) {
     const origins = store.get('accountOrigins') || {};
     const profiles = list(true);
-    const ids = accountFamilyIds(profiles.map(profile => ({ id: profile.id, sourceAccountId: origins[profile.id]?.sourceAccountId })), account.id);
+    const known = new Set(profiles.map(profile => profile.id));
+    const ids = accountFamilyIds(profiles.map(profile => ({ id: profile.id, sourceAccountId: known.has(origins[profile.id]?.sourceAccountId) ? origins[profile.id].sourceAccountId : origins[profile.id]?.rootAccountId })), account.id);
     return profiles.filter(profile => ids.has(profile.id));
   }
   function teamClones(teamId) {
@@ -123,12 +125,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     for (const teamId of new Set(Object.values(origins).map(origin => origin.teamId).filter(Boolean))) if (!activeTeams.has(teamId)) archiveTeamClones(teamId, isBusy);
   }
   // Legacy Antigravity copies resolve to their original during team operations.
-  // A removed member may therefore leave the old copy registered under its old
-  // team origin. Reconcile only proven, excluded team-owned copies: never delete
-  // or move the directory, never clear credentials, and preserve the profile path.
+  // Retire only proven, excluded copies; their original profile stays registered.
   function archiveDetachedAntigravityClones(isBusy = () => false) {
     const teams = store.get('teamFolders') || [], origins = store.get('accountOrigins') || {};
-    const completed = { ...(store.get('completedAccountRemovals') || {}) }; let changed = false;
+    const completed = { ...(store.get('completedAccountRemovals') || {}) }, removed = [];
     for (const account of list().filter(row => !row.system && row.provider === 'gemini')) {
       const origin = origins[account.id], team = teams.find(row => row.id === origin?.teamId);
       const source = origin?.sourceAccountId && get(origin.sourceAccountId);
@@ -139,30 +139,17 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       if (!memberPath.startsWith(team.agentsPath + '/') || dirname(memberPath) !== team.agentsPath ||
         !excluded.some(row => row.path === memberPath && [origin.sourceAccountId, account.id].includes(row.accountId))) continue;
       try { if (isBusy(account)) continue; } catch { continue; } // Unknown runtime ownership: leave it alone.
-      const archivedAt = new Date().toISOString();
-      store.db.prepare('UPDATE accounts SET archivedAt=? WHERE id=? AND archivedAt IS NULL').run(archivedAt, account.id);
-      completed[account.id] = archivedAt; changed = true;
+      completed[account.id] = archive(account).archivedAt; removed.push(account);
     }
-    if (changed) store.set('completedAccountRemovals', completed);
+    if (removed.length) store.set('completedAccountRemovals', completed);
+    return removed;
   }
   function archive(account) {
-    if (account.system || account.archivedAt) return account;
+    if (account.system) return account;
     const path = configPath(account);
     if (!store.get('ownedProfiles')?.[account.id] && lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) recordOwnedProfile(account, path);
+    if (account.archivedAt) return account;
     store.db.prepare('UPDATE accounts SET archivedAt=?, profilePath=NULL WHERE id=?').run(new Date().toISOString(), account.id);
-    return get(account.id);
-  }
-  function restore(account) {
-    if (account.system) throw new Error('Hồ sơ mặc định luôn có trong danh sách.');
-    if (account.archivedAt && list().filter(row => !row.system).length >= 32) { const error = new Error('Tối đa 32 hồ sơ riêng đang hoạt động.'); error.status = 409; throw error; }
-    const path = configPath(account);
-    const resolved = existsSync(path) ? realpathSync(path) : path;
-    if (account.archivedAt && list().some(row => row.id !== account.id && (existsSync(configPath(row)) ? realpathSync(configPath(row)) : configPath(row)) === resolved)) throw new Error('Folder hồ sơ đang được tài khoản khác sử dụng.');
-    const created = !existsSync(path);
-    mkdirSync(path, { recursive: true, mode: 0o700 });
-    if (created) recordOwnedProfile(account, path);
-    prepareResources({ ...account, archivedAt: null }, account.resources, null);
-    store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(account.id);
     return get(account.id);
   }
   function configPath(account) {
@@ -236,6 +223,37 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       delete owned[account.id];
     }
     store.set('ownedProfiles', owned);
+  }
+  function forgetProfiles(profiles) {
+    profiles = profiles.filter(account => !account.system);
+    const ids = new Set(profiles.map(account => account.id)), origins = { ...(store.get('accountOrigins') || {}) };
+    for (const account of list(true)) {
+      if (ids.has(account.id) || !origins[account.id]) continue;
+      const root = lineage(account).rootAccountId;
+      if (root !== account.id && !ids.has(root)) origins[account.id] = { ...origins[account.id], rootAccountId: root };
+    }
+    for (const key of ['accountOrigins', 'accountConnections', 'accountResources', 'ownedProfiles', 'completedAccountRemovals']) {
+      const saved = key === 'accountOrigins' ? origins : { ...(store.get(key) || {}) };
+      for (const id of ids) delete saved[id];
+      store.set(key, saved);
+    }
+    store.set('pendingAccountRemovals', (store.get('pendingAccountRemovals') || []).filter(id => !ids.has(id)));
+    for (const account of profiles) {
+      store.db.prepare('DELETE FROM accounts WHERE id=?').run(account.id);
+      const keys = [`usageSince:${account.id}`, `usage:account:${account.id}`];
+      if (!list().some(other => configPath(other) === configPath(account))) keys.push(`accountModel:${account.provider}:${configPath(account)}`);
+      for (const key of keys) store.db.prepare('DELETE FROM settings WHERE key=?').run(key);
+      statusCache.delete(account.id); statusVersions.delete(account.id); pendingChecks.delete(account.id);
+    }
+  }
+  function removeProfiles(profiles) {
+    const owned = store.get('ownedProfiles') || {};
+    profiles = profiles.filter(account => !account.system).map(account => ({ ...account, profilePath: account.profilePath || owned[account.id]?.path || configPath(account) }));
+    if (!profiles.length) return;
+    removeOwnedProfiles(profiles);
+    store.db.exec('BEGIN IMMEDIATE');
+    try { forgetProfiles(profiles); store.db.exec('COMMIT'); }
+    catch (error) { store.db.exec('ROLLBACK'); throw error; }
   }
   function saveResources(account, resources) {
     prepareResources(account, resources);
@@ -625,5 +643,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { setMemberLookup, refreshResources, removeOwnedProfiles, list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, archiveDetachedAntigravityClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
+  return { setMemberLookup, refreshResources, removeOwnedProfiles, removeProfiles, forgetProfiles, list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, archiveDetachedAntigravityClones, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
 }

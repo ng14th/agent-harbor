@@ -817,7 +817,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const agent = catalog.agents.find(row => row.id === id);
       if (!agent) throw new Error(`Folder agent không hợp lệ: ${String(id).slice(0, 80)}. Tải lại thư viện để kiểm tra.`);
       const account = accounts.get(agent.accountId);
-      if (account.archivedAt) throw new Error(`Khôi phục hồ sơ ${account.name} trong Tài khoản agents trước khi mở phiên.`);
+      if (account.archivedAt) throw new Error(`Tài khoản ${account.name} đã bị xóa. Chọn tài khoản đang kết nối trước khi mở phiên.`);
       const command = account.connectionMode === 'api' ? process.execPath : accounts.cliCommand(account);
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
       return { ...agent, libraryAccessMode: agent.accessMode, ...(id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };

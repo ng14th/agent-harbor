@@ -140,7 +140,7 @@ test('logout requires confirmation and clears only the selected Codex profile', 
   assert.equal(result.body.account.status, 'logged-out');
   assert.equal(result.body.removed, true);
   assert.ok(!(await request('/accounts')).body.some(account => account.id === first.id));
-  assert.ok((await request('/accounts/archived')).body.some(account => account.id === first.id));
+  assert.equal(monitor.accounts.get(first.id), undefined);
   assert.equal(existsSync(monitor.accounts.configPath(first)), false);
   assert.equal((await request(`/accounts/${second.id}/check`, 'POST')).body.status, 'logged-in');
 });
@@ -163,31 +163,32 @@ test('Antigravity login, status and logout use the private profile through agy',
   assert.equal(existsSync(join(path, '.gemini/antigravity-cli/antigravity-oauth-token')), false);
   await monitor.close(); await start();
   assert.ok(!(await request('/accounts')).body.some(account => account.id === gemini.id));
-  assert.ok((await request('/accounts/archived')).body.some(account => account.id === gemini.id));
-  assert.equal((await request(`/accounts/${gemini.id}/check`, 'POST')).body.status, 'logged-out');
+  assert.equal(monitor.accounts.get(gemini.id), undefined);
+  assert.equal((await request(`/accounts/${gemini.id}/check`, 'POST')).status, 404);
 });
 
-test('removed profiles restore with the same IDs, paths and saved usage while Mac defaults stay visible', async () => {
-  assert.equal((await request('/accounts/archived', 'GET', undefined, true)).status, 401);
-  assert.equal((await request(`/accounts/${first.id}/restore`, 'POST', {}, true)).status, 401);
-  assert.equal((await request('/accounts/mac-codex/restore', 'POST', {})).status, 400);
-  assert.equal((await request('/accounts/missing/restore', 'POST', {})).status, 404);
-  assert.equal((await request(`/accounts/${first.id}/login`, 'POST', {})).status, 409);
-  assert.equal((await request(`/accounts/${first.id}/login-command`)).status, 409);
-  assert.equal((await request('/sessions', 'POST', { name: 'Archived', provider: 'codex', accountId: first.id, cwd: directory })).status, 400);
+test('removed profiles cannot be restored and reconnecting starts with new IDs and no saved usage', async () => {
+  const removed = [first, claude, gemini];
+  assert.equal((await request('/accounts/archived')).status, 404);
+  assert.equal((await request('/accounts/mac-codex/restore', 'POST', {})).status, 404);
+  for (const account of removed) {
+    assert.equal((await request(`/accounts/${account.id}/restore`, 'POST', {})).status, 404);
+    assert.equal((await request(`/accounts/${account.id}/login`, 'POST', {})).status, 404);
+    assert.equal((await request(`/accounts/${account.id}/login-command`)).status, 404);
+    assert.equal(monitor.accounts.get(account.id), undefined);
+    assert.equal(monitor.store.get(`usage:account:${account.id}`), null);
+    assert.equal(monitor.store.get(`usageSince:${account.id}`), null);
+  }
   const active = (await request('/accounts')).body;
   assert.deepEqual(active.filter(account => account.system).map(account => account.id), ['mac-codex', 'mac-claude', 'mac-gemini']);
-  const archived = (await request('/accounts/archived')).body;
-  assert.equal(archived.length, 3);
-  for (const account of [first, claude, gemini]) {
-    const restored = await request(`/accounts/${account.id}/restore`, 'POST', {});
-    assert.equal(restored.status, 200); assert.equal(restored.body.id, account.id);
-    assert.equal(restored.body.path, monitor.accounts.configPath(account));
-    assert.equal(restored.body.archivedAt, null);
+  const replacements = [];
+  for (const account of removed) {
+    const created = await request('/accounts', 'POST', { name: account.name, provider: account.provider });
+    assert.equal(created.status, 201); assert.notEqual(created.body.id, account.id);
+    replacements.push(created.body);
   }
-  assert.equal((await request('/accounts/archived')).body.length, 0);
+  [first, claude, gemini] = replacements;
   assert.equal(existsSync(join(monitor.accounts.configPath(first), 'auth.json')), false);
-  assert.equal(monitor.store.get(`usage:account:${first.id}`).remainingPercent, 20);
 });
 
 test('usage reports and quota logs stay with their own account after reauthentication', async () => {
@@ -329,7 +330,7 @@ test('a failed CLI logout keeps the named profile active and preserves its crede
   writeFileSync(join(path, 'fail-logout'), 'fixture');
   assert.equal((await request(`/accounts/${account.id}/logout`, 'POST', { confirmed: true })).status, 400);
   assert.ok((await request('/accounts')).body.some(row => row.id === account.id));
-  assert.ok(!(await request('/accounts/archived')).body.some(row => row.id === account.id));
+  assert.equal(monitor.accounts.get(account.id).archivedAt, null);
   assert.equal(readFileSync(join(path, 'auth.json'), 'utf8'), original);
 });
 

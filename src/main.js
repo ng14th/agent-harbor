@@ -110,8 +110,6 @@ const icon = (name, size = 20) => ['model', 'effort'].includes(name) ? sessionCo
 let overview;
 let usage = [];
 let agentAccounts = [];
-let archivedAccounts = [];
-let showArchivedAccounts = false;
 let accountQuery = '';
 let accountProvider = 'all', accountFolderType = 'all';
 const accountBusy = new Set();
@@ -873,7 +871,7 @@ function renderExternal() {
   document.querySelector('#external').innerHTML = ui`<div class="external-heading"><h3>${icon('server', 17)}Tiến trình ngoài workspace <span class="count-chip">${overview.external.length}</span></h3><span>Chỉ xem thông tin</span></div>${overview.external.length ? `<div class="external-list">${overview.external.map(row => ui`<div class="external-row">${badge(row.provider)}<strong>${names[row.provider]}</strong><code>PID ${row.pid}</code><span>TTY ${esc(row.tty)}</span><span class="subtle">Không thể gắn trực tiếp</span></div>`).join('')}</div>` : ui('<p class="external-empty">Chưa phát hiện tiến trình agent nào bên ngoài workspace.</p>')}<p class="external-note">Phiên mở trực tiếp trong SSH hoặc ứng dụng khác chưa được quản lý ở đây. Tạo phiên mới trong workspace để mở lại qua web.</p>`;
 }
 
-function accountGroups() { return groupAccounts([...agentAccounts, ...archivedAccounts]); }
+function accountGroups() { return groupAccounts(agentAccounts); }
 function usageCard(data, extra = '') {
   const p = overview.providers.find(p => p.id === data.provider);
   const manual = data.manual;
@@ -895,8 +893,7 @@ function renderHost() {
 }
 const accountStates = () => ({ 'logged-in': ui('Đã lưu đăng nhập'), 'logged-out': ui('Chưa đăng nhập'), unknown: ui('Chưa xác định'), unchecked: ui('Chưa kiểm tra') });
 function accountLogoutButton(account) {
-  if (account.archivedAt) return '';
-  const busy = accountFamilyBusy(account, [...agentAccounts, ...archivedAccounts], overview.sessions, accountBusy);
+  const busy = accountFamilyBusy(account, agentAccounts, overview.sessions, accountBusy);
   return ui`<button type="button" class="icon-button account-logout" data-account-logout="${account.id}" aria-label="Đăng xuất ${esc(account.name)}" title="${busy ? ui('Dừng các phiên của agent và clone trước khi đăng xuất') : ui('Đăng xuất')}" ${busy || !account.installed ? 'disabled' : ''}>${icon('logout', 18)}</button>`;
 }
 function accountQuota(account) {
@@ -907,7 +904,7 @@ const accountQuotaIdentity = account => JSON.stringify([account.status, account.
 function refreshAccountQuotas() {
   if (view !== 'accounts' || switchingServer || accountQuotaRefresh) return;
   const visible = new Set([...document.querySelectorAll('#accounts-view [data-account-quota]')].filter(panel => !panel.closest('details') || panel.closest('details').open).map(panel => panel.dataset.accountQuota));
-  const queue = [...agentAccounts, ...archivedAccounts].filter(account => visible.has(account.id) && canReadAccountQuota(account, overview.sessions, accountBusy) && (accountQuotaChecked.get(account.id)?.identity !== accountQuotaIdentity(account) || Date.now() - accountQuotaChecked.get(account.id).at >= 60_000));
+  const queue = agentAccounts.filter(account => visible.has(account.id) && canReadAccountQuota(account, overview.sessions, accountBusy) && (accountQuotaChecked.get(account.id)?.identity !== accountQuotaIdentity(account) || Date.now() - accountQuotaChecked.get(account.id).at >= 60_000));
   if (!queue.length) return;
   const state = { epoch: serverEpoch }; accountQuotaRefresh = state;
   const read = async () => {
@@ -917,7 +914,7 @@ function refreshAccountQuotas() {
       try {
         const data = await api(`/accounts/${encodeURIComponent(account.id)}/usage`);
         if (state.epoch !== serverEpoch) return;
-        const current = [...agentAccounts, ...archivedAccounts].find(row => row.id === account.id);
+        const current = agentAccounts.find(row => row.id === account.id);
         if (!current || !canReadAccountQuota(current, overview.sessions, accountBusy) || accountQuotaIdentity(current) !== identity) continue;
         usage = [...usage.filter(row => row.accountId !== account.id), data];
         document.querySelectorAll('[data-account-quota]').forEach(panel => {
@@ -931,11 +928,9 @@ function refreshAccountQuotas() {
   void Promise.all([read(), read()]).finally(() => { if (accountQuotaRefresh === state) accountQuotaRefresh = null; });
 }
 function accountStatusLabel(account) {
-  if (account.archivedAt) return ui('Đã gỡ');
   return account.needsApiSetup ? ui('Thiếu token API') : account.authMode === 'api-key' && account.apiKeyConfigured ? account.keyVerified ? ui('API Key đã xác minh') : ui('Đã lưu API Key · chưa xác minh') : accountStates()[account.status] || accountStates().unknown;
 }
 function accountBody(account) {
-  if (account.archivedAt) return ui`<div class="account-info"><p class="account-status">Đã gỡ hồ sơ · ${date(account.archivedAt)}</p><p class="directory-help account-meta-row" title="${esc(account.path)}">${icon('folder', 16)}<span>${esc(account.path)}</span></p></div>${accountQuota(account)}<div class="account-controls"><button type="button" class="secondary" data-account-restore="${account.id}">${icon('archive', 14)}Khôi phục hồ sơ</button></div>`;
   const running = overview.sessions.filter(session => session.accountId === account.id && session.kind !== 'team' && session.status === 'running');
   const busy = accountBusy.has(account.id) || account.busy;
   return ui`<div class="account-info"><p class="directory-help account-meta-row" title="${esc(account.path)}">${icon('folder', 16)}<span>${esc(account.path)}</span></p>${account.authMode === 'api-key' ? `<p class="account-identity account-meta-row">${icon('account', 16)}<span>${account.connectionMode === 'api' ? ui('API trực tiếp · ') + esc(account.model) : ui('CLI dùng API Key')}</span></p>` : ''}${account.email || account.loginMethod ? `<p class="account-identity account-meta-row">${icon('account', 16)}<span>${esc(account.email || '')}${account.loginMethod ? ` · ${esc(account.loginMethod)}` : ''}</span></p>` : ''}${account.modelSelection ? ui`<p class="account-identity account-meta-row account-model-meta">${icon('model', 16)}<span class="account-model-label">Model</span><span class="account-model-value" title="${esc(account.modelSelection.model)}">${esc(account.modelSelection.model)}</span></p><p class="account-identity account-meta-row account-model-meta">${icon('effort', 16)}<span class="account-model-label">Effort</span><span class="account-model-value" title="${esc(account.modelSelection.effort || ui('Mặc định'))}">${esc(account.modelSelection.effort || ui('Mặc định'))}</span></p>` : ''}<p class="metric-note account-meta-row">${icon('activity', 16)}<span>${account.checkedAt ? ui`Kiểm tra ${date(account.checkedAt)}` : ui('Bấm kiểm tra để đọc trạng thái từ CLI.')}</span></p>${running.length ? ui`<p class="account-running">${running.length} phiên đang hoạt động.</p><button type="button" class="text-button" data-account-session="${running[0].id}">Mở phiên đang hoạt động</button>` : ''}${!account.installed ? ui('<p class="metric-note">CLI chưa được cài trên máy chủ.</p>') : ''}</div>${accountQuota(account)}<div class="account-controls"><button type="button" class="secondary" data-account-check="${account.id}" ${accountBusy.has(account.id) || !account.installed ? 'disabled' : ''}>${icon('play', 14)}Kiểm tra</button>${['codex', 'claude', 'gemini'].includes(account.provider) ? ui`<button type="button" class="secondary" data-account-models="${account.id}" ${accountBusy.has(account.id) || account.authenticationBusy || !account.installed ? 'disabled' : ''}>${icon('model', 14)}Model và effort</button>` : ''}${!account.system && !account.archivedAt && account.authMode === 'cli' && ['claude', 'codex'].includes(account.provider) ? ui`<button type="button" class="secondary" data-account-json="${account.id}" ${busy ? 'disabled' : ''}>${icon('terminal', 14)}Nhập cấu hình</button>` : ''}${!account.system ? ui`<button type="button" class="secondary" data-account-resources="${account.id}" ${busy ? 'disabled' : ''}>${icon('folder', 14)}Rules/skills chung và thư mục</button>` : ''}${account.authMode === 'api-key' ? ui`<button type="button" class="secondary" data-account-connection="${account.id}" ${busy ? 'disabled' : ''}>${icon('settings', 14)}Cấu hình key</button>` : ''}${!account.system && account.authMode === 'cli' && (account.needsApiSetup || !account.installed) ? ui`<button type="button" class="primary" data-account-install="${account.id}" ${busy ? 'disabled' : ''}>${icon('terminal', 14)}${account.installed ? ui('Cài lại CLI') : ui('Cài CLI')}</button>` : ''}${!account.needsApiSetup && account.status !== 'logged-in' && account.authMode !== 'api-key' ? ui`<button type="button" class="primary" data-account-login="${account.id}" ${busy || !account.installed ? 'disabled' : ''}>${icon('account', 14)}Đăng nhập</button>` : ''}${account.status !== 'logged-in' && !account.needsApiSetup && !account.system && account.authMode !== 'api-key' ? ui`<button type="button" class="secondary" data-account-command="${account.id}">${icon('terminal', 14)}Lệnh login terminal</button>` : ''}</div>`;
@@ -948,18 +943,17 @@ function cloneSection(group) {
   return `<details class="account-clones" data-account-clones="${group.root.id}" ${expandedAccountGroups.has(group.root.id) ? 'open' : ''}><summary>${group.clones.length} agents clone · ${esc([...new Set(group.clones.map(account => account.cloneTeam?.name || ui('Bản sao độc lập')))].join(' · '))}</summary>${group.clones.map(account => `<section class="account-clone"><p class="clone-team">${esc(account.cloneTeam?.name || ui('Bản sao độc lập'))}</p><p class="directory-help">${esc(account.path)}</p></section>`).join('')}</details>`;
 }
 function renderAccounts() {
-  const active = groupAccounts(agentAccounts), archived = groupAccounts(archivedAccounts);
+  const active = groupAccounts(agentAccounts);
   const searching = Boolean(accountQuery.trim()) || accountProvider !== 'all' || accountFolderType !== 'all';
-  const displayed = (showArchivedAccounts ? archived : active).filter(group => (accountProvider === 'all' || group.root.provider === accountProvider) && (accountFolderType === 'all' || (group.root.system ? 'shared' : 'private') === accountFolderType)).flatMap(group => {
+  const displayed = active.filter(group => (accountProvider === 'all' || group.root.provider === accountProvider) && (accountFolderType === 'all' || (group.root.system ? 'shared' : 'private') === accountFolderType)).flatMap(group => {
     if (matchesAgentName(group.root.name, accountQuery)) return [group];
     const clones = group.clones.filter(account => matchesAgentName(account.name, accountQuery));
     return clones.length ? [{ ...group, clones }] : [];
   });
   const panel = document.querySelector('#accounts-view');
-  if (!panel.querySelector('#account-search')) panel.innerHTML = ui`<div class="notice usage-notice">${icon('shield', 20)}<div><strong>Quản lý theo agent gốc</strong><p>Các hồ sơ đang dùng được nhóm theo agent gốc. Hồ sơ đã gỡ chỉ hiển thị trong mục Đã gỡ.</p></div></div><div class="account-toolbar"><div class="tabs account-status-tabs" role="group" aria-label="Trạng thái tài khoản"></div><div class="account-filters"><label class="account-search-field" for="account-search">Agent<span class="search agent-account-search">${icon('search', 17)}<input id="account-search" type="search" aria-label="Tìm tên agent trong tài khoản" placeholder="Tìm tên agent…" value="${esc(accountQuery)}"></span></label><label>Nhóm agent<select id="account-provider"><option value="all">Tất cả nhóm</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="gemini">Antigravity</option></select></label><label>Loại thư mục<select id="account-folder-type"><option value="all">Tất cả loại</option><option value="shared">Dùng chung</option><option value="private">Folder riêng</option></select></label></div></div><div class="account-grid"></div>`;
-  panel.querySelector('.tabs').innerHTML = ui`<button type="button" data-account-tab="active" aria-pressed="${!showArchivedAccounts}" class="${showArchivedAccounts ? '' : 'active'}">Đang quản lý <span>${active.length}</span></button><button type="button" data-account-tab="archived" aria-pressed="${showArchivedAccounts}" class="${showArchivedAccounts ? 'active' : ''}">Đã gỡ <span>${archived.length}</span></button>`;
-  const cards = displayed.map(group => `<article class="account-card" data-root-account="${esc(group.root.id)}"><div class="account-heading">${badge(group.root.provider)}<div class="account-heading-identity"><h2 title="${esc(group.root.name)}">${esc(group.root.name)}</h2><span>${names[group.root.provider]} · ${group.root.system ? ui('Dùng chung trên máy chủ') : group.root.sourceAccountId ? 'Agent clone' : ui('Agent gốc')}</span></div><span class="account-status account-status-chip ${!group.root.archivedAt && group.root.status === 'logged-in' && !group.root.needsApiSetup ? 'signed-in' : ''}"><i class="account-status-dot" aria-hidden="true"></i>${esc(accountStatusLabel(group.root))}</span>${accountLogoutButton(group.root)}</div>${accountBody(group.root)}<footer class="account-card-footer">${accountMobileDetails(group.root)}${cloneSection(group)}</footer></article>`).join('');
-  const addTile = !showArchivedAccounts && !searching ? ui`<button type="button" class="account-add-card" data-add-account><span class="account-add-icon">${icon('layers', 24)}</span><strong>Thêm tài khoản</strong><span class="account-add-subtitle">Thêm tài khoản agent</span><span class="account-add-cta">${icon('plus', 17)}Thêm tài khoản</span></button>` : '';
+  if (!panel.querySelector('#account-search')) panel.innerHTML = ui`<div class="notice usage-notice">${icon('shield', 20)}<div><strong>Quản lý theo agent gốc</strong><p>Các tài khoản đang kết nối được nhóm theo agent gốc.</p></div></div><div class="account-toolbar"><div class="account-filters"><label class="account-search-field" for="account-search">Agent<span class="search agent-account-search">${icon('search', 17)}<input id="account-search" type="search" aria-label="Tìm tên agent trong tài khoản" placeholder="Tìm tên agent…" value="${esc(accountQuery)}"></span></label><label>Nhóm agent<select id="account-provider"><option value="all">Tất cả nhóm</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="gemini">Antigravity</option></select></label><label>Loại thư mục<select id="account-folder-type"><option value="all">Tất cả loại</option><option value="shared">Dùng chung</option><option value="private">Folder riêng</option></select></label></div></div><div class="account-grid"></div>`;
+  const cards = displayed.map(group => `<article class="account-card" data-root-account="${esc(group.root.id)}"><div class="account-heading">${badge(group.root.provider)}<div class="account-heading-identity"><h2 title="${esc(group.root.name)}">${esc(group.root.name)}</h2><span>${names[group.root.provider]} · ${group.root.system ? ui('Dùng chung trên máy chủ') : group.root.sourceAccountId ? 'Agent clone' : ui('Agent gốc')}</span></div><span class="account-status account-status-chip ${group.root.status === 'logged-in' && !group.root.needsApiSetup ? 'signed-in' : ''}"><i class="account-status-dot" aria-hidden="true"></i>${esc(accountStatusLabel(group.root))}</span>${accountLogoutButton(group.root)}</div>${accountBody(group.root)}<footer class="account-card-footer">${accountMobileDetails(group.root)}${cloneSection(group)}</footer></article>`).join('');
+  const addTile = ui`<button type="button" class="account-add-card" data-add-account><span class="account-add-icon">${icon('layers', 24)}</span><strong>Thêm tài khoản</strong><span class="account-add-subtitle">Thêm tài khoản agent</span><span class="account-add-cta">${icon('plus', 17)}Thêm tài khoản</span></button>`;
   panel.querySelector('.account-grid').innerHTML = (cards || `<p class="team-empty account-empty" role="status">${searching ? ui('Không tìm thấy agent phù hợp.') : ui('Chưa có agent gốc trong danh sách này.')}</p>`) + addTile;
   panel.querySelector('[data-add-account]')?.addEventListener('click', addAccountDialog);
   const providerFilter = panel.querySelector('#account-provider'), folderFilter = panel.querySelector('#account-folder-type');
@@ -970,7 +964,7 @@ function renderAccounts() {
   const input = document.querySelector('#account-search');
   input.oninput = () => {
     accountQuery = input.value;
-    if (accountQuery.trim()) for (const group of showArchivedAccounts ? archived : active) {
+    if (accountQuery.trim()) for (const group of active) {
       if (!matchesAgentName(group.root.name, accountQuery) && group.clones.some(account => matchesAgentName(account.name, accountQuery))) expandedAccountGroups.add(group.root.id);
     }
     renderAccounts();
@@ -995,12 +989,6 @@ function bindAccountActions() {
     try { await viewProfileUsage(button.dataset.viewProfileUsage); }
     catch (error) { toast(error.message); }
     finally { if (button.isConnected) { button.disabled = false; button.textContent = label; } }
-  }; });
-  document.querySelectorAll('[data-account-tab]').forEach(button => { button.onclick = () => { showArchivedAccounts = button.dataset.accountTab === 'archived'; renderAccounts(); }; });
-  document.querySelectorAll('[data-account-restore]').forEach(button => { button.onclick = async () => {
-    button.disabled = true;
-    try { await api(`/accounts/${button.dataset.accountRestore}/restore`, { method: 'POST' }); showArchivedAccounts = false; await refresh(); toast(ui('Đã khôi phục hồ sơ. Đăng nhập để dùng lại.')); }
-    catch (error) { toast(error.message); if (button.isConnected) button.disabled = false; }
   }; });
   document.querySelectorAll('[data-account-check]').forEach(button => { button.onclick = () => checkAccount(button.dataset.accountCheck); });
   document.querySelectorAll('[data-account-models]').forEach(button => { button.onclick = async () => {
@@ -1036,7 +1024,6 @@ async function checkAccount(id) {
   try {
     const checked = await api(`/accounts/${id}/check`, { method: 'POST' });
     agentAccounts = agentAccounts.map(account => account.id === id ? { ...account, ...checked } : account);
-    archivedAccounts = archivedAccounts.map(account => account.id === id ? { ...account, ...checked } : account);
     toast(checked.authMode === 'api-key' ? checked.keyVerified ? ui('Nhà cung cấp đã xác minh API Key.') : ui('Chưa xác minh được API Key. Kiểm tra key, quyền và kết nối.') : checked.status === 'logged-in' ? ui('CLI đã lưu đăng nhập cho tài khoản này.') : checked.status === 'logged-out' ? ui('Tài khoản chưa đăng nhập.') : ui('Chưa xác định được trạng thái. Kiểm tra trong CLI.'));
   } catch (error) { toast(error.message); }
   finally { accountBusy.delete(id); renderStats(); renderAccounts(); renderUsage(); }
@@ -1048,7 +1035,7 @@ async function openAccountSession(id, action) {
     if (overview.sessions.some(session => session.id === result.session.id)) { changeView('terminals'); selectSession(result.session.id); }
     else if (action === 'login') { changeView('accounts'); toast(ui('CLI đã lưu đăng nhập cho tài khoản này.')); return; }
   }
-  toast(result.removed ? ui('Đã đăng xuất và gỡ hồ sơ. Có thể khôi phục trong mục Đã gỡ.') : result.instruction || ui('Đã chạy lệnh đăng xuất của CLI.'));
+  toast(result.removed ? ui('Đã đăng xuất và xóa tài khoản.') : result.instruction || ui('Đã chạy lệnh đăng xuất của CLI.'));
 }
 async function loginAccount(id) {
   const account = agentAccounts.find(row => row.id === id);
@@ -1065,8 +1052,8 @@ async function loginAccount(id) {
 function logoutAccountDialog(id) {
   const account = agentAccounts.find(row => row.id === id);
   if (!account) return;
-  if (accountFamilyBusy(account, [...agentAccounts, ...archivedAccounts], overview.sessions, accountBusy)) { toast(ui('Dừng các phiên của agent và clone trước khi đăng xuất.')); return; }
-  openDialog(ui`Đăng xuất · ${esc(account.name)}`, `<p class="dialog-description">${account.system ? ui('Thao tác này thay đổi đăng nhập mặc định của CLI trên máy chủ; mục mặc định vẫn được giữ trong danh sách. ') : ui('Đăng xuất thành công sẽ gỡ hồ sơ và các bản clone khỏi danh sách đang quản lý và mọi team. Folder hồ sơ và clone do ứng dụng tạo sẽ bị xóa vĩnh viễn. Lịch sử team được giữ. Khôi phục ở mục Đã gỡ sẽ dùng folder quản lý riêng. ')}${account.authMode === 'api-key' ? ui('API Key của hồ sơ này sẽ được xóa.') : ui('CLI sẽ xóa thông tin đăng nhập đã lưu của hồ sơ này.')}</p>`, account.system ? ui('Đăng xuất') : ui('Đăng xuất & gỡ hồ sơ'), () => openAccountSession(id, 'logout'));
+  if (accountFamilyBusy(account, agentAccounts, overview.sessions, accountBusy)) { toast(ui('Dừng các phiên của agent và clone trước khi đăng xuất.')); return; }
+  openDialog(ui`Đăng xuất · ${esc(account.name)}`, `<p class="dialog-description">${account.system ? ui('Thao tác này thay đổi đăng nhập mặc định của CLI trên máy chủ; mục mặc định vẫn được giữ trong danh sách. ') : ui('Đăng xuất sẽ xóa vĩnh viễn tài khoản, các bản clone và folder hồ sơ khỏi mọi team. Lịch sử team được giữ. ')}${account.authMode === 'api-key' ? ui('API Key của hồ sơ này sẽ được xóa.') : ui('CLI sẽ xóa thông tin đăng nhập đã lưu của hồ sơ này.')}</p>`, account.system ? ui('Đăng xuất') : ui('Đăng xuất & gỡ hồ sơ'), () => openAccountSession(id, 'logout'));
 }
 const accountSharedFolders = {
   codex: ['sharedCodexPath', '.codex'],
@@ -1113,7 +1100,6 @@ function addAccountDialog(existing = null) {
   openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><section class="session-config-section account-create-info"><h3>Thông tin agent</h3><fieldset id="personal-account-name" class="account-profile-fields"><label><span class="account-field-title">${icon('account',16)}<span>Tên tài khoản</span></span><input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label></fieldset>${renderAccountProviderPicker({ badge, names, esc, icon })}<label><span class="account-field-title">${icon('layers',16)}<span>Loại hồ sơ</span></span><select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label for="account-path"><span class="account-field-title">${icon('folder',16)}<span>Folder hồ sơ cá nhân</span></span></label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder hồ sơ"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.</p></fieldset><div id="shared-account-fields" hidden><label><span class="account-field-title">${icon('server',16)}<span>Folder gốc trên máy chủ</span></span><input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div></section><section class="session-config-section account-create-resources"><h3>Rules/skills chung và thư mục</h3><fieldset id="account-create-resource-fields" class="account-profile-fields">${accountResourceFields(existing?.provider || 'codex', existing?.resources)}</fieldset><p id="account-create-shared-resource-note" class="directory-help" hidden>Hồ sơ dùng chung sử dụng cấu hình tài nguyên gốc trên máy chủ.</p></section>`, ui('Tạo hồ sơ & lấy lệnh login'), async fields => {
     if (fields.scope === 'shared') {
       const checked = await api(`/accounts/mac-${fields.provider}/check`, { method: 'POST' });
-      showArchivedAccounts = false;
       await refresh(); changeView('accounts');
       if (checked.status === 'logged-out') return () => loginAccount(checked.id);
       toast(checked.status === 'logged-in' ? ui`Đang dùng ${names[fields.provider]} đã đăng nhập trong folder gốc trên máy chủ.` : ui('Đã chọn hồ sơ dùng chung. Chưa xác định được trạng thái đăng nhập từ CLI.'));
@@ -1128,7 +1114,6 @@ function addAccountDialog(existing = null) {
     const hasResources = resources.skillsPaths.length || resources[sharedField] || previousResources;
     const account = await api('/accounts', { method: 'POST', body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path, connectionMode: 'cli', authMode: 'cli', ...(hasResources ? { resources } : {}), ...(fields.connectionChoice === 'install' ? { installProfile: true } : {}), ...(fields.connectionChoice === 'json' ? { ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}), ...(fields.modelCatalogPath ? { modelCatalogPath: fields.modelCatalogPath } : {}) } : {}) }) });
     const installation = fields.connectionChoice === 'install' ? await api(`/accounts/${encodeURIComponent(account.id)}/install`, { method: 'POST', body: JSON.stringify({ command: fields.installCommand }) }) : null;
-    showArchivedAccounts = false;
     await refresh(); changeView('accounts');
     if (installation) return () => {
       if (!overview.sessions.some(session => session.id === installation.id)) { toast(ui('Cài CLI hoàn tất.')); return; }
@@ -1212,7 +1197,7 @@ function importAccountJson(id) {
   bindModelCatalogPicker();
 }
 function editAccountConnection(id) {
-  const account = agentAccounts.find(row => row.id === id) || archivedAccounts.find(row => row.id === id); if (!account) return;
+  const account = agentAccounts.find(row => row.id === id); if (!account) return;
   openDialog(ui`Kết nối · ${esc(account.name)}`, ui`<p class="dialog-description">${account.connectionMode === 'api' ? ui('API trực tiếp') : ui('CLI dùng API Key')} · ${esc(names[account.provider])}. Key cũ không được gửi về trình duyệt. Các bản clone có key riêng; cập nhật hồ sơ này không đổi key của clone.</p><label>API Key mới<input type="password" name="apiKey" autocomplete="off" maxlength="8192" placeholder="Để trống để giữ key hiện tại"></label>${account.provider === 'codex' && account.connectionMode === 'cli' ? modelCatalogField : ''}${account.connectionMode === 'api' ? `<label><span class="model-effort-label">${icon('model',15)}Model API</span><input name="model" value="${esc(account.model)}" maxlength="100" required></label>` : ''}`, ui('Lưu kết nối'), async fields => {
     if (!fields.apiKey) delete fields.apiKey;
     await api(`/accounts/${id}/connection`, { method: 'PUT', body: JSON.stringify(fields) }); await refresh();
@@ -1357,7 +1342,7 @@ function stopDialog(session, afterDelete) {
 async function viewProfileUsage(accountId) {
   const data = await api(`/accounts/${encodeURIComponent(accountId)}/usage`);
   usage = [...usage.filter(row => row.accountId !== accountId), data];
-  const account = [...agentAccounts, ...archivedAccounts].find(row => row.id === accountId);
+  const account = agentAccounts.find(row => row.id === accountId);
   openDialog(`Usage · ${esc(data.accountName)}`, ui`<p class="dialog-description">${esc(account?.cloneTeam?.name || ui('Agent gốc'))} · ${accountStates()[account?.status] || ui('Chưa kiểm tra')}. Số liệu riêng của hồ sơ này.</p>${usageCard(data, ui`<button type="button" id="check-usage-profile" class="secondary full">Kiểm tra agent</button>`)}`, ui('Đóng'), async () => {});
   bindUsageActions(); bindAccountActions();
   document.querySelector('#check-usage-profile').onclick = async event => {
@@ -1374,7 +1359,7 @@ async function refresh() {
   refreshing = (async () => {
     const refreshEpoch = serverEpoch;
     const previousSessions = overview?.sessions || [];
-    [overview, usage, agentAccounts, archivedAccounts] = await Promise.all([api('/overview'), api('/usage'), api('/accounts'), api('/accounts/archived')]);
+    [overview, usage, agentAccounts] = await Promise.all([api('/overview'), api('/usage'), api('/accounts')]);
     for (const session of previousSessions) if (session.status === 'running' && !overview.sessions.some(current => current.id === session.id && (['running', 'hibernated'].includes(current.status) || current.statusKnown === false))) clearImageScope(session.imageScopeId || session.id);
     const activeSession = overview.sessions.find(row => row.id === selected);
     const previousSession = previousSessions.find(row => row.id === selected);
@@ -1447,7 +1432,7 @@ async function start({ preserveUI = false } = {}) {
     }
     if (!profiles.some(profile => profile.id === selectedServer)) {
       selectedServer = ''; workspaceActivity?.dispose(); workspaceActivity = null; localStorage.removeItem('selected-server'); selected = null;
-      overview = null; usage = []; agentAccounts = []; archivedAccounts = [];
+      overview = null; usage = []; agentAccounts = [];
       teamsView?.dispose(); disposeTerminal();
       document.querySelector('.workspace').classList.remove('terminal-workspace');
       document.querySelector('.page-content').inert = false;

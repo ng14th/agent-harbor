@@ -272,7 +272,7 @@ test('deleting a team removes all Codex and Claude member folders and leftover a
     assert.equal(existsSync(team.agentsPath), false);
     assert.equal(existsSync(team.path), false);
     for (const path of originals) assert.ok(existsSync(path));
-    for (const member of team.members) assert.ok(f.monitor.accounts.get(member.accountId).archivedAt);
+    for (const member of team.members) assert.equal(f.monitor.accounts.get(member.accountId), undefined);
     await f.monitor.close(); await f.open();
     assert.ok(!(await f.request('/teams')).body.some(row => row.id === team.id));
     for (const source of sources) assert.equal(f.monitor.accounts.get(source.id).archivedAt, null);
@@ -632,7 +632,7 @@ test('generated clone names follow owner-team rename for both catalogs and prese
   } finally { await f.close(); }
 });
 
-test('renamed teams report the current name, and removing legacy Antigravity retains its folder but archives the stale clone', async () => {
+test('removing legacy Antigravity deletes the stale clone while keeping the original and busy copies', async () => {
  const f=await fixture();
  try {
   const source=f.monitor.accounts.create({name:'Original anti',provider:'gemini'});
@@ -649,23 +649,23 @@ test('renamed teams report the current name, and removing legacy Antigravity ret
   const agent=(await f.request('/agents?teamId='+team.id)).body.agents.find(a=>a.provider==='gemini');
   assert.equal(agent.accountId,source.id);
   assert.equal((await f.request('/teams/'+team.id+'/members/'+agent.id,'DELETE')).status,200);
-  assert.ok(f.monitor.accounts.get(clone.id).archivedAt);
-  assert.equal(f.monitor.accounts.get(clone.id).profilePath,join(folder,'auth'));
-  assert.ok(!f.monitor.accounts.list().some(a=>a.id===clone.id));
-  assert.equal(f.monitor.accounts.snapshot(f.monitor.accounts.get(clone.id)).cloneTeam.removed,true);
+  assert.equal(f.monitor.accounts.get(clone.id),undefined);
+  assert.equal(existsSync(folder),false);
+  assert.ok(existsSync(f.monitor.accounts.configPath(source)));
   assert.equal((await f.request('/agents?teamId='+team.id)).body.agents.length,2);
-  assert.ok(existsSync(join(folder,'auth')));assert.ok(existsSync(f.monitor.accounts.configPath(source)));
-  assert.equal(readFileSync(join(folder,'agent.md'),'utf8'),'Keep this role');
-  // Reproduce an older database where a removed Anti clone was still registered.
-  f.monitor.store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(clone.id);
-  const before=f.monitor.accounts.get(clone.id);
-  f.monitor.accounts.archiveDetachedAntigravityClones(a=>a.id===clone.id);
-  assert.deepEqual(f.monitor.accounts.get(clone.id),before);
+  // An excluded copy from an older installation is retired only when it is idle.
+  mkdirSync(folder);
+  const stale=f.monitor.accounts.copyProfile(source,'Legacy excluded copy',join(folder,'auth'));
+  f.monitor.accounts.setOrigin(stale,{sourceAccountId:source.id,teamId:team.id,teamName:'New team'});
+  writeFileSync(join(folder,'config.json'),JSON.stringify({...config,accountId:stale.id}));
+  writeFileSync(join(folder,'agent.md'),'Old excluded role');
+  const before=f.monitor.accounts.get(stale.id);
+  f.monitor.accounts.archiveDetachedAntigravityClones(a=>a.id===stale.id);
+  assert.deepEqual(f.monitor.accounts.get(stale.id),before);
   await f.monitor.close();await f.open();
-  assert.ok(f.monitor.accounts.get(clone.id).archivedAt);
-  assert.equal(f.monitor.accounts.get(clone.id).profilePath,join(folder,'auth'));
-  assert.ok(!f.monitor.accounts.list().some(a=>a.id===clone.id));
-  assert.ok(existsSync(join(folder,'auth')));
+  assert.equal(f.monitor.accounts.get(stale.id),undefined);
+  assert.equal(existsSync(folder),false);
+  assert.ok(existsSync(f.monitor.accounts.configPath(source)));
  }finally{await f.close();}
 });
 

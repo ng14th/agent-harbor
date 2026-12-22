@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { openStore } from '../server/infrastructure/store.js';
 import { createAccounts } from '../server/modules/accounts/accounts.js';
 
-test('archiving clears the database path and lets an empty custom folder be reused after restart', () => {
+test('permanent removal releases a custom folder and reconnecting creates a new account after restart', () => {
   const root = realpathSync(mkdtempSync('/tmp/account-path-release-')), home = join(root, 'home'), folder = join(home, 'custom');
   mkdirSync(folder, { recursive: true });
   let store = openStore(join(root, 'data'));
@@ -15,22 +15,20 @@ test('archiving clears the database path and lets an empty custom folder be reus
     const archived = accounts.archive(old);
     assert.equal(archived.profilePath, null);
     assert.equal(store.db.prepare('SELECT profilePath FROM accounts WHERE id=?').get(old.id).profilePath, null);
-    assert.equal(existsSync(folder), true);
+    accounts.removeProfiles([archived]);
+    assert.equal(existsSync(folder), false);
     store.db.close(); store = openStore(join(root, 'data'));
     accounts = createAccounts(store, join(root, 'data'), home);
     const replacement = accounts.create({ name: 'New', provider: 'claude', path: folder });
     assert.notEqual(replacement.id, old.id);
     writeFileSync(join(folder, 'marker'), 'New profile data');
-    const restored = accounts.restore(accounts.get(old.id));
-    assert.equal(restored.id, old.id);
-    assert.notEqual(accounts.configPath(restored), folder);
-    assert.equal(existsSync(accounts.configPath(restored)), true);
+    assert.equal(accounts.get(old.id), undefined);
     assert.equal(readFileSync(join(folder, 'marker'), 'utf8'), 'New profile data');
     assert.equal(accounts.configPath(accounts.get(replacement.id)), folder);
   } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test('archiving releases a path without deleting the existing profile files', () => {
+test('staging account removal releases its path without deleting files before commit', () => {
   const root = realpathSync(mkdtempSync('/tmp/account-path-files-')), home = join(root, 'home'), folder = join(home, 'custom');
   mkdirSync(folder, { recursive: true });
   const store = openStore(join(root, 'data'));
@@ -44,7 +42,7 @@ test('archiving releases a path without deleting the existing profile files', ()
   } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test('restoring an archived managed profile cannot attach it to a newly registered account folder', () => {
+test('permanent removal preserves a managed folder that has a new account owner', () => {
   const root = realpathSync(mkdtempSync('/tmp/account-path-restore-')), home = join(root, 'home');
   mkdirSync(home);
   const store = openStore(join(root, 'data'));
@@ -55,14 +53,14 @@ test('restoring an archived managed profile cannot attach it to a newly register
     accounts.archive(old);
     const replacement = accounts.create({ name: 'New', provider: 'claude', path: folder });
     writeFileSync(join(folder, 'marker'), 'New profile data');
-    assert.throws(() => accounts.restore(accounts.get(old.id)), /tài khoản khác/);
-    assert.ok(accounts.get(old.id).archivedAt);
+    accounts.removeProfiles([accounts.get(old.id)]);
+    assert.equal(accounts.get(old.id), undefined);
     assert.equal(accounts.get(replacement.id).archivedAt, null);
     assert.equal(readFileSync(join(folder, 'marker'), 'utf8'), 'New profile data');
   } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test('legacy archived paths do not reserve an empty folder or allow restoring over its new owner', () => {
+test('purging a legacy removed profile preserves the replacement using its old folder', () => {
   const root = realpathSync(mkdtempSync('/tmp/account-path-legacy-')), home = join(root, 'home'), folder = join(home, 'custom');
   mkdirSync(folder, { recursive: true });
   const store = openStore(join(root, 'data'));
@@ -72,8 +70,8 @@ test('legacy archived paths do not reserve an empty folder or allow restoring ov
     store.db.prepare('UPDATE accounts SET archivedAt=? WHERE id=?').run(new Date().toISOString(), old.id);
     const replacement = accounts.create({ name: 'New', provider: 'claude', path: folder });
     assert.notEqual(replacement.id, old.id);
-    assert.throws(() => accounts.restore(accounts.get(old.id)), /tài khoản khác/);
-    assert.ok(accounts.get(old.id).archivedAt);
+    accounts.removeProfiles([accounts.get(old.id)]);
+    assert.equal(accounts.get(old.id), undefined);
   } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -86,14 +84,14 @@ for (const provider of ['codex', 'claude']) test(`cleanup deletes a private ${pr
     const path = join(home, 'private-profile');
     const account = accounts.create({ name: 'Private profile', provider, path });
     accounts.archive(account);
-    accounts.removeOwnedProfiles([account]);
+    accounts.removeProfiles([account]);
     assert.equal(existsSync(path), false);
     assert.ok(existsSync(home));
     const old = accounts.create({ name: 'Old profile', provider, path });
     accounts.archive(old);
     const replacement = accounts.create({ name: 'Replacement', provider, path });
     writeFileSync(join(path, 'marker'), 'Replacement profile');
-    accounts.removeOwnedProfiles([old]);
+    accounts.removeProfiles([old]);
     assert.equal(readFileSync(join(path, 'marker'), 'utf8'), 'Replacement profile');
     assert.equal(accounts.get(replacement.id).archivedAt, null);
   } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }

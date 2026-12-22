@@ -163,13 +163,6 @@
   #accounts-view .account-add-icon{width:38px;height:38px;margin:0}
   #accounts-view .account-add-cta{margin-top:4px;padding:6px 10px}
 }
-/* Keep search, tabs and filter controls in one row when the grid has room. */
-@container(min-width:901px){
-  /* When all three columns are filled, the header's Add account button still
-     offers creation without forcing an otherwise empty third row. */
-  #accounts-view .account-card+.account-add-card:nth-child(3n+1){display:none}
-}
-
 /* Full strings stay accessible on touch devices even when the compact preview
    uses ellipses. The disclosure does not affect the desktop grid. */
 #accounts-view .account-mobile-details{display:none}
@@ -316,11 +309,8 @@
   #dialog-form .account-provider-path-control>.account-provider-clear{height:36px;min-height:36px;min-width:38px;padding-inline:5px;font-size:.75rem}
 }
 
-/* Account status is one connected segment; filtering is its own compact panel. */
-#accounts-view .account-toolbar{--account-filter-font:.8rem;--account-filter-height:34px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px;min-width:0}
-#accounts-view .account-status-tabs{display:inline-flex;align-items:center;justify-content:flex-start;justify-self:start;gap:3px;padding:3px;min-width:0;border:1px solid var(--control-border,var(--line));background:var(--control-input,var(--panel));border-radius:9px}
-#accounts-view .account-status-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;white-space:nowrap;min-height:32px;margin:0;padding:4px 8px;border-radius:6px;font-size:var(--account-filter-font);line-height:1.2}
-#accounts-view .account-status-tabs button>span{display:grid;place-items:center;min-width:20px;height:20px;margin:0;padding:2px 4px;border-radius:5px;font-size:.7rem;line-height:1;font-variant-numeric:tabular-nums}
+/* Account filters stay in one compact panel. */
+#accounts-view .account-toolbar{--account-filter-font:.8rem;--account-filter-height:34px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px;min-width:0}
 #accounts-view .account-toolbar>.account-filters{display:grid;grid-template-columns:minmax(150px,1fr) minmax(140px,170px) minmax(140px,170px);align-items:end;gap:8px;margin:0;padding:6px 8px;border:1px solid var(--control-border,var(--line));border-radius:9px;background:var(--panel);min-width:0}
 #accounts-view .account-filters>label{display:flex;flex-direction:column;min-width:0;gap:3px;margin:0;font-size:.72rem;color:var(--muted)}
 #accounts-view .account-filters .search{align-self:end;width:100%;max-width:none;min-width:0;height:var(--account-filter-height);padding:0 8px;border-color:var(--control-border,var(--line));background:var(--control-input,var(--panel));border-radius:var(--control-field-radius,8px);color:var(--control-ink);overflow:hidden}
@@ -334,7 +324,6 @@
 }
 @media(max-width:720px){
   #accounts-view .account-toolbar{--account-filter-height:38px;grid-template-columns:minmax(0,1fr);gap:7px;margin-bottom:10px}
-  #accounts-view .account-status-tabs button{min-height:34px;padding-inline:9px}
   #accounts-view .account-toolbar>.account-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px}
   #accounts-view .account-filters .search{grid-column:1/-1}
   #accounts-view .account-filters .search input{--account-search-scale:.75;font-size:16px!important;flex:none;width:calc((100% - 25px)/var(--account-search-scale));transform:scale(var(--account-search-scale));transform-origin:left center}

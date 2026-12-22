@@ -593,17 +593,19 @@ export async function createMonitor(options = {}) {
     }
   }
   registerArchiveRoutes();
-  function finishRemoval(account) {
-    if (account.system) { store.set('pendingAccountRemovals', pendingRemovals().filter(id => id !== account.id)); return account; }
-    const family = accounts.family(account), ids = new Set(family.map(profile => profile.id));
-    const result = teams.folders.detachAccounts([...ids], () => {
+  function finishRemoval(account, family = accounts.family(account)) {
+    const result = accounts.snapshot(account);
+    delete result.archivedAt;
+    result.status = 'logged-out';
+    if (account.system) { store.set('pendingAccountRemovals', pendingRemovals().filter(id => id !== account.id)); return result; }
+    const ids = new Set(family.map(profile => profile.id));
+    teams.folders.detachAccounts([...ids], () => {
       const completed = store.get('completedAccountRemovals') || {};
       for (const profile of family) { const archived = accounts.archive(profile); completed[profile.id] = archived.archivedAt; }
       store.set('completedAccountRemovals', completed);
       store.set('pendingAccountRemovals', pendingRemovals().filter(id => !ids.has(id)));
-      return accounts.get(account.id);
     });
-    accounts.removeOwnedProfiles(family);
+    accounts.removeProfiles(family);
     return result;
   }
   async function finishPendingRemovals() {
@@ -612,8 +614,13 @@ export async function createMonitor(options = {}) {
       if (!account || account.archivedAt) { store.set('pendingAccountRemovals', pendingRemovals().filter(value => value !== id)); continue; }
       if ((await accounts.check(account)).status === 'logged-out') finishRemoval(account);
     }
+    const sessions = terminals.list();
     for (const account of accounts.list(true).filter(profile => profile.archivedAt)) {
-      if ((store.get('completedAccountRemovals') || {})[account.id] !== account.archivedAt) finishRemoval(account);
+      if (!accounts.get(account.id)) continue;
+      const completed = (store.get('completedAccountRemovals') || {})[account.id] === account.archivedAt;
+      const family = completed ? [account] : accounts.family(account);
+      if (family.some(profile => operationLocks().has(profile.id) || teams.busy(profile.id) || sessions.some(session => session.accountId === profile.id && (session.status === 'running' || session.statusKnown === false)))) continue;
+      finishRemoval(account, family);
     }
   }
   app.use('/api/team-runs/:id', (req, res, next) => {
@@ -640,7 +647,6 @@ export async function createMonitor(options = {}) {
     for (const run of teams.list()) if (['running', 'idle', 'paused', 'pausing'].includes(run.status) || run.pending || sessions.some(session => session.id === run.terminalId && session.statusKnown === false)) for (const id of run.accountIds) busy.add(id);
     res.json(accounts.list().map(account => ({ ...accounts.snapshot(account), authenticationBusy: authenticationBusy.has(account.id), busy: accounts.family(account).some(profile => busy.has(profile.id)) })));
   });
-  app.get('/api/accounts/archived', async (req, res) => { await finishPendingRemovals(); res.json(accounts.list(true).filter(account => account.archivedAt).map(accounts.snapshot)); });
   app.get('/api/accounts/:id/usage', async (req, res) => {
     if (!accounts.get(req.params.id)) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     if (accountLocks.has(req.params.id) || terminals.list().some(session => session.accountId === req.params.id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind))) return res.status(409).json({ error: 'Tài khoản đang xác thực hoặc kiểm tra. Hoàn tất rồi làm mới usage.' });
@@ -696,7 +702,7 @@ export async function createMonitor(options = {}) {
   app.get('/api/accounts/:id/login-command', (req, res) => {
     const account = accounts.get(req.params.id);
     if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    if (account.archivedAt) return res.status(409).json({ error: 'Khôi phục hồ sơ trong mục Đã gỡ trước khi đăng nhập.' });
+    if (account.archivedAt) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     try { res.json({ command: accounts.loginCommand(account, req.query.platform), path: accounts.configPath(account), provider: account.provider, platform: req.query.platform || (process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux') }); }
     catch (error) { res.status(400).json({ error: error.message }); }
   });
@@ -707,22 +713,16 @@ export async function createMonitor(options = {}) {
     accountLocks.add(account.id);
     try {
       const status = await accounts.check(account);
-      const updated = status.status === 'logged-out' && pendingRemovals().includes(account.id) ? finishRemoval(account) : account;
-      res.json(accounts.snapshot(updated));
+      const updated = status.status === 'logged-out' && pendingRemovals().includes(account.id) ? finishRemoval(account) : accounts.snapshot(account);
+      res.json(updated);
     }
     finally { accountLocks.delete(account.id); }
-  });
-  app.post('/api/accounts/:id/restore', (req, res) => {
-    const account = accounts.get(req.params.id);
-    if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
-    try { res.json(accounts.snapshot(accounts.restore(account))); }
-    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   for (const action of ['login', 'logout']) app.post(`/api/accounts/:id/${action}`, async (req, res) => {
     const account = accounts.get(req.params.id);
     if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     if (action === 'logout' && req.body?.confirmed !== true) return res.status(400).json({ error: 'Cần xác nhận đăng xuất tài khoản.' });
-    if (account.archivedAt) return action === 'logout' ? res.json({ account: accounts.snapshot(account), removed: true }) : res.status(409).json({ error: 'Khôi phục hồ sơ trong mục Đã gỡ trước khi đăng nhập.' });
+    if (account.archivedAt) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     const affected = action === 'logout' ? accounts.family(account) : [account], locks = operationLocks();
     const sessions = terminals.list(), runs = teams.list();
     if (affected.some(profile => locks.has(profile.id) || teams.busy(profile.id) || sessions.some(row => row.accountId === profile.id && row.kind !== 'team' && (row.status === 'running' || row.statusKnown === false)) || runs.some(run => run.accountIds.includes(profile.id) && sessions.some(row => row.id === run.terminalId && row.statusKnown === false)))) return res.status(409).json({ error: 'Agent hoặc bản clone đang có phiên hoạt động. Dừng phiên đó trước khi đổi đăng nhập.' });
@@ -730,18 +730,19 @@ export async function createMonitor(options = {}) {
     try {
       if (account.authMode === 'api-key') {
         if (action === 'login') return res.status(400).json({ error: 'Cập nhật API Key trong cấu hình kết nối.' });
-        const status = await accounts.logout(account), updated = finishRemoval(account); store.set(`usageSince:${account.id}`, Date.now());
-        return res.json({ account: { ...accounts.snapshot(updated), ...status }, removed: !account.system });
+        const status = await accounts.logout(account), updated = finishRemoval(account);
+        if (account.system) store.set(`usageSince:${account.id}`, Date.now());
+        return res.json({ account: { ...updated, ...status }, removed: !account.system });
       }
       if (action === 'logout' && (await accounts.check(account)).status === 'logged-out') {
         const updated = finishRemoval(account);
-        return res.json({ account: accounts.snapshot(updated), removed: !account.system });
+        return res.json({ account: updated, removed: !account.system });
       }
       if (action === 'logout') {
         const status = await accounts.logout(account);
-        store.set(`usageSince:${account.id}`, Date.now());
-        const updated = status.status === 'logged-out' ? finishRemoval(account) : account;
-        return res.json({ account: { ...accounts.snapshot(updated), ...status }, removed: !account.system && Boolean(updated.archivedAt) });
+        if (account.system) store.set(`usageSince:${account.id}`, Date.now());
+        const updated = status.status === 'logged-out' ? finishRemoval(account) : accounts.snapshot(account);
+        return res.json({ account: { ...updated, ...status }, removed: !account.system && status.status === 'logged-out' });
       }
       if (terminals.list().filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
       const session = terminals.create({ name: `${action === 'login' ? 'Đăng nhập' : 'Đăng xuất'} ${providers[account.provider].name} · ${account.name}`.slice(0, 80), provider: account.provider, accountId: account.id, cwd: accounts.configPath(account) }, action);
@@ -1610,6 +1611,7 @@ export async function createMonitor(options = {}) {
     wss.close();
     store.db.close();
   }
+  await finishPendingRemovals();
   return { server, localServer, close, store, terminals, accounts, sweepTerminals, scanIdle };
 }
 

@@ -1029,7 +1029,7 @@ test('real team folders copy authentication into independent profiles and retain
   assert.ok(existsSync(join(path, 'agents', folderTeam.members[0].id, 'auth.json')));
   assert.equal((await request(`/team-runs/${run.body.session.id}/messages`, 'POST', { prompt: 'Independent copied profile' })).status, 202);
   await until(async () => { const saved = (await request(`/team-runs/${run.body.session.id}`)).body; return saved.status === 'idle' && saved.messages.filter(message => message.kind === 'task').length === 2; });
-  assert.equal((await request(`/accounts/${leader.id}/restore`, 'POST', {})).status, 200);
+  assert.equal((await request(`/accounts/${leader.id}/restore`, 'POST', {})).status, 404);
   await request(`/sessions/${run.body.session.id}`, 'DELETE');
 });
 
@@ -1242,10 +1242,10 @@ test('deleting a team removes managed clone folders while preserving originals a
   assert.equal((await request(`/teams/${team.id}`, 'DELETE')).status, 200);
   assert.ok(!(await request('/teams')).body.some(row => row.id === team.id));
   assert.equal((await request(`/agents?teamId=${team.id}`)).status, 404);
-  const active = (await request('/accounts')).body, archived = (await request('/accounts/archived')).body;
-  assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && archived.some(account => account.id === member.accountId)));
+  const active = (await request('/accounts')).body;
+  assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && monitor.accounts.get(member.accountId) === undefined));
   assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
-  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all().map(row => ({ ...row, archivedAt: null })), accountRows.map(row => ({ ...row, profilePath: team.members.some(member => member.accountId === row.id) ? null : row.profilePath })));
+  assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all(), accountRows.filter(row => !team.members.some(member => member.accountId === row.id)));
   for (const file of contents) assert.deepEqual(readFileSync(file.file), file.content);
   assert.equal(existsSync(join(team.path, 'team.json')), false);
   for (const agent of agents) assert.equal(existsSync(agent.path), false);
@@ -1259,8 +1259,8 @@ test('startup archives clones left active by a previously deleted team', async (
   const team = created.body;
   monitor.store.set('teamFolders', monitor.store.get('teamFolders').filter(row => row.id !== team.id));
   await monitor.close(); await start();
-  const active = (await request('/accounts')).body, archived = (await request('/accounts/archived')).body;
-  assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && archived.some(account => account.id === member.accountId)));
+  const active = (await request('/accounts')).body;
+  assert.ok(team.members.every(member => !active.some(account => account.id === member.accountId) && monitor.accounts.get(member.accountId) === undefined));
   assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
 });
 
@@ -1420,7 +1420,7 @@ test('shared source API applies each directory only to agents of its provider wi
   }
 });
 
-test('clone lineage, original grouping and per-profile usage survive restart and removed-team recovery', async () => {
+test('surviving clones retain their original grouping and usage after their parent team is permanently deleted', async () => {
   folder('builder', worker.id); folder('planner', leader.id);
   await request('/agent-library', 'PUT', { path: library });
   const first = folderTeam || (await request('/teams', 'POST', { name: 'Origin team', path: join(directory, 'Origin team'), accountIds: [leader.id, worker.id] })).body;
@@ -1450,14 +1450,13 @@ test('clone lineage, original grouping and per-profile usage survive restart and
   await request(`/sessions/${authenticating.body.session.id}`, 'DELETE');
   await request(`/teams/${first.id}`, 'DELETE');
   assert.equal(monitor.accounts.get(nested).archivedAt, null);
-  // Released archived paths cannot be used for disk-based lineage recovery.
-  const origins = { ...monitor.store.get('accountOrigins') }; delete origins[nested];
-  monitor.store.set('accountOrigins', origins);
+  assert.equal(monitor.accounts.get(parentClone), undefined);
+  assert.equal(monitor.store.get('accountOrigins')[nested].rootAccountId, leader.id);
   await monitor.close(); await start();
   accounts = (await request('/accounts')).body;
   assert.equal(monitor.store.get('accountOrigins')[nested]?.teamId, second.id);
   assert.ok(!accounts.some(account => account.id === parentClone));
-  assert.equal((await request('/accounts/archived')).body.find(account => account.id === parentClone).cloneTeam.removed, true);
+  assert.equal((await request('/accounts/archived')).status, 404);
   assert.equal(accounts.find(account => account.id === nested).rootAccountId, leader.id);
   assert.equal(accounts.find(account => account.id === nested).status, 'logged-in');
   assert.equal((await request(`/accounts/${nested}/usage`)).body.manual.remainingPercent, 67);

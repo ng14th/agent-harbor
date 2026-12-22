@@ -136,7 +136,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (!command) throw new Error(`${providers[provider].name} chưa được cài trên Mac.`);
     if (typeof cwd !== 'string' || !isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Thư mục làm việc phải là đường dẫn tuyệt đối đang tồn tại.');
     cwd = realpathSync(cwd);
-    if (account?.archivedAt) throw new Error('Hồ sơ đã gỡ. Khôi phục trong Tài khoản agents trước khi dùng.');
+    if (account?.archivedAt) throw new Error('Tài khoản đã bị xóa. Thêm tài khoản để sử dụng.');
     if (accountId && (!account || account.provider !== provider)) throw new Error('Tài khoản không tồn tại hoặc không thuộc agent đã chọn.');
     if (kind !== 'agent' && !account) throw new Error('Không tìm thấy tài khoản đăng nhập.');
     if (typeof subagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
@@ -611,7 +611,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       const binding = data.binding;
       if (accountLocks?.has(account?.id)) throw archiveConflict('Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
-      if (!account || account.archivedAt || !binding || binding.profile !== accounts.configPath(account) || binding.mode !== (account.connectionMode || 'cli') || binding.mode === 'api' && binding.model !== account.model) throw archiveConflict('Hồ sơ agent đã bị gỡ hoặc thay đổi. Khôi phục hồ sơ tương ứng trước khi mở phiên.');
+      if (!account || account.archivedAt || !binding || binding.profile !== accounts.configPath(account) || binding.mode !== (account.connectionMode || 'cli') || binding.mode === 'api' && binding.model !== account.model) throw archiveConflict('Tài khoản agent đã bị xóa hoặc thay đổi. Chọn tài khoản còn kết nối trước khi mở phiên.');
       if (!(data.empty === true && data.context === null && data.checkpoint === null)) {
         const context = data.context;
         const byId = nativePath(binding, session.provider, data.checkpoint?.sessionId);

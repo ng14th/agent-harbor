@@ -47,12 +47,18 @@ for (const provider of ['codex', 'claude']) test(`${provider} root logout delete
     const profilePaths = ids.map(id => f.monitor.accounts.configPath(f.monitor.accounts.get(id)));
     const history = [{ id: 'history', sessionId: 'history-session', name: 'Saved history', teamId: f.first.id, accountIds: f.first.members.map(member => member.accountId), members: f.first.members }];
     f.monitor.store.set('teamRuns', history);
+    f.monitor.store.set(`usage:account:${account.id}`, { remainingPercent: 21 });
+    f.monitor.store.set(`usageSince:${account.id}`, 100);
     assert.equal((await f.request(`/teams/${f.first.id}/leader`, 'PUT', { leaderId: f.clone.id })).status, 200);
     const result = await f.request(`/accounts/${account.id}/logout`, 'POST', { confirmed: true });
     assert.equal(result.status, 200); assert.equal(result.body.removed, true);
-    const active = (await f.request('/accounts')).body, archived = (await f.request('/accounts/archived')).body;
-    assert.ok(ids.every(id => !active.some(profile => profile.id === id) && archived.some(profile => profile.id === id)));
+    const active = (await f.request('/accounts')).body;
+    assert.equal((await f.request('/accounts/archived')).status, 404);
+    assert.ok(ids.every(id => !active.some(profile => profile.id === id) && f.monitor.accounts.get(id) === undefined));
+    for (const key of ['accountOrigins', 'accountConnections', 'accountResources', 'ownedProfiles', 'completedAccountRemovals']) assert.ok(ids.every(id => !f.monitor.store.get(key)?.[id]), key);
     assert.ok(active.some(profile => profile.id === f.sources[1].id));
+    assert.equal(f.monitor.store.get(`usage:account:${account.id}`), null);
+    assert.equal(f.monitor.store.get(`usageSince:${account.id}`), null);
     for (const team of [f.first, f.second, native]) assert.ok((await f.request(`/agents?teamId=${team.id}`)).body.agents.every(agent => !ids.includes(agent.accountId)));
     assert.deepEqual((await f.request('/agents')).body.agents, []);
     for (const team of [f.first, f.second]) assert.equal(JSON.parse(readFileSync(join(team.path, 'team.json'))).members.length, 1);
@@ -65,9 +71,9 @@ for (const provider of ['codex', 'claude']) test(`${provider} root logout delete
     assert.ok(ids.every(id => !(f.monitor.accounts.list()).some(profile => profile.id === id)));
     assert.equal((await f.request('/teams/import', 'POST', { path: f.first.path })).body.members.length, 1);
     assert.ok(!(await f.request(`/agents?teamId=${f.first.id}`)).body.agents.some(agent => ids.includes(agent.accountId)));
-    assert.equal((await f.request(`/accounts/${f.clone.accountId}/restore`, 'POST', {})).status, 200);
+    assert.equal((await f.request(`/accounts/${f.clone.accountId}/restore`, 'POST', {})).status, 404);
     await f.monitor.close(); await f.open();
-    assert.ok((await f.request('/accounts')).body.some(profile => profile.id === f.clone.accountId));
+    assert.ok(!(await f.request('/accounts')).body.some(profile => profile.id === f.clone.accountId));
     assert.ok(!(await f.request(`/agents?teamId=${f.first.id}`)).body.agents.some(agent => agent.accountId === f.clone.accountId));
   } finally { await f.close(); }
 });
@@ -106,13 +112,13 @@ test('previously archived originals are reconciled once and a failed cascade rol
     assert.ok(existsSync(join(clonePath, apiKeyName)));
     assert.equal(f.monitor.accounts.get(f.sources[0].id).archivedAt, null);
     assert.equal(f.monitor.accounts.get(f.clone.accountId).archivedAt, null);
-    f.monitor.accounts.archive(f.sources[0]); const archivedAt = f.monitor.accounts.get(f.sources[0].id).archivedAt;
+    f.monitor.accounts.archive(f.sources[0]);
     await f.monitor.close(); await f.open();
     assert.ok(!(await f.request('/accounts')).body.some(profile => profile.id === f.clone.accountId));
-    assert.equal(f.monitor.accounts.get(f.sources[0].id).archivedAt, archivedAt);
+    assert.equal(f.monitor.accounts.get(f.sources[0].id), undefined);
     assert.equal((await f.request(`/agents?teamId=${f.first.id}`)).body.agents.length, 1);
     assert.equal(existsSync(clonePath), false);
-    assert.equal(f.monitor.accounts.get(f.clone.accountId).profilePath, null);
+    assert.equal(f.monitor.accounts.get(f.clone.accountId), undefined);
   } finally { await f.close(); }
 });
 
@@ -134,7 +140,7 @@ test('logout locks descendants against starting sessions or cloning until remova
       const catalog = (await f.request(`/agents?teamId=${f.first.id}`)).body;
       assert.equal((await f.request('/team-runs', 'POST', { name: 'Blocked', teamId: f.first.id, agentIds: catalog.agents.map(agent => agent.id), leaderId: catalog.agents[0].id, prompt: 'Fixture prompt', coordinationPrompt: catalog.coordinationPrompt, cwd: f.root })).status, 409);
     } finally { release(); await removal; }
-    assert.ok(f.monitor.accounts.get(f.nested.accountId).archivedAt);
+    assert.equal(f.monitor.accounts.get(f.nested.accountId), undefined);
   } finally { release?.(); await f.close(); }
 });
 
@@ -149,7 +155,7 @@ for (const provider of ['codex', 'claude']) test(`${provider} clone logout remov
     assert.equal(existsSync(folder), false);
     assert.ok(existsSync(original));
     assert.equal(f.monitor.accounts.get(source.id).archivedAt, null);
-    assert.ok(f.monitor.accounts.get(member.accountId).archivedAt);
+    assert.equal(f.monitor.accounts.get(member.accountId), undefined);
     assert.ok(!(await f.request(`/agents?teamId=${team.id}`)).body.agents.some(row => row.id === member.id));
     assert.ok(!JSON.parse(readFileSync(join(team.path, 'team.json'))).members.some(row => row.id === member.id));
     await f.monitor.close(); await f.open();
