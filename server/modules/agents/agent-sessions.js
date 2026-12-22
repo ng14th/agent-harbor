@@ -305,7 +305,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
   } catch (error) { connection.close(); throw error; }
 }
 
-async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null, dispatch = () => {}, activity) {
+async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null, dispatch = () => {}, activity, onRawResponse = () => {}) {
   const provider = member.provider || 'codex';
   const seconds = agentTimeoutSeconds(member.timeoutSeconds);
   if (provider === 'codex') {
@@ -331,7 +331,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
       if (message.method === 'turn/completed' && (!turnId || message.params.turn?.id === turnId)) {
         connection.turnId = null;
         if (message.params.turn?.status !== 'completed') finish(connection.failure(`Codex: lượt xử lý ${message.params.turn?.status || 'thất bại'}${turnId ? ` · turn ${turnId}` : ''}.`, message.params.turn?.error || turnError));
-        else finish(null, structured ? answer : [answer, ...generated].filter(Boolean).join('\n\n'));
+        else { onRawResponse(answer, connection.secrets); finish(null, structured ? answer : [answer, ...generated].filter(Boolean).join('\n\n')); }
       }
     });
   }
@@ -348,7 +348,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     if (message.parent_tool_use_id) return;
     if (message.type === 'result') {
       if (message.is_error || message.error) finish(connection.failure(`Claude: ${message.subtype && message.subtype !== 'success' ? message.subtype : 'lượt xử lý thất bại'}.`, { message: message.result, additionalDetails: Array.isArray(message.errors) ? message.errors.join('\n') : message.error }));
-      else finish(null, claudeAnswer(message, structured));
+      else { onRawResponse(structured && message.structured_output ? JSON.stringify(message.structured_output) : message.result, connection.secrets); finish(null, claudeAnswer(message, structured)); }
     }
   });
   let answer = '', permissionDenied = false;
@@ -368,6 +368,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     if (result?.stopReason !== 'end_turn') throw connection.failure(`Antigravity: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
     const text = answer.trim();
     if (!text) throw new Error(permissionDenied ? 'Antigravity: thao tác không được phê duyệt và CLI kết thúc lượt mà không trả lời.' : 'Antigravity: CLI kết thúc lượt mà không trả lời.');
+    onRawResponse(answer, connection.secrets);
     return text;
   } finally { connection.receiveTurn = null; }
 }
@@ -416,7 +417,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [roleResourceRoot(job)], resourceLibraries: memberSkillDirectories(member), resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, skills: [roleResourceRoot(job)], resourceLibraries: memberSkillDirectories(member), resources: sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onResponse: (...args) => connection.onRawResponse?.(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
           // A CLI owns a process group as soon as it is spawned, not after the
@@ -429,7 +430,9 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       if (requestRevision !== interruptRevision) throw new Error('Lượt xử lý đã tạm dừng.');
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.interruptRequested = false; connection.busy = true; runtime.onChange?.();
-      let answer, audit, successful = false;
+      let answer, audit, rawResponse, responseSecrets, successful = false;
+      const onRawResponse = (text, secrets) => { rawResponse = text; responseSecrets = secrets; };
+      connection.onRawResponse = onRawResponse;
       const activity = createTurnActivity(member.id, event => runtime.onActivity?.(event), job.cwd);
       connection.activity = activity;
       const metadata = promptMetadata(member, record, structured);
@@ -442,11 +445,17 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
           const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
           return storeGeneratedImage(imageRoot, job.id, data);
-        }, dispatch, activity);
+        }, dispatch, activity, onRawResponse);
         if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error(`${member.name}: phản hồi trống hoặc vượt 64 KiB.`);
+        const responseRecorded = audit?.recordResponse(rawResponse, responseSecrets);
         audit?.finish('completed'); successful = true;
+        if (responseRecorded && !job.promptLogPurpose) {
+          const at = new Date().toISOString();
+          runtime.onActivity?.({ id: randomUUID(), agentId: member.id, kind: 'response', status: 'completed', at, endedAt: at,
+            detail: { promptLogId: audit.id, responseRequestId: metadata.requestId } });
+        }
       } catch (error) { audit?.finish(connection.interruptRequested ? 'interrupted' : 'failed'); throw error; }
-      finally { activity.finish(successful); connection.activity = null; connection.busy = false; runtime.onChange?.(); }
+      finally { activity.finish(successful); connection.activity = null; connection.onRawResponse = null; connection.busy = false; runtime.onChange?.(); }
       record.cursor = cursor; record.seeded = true;
       if (promptState) record.promptState = promptState;
       persist();

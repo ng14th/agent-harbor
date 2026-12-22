@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { openStore } from '../server/infrastructure/store.js';
 import { createAccounts } from '../server/modules/accounts/accounts.js';
@@ -149,5 +149,24 @@ test('removed team directories stay visible for cleanup without invalidating age
     assert.equal(catalog.agents.length, 2);
     assert.ok(catalog.agents.every(row => row.skillsPaths.length === 1));
     assert.deepEqual(f.teams.setSkills({ removePath: f.skills[1] }).skillsPaths, [f.skills[0]]);
+  } finally { f.close(); }
+});
+
+
+test('shared resource diagnostics show counts only, including unresolved external aliases', () => {
+  const f = fixture();
+  try {
+    const source = f.skills[0], target = join(f.root, 'outside-resource');
+    mkdirSync(join(source, 'skills', 'valid'), {recursive:true});
+    mkdirSync(join(source, 'rules'));
+    mkdirSync(target);
+    writeFileSync(join(source, 'skills', 'valid', 'SKILL.md'), 'Example skill');
+    writeFileSync(join(source, 'rules', 'style.md'), 'Example rule');
+    writeFileSync(join(target, 'SKILL.md'), 'External source');
+    symlinkSync(target, join(source, 'skills', 'outside-alias'));
+    assert.deepEqual(f.teams.library().resourceDiagnostics,{skills:1,rules:1,skippedExternalSkillAliases:1,skillsLimitReached:false});
+    const updated = f.teams.setSkills({paths:[source,target]});
+    assert.deepEqual(updated.resourceDiagnostics,{skills:2,rules:1,skippedExternalSkillAliases:0,skillsLimitReached:false});
+    assert.deepEqual(Object.keys(updated.resourceDiagnostics).sort(),['rules','skills','skillsLimitReached','skippedExternalSkillAliases']);
   } finally { f.close(); }
 });

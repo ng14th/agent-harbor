@@ -1,14 +1,16 @@
 import { ui, locale } from '../../app/i18n.js';
+import { responseEntryMatches, responseText, responseExcerpt } from './team-response-link.js';
 import { renderTeamTime } from './team-time.js';
 import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName, safeActivityRuleName } from '../../../shared/team-command-preview.js';
 
 const activityLabels = {
   read: 'Đọc tệp', explore: 'Khám phá tệp', command: 'Chạy lệnh', edit: 'Chỉnh sửa tệp',
-  tool: 'Sử dụng công cụ', processing: 'Xử lý yêu cầu',
+  tool: 'Sử dụng công cụ', processing: 'Xử lý yêu cầu', response: 'Agent trả lời',
 };
 const statusLabels = { started: 'Đang thực hiện', completed: 'Đã xong', failed: 'Có lỗi' };
 const actionLabels = { read: 'Đọc tệp', listFiles: 'Liệt kê tệp', search: 'Tìm kiếm', unknown: 'Chạy lệnh' };
 const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','read_file','list_directory','write_file','commandExecution','fileChange','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall']);
+const usesRtk = detail => typeof detail.commandName === 'string' && detail.commandName.split(' + ').some(name => /^rtk(?: |$)/.test(name));
 const validTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const safePath = value => typeof value === 'string' && value.length <= 180 && /^[\p{L}\p{N} _./()@+-]+$/u.test(value)
   && !value.startsWith('/') && !value.split('/').some(part => part !== '.' && (part.startsWith('.') || /secret|credential|token|password|auth|api[-_]?key|id_rsa|id_ed25519|\.pem$|\.key$/i.test(part)));
@@ -44,6 +46,7 @@ export function currentTeamActivity(run, limit = 100) {
       ...(d.commandTruncated === true ? {commandTruncated:true} : {}),
       ...(Array.isArray(d.paths) ? {paths:d.paths.filter(safePath).slice(0,5)} : {}),
       ...(Array.isArray(d.actions) ? {actions:d.actions.filter(action => Object.hasOwn(actionLabels, action)).slice(0,20)} : {}),
+      ...(item.kind === 'response' && item.status === 'completed' && typeof d.promptLogId === 'string' && d.promptLogId.length <= 180 && d.promptLogId && d.responseRequestId === requestId ? {promptLogId:d.promptLogId,responseRequestId:d.responseRequestId} : {}),
       ...(Number.isSafeInteger(d.exitCode) ? {exitCode:d.exitCode} : {}),
       ...(Number.isSafeInteger(d.durationMs) && d.durationMs >= 0 ? {durationMs:d.durationMs} : {}),
     };
@@ -78,6 +81,7 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
     const eventKey = key + ':' + event.id, duration = d.durationMs ?? (event.startedAt && event.endedAt ? Date.parse(event.endedAt) - Date.parse(event.startedAt) : null);
     const field = (label, value) => value == null || value === '' ? '' : '<div><dt>' + ui(label) + '</dt><dd>' + value + '</dd></div>';
     const preview = d.command || d.commandName || d.skillName || d.ruleName || d.toolName || d.paths?.[0] || d.tool;
+    const rtkBadge = usesRtk(d) ? '<span class="team-live-rtk-badge">RTK</span>' : '';
     const previewMarkup = preview && event.kind !== 'processing'
       ? '<code class="team-live-preview">' + esc(preview.split(/\r?\n/,1)[0]) + '</code>'
       : '';
@@ -107,7 +111,7 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
       '</div>';
     const details = [
       field('Agent', esc(member?.name || event.agentId)),
-      field('Công cụ', d.toolName || d.tool ? '<code>' + esc(d.toolName || d.tool) + '</code>' : '—'),
+      field('Công cụ', (d.toolName || d.tool ? '<code>' + esc(d.toolName || d.tool) + '</code>' : '') + (rtkBadge ? ' ' + rtkBadge : '') || '—'),
       field('Thao tác', actionDetail),
       field('Lệnh CLI', commandDetail || '—'),
       field('Skill áp dụng', resource(d.skillName, d.skillEvidence, 'skills')),
@@ -115,8 +119,9 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
       timing,
       field('Mã thoát', Number.isSafeInteger(d.exitCode) ? esc(String(d.exitCode)) : '—'),
       field('Trạng thái', ui(status)),
+      field('Trả lời', d.promptLogId ? '<span class="team-live-response" data-response-log-id="' + esc(d.promptLogId) + '" data-response-agent-id="' + esc(event.agentId) + '" data-response-request-id="' + esc(d.responseRequestId) + '"><span class="team-live-response-excerpt">' + ui('Đang tải phản hồi…') + '</span><button type="button" class="text-button team-live-response-source" hidden>' + ui('Xem nguồn') + '</button></span>' : '—'),
     ].join('');
-    return `<li data-state="${event.status}"${compact ? ' data-live-compact' : ''}><details class="team-live-entry" data-exchanges="${esc(eventKey)}" ${expanded.has(eventKey) ? 'open' : ''}><summary><i class="team-live-mark" aria-hidden="true">${event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '•'}</i><span class="team-live-action"><span>${ui(activityLabels[event.kind])}</span>${previewMarkup}</span><small>${ui(status)}</small>${renderTeamTime(event.at, esc)}</summary><dl>${details}</dl></details></li>`;
+    return `<li data-state="${event.status}"${compact ? ' data-live-compact' : ''}><details class="team-live-entry" data-exchanges="${esc(eventKey)}" ${expanded.has(eventKey) ? 'open' : ''}><summary><i class="team-live-mark" aria-hidden="true">${event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '•'}</i><span class="team-live-action"><span class="team-live-action-title">${ui(activityLabels[event.kind])}${rtkBadge}</span>${previewMarkup}</span><small>${ui(status)}</small>${renderTeamTime(event.at, esc)}</summary><dl>${details}</dl></details></li>`;
   };
   const groups = new Map();
   for (const event of events) {
@@ -129,7 +134,7 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
     // in the collapsed view. Every event remains in the expanded history,
     // and each subset retains its actual chronological order.
     const meaningful = rows.filter(event => event.kind !== 'processing' && (
-      event.detail.command || event.detail.commandName || event.detail.commandHidden ||
+      event.detail.promptLogId || event.detail.command || event.detail.commandName || event.detail.commandHidden ||
       event.detail.skillName || event.detail.ruleName || event.detail.toolName || event.detail.paths?.length ||
       event.detail.actions?.length || ['Read','Glob','Grep','Edit','Write','Bash','read_file','list_directory','write_file'].includes(event.detail.tool)
     ));
@@ -138,7 +143,8 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
       if (visibleIds.size >= 2) break;
       visibleIds.add(event.id);
     }
-    const heading = `<span class="team-live-group-agent">${member?.provider ? badge(member.provider) : ''}<strong>${esc(member?.name || id)}</strong><span>· ${rows.length}</span></span>`;
+    const rtkCount = rows.filter(event => usesRtk(event.detail)).length;
+    const heading = `<span class="team-live-group-agent">${member?.provider ? badge(member.provider) : ''}<strong>${esc(member?.name || id)}</strong><span>· ${rows.length}</span>${rtkCount ? '<span class="team-live-rtk-badge">RTK · ' + rtkCount + '</span>' : ''}</span>`;
     // One ordered list (no duplicated activity IDs). The disclosure controls
     // visibility of older/generic rows, so expansion never reorders events.
     const listId = 'activity-' + encodeURIComponent(groupKey);
@@ -146,4 +152,42 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
   }).join('');
   const heading = ui`Hoạt động realtime · ${events.length}`;
   return `<section class="team-live-activity" aria-label="${ui('Hoạt động realtime')}" role="region"><header>${heading}</header>${groupMarkup}</section>`;
+}
+
+
+// Responses stay out of realtime broadcasts. Retrieve the exact recorded
+// response only when its visible activity detail is expanded.
+export function createTeamLiveResponseBinder({api, openResponse, isCurrent}) {
+  const cache = new Map();
+  let cacheSession = '';
+  return function bind(container, run) {
+    const sessionId = run.sessionId, requestId = run.liveActivity?.requestId;
+    if (!sessionId || !requestId) return;
+    if (cacheSession !== sessionId + ':' + requestId) { cacheSession = sessionId + ':' + requestId; cache.clear(); }
+    const load = async (holder, detail) => {
+      const target = {sessionId, id:holder.dataset.responseLogId, agentId:holder.dataset.responseAgentId, requestId:holder.dataset.responseRequestId};
+      if (!detail.open || !holder.isConnected || target.requestId !== requestId || !isCurrent(sessionId,requestId)) return;
+      const excerpt = holder.querySelector('.team-live-response-excerpt'), button = holder.querySelector('.team-live-response-source');
+      const key = JSON.stringify([sessionId,target.requestId,target.agentId,target.id]);
+      if (!cache.has(key)) {
+        const pending = Promise.resolve().then(() => api('/team-runs/' + encodeURIComponent(sessionId) + '/prompt-log/' + encodeURIComponent(target.id)))
+          .then(entry => responseEntryMatches(entry,target) && responseText(entry) !== null ? responseExcerpt(responseText(entry)) : null)
+          .catch(() => { cache.delete(key); return null; });
+        cache.set(key,pending);
+        if (cache.size > 100) cache.delete(cache.keys().next().value);
+      }
+      const text = await cache.get(key);
+      if (!holder.isConnected || !container.contains(holder) || !isCurrent(sessionId,requestId)) return;
+      if (text === null) { excerpt.textContent = ui('Chưa có phản hồi được ghi lại cho lượt này.'); button.hidden = true; return; }
+      excerpt.textContent = text || ui('Phản hồi trống.');
+      button.hidden = false;
+      button.onclick = () => { if (isCurrent(sessionId,requestId)) openResponse(target); };
+    };
+    for (const holder of container.querySelectorAll('.team-live-response')) {
+      const detail = holder.closest('details.team-live-entry');
+      if (!detail) continue;
+      detail.addEventListener('toggle', () => { if (detail.open) void load(holder, detail); });
+      if (detail.open) void load(holder,detail);
+    }
+  };
 }

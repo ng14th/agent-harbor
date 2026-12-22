@@ -88,7 +88,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], resourceLibraries = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, onActivity, teamPromptCaching = false }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], resourceLibraries = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, onActivity, onResponse, teamPromptCaching = false }) {
   const useClaudeCache = teamPromptCaching && provider === 'claude';
   const library = discoverResourceLibraries(resourceLibraries);
   let history = [], tokenUsage = null, tokenUsageIncomplete = false, lastClaudeRequestStartedAt;
@@ -179,6 +179,10 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           if (data.candidates[0].finishReason === 'MAX_TOKENS') throw new Error('API dừng vì giới hạn token; chưa có câu trả lời hoàn chỉnh.');
           messages.push({ ...content, parts: content.parts.filter(part => !part.inlineData?.mimeType?.startsWith('image/')) }); calls = content.parts.filter(item => item.functionCall).map(item => ({ ...item.functionCall, args: item.functionCall.args || {} })); answer = content.parts.filter(item => item.text && !item.thought).map(item => item.text).join('\n');
         }
+        const rawAnswer = answer;
+        // API requests may end with tool calls only. Save only actual visible
+        // assistant text; never serialize tool calls, thinking, or their output.
+        audit?.recordResponse?.(rawAnswer, [key]);
         if (imageRoot && imageScope) {
           const parts = provider === 'gemini' ? data.candidates?.[0]?.content?.parts || [] : [];
           const generated = parts.filter(part => part.inlineData?.mimeType?.startsWith('image/')).map(part => storeGeneratedImage(imageRoot, imageScope, Buffer.from(part.inlineData.data, 'base64')));
@@ -186,7 +190,7 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         }
         if (!calls.length) {
           if (typeof answer !== 'string' || !answer.trim() || answer.length > 64 * 1024) throw new Error('Phản hồi API trống hoặc vượt 64 KiB.');
-          history = messages; persist(); return answer.trim();
+          history = messages; persist(); onResponse?.(rawAnswer, [key]); return answer.trim();
         }
         if (calls.length > 16) throw new Error('API yêu cầu quá nhiều công cụ trong một lượt.');
         const results = [];

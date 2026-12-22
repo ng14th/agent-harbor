@@ -109,3 +109,19 @@ test('API file reads accept only attachments belonging to their team session', t
   assert.match(call('list_directory', join(root, 'images')), /denied/);
   assert.match(call('write_file', own.path), /denied/);
 });
+
+test('new real skill directories under the same selected root refresh the preserved native context without bulk reading',t=>{
+ const root=mkdtempSync('/tmp/harbor-resource-refresh-');t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const library=join(root,'library'), skills=join(library,'skills');mkdirSync(skills,{recursive:true});
+ const member={id:'leader',instructions:'Role',skillsPaths:[library]};
+ const job={id:'job',path:join(root,'run'),leaderId:'leader',prompt:'Original request',members:[member]};
+ const first=createTeamPrompt(job,member,[],'Task',null);
+ const saved={seeded:true,cursor:0,promptState:first.promptState};
+ const newSkill=join(skills,'claude-fixture-video');mkdirSync(newSkill);writeFileSync(join(newSkill,'SKILL.md'),'DO_NOT_REPLAY_SKILL_CONTENT');
+ const refreshed=createTeamPrompt({...job,requestId:'later',prompt:'Video request'},member,[],'Continue',null);
+ const prompt=refreshed.build(saved);
+ assert.ok(prompt.includes(newSkill));assert.match(prompt,/check the named available skill and rule references/);
+ assert.doesNotMatch(prompt,/DO_NOT_REPLAY_SKILL_CONTENT/);assert.notEqual(refreshed.promptState.context,first.promptState.context);
+ const next=createTeamPrompt({...job,requestId:'third',prompt:'Next'},member,[],'Continue',null).build({seeded:true,cursor:0,promptState:refreshed.promptState});
+ assert.doesNotMatch(next,/ROLE DIRECTORY|SKILL DIRECTORIES|RESOURCE LOADING/);
+});

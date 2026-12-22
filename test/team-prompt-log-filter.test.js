@@ -81,3 +81,15 @@ test('leader badge is based on historical prompt role, not agent identity or hel
  assert.match(promptLeaderBadge({role:'leader',agentId:'former-worker'}),/<span class="prompt-log-leader">Leader<\/span>/);
  for(const role of ['worker','leader-helper',undefined]) assert.equal(promptLeaderBadge({role,agentId:'current-leader',ownerId:'current-leader'}),'');
 });
+
+
+test('response source requires exact ID, request and agent; never guesses via owner or adjacent entries', async()=>{
+ const {responseEntryMatches,responseText,responseExcerpt}=await import('../src/features/teams/team-response-link.js');
+ const target={id:'log-a',agentId:'a',requestId:'r1'}, entry={...target,responseAvailable:true,response:'<script>literal</script>'};
+ assert.equal(responseEntryMatches(entry,target),true);
+ for(const wrong of [{...entry,id:'other'},{...entry,agentId:'helper',ownerId:'a'},{...entry,requestId:'r2'},{...entry,requestId:null}]) assert.equal(responseEntryMatches(wrong,target),false);
+ assert.equal(responseText(entry),'<script>literal</script>');
+ assert.equal(responseText({...entry,responseAvailable:false}),null);
+ assert.equal(responseText({...entry,response:null}),null);
+ assert.equal(responseExcerpt('one\n  two 🐶🐶',9),'one two 🐶…');
+});

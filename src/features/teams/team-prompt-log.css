@@ -79,3 +79,5 @@
 
 /* Decorative message icons are rendered only for the raw request picker. */
 .prompt-request-option-icon{width:18px;height:18px;flex:none;align-self:flex-start}
+
+.prompt-log-content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}.prompt-log-content-panel{display:flex;flex-direction:column;gap:7px;min-width:0}.prompt-log-content-panel>h4{font-size:.8125rem;color:var(--control-ink);font-weight:700}.prompt-log-content-panel>pre{flex:1;white-space:pre-wrap;overflow-wrap:anywhere;min-height:220px}.prompt-log-response-panel>pre:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}@media(max-width:720px){.prompt-log-content-grid{grid-template-columns:minmax(0,1fr)}.prompt-log-content-panel>pre{min-height:120px}}

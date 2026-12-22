@@ -238,18 +238,24 @@
 .team-steer-status>p{margin:5px 0 0;white-space:pre-wrap}
 
 
-/* Animate only the current agent's processing text, not paused/idle labels.
-   Both theme endpoints remain readable; reduced-motion keeps solid text. */
-.chat-working-active{--processing-highlight:#d6fff0}
-:root[data-theme="light"] .chat-working-active{--processing-highlight:#054d38}
-@keyframes team-working-text{0%{background-position:120% center}100%{background-position:-120% center}}
-@supports ((background-clip:text) or (-webkit-background-clip:text)){
-  @media (prefers-reduced-motion:no-preference){
-    .chat-working-active .team-message-agent>span:last-child{
-      background-image:linear-gradient(100deg,var(--mint) 30%,var(--processing-highlight) 50%,var(--mint) 70%);
-      background-size:230% 100%;background-repeat:no-repeat;background-clip:text;-webkit-background-clip:text;
-      color:transparent;-webkit-text-fill-color:transparent;animation:team-working-text 2.4s linear infinite;
-    }
-    .chat-working-active .team-message-agent>span:last-child::selection{color:var(--control-ink,var(--mint));-webkit-text-fill-color:var(--control-ink,var(--mint))}
+/* The processing label gently pulses between two legible, solid colors.
+   Only text is animated; agent marks, pending/paused labels stay unchanged. */
+.chat-working-active{--processing-base:#a6d9c6;--processing-dim:#85b9a7}
+:root[data-theme="light"] .chat-working-active{--processing-base:#087858;--processing-dim:#315e51}
+.chat-working-active .team-message-agent>span:last-child{color:var(--processing-base)}
+@keyframes team-working-text{
+  0%,100%{color:var(--processing-base)}
+  50%{color:var(--processing-dim)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .chat-working-active .team-message-agent>span:last-child{
+    animation:team-working-text 2.6s ease-in-out infinite
   }
+}
+
+/* Names identify the speaking agents, rather than using the faint status
+   tint shared by the arrow and message timestamp. */
+.team-conversation .chat-agent-exchanges .team-exchange-participants{color:var(--muted)}
+.team-conversation .chat-agent-exchanges .team-exchange-participants .team-message-agent>span:last-child{
+  color:var(--control-ink,var(--text));font-weight:700
 }

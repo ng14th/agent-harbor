@@ -116,3 +116,30 @@ test('command-derived evidence cannot be attributed to a different legacy resour
  assert.equal(rule.detail.ruleName,'rules/legacy.md');
  assert.equal(rule.detail.ruleEvidence,undefined);
 });
+
+
+test('realtime response events carry only exact current-request metadata, never raw response preview',()=>{
+ const events=[
+  {...event('valid','a','response','completed'),detail:{promptLogId:'prompt-a',responseRequestId:'r1',response:'SECRET_RESPONSE'}},
+  {...event('wrong-request','a','response','completed'),detail:{promptLogId:'prompt-b',responseRequestId:'r0'}},
+  {...event('wrong-kind','a','command','completed'),detail:{promptLogId:'prompt-c',responseRequestId:'r1'}},
+  {...event('not-finished','b','response','started'),detail:{promptLogId:'prompt-d',responseRequestId:'r1'}},
+ ];
+ const value={...run,liveActivity:{requestId:'r1',events}};
+ const html=renderTeamLiveActivity(value,{esc:String,badge:()=>''});
+ assert.match(html,/data-response-log-id="prompt-a" data-response-agent-id="a" data-response-request-id="r1"/);
+ assert.doesNotMatch(html,/prompt-b|prompt-c|prompt-d|SECRET_RESPONSE/);
+ assert.equal((html.match(/class="text-button team-live-response-source"/g)||[]).length,1);
+});
+
+
+test('RTK badge and count come from validated actual command labels, not skill or rule assumptions',()=>{
+ const events=[
+ {...event('rtk','a','command','completed'),detail:{commandHidden:true,commandName:'rtk proxy node'}},
+ {...event('non-rtk','a','command','completed'),detail:{commandName:'git status'}},
+ {...event('bad','b','processing','completed'),detail:{commandName:'rtk fake-value'}},
+ ];
+ const html=renderTeamLiveActivity({...run,liveActivity:{requestId:'r1',events}},{esc:String,badge:()=>''});
+ assert.match(html,/RTK · 1/);assert.match(html,/class="team-live-preview">rtk proxy node/);
+ assert.doesNotMatch(html,/RTK · 2|RTK\.md|fake-value/);
+});

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName } from '../shared/team-command-preview.js';
+import { readPromptLog } from '../server/modules/teams/team-prompt-log.js';
 import { createTurnActivity, sanitizeLiveActivity } from '../server/modules/agents/live-activity.js';
 import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
 import { runTeam } from '../server/modules/teams/team-runner.js';
@@ -115,7 +116,7 @@ test('actual CLI stdio adapter events arrive before final answers across Codex, 
   try {
     for (const provider of ['codex', 'claude', 'gemini']) {
       const member = { id: provider, name: provider, provider, command: script, args: [], scope: { unset: [], values: { FIXTURE_PROVIDER: provider } } };
-      const runtime = createAgentSessions({ path, cwd: path, members: [member] });
+      const runtime = createAgentSessions({ id: 'fixture-team', requestId: 'native-'+provider, path, cwd: path, members: [member] });
       const events = [], started = Promise.withResolvers();
       runtime.onActivity = event => { events.push(event); if (event.kind === 'read' && event.status === 'started') started.resolve(); };
       try {
@@ -124,6 +125,13 @@ test('actual CLI stdio adapter events arrive before final answers across Codex, 
         await Promise.race([started.promise, turn]);
         assert.equal(finished, false, provider);
         assert.equal(await turn, 'OK', provider);
+        const response = events.find(e=>e.kind==='response');
+        assert.equal(response.agentId,provider);
+        assert.equal(response.detail.responseRequestId,'native-'+provider);
+        const audit=readPromptLog(path,response.detail.promptLogId);
+        assert.equal(audit.response,'OK');
+        assert.equal(audit.agentId,provider);
+        assert.equal(audit.requestId,'native-'+provider);
         assert.deepEqual(events.filter(event => event.kind === 'read').map(event => event.status), ['started','completed'], provider);
         assert.doesNotMatch(JSON.stringify(events), /SECRET_/);
       } finally { runtime.close(); }

@@ -153,10 +153,34 @@ test('skill aliases inside selected library survive native linking, outside alia
   const found=discoverResourceLibraries([root]);
   assert.deepEqual(found.skills,[f.p('alias-library/.cache/real')]);
   assert.deepEqual(found.skillLinks,[{path:f.p('alias-library/.cache/real'),name:'alias-a'}]);
-  assert.ok(discoverResourceLibraries([root,f.p('outside-skill')]).skills.includes(f.p('outside-skill')));
+  assert.equal(found.skippedExternalSkillAliases,1);
+  const explicit = discoverResourceLibraries([root,f.p('outside-skill')]);
+  assert.ok(explicit.skills.includes(f.p('outside-skill')));
+  assert.equal(explicit.skippedExternalSkillAliases,0);
+  assert.equal(discoverResourceLibraries([root,root]).skippedExternalSkillAliases,1);
   const profile=f.p('private-alias');mkdirSync(profile);
   prepareSharedProvider('codex','',profile,{skillsPaths:[root],instructions:true});
   assert.equal(readFileSync(join(profile,'skills','alias-a','SKILL.md'),'utf8'),'ALIAS SKILL');
   assert.equal(existsSync(join(profile,'skills','alias-b')),false);
   assert.equal(existsSync(join(profile,'skills','outside')),false);
+});
+
+
+test('materialized local skill library accepts 154 skills, preserves a bounded 192 cap and shared reference budget', t=>{
+  const f=fixture(t),root=f.p('materialized');
+  for(let i=0;i<154;i++) f.put('materialized/skills/claude-skill-'+String(i).padStart(3,'0')+'/SKILL.md','Example');
+  let found=discoverResourceLibraries([root]);
+  assert.equal(found.skills.length,154);
+  assert.equal(found.skippedExternalSkillAliases,0);
+  assert.equal(found.skillsLimitReached,false);
+  for(let i=154;i<193;i++) f.put('materialized/skills/claude-skill-'+String(i).padStart(3,'0')+'/SKILL.md','Example');
+  found=discoverResourceLibraries([root]);
+  assert.equal(found.skills.length,192);
+  assert.equal(found.skillsLimitReached,true);
+  const longRoot=f.p('long');
+  for(let i=0;i<193;i++) f.put('long/skills/'+('a'.repeat(180))+String(i).padStart(3,'0')+'/SKILL.md','Example');
+  found=discoverResourceLibraries([longRoot]);
+  assert.ok(found.skills.length<192);
+  assert.ok(found.skills.reduce((sum,path)=>sum+path.length+4,0)<24*1024);
+  assert.equal(found.skillsLimitReached,true);
 });

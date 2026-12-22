@@ -43,8 +43,11 @@ export function discoverResourceLibraries(paths = []) {
   const roots = [], skills = [], skillLinks = [], rules = [];
   // Conservative deterministic cap; bound prompt/argv and directory traversal.
   let referenceChars = 0, scannedDirectories = 0;
-  const room = (path, collection) => collection.length < 128 && referenceChars + path.length + 4 < 24 * 1024;
+  const maxSkills = 192, maxRules = 128;
+  const room = (path, collection) => collection.length < (collection === skills ? maxSkills : maxRules) && referenceChars + path.length + 4 < 24 * 1024;
+  let skillsLimitReached = false;
   const seenRoots = new Set(), seenSkills = new Set(), seenRules = new Set();
+  const externalAliases = new Map();
   // Legacy skill libraries often have aliases. Follow a directory alias
   // only if its canonical target is contained in the explicitly selected
   // library and has an ordinary SKILL.md. External targets must be selected
@@ -52,13 +55,21 @@ export function discoverResourceLibraries(paths = []) {
   const skillFolder = (folder, boundary) => {
     try {
       const target = realpathSync(folder);
-      return (relativeResourcePath(boundary, target) !== null) && statSync(target).isDirectory() ? target : null;
+      if (relativeResourcePath(boundary, target) === null) {
+        // Count links we cannot follow without exposing their targets or
+        // reading any external resource. Explicitly selected canonical skills
+        // discovered later are not counted as unavailable.
+        if (info(folder)?.isSymbolicLink()) externalAliases.set(folder, target);
+        return null;
+      }
+      return statSync(target).isDirectory() ? target : null;
     } catch { return null; }
   };
   const addSkill = (folder, boundary, name = basename(folder)) => {
     const path = skillFolder(folder, boundary);
     if (!path || !ordinaryFile(join(path, 'SKILL.md'))) return;
-    if (!seenSkills.has(path) && room(path,skills)) {
+    if (!seenSkills.has(path)) {
+      if (!room(path,skills)) { skillsLimitReached = true; return; }
       seenSkills.add(path); skills.push(path); skillLinks.push({path,name}); referenceChars += path.length + 4;
     }
   };
@@ -68,7 +79,7 @@ export function discoverResourceLibraries(paths = []) {
     if (!seenRules.has(path) && room(path,rules)) { seenRules.add(path); rules.push(path); referenceChars += path.length + 4; }
   };
   const rulesIn = (folder, depth = 0) => {
-    if (!actualDir(folder) || depth > 3 || scannedDirectories++ >= 512 || rules.length >= 128 || referenceChars >= 24 * 1024) return;
+    if (!actualDir(folder) || depth > 3 || scannedDirectories++ >= 512 || rules.length >= maxRules || referenceChars >= 24 * 1024) return;
     for (const name of files(folder)) if (markdown.test(name) && !/^skill\.md$/i.test(name)) addRule(join(folder, name));
     if (depth < 3) for (const name of directories(folder)) {
       const child=join(folder,name);
@@ -78,7 +89,8 @@ export function discoverResourceLibraries(paths = []) {
   };
   const skillsIn = (folder, boundary) => {
     const target = skillFolder(folder, boundary);
-    if (!target || scannedDirectories++ >= 512 || skills.length >= 128 || referenceChars >= 24 * 1024) return;
+    if (!target) return;
+    if (scannedDirectories++ >= 512 || skills.length >= maxSkills || referenceChars >= 24 * 1024) { skillsLimitReached = true; return; }
     addSkill(folder, boundary);
     let candidates = [];
     try { candidates = readdirSync(target, { withFileTypes: true }).filter(entry => safeName(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())).map(entry => entry.name).sort(); } catch {}
@@ -101,7 +113,8 @@ export function discoverResourceLibraries(paths = []) {
       if (actualDir(join(root,'config'))) rulesIn(join(root,'config','rules'));
     }
   }
-  return { roots, skills, skillLinks, rules };
+  const skippedExternalSkillAliases = [...externalAliases.values()].filter(target => !seenSkills.has(target)).length;
+  return { roots, skills, skillLinks, rules, skippedExternalSkillAliases, skillsLimitReached };
 }
 
 /** The input is selected by the owner; references only, not raw rule content. */

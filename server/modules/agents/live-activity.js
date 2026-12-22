@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { relative, resolve, isAbsolute } from 'node:path';
 import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName, activitySkillFromPath, safeActivityRuleName, activityRuleFromPath } from '../../../shared/team-command-preview.js';
 
-export const teamLiveActivityVersion = 5;
+export const teamLiveActivityVersion = 6;
 
 // Only structured activity metadata and bounded, filtered CLI commands are projected.
 // Never forward reasoning, arbitrary titles, provider IDs or raw tool input/output.
@@ -80,7 +80,7 @@ const acpKind = kind => {
   }
 };
 
-const activityKinds = new Set(['read','explore','command','edit','tool','processing']);
+const activityKinds = new Set(['read','explore','command','edit','tool','processing','response']);
 const activityStatuses = new Set(['started','completed','failed']);
 const validActivityDate = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
 
@@ -94,6 +94,11 @@ export function sanitizeLiveActivity(activity,{cwd,requestId,agentIds}={}) {
     if(!row||typeof row.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id)||
       !allowed.has(row.agentId)||!activityKinds.has(row.kind)||!activityStatuses.has(row.status)||!validActivityDate(row.at))return [];
     const d=row.detail&&typeof row.detail==='object'?row.detail:{};
+    if(row.kind==='response'){
+      if(row.status!=='completed'||d.responseRequestId!==requestId||typeof d.promptLogId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(d.promptLogId))return [];
+      return [{id:row.id,agentId:row.agentId,kind:'response',status:'completed',at:row.at,
+        ...(validActivityDate(row.endedAt)?{endedAt:row.endedAt}:{}),detail:{promptLogId:d.promptLogId,responseRequestId:requestId}}];
+    }
     const safe=detail(cwd,{
       tool:knownTools.has(d.tool)||itemTypes.has(d.tool)?d.tool:undefined,
       toolName:d.toolName,skillName:d.skillName,skillEvidence:d.skillEvidence,ruleName:d.ruleName,ruleEvidence:d.ruleEvidence,

@@ -13,6 +13,7 @@ import { originalTeamAccount, antigravityProfileKey } from './antigravity-profil
 import { createAccountModels } from '../accounts/account-models.js';
 import { readAgentSessionTokens, rememberAgentTokenSessions } from '../agents/session-tokens.js';
 import { createTeamFolders } from './team-folders.js';
+import { discoverResourceLibraries } from '../accounts/resource-library.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { sharedProviderFields, inspectSharedProvider, prepareSharedProvider } from '../accounts/shared-provider.js';
@@ -202,6 +203,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     // Saved team selections are authoritative; [] explicitly disables legacy inference.
     result.skillsPaths = savedSkillDirectories(sharedSkills ?? implicit);
     result.skillsPath = result.skillsPaths[0] || '';
+    const sharedLibrary = discoverResourceLibraries(result.skillsPaths);
+    result.resourceDiagnostics = {
+      skills: sharedLibrary.skills.length, rules: sharedLibrary.rules.length,
+      skippedExternalSkillAliases: sharedLibrary.skippedExternalSkillAliases, skillsLimitReached: sharedLibrary.skillsLimitReached,
+    };
     for (const agent of result.agents) {
       const { rawSkills, appliedSkills } = legacySkills.get(agent.id);
       const legacyPersonal = rawSkills.filter(path => !(appliedSkills ?? result.skillsPaths).includes(path));

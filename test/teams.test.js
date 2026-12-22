@@ -665,7 +665,12 @@ test('real tmux team delegates, revises, scopes models/accounts and survives bac
   assert.equal((await request(`/team-runs/${session.id}/resume`, 'POST', {}, true)).status, 401);
   const savedHistory = readFileSync(stateFile, 'utf8');
   writeFileSync(stateFile, '{broken');
-  assert.equal((await request(`/team-runs/${session.id}/resume`, 'POST', {})).status, 400);
+  // Saved checkpoint corruption is a conflict, not invalid client input.
+  // Resume must reject it without rewriting the checkpoint or launching work.
+  const corrupt = await request(`/team-runs/${session.id}/resume`, 'POST', {});
+  assert.equal(corrupt.status, 409);
+  assert.match(corrupt.body.error, /Không đọc được lịch sử phiên/);
+  assert.equal(readFileSync(stateFile, 'utf8'), '{broken');
   assert.equal(monitor.terminals.list().length, 0);
   writeFileSync(stateFile, savedHistory);
   const restored = await request(`/team-runs/${session.id}/resume`, 'POST', {});
@@ -779,6 +784,30 @@ test('team creation scopes images and files before dispatching the first task an
     const log = (await request(`/team-runs/${id}/prompt-log`)).body;
     const entries = log.entries || log;
     assert.ok(entries.length > 0);
+    const responseEntries=entries.filter(entry=>entry.responseAvailable && entry.purpose==='turn');
+    assert.ok(responseEntries.length>0);
+    assert.ok(entries.every(entry=>!Object.hasOwn(entry,'response')));
+    const run=(await request(`/team-runs/${id}`)).body;
+    const responseRows=run.liveActivity.events.filter(event=>event.kind==='response');
+    assert.ok(responseRows.length>0);
+    for(const row of responseRows) {
+      const entry=responseEntries.find(item=>item.id===row.detail.promptLogId);
+      assert.ok(entry);
+      assert.equal(row.detail.responseRequestId,run.liveActivity.requestId);
+      assert.equal(entry.requestId,run.liveActivity.requestId);
+      assert.equal(entry.agentId,row.agentId);
+      const route=`/team-runs/${id}/prompt-log/${entry.id}`;
+      assert.equal((await request(route,'GET',undefined,true)).status,401);
+      const detail=await request(route);
+      assert.equal(detail.status,200);
+      assert.equal(detail.body.responseAvailable,true);
+      assert.equal(typeof detail.body.response,'string');
+      assert.equal(detail.body.id,entry.id);
+      assert.equal(detail.body.requestId,entry.requestId);
+      assert.equal(detail.body.agentId,entry.agentId);
+      assert.equal(Object.hasOwn(row.detail,'response'),false);
+    }
+
     const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(row => row.prompt.includes('INITIAL_ATTACHMENTS_FIXTURE'));
     assert.ok(calls.length > 0);
     assert.ok(calls[0].prompt.includes(saved[0].source));
