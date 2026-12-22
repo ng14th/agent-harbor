@@ -105,7 +105,11 @@ test('Session media opens four categories and toggles the active one back to all
     { key: 'notes.md', name: 'notes.md', tab: 'other', format: 'markdown', version: '1' },
   ] }) : { text: '# Preview' });
   const menu = app.root.querySelector('details'); menu.open = true;
-  app.actions[0].onclick(); await nextTick();
+  const mediaAction = app.actions[0];
+  assert.match(mediaAction.innerHTML, /M3 7a2 2.*m10 10 5\.5 3\.5L10 17Z/);
+  assert.match(mediaAction.innerHTML, /aria-hidden="true"/);
+  assert.equal(mediaAction.children.at(-1).textContent, 'Session media');
+  mediaAction.onclick(); await nextTick();
   const dialog = app.body.querySelector('dialog'); assert.ok(dialog.className.includes('session-media-viewer')); assert.ok(dialog.open);
   assert.equal(menu.open, false);
   const tabs = () => dialog.querySelector('.session-media-tabs').querySelectorAll('button');
