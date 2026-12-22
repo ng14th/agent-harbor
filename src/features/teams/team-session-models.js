@@ -12,6 +12,7 @@ export function sessionModelOverride(row) {
   const initial = selectionOf(row), value = model.value.trim(), level = effort.value || null;
   if (value === initial.model && level === initial.effort) return {};
   if (!validModel(value) || row.dataset.modelState !== 'ready' || !row.dataset.modelRevision
+    || row.dataset.modelRequiresExplicitEffort === 'true' && !level
     || row.dataset.modelConnection === 'api' && (value === 'default' || level)
     || (!model.matches('input') && ![...model.options].some(option => option.value === value && !option.disabled))
     || ![...effort.options].some(option => option.value === (level || '') && !option.disabled)) return null;
@@ -21,7 +22,7 @@ export function sessionModelOverride(row) {
 // Only selected agents are loaded and at most two catalog reads run together.
 // Tab switches do not recreate inputs or reset draft selections.
 export function bindSessionMemberModels(form, { api, modelsPath }) {
-  const rows = [...form.querySelectorAll('[data-session-member]')].filter(row => row.querySelector('[data-session-member-model]'));
+  const rows = [...(form.querySelectorAll?.('[data-session-member]') || [])].filter(row => row.querySelector('[data-session-member-model]'));
   const controls = new Map(), queue = [];
   let active = 0;
   const isConnected = () => form.isConnected !== false;
@@ -43,7 +44,7 @@ export function bindSessionMemberModels(form, { api, modelsPath }) {
     }
     function fillEfforts(value) {
       const choice = selected(), levels = catalog.custom ? catalog.efforts || [] : choice?.efforts || [];
-      effort.replaceChildren(makeOption('', ui('Mặc định')), ...levels.map(level => makeOption(level, ui(choice?.effortNames?.[level] || level))));
+      effort.replaceChildren(makeOption('', ui(catalog.requiresExplicitEffort ? 'Chọn effort' : 'Mặc định'), catalog.requiresExplicitEffort === true), ...levels.map(level => makeOption(level, ui(choice?.effortNames?.[level] || level))));
       if (initial.effort && model.value === initial.model && !levels.includes(initial.effort))
         effort.append(makeOption(initial.effort, initial.effort + ui(' · đang cấu hình'), true));
       effort.value = [...effort.options].some(option => option.value === value) ? value : '';
@@ -61,6 +62,7 @@ export function bindSessionMemberModels(form, { api, modelsPath }) {
       try {
         const url = path(), result = await api(url + (url.includes('?') ? '&' : '?') + 'model=' + encodeURIComponent(selectedModel));
         if (ticket !== sequence || !isConnected()) return;
+        if (row.dataset.savedSessionMember === 'true' && result.modelRevision !== row.dataset.modelRevision) throw new Error(ui('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.'));
         const updated = (result.models || []).map(choice => choice.id === selectedModel ? { ...choice, needsEffortLookup: false } : choice);
         if (!updated.some(choice => choice.id === selectedModel)) throw new Error(ui('Chưa đọc được effort cho model này.'));
         choices = [...updated, ...choices.filter(choice => !updated.some(item => item.id === choice.id))];
@@ -74,7 +76,7 @@ export function bindSessionMemberModels(form, { api, modelsPath }) {
     }
     function bindEvents() {
       if (catalog.custom) { model.addEventListener('input', dispatch); model.addEventListener('change', dispatch); }
-      else model.addEventListener('change', () => { void changeModel(); });
+      else model.addEventListener('change', () => { void changeModel(catalog.requiresExplicitEffort ? effort.value : ''); });
       effort.addEventListener('change', dispatch);
     }
     async function load() {
@@ -83,6 +85,8 @@ export function bindSessionMemberModels(form, { api, modelsPath }) {
       try {
         catalog = await api(path());
         if (!isConnected()) return;
+        if (row.dataset.savedSessionMember === 'true' && catalog.modelRevision !== row.dataset.modelRevision) throw new Error(ui('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.'));
+        row.dataset.modelRequiresExplicitEffort = String(catalog.requiresExplicitEffort === true);
         choices = catalog.models || [];
         if (catalog.custom) {
           const input = document.createElement('input');

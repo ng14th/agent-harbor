@@ -243,3 +243,23 @@ test('incomplete work never emits a successful team result', async t => {
   assert.ok(state.messages.some(message => message.kind === 'error'));
   assert.ok(!state.messages.some(message => message.kind === 'result'));
 });
+
+test('runner tags user tasks with exact request IDs and saves original request text without sending duplicate metadata to the model', async t => {
+  const job={...fixture(t),requestText:'Original UI request\nsecond line',prompt:'Enriched task prompt'};
+  const provider=runtime(async(member,build)=>{
+    const prompt=build({cursor:0});
+    assert.doesNotMatch(prompt,/userText|Original UI request/);
+    return JSON.stringify({...decision([],[],'leader_result'),result:'Fixture result'});
+  });
+  const first=await runTeam(job,[],provider);
+  const request=first.harness.requests[0], task=first.messages.find(row=>row.kind==='task');
+  assert.equal(request.id,job.requestId);assert.equal(request.userText,job.requestText);assert.equal(task.requestId,job.requestId);assert.equal(task.text,job.prompt);
+  assert.equal(Object.hasOwn(task,'requestText'),false);
+  const checkpoint=structuredClone(first.harness);checkpoint.requests[0].status='paused';
+  const resumed=await runTeam({...job,prompt:'Continue existing task',requestText:'Do not label this as original',requestContinuation:true},first.messages,provider,first.revision,checkpoint);
+  assert.equal(resumed.harness.requests[0].userText,job.requestText);
+  assert.equal(resumed.messages.filter(row=>row.kind==='task').at(-1).requestContinuation,true);
+  assert.equal(resumed.messages.filter(row=>row.kind==='task').at(-1).requestId,job.requestId);
+  const saved=JSON.parse(readFileSync(join(job.path,'state.json'),'utf8'));
+  assert.equal(saved.harness.requests[0].userText,job.requestText);
+});

@@ -50,7 +50,9 @@
 @media(max-width:720px){
   #team-panel-settings #agent-folders .team-agent-card:has(>.agent-folder-heading){padding:12px;gap:10px}
   #team-panel-settings #agent-folders .team-agent-card>.agent-folder-controls{--agent-action-height:48px}
-  #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>button{flex-direction:column;gap:4px;padding:5px 3px}
+  #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>button{display:grid;grid-template-rows:15px minmax(0,1fr);align-items:center;justify-items:center;gap:4px;padding:6px 3px;height:auto;min-height:56px;overflow:visible}
+  #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>button>svg{display:block;width:15px;height:15px;min-width:15px;min-height:15px;flex:none}
+  #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>button>span{display:block;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:center;line-height:1.25}
 }
 /* Full-screen reading/editor shares the existing modal submit/cancel lifecycle. */
 #modal:has(.team-agent-md-editor){position:fixed;inset:0;width:100vw;max-width:none;height:100dvh;max-height:100dvh;margin:0;border-radius:0;padding:clamp(12px,2vw,28px);overflow:hidden;background:var(--panel)}

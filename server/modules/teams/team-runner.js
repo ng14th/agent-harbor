@@ -30,6 +30,7 @@ function lateSteerQueueId(id) {
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
 }
 const alreadySteered = (messages, id) => messages.some(message => message.kind === 'steer' && message.steerId === id);
+const contextRevision = job => Object.hasOwn(job, 'contextRevision') ? job.contextRevision : job.configurationRevision || null;
 const providerName = member => ({ codex: 'Codex', gemini: 'Antigravity', claude: 'Claude' })[member.provider || 'codex'] || member.provider;
 
 // Runs inside tmux, independently of the web service and browser connection.
@@ -38,9 +39,10 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   runtime ||= createAgentSessions(job);
   runtime.requestId = job.requestId || job.id;
   process.umask(0o077);
-  const state = { revision, requestId: job.requestId || job.id, taskPrompt: job.prompt, configurationRevision: job.configurationRevision || null, configurationSupported: true, status: 'running', pauseSupported: true, messages: [...history], result: null, error: null };
+  const state = { revision, requestId: job.requestId || job.id, taskPrompt: job.prompt, configurationRevision: job.configurationRevision || null, contextRevision: contextRevision(job), sessionModelUpdatesSupported: true, configurationSupported: true, status: 'running', pauseSupported: true, messages: [...history], result: null, error: null };
   const harness = job.harnessVersion === harnessVersion ? createTeamHarness(job, checkpoint) : null;
   if (harness) {
+    if (!job.requestContinuation && typeof job.requestText === 'string' && job.requestText.trim() && !harness.request.userText) harness.request.userText = job.requestText;
     state.harness = harness.snapshot; state.taskPrompt = harness.request.prompt;
     if (harness.request.prompt !== job.prompt) job = { ...job, prompt: harness.request.prompt + '\n\nCONTINUATION REQUEST:\n' + job.prompt };
   }
@@ -77,7 +79,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     renameSync(join(job.path, 'state.tmp'), join(job.path, 'state.json'));
   }
   function message(agentId, kind, text, target = null) {
-    state.messages.push({ agentId, kind, text, target, at: new Date().toISOString() });
+    state.messages.push({ agentId, kind, text, target, at: new Date().toISOString(), ...(agentId === 'user' && kind === 'task' ? { requestId: state.requestId, ...(job.requestContinuation ? { requestContinuation: true } : {}) } : {}) });
     save(); console.log(`\n[${agentId} · ${kind}${target ? ` → ${target}` : ''}]\n${text}\n`);
   }
   // Per-request transient activity is separate from model history. Reuse the
@@ -418,8 +420,8 @@ export async function runConversation(job) {
   const dataDir = job.dataDir || (basename(dirname(job.path)) === 'team-runs' ? dirname(dirname(job.path)) : join(job.path, 'runner-data'));
   const queueStore = openStore(dataDir), queue = createPromptQueue(queueStore, 'team:' + job.id);
   try { state = JSON.parse(readFileSync(statePath, 'utf8')); } catch {}
-  let runtime = createAgentSessions(job, { reset: Boolean(job.configurationRevision && state?.configurationRevision !== job.configurationRevision) });
-  if (state) state.configurationRevision = job.configurationRevision || null;
+  let runtime = createAgentSessions(job, { reset: Boolean(state && contextRevision(state) !== contextRevision(job)) });
+  if (state) { state.configurationRevision = job.configurationRevision || null; state.contextRevision = contextRevision(job); }
   const cleanup = () => { runtime.onChange = null; runtime.close(); };
   process.once('exit', cleanup);
   const stop = () => { stopped = true; wake?.(); };
@@ -435,13 +437,13 @@ export async function runConversation(job) {
   });
   function save() {
     state.revision = (state.revision || 0) + 1;
-    state.configurationSupported = true; state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
+    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
     state.promptLogVersion = promptLogVersion; state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), statePath);
   }
-  if (!state) queue.add({ id: job.id, text: job.prompt, prompt: job.prompt, attachments: job.attachments || [] }, { limit: 6000 });
+  if (!state) queue.add({ id: job.id, text: job.taskMission?.prompt || job.prompt, prompt: job.prompt, attachments: job.attachments || [] }, { limit: 6000 });
   else if (queue.read().active) { queue.finish(queue.read().active.id); queue.pause(true); }
   let item = state ? null : queue.take();
   try {
@@ -450,7 +452,7 @@ export async function runConversation(job) {
         const history = state?.messages || [];
         state = { ...state, status: 'running' }; queue.delivered(item);
         await beginQuestionReview(queueStore, { key: job.id, cwd: job.cwd }, { ...item, id: item.continuationOf || item.id });
-        state = await runTeam({ ...job, prompt: item.prompt, requestId: item.continuationOf || item.id }, history, runtime, state.revision || 0, state.harness);
+        state = await runTeam({ ...job, prompt: item.prompt, requestId: item.continuationOf || item.id, requestText: item.text, requestContinuation: Boolean(item.continuationOf) }, history, runtime, state.revision || 0, state.harness);
         await endQuestionReview(queueStore, { key: job.id, cwd: job.cwd }, item.continuationOf || item.id, state.status === 'completed' ? 'completed' : state.status);
         runtime.onChange = save; queue.finish(item.id); item = null;
         if (state.status === 'stopped' || stopped) break;
@@ -489,9 +491,11 @@ export async function runConversation(job) {
       if (queue.read().paused) continue;
       const configured = JSON.parse(readFileSync(join(job.path, 'job.json'), 'utf8'));
       if (configured.configurationRevision !== job.configurationRevision) {
+        const reset = contextRevision(configured) !== contextRevision(job);
         runtime.onChange = null; runtime.close(); job = configured;
-        runtime = createAgentSessions(job, { reset: true }); runtime.onChange = save;
+        runtime = createAgentSessions(job, { reset }); runtime.onChange = save;
         state.configurationRevision = job.configurationRevision;
+        state.contextRevision = contextRevision(job);
       } else job = { ...job, leaderSubagentsEnabled: configured.leaderSubagentsEnabled === true, leaderSubagentModels: configured.leaderSubagentModels || [], leaderSubagentSettings: configured.leaderSubagentSettings, leaderSubagentsRevision: configured.leaderSubagentsRevision };
       if (existsSync(inbox)) {
         const prompt = JSON.parse(readFileSync(inbox, 'utf8')).prompt;

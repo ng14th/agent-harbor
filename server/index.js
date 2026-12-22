@@ -1264,6 +1264,11 @@ export async function createMonitor(options = {}) {
     try { res.json(await teams.leaderSubagentOptions(req.params.id, req.query.teamId, subagentSettings({ model: req.query.model || null }).model)); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được lựa chọn subagents.' : error.message }); }
   });
+  app.get('/api/team-runs/:id/agents/:agentId/models', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await teams.sessionMemberModels(req.params.id, req.params.agentId, req.query.model)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được model/effort của thành viên.' : error.message }); }
+  });
   app.get('/api/team-runs/:id/leader-subagent-models', async (req, res) => {
     try { res.json(await teams.sessionSubagentOptions(req.params.id, subagentSettings({ model: req.query.model || null }).model)); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được lựa chọn subagents.' : error.message }); }
@@ -1297,9 +1302,10 @@ export async function createMonitor(options = {}) {
         await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.coordinationPrompt !== configuration.coordinationPrompt ? { coordinationPrompt: input.coordinationPrompt, memberRevision: input.revision } : {}), ...(input.memberSettings !== undefined || JSON.stringify([...input.agentIds].sort()) !== JSON.stringify([...configuration.agentIds].sort()) ? { agentIds: input.agentIds, memberSettings: input.memberSettings, memberRevision: input.revision } : {}), ...(input.taskPrompt !== undefined || input.taskAttachmentSources !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision, taskAttachmentSources: input.taskAttachmentSources } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
+      const modelOverrides = await teams.validateSessionModelOverrides(input, req.params.id);
       if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running'), teamRunnerPid: () => terminals.list().find(session => session.id === boundSession && session.kind === 'team' && session.status === 'running')?.pid });
       input.leaderSubagentModels = (input.leaderSubagentsEnabled ?? configuration.leaderSubagentsEnabled) ? await teams.leaderSubagentModels(input.leaderId, run.teamId, input.leaderSubagentSettings) : [];
-      const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null));
+      const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null), modelOverrides);
       saved = true;
       // Reauthorization returns saved or paused teams to waiting for a new request.
       if (fullAccess && (run.status === 'paused' || !terminals.list().some(session => session.id === key && session.status === 'running'))) boundSession = teams.reopen(req.params.id).session.id;

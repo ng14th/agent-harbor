@@ -155,7 +155,15 @@
 #dialog-form .session-member-options input[type=number]{font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 #dialog-form .session-member-options input[type=number]::-webkit-inner-spin-button,#dialog-form .session-member-options input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #dialog-form .session-member-options :is(input,select,.provider-select-trigger):disabled{opacity:.55}
-#dialog-form .session-member-options>.session-member-access-field{grid-column:1/-1}
+#dialog-form .session-member-options>.session-member-access-field{grid-column:1/-1;display:grid;gap:5px;min-width:0;font-size:.8125rem;font-weight:600;color:var(--muted)}
+#dialog-form .session-member-access-field .session-member-field-caption{min-height:20px}
+#dialog-form .session-member-access-field>.agent-access-choices{gap:6px}
+#dialog-form .session-member-access-field .agent-access-choices>button{display:flex;align-items:center;justify-content:center;min-width:0;min-height:42px;padding:6px 4px;border:1px solid var(--control-border);border-radius:var(--control-field-radius);background:var(--control-secondary);color:var(--control-ink);font-size:.75rem;font-weight:600;line-height:1.25;text-align:center;overflow-wrap:anywhere}
+#dialog-form .session-member-access-field .agent-access-choices>button[aria-checked=true]{color:var(--mint);border-color:var(--mint);background:var(--mint-bg);font-weight:700}
+#dialog-form .session-member-access-field .agent-access-choices>button:not(:disabled):hover{border-color:var(--mint)}
+#dialog-form .session-member-access-field .agent-access-choices>button:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+#dialog-form .session-member-access-field .agent-access-choices>button:disabled{opacity:.5;cursor:not-allowed}
+#dialog-form .session-member-access-field .agent-access-choices>button:disabled[aria-checked=true]{opacity:.9}
 #dialog-form .session-member-card:has([name="sessionAgent"]:not(:checked)) .session-agent-info{opacity:.55}
 #dialog-form .session-member-model-status{grid-column:1/-1;margin:0;font-size:.7rem;line-height:1.4;overflow-wrap:anywhere}
 #dialog-form .session-member-model-status:empty{display:none}
@@ -170,6 +178,8 @@
   #dialog-form .session-agent-info>.session-leader-label{padding:2px 5px;gap:3px}
   #dialog-form .session-agent-info>.session-leader-label svg{width:11px;height:11px}
   #dialog-form .session-member-options{gap:6px}
+  #dialog-form .session-member-access-field{font-size:.75rem}
+  #dialog-form .session-member-access-field .agent-access-choices>button{min-height:44px;padding-inline:3px}
   #dialog-form .session-member-options>label,#dialog-form .session-member-timeout-field{font-size:.75rem}
   #dialog-form .session-member-field-caption,#dialog-form .session-member-timeout-caption{gap:3px}
   #dialog-form .session-member-timeout-unit{display:none}

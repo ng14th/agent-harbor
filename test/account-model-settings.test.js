@@ -194,9 +194,31 @@ test('session-only model/effort overrides validate provider catalogs and preserv
         assert.equal(member.accountId,a.accountId);assert.deepEqual(member.scope,monitor.accounts.environment(monitor.accounts.get(a.accountId)));
         assert.equal(config.members.find(row=>row.id===a.id).model,member.model);
       }
-      assert.equal((await request(endpoint,'PUT',{...config,memberSettings:settings})).status,400);
+      assert.ok([400,409].includes((await request(endpoint,'PUT',{...config,memberSettings:settings})).status));
+      const member=rows[0], savedMember=config.members.find(row=>row.id===member.id);
+      if(member.connectionMode==='api') assert.equal(savedMember.modelEditable,false);
+      else { assert.equal(savedMember.modelEditable,true);assert.ok(savedMember.modelRevision); }
+
       const edited=await request(endpoint,'PUT',{...config,name:config.name+' edited'});
       assert.equal(edited.status,200,JSON.stringify(edited.body));assert.deepEqual(edited.body.members,config.members);
+      if(rows===cli){
+        const overrides={};
+        for(const [provider,model,effort] of [['codex','codex-one','high'],['claude','sonnet','low'],['gemini','pro','high']]){
+          const a=by(rows,provider), saved=edited.body.members.find(m=>m.id===a.id);
+          const result=await request(endpoint.replace('/configuration','/agents/'+a.id+'/models')+'?model='+model);
+          assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.modelRevision,saved.modelRevision);
+          assert.ok(result.body.models.some(row=>row.id===model&&row.efforts.includes(effort)));
+          overrides[a.id]={model,effort,modelRevision:saved.modelRevision};
+        }
+        const updated=await request(endpoint,'PUT',{...edited.body,memberSettings:overrides});
+        assert.equal(updated.status,200,JSON.stringify(updated.body));
+        for(const [id,override] of Object.entries(overrides)){const m=updated.body.members.find(row=>row.id===id);assert.equal(m.model,override.model);assert.equal(m.effort,override.effort);}
+      }else{
+        const member=edited.body.members[0];
+        assert.equal(member.modelEditable,false);
+        assert.equal((await request(endpoint.replace('/configuration','/agents/'+member.id+'/models'))).status,409);
+        assert.equal((await request(endpoint,'PUT',{...edited.body,memberSettings:{[member.id]:{model:'changed-model',effort:null,modelRevision:'invalid'}}})).status,409);
+      }
     }
     const implicit=await request('/team-runs','POST',{...cliInput,name:'Default fallback',memberSettings:{[c.id]:{timeoutSeconds:1200}}});
     assert.equal(implicit.status,201,JSON.stringify(implicit.body));

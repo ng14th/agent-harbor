@@ -33,10 +33,16 @@ test('session roster shows saved timeout, options and protected leader; running 
   assert.match(html, /session-member-model-field[^>]*><span class="session-member-field-caption"><svg/);
   assert.match(html, /session-member-effort-field[^>]*><span class="session-member-field-caption"><svg/);
   assert.doesNotMatch(html, /value="three"/);
+  assert.equal((html.match(/role="radiogroup"/g)||[]).length,2);
+  assert.equal((html.match(/role="radio"/g)||[]).length,6);
+  assert.match(html,/data-session-member-access-choice="full-access" aria-checked="true" tabindex="-1" disabled/);
+  assert.doesNotMatch(html,/<select data-session-member-access/);
+  assert.match(html,/Default<\/button>/);assert.match(html,/Full Access<\/button>/);assert.match(html,/Ask Leader<\/button>/);
   const created = renderSessionMemberRoster({ members: catalog.agents, initial: new Set(['one', 'two']), leaderId: 'one', fixedLeader: 'one', editing: false, locked: false, esc, badge: () => '', providerNames: {} });
   assert.match(created, /role="switch" class="session-switch"/);
   assert.match(created, /data-session-member-timeout value="1800" disabled/);
   assert.match(created, /data-session-member-access data-worker-access="ask-leader" value="ask-leader"/);
+  assert.doesNotMatch(created,/data-session-member-access-choice/,'create keeps existing inherited policy');
 });
 
 function row(id, checked, seconds, mode) {
@@ -83,10 +89,10 @@ test('session model overrides use exact agent revision and fail closed during in
   assert.deepEqual(sessionModelOverride(row),{model:'a/model-v1:beta.2',effort:null,modelRevision:'agent-rev'});
   row.dataset.modelRevision='';
   assert.equal(sessionModelOverride(row),null);
-  assert.deepEqual(sessionModelOverride({querySelector:()=>null}),{},'edit roster has no model overrides');
+  assert.deepEqual(sessionModelOverride({querySelector:()=>null}),{},'readonly roster has no model overrides');
 });
 
-test('create roster puts leader first and only create has editable model and effort data attributes',()=>{
+test('create roster puts leader first; saved sessions only expose editable controls with backend capability and revision',()=>{
   setLanguage('vi');
   const members=[{...catalog.agents[1],model:'worker-model',effort:'low',revision:'worker-rev'}, {...catalog.agents[0],model:'leader-model',effort:'high',revision:'leader-rev'}];
   const params={members,initial:new Set(['one','two']),leaderId:'one',fixedLeader:'one',esc,badge:()=>'',providerNames:{}};
@@ -120,4 +126,55 @@ test('changing a legacy derived leader moves the existing card first without dro
   assert.equal(before.marker.hidden,true);
   assert.equal(after.access.value,'full-access');
   assert.equal(refocused,true);
+});
+
+
+test('editable saved members use session-specific revisions and unsupported members remain explicit', () => {
+  setLanguage('vi');
+  const config={...configuration, members:[{id:'one',model:'saved-model',effort:'high',modelEditable:true,modelRevision:'saved-one'}, {id:'two',model:'api-fixed',connectionMode:'api',modelEditable:false,modelEditWarning:'API retains its conversation model'}]};
+  const members=getSessionMembers(config,{...catalog,agents:catalog.agents.map(member=>({...member,revision:'library-'+member.id}))});
+  assert.equal(members[0].savedSessionMember,true); assert.equal(members[2].savedSessionMember,false);
+  const html=renderSessionMemberRoster({members,initial:new Set(['one','two']),leaderId:'one',fixedLeader:'one',editing:true,esc,badge:()=>'',providerNames:{}});
+  const one=html.split('data-session-member="one"')[1].split('data-session-member="two"')[0];
+  const two=html.split('data-session-member="two"')[1].split('data-session-member="three"')[0];
+  const three=html.split('data-session-member="three"')[1];
+  assert.match(one,/data-model-revision="saved-one"/);assert.match(one,/data-session-member-model disabled/);assert.match(one,/data-session-member-effort disabled/);
+  assert.match(two,/readonly title="api-fixed"/);assert.match(two,/API retains its conversation model/);assert.doesNotMatch(two,/data-session-member-model/);
+  assert.match(three,/data-model-revision="library-three"/);assert.match(three,/data-session-member-model/);
+});
+
+test('resumed sessions never silently reset an explicit effort',()=>{
+ const model={value:'different',options:[{value:'different',disabled:false}],matches:()=>false}; const effort={value:'',options:[{value:'',disabled:true},{value:'high',disabled:false}]};
+ const row={dataset:{initialModel:'saved',initialEffort:'high',modelRevision:'session-rev',modelState:'ready',modelRequiresExplicitEffort:'true'},querySelector:key=>key==='[data-session-member-model]'?model:effort};
+ assert.equal(sessionModelOverride(row),null); effort.value='high'; assert.deepEqual(sessionModelOverride(row),{model:'different',effort:'high',modelRevision:'session-rev'});
+});
+
+test('edit-session permission radiogroup retains a single selection, keyboard navigation, membership and leader guards', () => {
+  const make=(id,joined,mode)=>{
+    const r=row(id,joined,180,mode), group={attributes:{},setAttribute(k,v){this.attributes[k]=v;}};
+    const choices=['default','full-access','ask-leader'].map(value=>Object.assign(new EventTarget(),{dataset:{sessionMemberAccessChoice:value},attributes:{},setAttribute(k,v){this.attributes[k]=v;},focus(){this.focused=true;}}));
+    const original=r.querySelector;
+    r.querySelector=key=>key==='[data-session-member-access-group]'?group:original(key);
+    r.querySelectorAll=key=>key==='[data-session-member-access-choice]'?choices:[];
+    return {...r,group,choices};
+  };
+  const lead=make('one',true,'default'), worker=make('two',true,'ask-leader'), third=make('three',true,'default');
+  const form=Object.assign(new EventTarget(),{querySelectorAll:()=>[lead,worker,third]});
+  bindSessionMemberRoster(form,{getLeader:()=> 'one',syncLeader(){}});
+  const [def,full,ask]=worker.choices;
+  assert.deepEqual(lead.choices.map(x=>[x.attributes['aria-checked'],x.disabled,x.tabIndex]),[['false',true,-1],['true',true,-1],['false',true,-1]]);
+  assert.equal(lead.group.attributes['aria-disabled'],'true');
+  assert.deepEqual(worker.choices.map(x=>x.attributes['aria-checked']),['false','false','true']);
+  full.dispatchEvent(new Event('click'));assert.equal(worker.access.value,'full-access');assert.equal(full.tabIndex,0);assert.equal(ask.tabIndex,-1);
+  const press=(choice,key)=>{const e=Object.assign(new Event('keydown',{cancelable:true}),{key});choice.dispatchEvent(e);assert.equal(e.defaultPrevented,true);};
+  press(full,'Home');assert.equal(worker.access.value,'default');assert.equal(def.focused,true);
+  press(def,'ArrowLeft');assert.equal(worker.access.value,'ask-leader');assert.equal(ask.tabIndex,0);
+  worker.input.checked=false;worker.input.dispatchEvent(new Event('change'));
+  assert.ok(worker.choices.every(x=>x.disabled));assert.equal(worker.group.attributes['aria-disabled'],'true');
+  full.dispatchEvent(new Event('click'));assert.equal(worker.access.value,'ask-leader');
+  assert.equal(readSessionMemberSettings(form,'one').two,undefined);
+  worker.input.checked=true;worker.input.dispatchEvent(new Event('change'));
+  assert.ok(worker.choices.every(x=>!x.disabled));assert.equal(worker.access.value,'ask-leader');assert.equal(ask.attributes['aria-checked'],'true');
+  lead.choices[0].dispatchEvent(new Event('click'));assert.equal(lead.access.value,'full-access');
+  assert.equal(readSessionMemberSettings(form,'one').two.accessMode,'ask-leader');
 });

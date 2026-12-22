@@ -71,7 +71,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  }
  if(m.method.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Quota unavailable in this fixture'}});
  if(m.method==='thread/start'){const id=require('node:crypto').randomUUID();sessions[id]={settings:m.params,history:''};save();send({id:m.id,result:{thread:{id}}});}
- if(m.method==='thread/resume'){if(sessions[m.params.threadId])send({id:m.id,result:{thread:{id:m.params.threadId}}});else send({id:m.id,error:{code:404,message:'Missing fixture thread'}});}
+ if(m.method==='thread/resume'){if(sessions[m.params.threadId]){Object.assign(sessions[m.params.threadId].settings,m.params);save();send({id:m.id,result:{thread:{id:m.params.threadId}}});}else send({id:m.id,error:{code:404,message:'Missing fixture thread'}});}
  if(m.method==='turn/start'){
   const thread=sessions[m.params.threadId],prompt=m.params.input[0].text,leader=!!m.params.outputSchema;
   thread.history+=prompt+'\\n';save();const input=thread.history;
@@ -79,9 +79,9 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   if(thread.roleDirectory!==roleDirectory){thread.role=fs.readFileSync(path.join(roleDirectory,'role.md'),'utf8');thread.roleDirectory=roleDirectory;save();}
   if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
-  if(thread.settings.model!==(input.includes('SESSION_MODEL_FIXTURE')&&!leader?'fixture-alt':('fixture-'+(leader?'planner':'builder'))))process.exit(9);
+  if(!input.includes('SESSION_MODEL_EDIT_FIXTURE')&&thread.settings.model!==(input.includes('SESSION_MODEL_FIXTURE')&&!leader?'fixture-alt':('fixture-'+(leader?'planner':'builder'))))process.exit(9);
   if(input.includes('SESSION_MODEL_FIXTURE')&&!leader&&m.params.effort!=='high')process.exit(10);
-  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('Shared Codex'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
+  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,model:thread.settings.model,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('Shared Codex'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
   if(input.includes('BOUND_SUDO_FIXTURE')){
@@ -252,6 +252,60 @@ test('session model overrides reach the Codex thread and survive resume and arch
   } finally{writeFileSync(file,original);await request(endpoint,'DELETE');}
 });
 
+test('live and idle model updates use the next request and resume exact native threads without profile mutation', async()=>{
+  folder('planner',leader.id);folder('builder',worker.id);
+  const catalog=await request('/agent-library','PUT',{path:library});assert.equal(catalog.status,200);
+  const cwd=join(directory,'session-model-edit');mkdirSync(cwd);
+  const profile=join(monitor.accounts.configPath(monitor.accounts.get(worker.id)),'config.toml');
+  const originalProfile=readFileSync(profile), configFile=join(library,'builder','config.json'), originalConfig=readFileSync(configFile);
+  const created=await request('/team-runs','POST',{...payload(),cwd,prompt:'PAUSE_FIXTURE SESSION_MODEL_EDIT_FIXTURE'});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const endpoint='/team-runs/'+created.body.session.id, file=join(cwd,'calls.jsonl'), calls=()=>readFileSync(file,'utf8').trim().split('\n').map(JSON.parse);
+  const configuration=async()=>(await request(endpoint+'/configuration')).body;
+  const member=(c,id)=>c.members.find(row=>row.id===id);
+  const select=(c,id,model,effort)=>({model,effort,modelRevision:member(c,id).modelRevision});
+  try {
+    await until(async()=>existsSync(file)&&calls().some(row=>!row.leader));
+    const config=await configuration();assert.equal(member(config,'builder').modelEditable,true);assert.ok(member(config,'builder').modelRevision);
+    const options=await request(endpoint+'/agents/builder/models');assert.equal(options.status,200,JSON.stringify(options.body));assert.equal(options.body.modelRevision,member(config,'builder').modelRevision);assert.ok(options.body.models.some(row=>row.id==='fixture-alt'));
+    const edit=(settings)=>request(endpoint+'/leader-subagents','PUT',{enabled:config.leaderSubagentsEnabled,revision:config.leaderSubagentsRevision,memberRevision:config.revision,memberSettings:{builder:settings}});
+    const stale=await edit({...select(config,'builder','fixture-alt','high'),modelRevision:'stale'});assert.equal(stale.status,409);
+    const invalid=await edit(select(config,'builder','fixture-alt','medium'));assert.equal(invalid.status,400);
+    const combined=await edit({...select(config,'builder','fixture-alt','high'),accessMode:'ask-leader'});assert.equal(combined.status,409);
+    const changed=await edit({...select(config,'builder','fixture-alt','high'),timeoutSeconds:120});assert.equal(changed.status,200,JSON.stringify(changed.body));
+    const afterSave=await configuration();assert.equal(member(afterSave,'builder').model,'fixture-alt');assert.equal(member(afterSave,'builder').effort,'high');assert.equal(member(afterSave,'builder').timeoutSeconds,120);
+    await until(async()=>(await request(endpoint)).body.status==='idle');
+    const first=calls(), before=(await request(endpoint)).body;
+    assert.ok(first.filter(row=>!row.leader).every(row=>row.model==='fixture-builder'));
+    const ids=Object.fromEntries(before.agentSessions.map(row=>[row.id,row.sessionId]));assert.ok(ids.builder);
+    assert.equal((await request(endpoint+'/messages','POST',{prompt:'Followup model edit'})).status,202);
+    await until(async()=>{const run=(await request(endpoint)).body;return run.status==='idle'&&run.messages.filter(m=>m.kind==='task').length===2;});
+    const second=calls().slice(first.length), after=(await request(endpoint)).body;
+    assert.ok(second.some(row=>!row.leader));assert.ok(second.filter(row=>!row.leader).every(row=>row.model==='fixture-alt'&&row.effort==='model_reasoning_effort="high"'&&row.sessionId===ids.builder));
+    assert.deepEqual(Object.fromEntries(after.agentSessions.map(row=>[row.id,row.sessionId])),ids);
+    assert.deepEqual(after.messages.slice(0,before.messages.length),before.messages);
+    const c=await configuration(), next=await request(endpoint+'/configuration','PUT',{...c,memberSettings:{builder:select(c,'builder','fixture-builder','medium')}});
+    assert.equal(next.status,200,JSON.stringify(next.body));
+    assert.equal((await request(endpoint+'/stop','POST')).status,200);
+    assert.equal((await request(endpoint+'/resume','POST')).status,200);
+    await until(async()=>(await request(endpoint)).body.status==='idle');
+    assert.equal((await request(endpoint+'/messages','POST',{prompt:'Followup after resume'})).status,202);
+    await until(async()=>{const run=(await request(endpoint)).body;return run.status==='idle'&&run.messages.filter(m=>m.kind==='task').length===3;});
+    const third=calls().slice(first.length+second.length);
+    assert.ok(third.some(row=>!row.leader));assert.ok(third.filter(row=>!row.leader).every(row=>row.model==='fixture-builder'&&row.effort==='model_reasoning_effort="medium"'&&row.sessionId===ids.builder));
+    const pending=await configuration();
+    assert.equal((await request(endpoint+'/configuration','PUT',{...pending,memberSettings:{builder:select(pending,'builder','fixture-alt','high')}})).status,200);
+    assert.equal((await request(endpoint+'/archive','POST')).status,200);
+    assert.deepEqual((await request(endpoint+'/restore-archive')).body.replacementsRequired,[]);
+    assert.equal((await request(endpoint+'/restore-archive','POST',{})).status,200);
+    await until(async()=>(await request(endpoint)).body.status==='idle');
+    assert.equal((await request(endpoint+'/messages','POST',{prompt:'Followup after archive model edit'})).status,202);
+    await until(async()=>{const run=(await request(endpoint)).body;return run.status==='idle'&&run.messages.filter(m=>m.kind==='task').length===4;});
+    const fourth=calls().slice(first.length+second.length+third.length);
+    assert.ok(fourth.some(row=>!row.leader));assert.ok(fourth.filter(row=>!row.leader).every(row=>row.model==='fixture-alt'&&row.effort==='model_reasoning_effort="high"'&&row.sessionId===ids.builder));
+    assert.deepEqual(readFileSync(profile),originalProfile);assert.deepEqual(readFileSync(configFile),originalConfig);
+  } finally {await request(endpoint,'DELETE');}
+});
 test('direct Leader result remains distinct and unverified through archive and restore', async () => {
   const cwd = join(directory, 'direct-leader-archive');
   mkdirSync(cwd);

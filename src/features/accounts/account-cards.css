@@ -427,3 +427,9 @@
   #dialog-form .account-provider-path-display{inset-inline-start:10px;inset-inline-end:57px;font-size:var(--mobile-control-text,.875rem)}
   #dialog-form .account-provider-path-control>.compact-resource-field>input{height:calc(100% / var(--resource-font-scale))}
 }
+
+/* Match the Folder agents model/effort badges in both compact account layouts. */
+#accounts-view .account-info .account-model-meta,#accounts-view .account-mobile-detail-content .account-model-meta{display:grid;grid-template-columns:auto 3.5em minmax(0,1fr);align-items:center;gap:4px 6px;min-width:0}
+#accounts-view .account-model-meta>svg{margin:0}
+#accounts-view .account-model-value{display:inline-block;justify-self:start;max-width:100%;min-width:0;overflow-wrap:anywhere;border-radius:20px;background:var(--control-tab);color:var(--control-ink);padding:3px 8px;line-height:1.2;font-weight:600}
+@media(max-width:720px){#accounts-view .account-model-value{padding:2px 6px}#accounts-view .account-info .account-model-meta,#accounts-view .account-mobile-detail-content .account-model-meta{gap:4px;grid-template-columns:auto 3.3em minmax(0,1fr)}}

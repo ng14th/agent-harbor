@@ -403,7 +403,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       if (job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment) member = { ...member, scope: { ...member.scope, values: { ...member.scope.values, ...job.sudoEnvironment, PATH: dirname(job.sudoEnvironment.HARBOR_SUDO_WRAPPER) + ':' + (member.scope.values.PATH || process.env.PATH || '') } } };
       if (provider === 'codex' && member.connectionMode !== 'api' && member.scope?.values?.CODEX_HOME) {
         const profile = localizeCodexCatalog(member.scope.values.CODEX_HOME);
-        if (!member.selectionOverride) member = { ...member, ...codexSelection(profile, member) };
+        if (!member.selectionOverride && !member.sessionModelOverride) member = { ...member, ...codexSelection(profile, member) };
       }
       const record = records[member.id] ||= { provider, connectionMode: member.connectionMode || 'cli', sessionId: null, cursor: 0, seeded: false };
       if ((record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) throw new Error('Chế độ kết nối không khớp phiên đã lưu.');

@@ -387,31 +387,84 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   const publicMember = member => ({ ...exportMember(member), id: member.archiveSourceId || member.id });
   const modelChangeFields = ['model', 'effort', 'modelRevision'];
   const hasModelChange = value => value && modelChangeFields.some(field => Object.hasOwn(value, field));
-  // Only session creation can accept model/effort changes. Validate against
-  // the provider's account catalog before creating any runtime, attachments,
-  // or sudo grant; recheck the team agent revision immediately before start.
-  async function validateSessionModelOverrides(input) {
+  const memberKey = member => member.archiveSourceId || member.id;
+  const contextRevision = job => Object.hasOwn(job, 'contextRevision') ? job.contextRevision : job.configurationRevision || null;
+  function sessionModelMeta(member) {
+    const account = accounts.get(member.accountId);
+    if (!account || account.archivedAt || (account.connectionMode || 'cli') !== (member.connectionMode || 'cli') || account.provider !== member.provider)
+      return { modelEditable: false, modelEditWarning: 'Tài khoản của thành viên không còn tương thích.' };
+    if (member.connectionMode === 'api')
+      return { modelEditable: false, modelEditWarning: 'Không đổi model của phiên API đã tồn tại vì lịch sử gắn với model. Tạo phiên mới để dùng model khác.' };
+    try {
+      const accountRevision = accounts.modelSelection(account).revision;
+      return { modelEditable: true, modelRevision: createHash('sha256').update(JSON.stringify([memberKey(member), member.revision, member.accountId, member.provider, member.connectionMode, accountRevision])).digest('hex') };
+    } catch { return { modelEditable: false, modelEditWarning: 'Không đọc được cấu hình model của tài khoản.' }; }
+  }
+  function readSessionJob(sessionId) {
+    const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
+    if (!existsSync(file)) throw Object.assign(new Error('Không còn cấu hình của phiên này.'), { status: 410 });
+    return { record, file, job: JSON.parse(readFileSync(file, 'utf8')) };
+  }
+  async function sessionMemberModels(sessionId, agentId, selectedModel) {
+    const { job } = readSessionJob(sessionId);
+    const member = job.members.find(row => memberKey(row) === agentId);
+    if (!member) throw Object.assign(new Error('Không tìm thấy agent trong phiên team.'), { status: 404 });
+    const meta = sessionModelMeta(member);
+    if (!meta.modelEditable) throw failure(meta.modelEditWarning);
+    const catalog = await accountModels.catalog(accounts.get(member.accountId), selectedModel || member.model);
+    if (sessionModelMeta(member).modelRevision !== meta.modelRevision) throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+    // A resumed native conversation cannot reliably reset a previously explicit
+    // model or reasoning level to an implicit provider default.
+    const models = member.model !== 'default' ? catalog.models.filter(model => model.id !== 'default') : catalog.models;
+    return { ...catalog, models, modelRevision: meta.modelRevision, requiresExplicitEffort: Boolean(member.effort) };
+  }
+  // Validate overrides before any job or resource mutation. Existing members
+  // use the saved identity and the account's current catalog, not team defaults.
+  async function validateSessionModelOverrides(input, sessionId) {
     const settings = input.memberSettings;
     if (settings === undefined) return new Map();
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings) || !Array.isArray(input.agentIds) ||
-      Object.keys(settings).some(id => !input.agentIds.includes(id))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
+    const saved = sessionId ? readSessionJob(sessionId) : null;
+    const ids = input.agentIds ?? saved?.job.members.map(memberKey);
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings) || !Array.isArray(ids) ||
+      Object.keys(settings).some(id => !ids.includes(id))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
     const selections = Object.entries(settings).filter(([, value]) => hasModelChange(value));
     if (!selections.length) return new Map();
-    if (input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
-    const agents = library(input.teamId).agents;
+    if (ids.length < 2 || ids.length > 10 || new Set(ids).size !== ids.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
+    let agents;
     const validated = new Map();
     for (const [id, value] of selections) {
       if (!value || typeof value !== 'object' || Array.isArray(value) || !modelChangeFields.every(field => Object.hasOwn(value, field)) ||
         typeof value.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(value.model) ||
         value.effort !== null && (typeof value.effort !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(value.effort))) throw new Error('Model hoặc effort của thành viên không hợp lệ.');
-      const agent = agents.find(row => row.id === id);
-      if (!agent || value.modelRevision !== agent.revision) throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+      const existing = saved?.job.members.find(member => memberKey(member) === id);
+      if (!existing) agents ||= library(saved?.record.teamId || input.teamId).agents;
+      const agent = existing || agents.find(row => row.id === id);
+      const meta = existing ? sessionModelMeta(existing) : { modelEditable: true, modelRevision: agent?.revision };
+      if (!meta.modelEditable) throw failure(meta.modelEditWarning);
+      if (!agent || value.modelRevision !== meta.modelRevision) throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+      if (existing && (existing.model !== 'default' && value.model === 'default' || existing.effort && !value.effort))
+        throw new Error('Chọn model và effort cụ thể để giữ nguyên phiên native đã lưu.');
       const account = accounts.get(agent.accountId);
       const next = await accountModels.validate(account, { model: value.model, effort: value.effort });
-      // Revisions bind catalog validation to the selected profile and agent.
-      validated.set(id, { ...next, revision: agent.revision, accountId: agent.accountId });
+      if (existing && sessionModelMeta(existing).modelRevision !== meta.modelRevision) throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+      validated.set(id, { ...next, revision: meta.modelRevision, memberRevision: agent.revision, accountId: agent.accountId, ...(existing ? { saved: true } : {}) });
     }
     return validated;
+  }
+  function recheckSavedModels(members, overrides) {
+    for (const member of members) {
+      const override = overrides.get(memberKey(member));
+      if (override?.saved && sessionModelMeta(member).modelRevision !== override.revision)
+        throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+    }
+  }
+  function requireModelEditRunner(record, overrides) {
+    if (!overrides.size) return;
+    const current = state(record, true);
+    const live = terminals.list().some(session => session.id === current.terminalId && session.status === 'running');
+    if (!live || current.sessionModelUpdatesSupported) return;
+    if (current.status !== 'idle' || current.pending || current.pauseRequested) throw failure('Phiên đang dùng runner cũ. Đợi lượt hiện tại hoàn tất rồi lưu lại model/effort.');
+    resume(record.sessionId, true);
   }
   function memberPolicies(members, leaderId, settings, { forceLeader = false, modelOverrides = null } = {}) {
     const ids = new Set(members.map(member => member.archiveSourceId || member.id));
@@ -423,20 +476,20 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const mode = accessMode(value && Object.hasOwn(value,'accessMode') ? value.accessMode : member.accessMode);
       const timeoutSeconds = agentTimeoutSeconds(value && Object.hasOwn(value,'timeoutSeconds') ? value.timeoutSeconds : member.timeoutSeconds);
       const override = hasModelChange(value) ? modelOverrides?.get(key) : null;
-      if (hasModelChange(value) && (!override || override.revision !== member.revision || override.revision !== value.modelRevision ||
+      if (hasModelChange(value) && (!override || override.memberRevision !== member.revision || override.revision !== value.modelRevision ||
         override.accountId !== member.accountId || override.model !== value.model || override.effort !== value.effort))
         throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
       return { ...member, accessMode: member.id === leaderId && forceLeader ? 'full-access' : mode, timeoutSeconds,
         ...(override ? { model: override.model, effort: override.effort, sessionModelOverride: true } : {}) };
     });
   }
-  function nextSessionMembers(job, input) {
+  function nextSessionMembers(job, input, modelOverrides) {
     const keys = job.members.map(member => member.archiveSourceId || member.id);
     const ids = input.agentIds === undefined ? keys : input.agentIds;
     if (!Array.isArray(ids) || ids.length < 2 || ids.length > 10 || new Set(ids).size !== ids.length || ids.some(id => !keys.includes(id))) throw new Error('Chọn từ 2 đến 10 thành viên đang thuộc phiên.');
     const leader = job.members.find(member => member.id === job.leaderId);
     if (!leader || !ids.includes(leader.archiveSourceId || leader.id)) throw new Error('Không được gỡ Leader khỏi phiên.');
-    return memberPolicies(job.members.filter(member => ids.includes(member.archiveSourceId || member.id)), job.leaderId, input.memberSettings, { forceLeader: leader.accessMode === 'full-access' });
+    return memberPolicies(job.members.filter(member => ids.includes(member.archiveSourceId || member.id)), job.leaderId, input.memberSettings, { forceLeader: leader.accessMode === 'full-access', modelOverrides });
   }
   const archiveFingerprint = member => createHash('sha256').update(JSON.stringify([
     member.path, member.name, member.provider, member.connectionMode || 'cli', member.authMode,
@@ -492,7 +545,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       }
       const saved = readJSON(join(dir, 'state.json'), { messages: [], taskPrompt: job.prompt });
       if (!Array.isArray(saved.messages)) throw failure('Không đọc được lịch sử hội thoại.');
-      const { messages, requestId, taskPrompt, result, resultVerification, error, lastStatus, harness, revision, configurationRevision } = saved;
+      const { messages, requestId, taskPrompt, result, resultVerification, error, lastStatus, harness, revision, configurationRevision, contextRevision: savedContextRevision } = saved;
       const agentSessions = (saved.agentSessions || []).map(({ id, provider, sessionId }) => ({ id, provider, sessionId }));
       const apiFiles = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile() && apiFile(entry.name)).map(entry => entry.name);
       const queued = queue.read();
@@ -500,13 +553,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         .map(item => ({ id: randomUUID(), text: item.text || item.prompt, prompt: item.prompt || item.text, attachments: item.attachments || [], createdAt: new Date(now()).toISOString(), revision: 1 }));
       const payload = {
         version: 1,
-        state: { messages, requestId, taskPrompt, result, resultVerification, error, lastStatus, harness, revision, configurationRevision, agentSessions, status: 'idle' },
+        state: { messages, requestId, taskPrompt, result, resultVerification, error, lastStatus, harness, revision, configurationRevision, contextRevision: savedContextRevision, agentSessions, status: 'idle' },
         sessions: readJSON(join(dir, 'agent-sessions.json'), {}),
         api: Object.fromEntries(apiFiles.map(file => [file, readJSON(join(dir, file))])),
         queue: { ...queued, active: null, last: queued.last || active, waiting: true, paused: false, needsContinuation: false, items: [...queued.items, ...pending] },
         // Never serialize the executable job, member scopes, arguments or sudo grants.
         job: { prompt: job.prompt, attachments: job.attachments, coordinationPrompt: job.coordinationPrompt,
-          taskOverride: job.taskOverride, taskMission: job.taskMission, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision,
+          taskOverride: job.taskOverride, taskMission: job.taskMission, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision, contextRevision: job.contextRevision,
           leaderSubagentModels: job.leaderSubagentModels,
           members: job.members.map(member => ({ ...exportMember(member), sourceId: member.archiveSourceId || member.id,
             fingerprint: archiveFingerprint(member) })) },
@@ -627,7 +680,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
       prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission,
-      harnessVersion: payload.job.harnessVersion, configurationRevision: payload.job.configurationRevision };
+      harnessVersion: payload.job.harnessVersion, configurationRevision: payload.job.configurationRevision, contextRevision: payload.job.contextRevision };
     // Keep transcript slots stable; changed agents start with shared context instead of another identity's native session.
     const sessions = Object.fromEntries(Object.entries(payload.sessions).filter(([id]) => original.has(id)));
     const restoredState = { ...payload.state, agentSessions: payload.state.agentSessions.filter(agent => original.has(agent.id)) };
@@ -976,7 +1029,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, taskAttachments, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(publicMember), revision: job.configurationRevision || 'initial' };
+    return { taskPrompt, taskRevision, taskAttachments, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -1020,17 +1073,25 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if ((editsMembers || editsRule) && input.memberRevision !== (job.configurationRevision || 'initial')) throw failure('Cấu hình thành viên đã thay đổi. Mở lại hộp cấu hình.');
     const coordinationPrompt = editsRule ? validateCoordinationRule(input.coordinationPrompt) : job.coordinationPrompt;
     const ruleChanged = editsRule && coordinationPrompt !== effectiveCoordinationRule(job.coordinationPrompt);
-    const members = editsMembers ? nextSessionMembers(job, input) : job.members;
+    const modelOverrides = editsMembers ? await validateSessionModelOverrides(input, sessionId) : new Map();
+    const members = editsMembers ? nextSessionMembers(job, input, modelOverrides) : job.members;
+    const policyShape = rows => rows.map(({ id, accountId, accessMode }) => [id, accountId, accessMode]);
+    const modelOnly = modelOverrides.size > 0 && !ruleChanged && JSON.stringify(policyShape(members)) === JSON.stringify(policyShape(job.members));
+    if (modelOverrides.size && !modelOnly) throw failure('Lưu thay đổi thành viên, quyền hoặc rule riêng trước khi đổi model/effort để giữ lịch sử native.');
     const membersChanged = editsMembers && JSON.stringify(members.map(publicMember)) !== JSON.stringify(job.members.map(publicMember));
     const settings = subagentSettings(input.settings, subagentSettings(job.leaderSubagentSettings));
     const policyChanged = input.enabled !== (job.leaderSubagentsEnabled === true) || JSON.stringify(settings) !== JSON.stringify(subagentSettings(job.leaderSubagentSettings));
     const models = policyChanged && input.enabled ? (await resolveSubagentOptions(leader, settings.model)).models : job.leaderSubagentModels || [];
     if (policyChanged && input.enabled) subagentChoices(models, settings);
+    if (readFileSync(file, 'utf8') !== original) throw failure('Cấu hình đã thay đổi. Mở lại hộp cấu hình.');
+    recheckSavedModels(job.members, modelOverrides);
+    requireModelEditRunner(record, modelOverrides);
     const { task, next } = withTaskAttachments(record, input, fields => {
       const task = prepareTaskUpdate(record, job, fields);
       if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
+      const nextConfigurationRevision = randomUUID();
       const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID(),
-        coordinationPrompt, ...(membersChanged || ruleChanged ? { members, configurationRevision: randomUUID() } : {}) };
+        coordinationPrompt, ...(membersChanged || ruleChanged ? { members, configurationRevision: nextConfigurationRevision, contextRevision: modelOnly ? contextRevision(job) : nextConfigurationRevision } : {}) };
       const content = JSON.stringify(next);
       replaceFiles([{ file, original, content }, ...task.updates]);
       try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings,
@@ -1043,7 +1104,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, next);
     return { taskChanged: task.updates.length > 0, membersChanged, ruleChanged, taskPrompt, taskRevision, taskAttachments, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, memberRevision: next.configurationRevision || 'initial', deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
   }
-  function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
+  function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null, modelOverrides = new Map()) {
     const record = findRun(sessionId), current = state(record, true);
     if (current.configurationLocked) {
       const error = new Error('Đợi phiên xử lý xong lượt hiện tại trước khi đổi cấu hình.'); error.status = 409; throw error;
@@ -1055,19 +1116,26 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
     if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
     const existingSettings = Object.fromEntries(previous.members.filter(member => input.agentIds?.includes(member.id)).map(member => [member.id, { timeoutSeconds: member.timeoutSeconds, ...(member.id !== previous.leaderId || input.leaderId === previous.leaderId ? { accessMode: member.accessMode } : {}) }]));
-    const prepared = prepareRun({ ...input, memberSettings: input.memberSettings ?? existingSettings, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks);
+    const prepared = prepareRun({ ...input, memberSettings: input.memberSettings ?? existingSettings, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks, false, modelOverrides);
     // A session-specific choice must survive later settings edits. Replacing
     // a member is a new identity and uses that member's own defaults.
     for (const member of prepared.members) {
       const saved = previous.members.find(row => row.id === member.id && row.accountId === member.accountId && row.provider === member.provider && row.connectionMode === member.connectionMode);
-      if (saved?.sessionModelOverride === true) Object.assign(member, { model: saved.model, effort: saved.effort, sessionModelOverride: true });
-      prepareMemberResources(member);
+      if (!modelOverrides.has(member.id) && saved?.sessionModelOverride === true) Object.assign(member, { model: saved.model, effort: saved.effort, sessionModelOverride: true });
     }
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
+    const oldJob = JSON.parse(original);
+    const shape = job => [job.cwd, job.leaderId, job.fullServerAccess, effectiveCoordinationRule(job.coordinationPrompt), job.members.map(member=>[member.id,member.accountId,member.path,member.provider,member.connectionMode,member.revision,member.accessMode])];
+    const preserveContext = modelOverrides.size > 0 && JSON.stringify(shape(oldJob)) === JSON.stringify(shape({ ...snapshot, leaderId: input.leaderId, fullServerAccess }));
+    if (modelOverrides.size && !preserveContext) throw failure('Lưu thay đổi thành viên, quyền hoặc rule riêng trước khi đổi model/effort để giữ lịch sử native.');
+    recheckSavedModels(oldJob.members, modelOverrides);
+    for (const member of prepared.members) prepareMemberResources(member);
+    requireModelEditRunner(record, modelOverrides);
     withTaskAttachments(record, input, fields => {
       const task = prepareTaskUpdate(record, JSON.parse(original), fields);
-      const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
+      const nextConfigurationRevision = randomUUID();
+      const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: nextConfigurationRevision, contextRevision: preserveContext ? contextRevision(oldJob) : nextConfigurationRevision };
       const updated = { ...record, pendingMemberPolicy: undefined, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(exportMember), accountIds: [...new Set(job.members.map(member => member.accountId))] };
       if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
       const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
@@ -1245,5 +1313,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, validateSessionModelOverrides, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

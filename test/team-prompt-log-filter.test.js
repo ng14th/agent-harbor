@@ -29,8 +29,8 @@ test('only exact request-linked context is shown; unlinked historical messages a
     {kind:'task',agentId:'user',requestId:'req-1',text:'exact historical task'},
     {kind:'reply',agentId:'worker',requestId:'legacy',text:'not user content'},
   ]});
-  assert.deepEqual(groups.map(group=>group.excerpt),['','exact historical task','','']);
-  assert.equal(promptRequestGroups(entries,{messages:[{kind:'task',agentId:'user',requestId:'req-1',text:'🐶'.repeat(100)}]})[1].excerpt,'🐶'.repeat(70)+'…');
+  assert.deepEqual(groups.map(group=>group.excerpt),['','exact historical task','Current exact prompt tomorrow','']);
+  assert.equal(promptRequestGroups(entries,{messages:[{kind:'task',agentId:'user',requestId:'req-1',text:'🐶'.repeat(200)}]})[1].excerpt,'🐶'.repeat(180)+'…');
 });
 
 test('agent and request filters combine, retain owner helper rows, and can show no matches', () => {
@@ -41,4 +41,37 @@ test('agent and request filters combine, retain owner helper rows, and can show 
   assert.deepEqual(ids('worker','legacy'),[]);
   assert.deepEqual(ids('leader','legacy'),['legacy-1','f']);
   assert.deepEqual(ids('worker','request:legacy'),['e']);
+});
+
+test('original request snapshots win over enriched task/continuation text and retain full multiline content', () => {
+  const original='Actual <script> literal request\nSecond line with a long tail '+ '🐶'.repeat(230);
+  const run={id:'req-1',requestId:'req-2',taskPrompt:'Current user task snapshot',messages:[
+    {kind:'task',agentId:'user',text:'Old first user task without IDs'},
+    {kind:'task',agentId:'user',requestId:'req-1',text:'Enriched prompt: attachment references'},
+    {kind:'task',agentId:'user',requestId:'req-1',requestContinuation:true,text:'Do not use continuation as request label'},
+    {kind:'assignment',agentId:'leader',requestId:'legacy',text:'Generated instruction'},
+    {kind:'reply',agentId:'user',requestId:'legacy',text:'Not task'},
+  ],harness:{requests:[
+    {id:'req-1',prompt:'Enriched prompt after steer',userText:original,startedAt:'2026-12-22T06:59:00Z'},
+    {id:'req-2',prompt:'Exact historical harness request'},
+  ]}};
+  const groups=promptRequestGroups(entries,run), by=id=>groups.find(row=>row.requestId===id);
+  assert.equal(by('req-1').text,original);
+  assert.equal(by('req-1').at,'2026-12-22T06:59:00Z');
+  assert.ok(by('req-1').excerpt.startsWith('Actual <script> literal request Second line'));
+  assert.ok(by('req-1').excerpt.endsWith('…'));
+  assert.equal(by('req-2').text,'Exact historical harness request');
+  assert.equal(by('legacy').text,'');
+  assert.equal(by(null).text,'');
+  assert.equal(promptRequestGroups(entries,{id:'req-1',messages:[{kind:'task',agentId:'user',text:'Original initial request'}]})[1].text,'Original initial request');
+});
+
+test('continuation messages never replace the originating request and unlinked text cannot fill unrelated entries', () => {
+  const groups=promptRequestGroups(entries,{messages:[
+    {kind:'task',agentId:'user',requestId:'req-2',text:'Original request'},
+    {kind:'task',agentId:'user',requestId:'req-2',requestContinuation:true,text:'Continuation marker'},
+    {kind:'task',agentId:'user',requestId:'legacy',requestContinuation:true,text:'Only continuation available'},
+    {kind:'task',agentId:'worker',requestId:'req-1',text:'Generated task'},
+  ]});
+  assert.deepEqual(groups.map(group=>group.text),['','','Original request','']);
 });

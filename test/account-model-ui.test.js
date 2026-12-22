@@ -15,8 +15,8 @@ test('every supported account exposes its saved model/effort and an enabled sett
   vm.runInContext(body, context);
   for (const provider of ['codex', 'claude', 'gemini']) {
     const html = context.accountBody({ id: provider, provider, name: provider, installed: true, busy: true, path: '/profile', modelSelection: { model: 'pro', effort: 'high' } });
-    assert.match(html, /Model: pro<\/span><\/p><p[^>]*><span>Effort: high/);
-    assert.ok(html.indexOf('>/profile<') < html.indexOf('Model: pro'));
+    assert.match(html, /Model<\/span><span class="account-model-value" title="pro">pro<\/span><\/p><p[^>]*><span class="account-model-label">Effort<\/span><span class="account-model-value" title="high">high/);
+    assert.ok(html.indexOf('>/profile<') < html.indexOf('title="pro"'));
     assert.match(html, new RegExp(`data-account-models="${provider}" >Model và effort`));
   }
 });
@@ -52,10 +52,10 @@ test('model and effort use the same cube and brain glyphs on account cards and e
   const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountQuota: () => '', icon: name => `<i>${name}</i>`, accountStates: () => ({ unknown: 'Unknown' }), expandedAccountDetails: new Set(), accountStatusLabel: () => 'Saved' });
   vm.runInContext(body, context);
   const account = {id:'codex', provider:'codex', name:'Test', installed:true, path:'/profile', modelSelection:{model:'pro', effort:'high'}};
-  assert.match(context.accountBody(account), /<i>model<\/i><span>Model: pro/);
-  assert.match(context.accountBody(account), /<i>effort<\/i><span>Effort: high/);
-  assert.match(context.accountMobileDetails(account), /<i>model<\/i><span>Model: pro/);
-  assert.match(context.accountMobileDetails(account), /<i>effort<\/i><span>Effort: high/);
+  assert.match(context.accountBody(account), /<i>model<\/i><span class="account-model-label">Model<\/span><span class="account-model-value" title="pro">pro/);
+  assert.match(context.accountBody(account), /<i>effort<\/i><span class="account-model-label">Effort<\/span><span class="account-model-value" title="high">high/);
+  assert.match(context.accountMobileDetails(account), /<i>model<\/i><span class="account-model-label">Model<\/span><span class="account-model-value" title="pro">pro/);
+  assert.match(context.accountMobileDetails(account), /<i>effort<\/i><span class="account-model-label">Effort<\/span><span class="account-model-value" title="high">high/);
   const html = renderModelEffort({model:'pro',effort:'high'}, {models:[{id:'pro', efforts:['high']}]}, String);
   assert.match(html, /model-effort-label[^]*m12 3 9 5v8[^]*<\/svg>Model/);
   assert.match(html, /model-effort-label[^]*M10 3a4 4[^]*<\/svg>Effort/);

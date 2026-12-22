@@ -59,9 +59,9 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
       ${agent.metadataPending ? ui('<p class="directory-help">Chưa có cấu hình của web; sẽ tạo khi bạn lưu chỉnh sửa.</p>') : ''}
     </div>
     <div class="agent-folder-controls"><span class="agent-info-heading">${icon('info',16)}Thông tin</span>
-      <button type="button" class="secondary agent-edit-button" data-edit-agent="${id}">${icon('info',16)}Thông tin agent</button>
-      <button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${id}">${icon('layers',16)}Danh sách rules/skills</button>
-      <button type="button" class="secondary danger-text" data-remove-team-agent="${id}">${icon('trash',16)}Gỡ khỏi team</button>
+      <button type="button" class="secondary agent-edit-button" data-edit-agent="${id}">${icon('info',16)}<span>Thông tin agent</span></button>
+      <button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${id}">${icon('layers',16)}<span>Danh sách rules/skills</span></button>
+      <button type="button" class="secondary danger-text" data-remove-team-agent="${id}">${icon('trash',16)}<span>Gỡ khỏi team</span></button>
       <div class="agent-access-select"><span class="agent-access-heading">${icon('shield',16)}Quyền</span>${renderAgentAccessChoices({ mode: agent.accessMode, name: 'agent-access-' + agent.id, agentId: agent.id, locked: leader, label: ui('Quyền thực thi') + ': ' + agent.name }, esc)}</div>
     </div>
     <footer class="team-agent-readme">

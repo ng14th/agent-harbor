@@ -4,16 +4,33 @@ const UNKNOWN_REQUEST = 'legacy';
 export const promptRequestKey = entry => typeof entry.requestId === 'string' && entry.requestId.length ? 'request:' + entry.requestId : UNKNOWN_REQUEST;
 
 export function promptRequestGroups(entries, run = {}) {
-  const groups = new Map();
-  const context = new Map((run.messages || []).filter(message => message.kind === 'task' && message.agentId === 'user'
-    && typeof message.requestId === 'string' && typeof message.text === 'string').map(message => [message.requestId, message.text]));
+  const groups = new Map(), context = new Map();
+  const userTasks = (Array.isArray(run.messages) ? run.messages : []).filter(message => message.kind === 'task' && message.agentId === 'user' && !message.requestContinuation);
+  const savedRequests = Array.isArray(run.harness?.requests) ? run.harness.requests : [];
+  const remember = (id, text, at) => {
+    if (typeof id === 'string' && id.length && typeof text === 'string' && text.trim() && !context.has(id)) context.set(id, { text, at });
+  };
+  // Modern request snapshots keep the original user text even after steering
+  // or continuation. Older task messages and harness prompts are used only
+  // when explicitly linked to that same request ID, never by time/order.
+  for (const request of savedRequests) remember(request.id, request.userText, request.startedAt);
+  for (const message of userTasks) remember(message.requestId, message.requestText || message.text, message.at);
+  for (const request of savedRequests) remember(request.id, request.prompt, request.startedAt);
+  // The initial question uses job.id as its queue request ID. Only the
+  // first genuine user task can fill that exact historical ID.
+  const first = userTasks[0];
+  if (first && (!first.requestId || first.requestId === run.id)) remember(run.id, first.requestText || first.text, first.at);
+  // The persisted taskPrompt belongs to the explicitly named current request.
+  // Do not borrow a current task for an unrelated historical request.
+  remember(run.requestId, run.taskPrompt, undefined);
   for (const entry of entries) {
     const key = promptRequestKey(entry);
     if (!groups.has(key)) {
       const requestId = key === UNKNOWN_REQUEST ? null : entry.requestId;
-      const text = requestId && context.get(requestId);
-      const preview = typeof text === 'string' ? Array.from(text.replace(/\s+/g, ' ').trim()) : [];
-      groups.set(key, { key, requestId, at: entry.at, count: 0, excerpt: preview.slice(0, 70).join('') + (preview.length > 70 ? '…' : '') });
+      const match = requestId && context.get(requestId), text = match?.text || '';
+      const preview = Array.from(text.replace(/\s+/g, ' ').trim());
+      const at = match?.at || entry.at;
+      groups.set(key, { key, requestId, at, count: 0, text, excerpt: preview.slice(0, 180).join('') + (preview.length > 180 ? '…' : '') });
     }
     groups.get(key).count++;
   }
@@ -27,29 +44,43 @@ export function promptEntryMatches(entry, agent, request) {
 
 export function createTeamPromptLog({ api, esc, badge, isVisible }) {
   const root = document.createElement('section'); root.className = 'team-prompt-log';
-  root.innerHTML = ui`<header><div><h3>Nhật ký raw prompt</h3><p>Theo thứ tự gửi thực tế, không theo thứ tự agent trả lời.</p></div><button type="button" class="secondary prompt-log-refresh">Làm mới</button></header><details class="prompt-token-help"><summary>Input token được hình thành như thế nào?</summary><ol><li>Harbor ghép vai trò, điều phối, nhiệm vụ, tin nhắn mới, checkpoint và phân công. Các phần đã được agent ghi nhận có thể dùng lại hoặc tham chiếu.</li><li>CLI/API bổ sung system prompt, định nghĩa công cụ, cấu hình dự án và lịch sử riêng của agent.</li><li>Nội dung file, skill, kết quả công cụ và ảnh chỉ thành input khi thực sự được đưa vào context; có trên ổ đĩa không đồng nghĩa đã tốn token.</li><li>Nhà cung cấp xác định phần cache được tái sử dụng và phần input mới. Cache read vẫn thuộc tổng input; không cộng cache thêm lần nữa.</li><li>Mỗi vòng gọi công cụ có thể tạo thêm một lượt model với lịch sử và kết quả mới. Output của lượt trước có thể thành input của lượt sau.</li></ol><p>Prompt Harbor ghi lại không chứa toàn bộ context nội bộ CLI. Với API trực tiếp, các lần gọi HTTP có thêm bản JSON gửi đi; dữ liệu ảnh base64 được lược khỏi log. Số ký tự không phải số token.</p></details><div class="prompt-log-filter"><span>Agent</span><details class="prompt-log-agent-picker"><summary><span class="sr-only">Lọc nhật ký theo agent</span><span class="prompt-log-agent-value"></span></summary><div class="prompt-log-agent-options"></div></details><label class="prompt-log-request-label"><span>Yêu cầu</span><select class="prompt-log-request" aria-label="Lọc nhật ký theo yêu cầu"><option value="">Tất cả yêu cầu</option></select></label></div><p class="prompt-log-status" role="status"></p><div class="prompt-log-layout"><ol class="prompt-log-timeline" aria-label="Timeline prompt đã gửi"></ol><section class="prompt-log-detail"><p class="prompt-log-meta"></p><pre class="prompt-log-raw" tabindex="0" aria-label="Raw prompt"></pre><details class="prompt-log-usage" hidden><summary>Usage do API báo</summary><pre tabindex="0"></pre></details><details class="prompt-log-payload" hidden><summary>Schema gửi kèm</summary><pre tabindex="0"></pre></details></section></div>`;
+  root.innerHTML = ui`<header><div><h3>Nhật ký raw prompt</h3><p>Theo thứ tự gửi thực tế, không theo thứ tự agent trả lời.</p></div><button type="button" class="secondary prompt-log-refresh">Làm mới</button></header><details class="prompt-token-help"><summary>Input token được hình thành như thế nào?</summary><ol><li>Harbor ghép vai trò, điều phối, nhiệm vụ, tin nhắn mới, checkpoint và phân công. Các phần đã được agent ghi nhận có thể dùng lại hoặc tham chiếu.</li><li>CLI/API bổ sung system prompt, định nghĩa công cụ, cấu hình dự án và lịch sử riêng của agent.</li><li>Nội dung file, skill, kết quả công cụ và ảnh chỉ thành input khi thực sự được đưa vào context; có trên ổ đĩa không đồng nghĩa đã tốn token.</li><li>Nhà cung cấp xác định phần cache được tái sử dụng và phần input mới. Cache read vẫn thuộc tổng input; không cộng cache thêm lần nữa.</li><li>Mỗi vòng gọi công cụ có thể tạo thêm một lượt model với lịch sử và kết quả mới. Output của lượt trước có thể thành input của lượt sau.</li></ol><p>Prompt Harbor ghi lại không chứa toàn bộ context nội bộ CLI. Với API trực tiếp, các lần gọi HTTP có thêm bản JSON gửi đi; dữ liệu ảnh base64 được lược khỏi log. Số ký tự không phải số token.</p></details><div class="prompt-log-filter"><label class="prompt-log-request-label"><span>Yêu cầu</span><select class="prompt-log-request" aria-label="Lọc nhật ký theo yêu cầu"><option value="">Tất cả yêu cầu</option></select></label><span>Agent</span><details class="prompt-log-agent-picker"><summary><span class="sr-only">Lọc nhật ký theo agent</span><span class="prompt-log-agent-value"></span></summary><div class="prompt-log-agent-options"></div></details></div><details class="prompt-log-request-detail" hidden><summary></summary><pre></pre></details><p class="prompt-log-status" role="status"></p><div class="prompt-log-layout"><ol class="prompt-log-timeline" aria-label="Timeline prompt đã gửi"></ol><section class="prompt-log-detail"><p class="prompt-log-meta"></p><pre class="prompt-log-raw" tabindex="0" aria-label="Raw prompt"></pre><details class="prompt-log-usage" hidden><summary>Usage do API báo</summary><pre tabindex="0"></pre></details><details class="prompt-log-payload" hidden><summary>Schema gửi kèm</summary><pre tabindex="0"></pre></details></section></div>`;
   const picker = root.querySelector('.prompt-log-agent-picker'), trigger = picker.querySelector('summary'), filterValue = picker.querySelector('.prompt-log-agent-value'), options = picker.querySelector('.prompt-log-agent-options');
-  const requestSelect = root.querySelector('.prompt-log-request');
+  const requestSelect = root.querySelector('.prompt-log-request'), requestDetail = root.querySelector('.prompt-log-request-detail');
+  let requestGroups = [];
   const list = root.querySelector('ol.prompt-log-timeline'), status = root.querySelector('.prompt-log-status'), meta = root.querySelector('.prompt-log-meta'), raw = root.querySelector('.prompt-log-raw'), payload = root.querySelector('.prompt-log-payload'), usage = root.querySelector('.prompt-log-usage'), reload = root.querySelector('.prompt-log-refresh');
   let sessionId, node, entries = [], agents = [], agentSignature = '', filterAgent = '', filterRequest = '', requestSignature = '', requestContext = {}, selectedId = null, epoch = 0, detailEpoch = 0, loading = false, fingerprint = '', disposed = false;
   const labels = () => ({ turn: ui('Lượt agent'), steer: 'Steer', 'api-call': ui('Gọi API'), 'review-plan': ui('Lập kế hoạch review'), review: ui('Kiểm chứng'), approval: ui('Duyệt quyền'), dispatched: ui('Đã gửi · chưa ghi nhận kết thúc'), completed: ui('Hoàn tất'), accepted: ui('Đã nhận'), responded: ui('Đã nhận phản hồi API'), failed: ui('Thất bại'), interrupted: ui('Đã ngắt') });
   const endpoint = () => '/team-runs/' + encodeURIComponent(sessionId) + '/prompt-log';
   const matches = entry => promptEntryMatches(entry, filterAgent, filterRequest);
+  const requestTime = group => {
+    const timestamp = new Date(group.at);
+    return Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString(locale()) : '—';
+  };
+  function updateRequestDetail() {
+    const selected = requestGroups.find(group => group.key === filterRequest);
+    requestSelect.title = requestSelect.selectedOptions[0]?.title || requestSelect.selectedOptions[0]?.text || '';
+    requestDetail.hidden = !selected?.text;
+    if (!selected?.text) { requestDetail.open = false; requestDetail.querySelector('summary').textContent = ''; requestDetail.querySelector('pre').textContent = ''; return; }
+    requestDetail.querySelector('summary').textContent = ui('Xem toàn bộ yêu cầu') + ' · ' + requestTime(selected);
+    requestDetail.querySelector('pre').textContent = selected.text;
+  }
   function updateRequests() {
     const groups = promptRequestGroups(entries, requestContext), signature = JSON.stringify(groups);
     if (requestSignature === signature) return;
-    requestSignature = signature;
+    requestSignature = signature; requestGroups = groups;
     requestSelect.replaceChildren(new Option(ui('Tất cả yêu cầu'), ''), ...groups.map(group => {
-      const timestamp = new Date(group.at);
-      const at = Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString(locale()) : '—';
-      const text = group.requestId ? ui('Yêu cầu') + ' #' + group.number + ' · ' + at + (group.excerpt ? ' · ' + group.excerpt : '') : ui('Không rõ yêu cầu (log cũ)');
-      const option = new Option(text, group.key);
-      option.title = group.requestId ? text + ' · ' + group.requestId : text;
+      const at = requestTime(group);
+      const label = group.excerpt || (group.requestId ? ui('Không có nội dung yêu cầu đã lưu') : ui('Không rõ yêu cầu (log cũ)'));
+      // Text first: the user should identify a request from its content,
+      // with timestamp only as secondary context. Use DOM APIs for all text.
+      const option = new Option(group.requestId ? label + ' · ' + at : label, group.key);
+      option.title = (group.text || label) + (group.requestId ? '\n' + at : '');
       return option;
     }));
     if (filterRequest && !groups.some(group => group.key === filterRequest)) filterRequest = '';
     requestSelect.value = filterRequest;
-    requestSelect.title = requestSelect.selectedOptions[0]?.title || requestSelect.selectedOptions[0]?.text || '';
+    updateRequestDetail();
   }
   function updateStatus() {
     status.textContent = !entries.length ? ui('Chưa có log prompt. Bản ghi bắt đầu từ lượt chạy sau khi cập nhật; không dựng lại prompt cũ.')
@@ -62,7 +93,7 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
   }
   requestSelect.onchange = () => {
     filterRequest = requestSelect.value;
-    requestSelect.title = requestSelect.selectedOptions[0]?.title || requestSelect.selectedOptions[0]?.text || '';
+    requestDetail.open = false; updateRequestDetail();
     applyFilters();
   };
   const agentLabel = agent => agent ? `${badge(agent.provider)}<span>${esc(agent.name)}</span>` : `<span>${ui('Tất cả agent')}</span>`;
@@ -138,9 +169,9 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
     mount(container, run, selectedAgent = '') {
       root.hidden = !run.sessionId;
       if (sessionId !== run.sessionId) {
-        sessionId = run.sessionId; epoch++; detailEpoch++; loading = false; fingerprint = ''; entries = []; selectedId = null; filterRequest = ''; requestSignature = ''; requestSelect.value = ''; meta.textContent = raw.textContent = ''; status.textContent = ui('Đang tải prompt…'); list.replaceChildren(); node = null; picker.open = false;
+        sessionId = run.sessionId; epoch++; detailEpoch++; loading = false; fingerprint = ''; entries = []; selectedId = null; filterRequest = ''; requestSignature = ''; requestSelect.value = ''; requestDetail.open = false; meta.textContent = raw.textContent = ''; status.textContent = ui('Đang tải prompt…'); list.replaceChildren(); node = null; picker.open = false;
       }
-      requestContext = { messages: run.messages };
+      requestContext = { id: run.id, requestId: run.requestId, taskPrompt: run.taskPrompt, messages: run.messages, harness: run.harness };
       updateRequests();
       const members = (run.members || []).map(({ id, name, provider }) => ({ id, name, provider })), signature = JSON.stringify(members);
       const agentsChanged = signature !== agentSignature;

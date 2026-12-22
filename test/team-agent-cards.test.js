@@ -17,6 +17,7 @@ test('agent configuration card keeps the path beneath identity, permissions, act
   assert.match(html,/data-team-leader="member-a"[^>]*aria-checked="true"/);
   assert.match(html,/value="full-access"[^>]*checked disabled/);
   for(const key of ['data-edit-agent','data-edit-agent-skills','data-remove-team-agent','data-agent-readme'])assert.match(html,new RegExp(key+'="member-a"'));
+  for(const [key,glyph] of [['data-edit-agent','info'],['data-edit-agent-skills','layers'],['data-remove-team-agent','trash']]) assert.match(html,new RegExp(key+'="member-a"[^>]*><i>'+glyph+'</i><span>[^<]+</span></button>'));
   assert.match(html,/Agent\.md \/ README/);
   assert.doesNotMatch(html,/data-agent-readme-device|data-agent-readme-host/);
   assert.match(html,/View fullscreen/);

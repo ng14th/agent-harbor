@@ -58,12 +58,20 @@
 }
 
 /* Request and agent filters are independent; stack on narrow viewports. */
-.prompt-log-filter{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.5fr);gap:8px;align-items:center}
+.prompt-log-filter{display:grid;grid-template-columns:minmax(0,1.65fr) auto minmax(0,1fr);gap:8px;align-items:start}
 .prompt-log-request-label{display:flex;flex-direction:row;align-items:center;gap:8px;margin:0;min-width:0;font-size:inherit}
-.prompt-log-request-label>span{flex:none}
+.prompt-log-request-label>span:not(.provider-select){flex:none;font-weight:700;color:var(--control-ink)}
+.prompt-log-filter>span{align-self:center}
+.prompt-log-request-label .provider-select-trigger{height:auto;min-height:44px;padding-block:8px}
+.prompt-log-request-label .provider-select-value{align-items:flex-start}
+.prompt-log-request-label .provider-select-value .select-option-text{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.35}
+.prompt-log-request-detail{margin:0 0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:.75rem;color:var(--muted);min-width:0}
+.prompt-log-request-detail[hidden]{display:none}
+.prompt-log-request-detail>summary{cursor:pointer;overflow-wrap:anywhere}
+.prompt-log-request-detail>pre{margin:8px 0 0;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5;color:var(--control-ink)}
 .prompt-log-request{min-width:0;min-height:44px;text-overflow:ellipsis;white-space:nowrap;font-size:inherit;flex:1}
 @media(max-width:720px){
-  .prompt-log-filter{grid-template-columns:auto minmax(0,1fr);gap:7px 8px}
-  .prompt-log-request-label{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .prompt-log-filter{grid-template-columns:4.2rem minmax(0,1fr);gap:7px 8px}
+  .prompt-log-request-label{grid-column:1/-1;display:grid;grid-template-columns:4.2rem minmax(0,1fr);align-items:center}
   .prompt-log-request{min-height:var(--mobile-control-height,44px)}
 }

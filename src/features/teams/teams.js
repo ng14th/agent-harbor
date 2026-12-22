@@ -1214,6 +1214,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     if (!configuration) for (const id of [...initial].slice(10)) initial.delete(id);
     if (configuredLeader) initial.add(configuredLeader);
     const initialLeader = configuredLeader || (initial.has(configuration?.leaderId) ? configuration.leaderId : members.find(member => initial.has(member.id))?.id || '');
+    const memberCatalog = { api, modelsPath: id => configuration && members.find(member => member.id === id)?.savedSessionMember ? `/team-runs/${encodeURIComponent(sessionId)}/agents/${encodeURIComponent(id)}/models` : scoped(`/agents/${encodeURIComponent(id)}/models`) };
     const memberRoster = renderSessionMemberRoster({ members, initial, leaderId: initialLeader, fixedLeader: configuredLeader || (configuration ? initialLeader : ''), editing: Boolean(configuration), locked: configuration?.configurationLocked, esc, badge: typeof badge === 'undefined' ? () => '' : badge, providerNames: typeof providerNames === 'undefined' ? {} : providerNames });
     const selectedMemberIds = () => [...document.querySelectorAll('#dialog-form [name="sessionAgent"]:checked')].map(input => input.value);
     const uploadOptions = {
@@ -1257,7 +1258,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     let subagents;
     const savedCatalogPath = model => `/team-runs/${encodeURIComponent(sessionId)}/leader-subagent-models${model ? `?model=${encodeURIComponent(model)}` : ''}`;
     if (configuration?.configurationLocked) {
-      openDialog(ui('Cấu hình phiên team'), ui`<p class="dialog-description">Phiên đang xử lý. Chỉnh nhiệm vụ và subagents ngay; rule, quyền, timeout và thành viên áp dụng từ yêu cầu tiếp theo.</p><section class="session-config-section"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(configuration.name || '')}</dd><dt>Folder project</dt><dd>${esc(configuration.cwd || '')}</dd></dl></section>${taskField}<section class="session-config-section"><h3>Thành viên</h3>${memberRoster}</section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, ui('Lưu cấu hình'), withAttachments(async fields => {
+      openDialog(ui('Cấu hình phiên team'), ui`<p class="dialog-description">Phiên đang xử lý. Chỉnh nhiệm vụ và subagents ngay; model, effort, rule, quyền, timeout và thành viên áp dụng từ yêu cầu tiếp theo.</p><section class="session-config-section"><h3>Thông tin phiên</h3><dl class="session-config-summary"><dt>Tên phiên</dt><dd>${esc(configuration.name || '')}</dd><dt>Folder project</dt><dd>${esc(configuration.cwd || '')}</dd></dl></section>${taskField}<section class="session-config-section"><h3>Thành viên</h3>${memberRoster}</section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, ui('Lưu cấu hình'), withAttachments(async fields => {
         const mediaAttachments = stageTaskAttachments();
         const memberSettings = readSessionMemberSettings(form, initialLeader);
         if (!memberSettings) throw new Error(ui('Timeout phải là số nguyên từ 1 đến 86400 giây.'));
@@ -1268,7 +1269,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       }), uploadOptions);
       subagents = bindSubagentSettings(document.querySelector('#dialog-form .subagent-settings'), { api, esc, catalogPath: savedCatalogPath });
       bindTaskImages();
-      bindSessionMemberRoster(form, { getLeader: () => initialLeader, syncLeader() {} });
+      bindSessionMemberRoster(form, { getLeader: () => initialLeader, syncLeader() {}, modelCatalog: memberCatalog });
       return;
     }
 
@@ -1317,7 +1318,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       if (!ids.has(leader.value)) leader.value = members.find(member => ids.has(member.id))?.id || '';
     }
     syncLeader();
-    bindSessionMemberRoster(form, { getLeader: () => leader.value, syncLeader, onLeaderChange: () => subagents.refreshLeader(), ...(!configuration ? { modelCatalog: { api, modelsPath: id => scoped(`/agents/${encodeURIComponent(id)}/models`) } } : {}) });
+    bindSessionMemberRoster(form, { getLeader: () => leader.value, syncLeader, onLeaderChange: () => subagents.refreshLeader(), modelCatalog: memberCatalog });
     bindFolderPicker({ api, esc, icon, input: document.querySelector('#team-cwd'),
       button: document.querySelector('#browse-team-cwd'), picker: document.querySelector('#team-cwd-picker'),
     });
