@@ -73,19 +73,19 @@ function decorateSessionForm(form, sections) {
 }
 
 
-export function bindSessionConfigTabs(form, { canSelect = () => true, lockedTitle = '' } = {}) {
+export function bindSessionConfigTabs(form, { canSelect = () => true, lockedTitle = '', decorate = true } = {}) {
   const sections = [...form.querySelectorAll(':scope>.session-config-section')];
   if (sections.length < 2) return;
   const tabs = document.createElement('nav'), panels = document.createElement('div');
   tabs.className = 'session-config-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', ui('Các phần cấu hình phiên'));
   panels.className = 'session-config-panels';
-  decorateSessionForm(form, sections);
+  if (decorate) decorateSessionForm(form, sections);
   sections[0].before(tabs, panels); form.classList.add('session-config-form');
   const buttons = sections.map((section, index) => {
     const button = document.createElement('button');
     button.type = 'button'; button.id = 'session-config-tab-' + index;
     const label = section.querySelector('h3').textContent;
-    const glyph = label === ui('Subagents') ? 'layers' : label === ui('Nhiệm vụ') ? 'task' : label === ui('Thành viên') ? 'team' : 'info';
+    const glyph = label === ui('Subagents') ? 'layers' : (label === ui('Nhiệm vụ') || label === 'Agent.md') ? 'task' : label === ui('Thành viên') ? 'team' : 'info';
     button.innerHTML = sessionConfigIcon(glyph); button.append(document.createTextNode(label));
     button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', 'session-config-panel-' + index);
     section.id = 'session-config-panel-' + index; section.setAttribute('role', 'tabpanel'); section.setAttribute('aria-labelledby', button.id);

@@ -218,7 +218,16 @@ button.primary{font-weight:700}
 .agent-info-dialog-form>.dialog-heading{display:flex;justify-content:flex-start;align-items:flex-start;gap:12px;flex:none;margin:0}
 .agent-info-dialog-form .dialog-heading h2{font-size:1.125rem;font-weight:700;line-height:1.35;margin:0}
 .agent-info-dialog-form #close-dialog{flex:none;width:36px;height:36px;padding:0;border-radius:8px;background:var(--panel)}
-.agent-info-dialog-content{flex:1;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain;display:grid;align-content:start;gap:12px;padding:2px}
+#dialog-form.agent-info-dialog-form>.session-config-panels{display:block;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px}
+.agent-info-dialog-content{display:grid;align-content:start;gap:12px;min-width:0}
+.agent-info-dialog-form .session-config-tabs{gap:5px;min-height:45px;align-items:stretch;padding:4px 0 7px}
+.agent-info-dialog-form .session-config-tabs>button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:7px 13px;border:1px solid transparent;background:var(--control-tab);border-radius:var(--control-radius);font-weight:600}
+.agent-info-dialog-form .session-config-tabs>button[aria-selected="true"]{background:var(--mint-bg);border-color:var(--mint);color:var(--mint);font-weight:700}
+.agent-info-dialog-form .session-config-tabs>button svg{flex:none;width:17px;height:17px}
+.agent-info-dialog-form .agent-info-document:not([hidden]){min-height:100%;grid-template-rows:minmax(0,1fr);align-content:stretch}
+.agent-info-document>.agent-info-card{grid-template-rows:auto minmax(160px,1fr) auto;align-content:stretch}
+.agent-info-document>.agent-info-card #agent-instructions{height:100%;min-height:160px;max-height:none;resize:none}
+
 .agent-info-dialog-content .agent-info-card{
   display:grid;gap:9px;min-width:0;padding:13px;border:1px solid var(--line);
   border-radius:12px;background:color-mix(in srgb,var(--panel) 95%,var(--bg))

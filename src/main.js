@@ -1191,7 +1191,8 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
   const close = () => dialog.close();
   const form = dialog.querySelector('#dialog-form');
   const button = form.querySelector('#submit-dialog');
-  if (form.querySelector('.agent-info-dialog-content')) {
+  const agentInfoEditor = Boolean(form.querySelector('.agent-info-dialog-content'));
+  if (agentInfoEditor) {
     form.classList.add('agent-info-dialog-form');
     const heading = form.querySelector('.dialog-heading'), headingText = heading.querySelector('h2');
     const mark = document.createElement('span'); mark.className = 'session-config-heading-icon'; mark.innerHTML = icon('layers', 24);
@@ -1219,7 +1220,7 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
   };
   document.querySelectorAll('.language-select').forEach(select => { select.disabled = true; });
   dialog.onclose = () => document.querySelectorAll('.language-select').forEach(select => { select.disabled = false; });
-  bindSessionConfigTabs(form, { canSelect: canSelectTab ? index => canSelectTab(index, readFields()) : undefined, lockedTitle: tabLockedTitle });
+  bindSessionConfigTabs(form, { canSelect: canSelectTab ? index => canSelectTab(index, readFields()) : undefined, lockedTitle: tabLockedTitle, decorate: !agentInfoEditor });
   dialog.showModal();
 }
 function createDialog() {
