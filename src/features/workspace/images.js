@@ -128,8 +128,15 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     list.replaceChildren();
     for (const item of items()) {
       const card = document.createElement('span'); card.className = 'image-draft';
-      if (item.dataUrl && !item.loading) card.append(thumbnail(item.dataUrl, item.name, scope, ui('Ảnh bạn chọn · Chưa gửi')));
-      else { const label = document.createElement('span'); label.className = 'attachment-file'; label.textContent = (item.folder ? ui('Thư mục') + ' · ' : '') + item.name; card.append(label); }
+      card.dataset.uploadState = item.loading ? 'loading' : item.error ? 'failed' : 'ready';
+      if (item.dataUrl) {
+        const image = thumbnail(item.dataUrl, item.name, scope, ui('Ảnh bạn chọn · Chưa gửi'));
+        image.disabled = Boolean(item.loading || item.error);
+        card.append(image);
+      } else {
+        const label = document.createElement('span'); label.className = 'attachment-file';
+        label.textContent = (item.folder ? ui('Thư mục') + ' · ' : '') + item.name; card.append(label);
+      }
       if (item.loading) {
         const indicator = document.createElement('span'); indicator.className = 'attachment-upload';
         indicator.setAttribute('role', 'progressbar');
@@ -137,6 +144,20 @@ export function createImageInput(api, getScope, onChange = () => {}) {
         if (item.progress != null) indicator.setAttribute('aria-valuenow', item.progress);
         const label = document.createElement('span'); label.textContent = uploadLabel(item);
         indicator.append(label); card.append(indicator); progress.set(item, { indicator, label });
+      } else if (item.error) {
+        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'attachment-retry';
+        retry.disabled = sending.has(scope); retry.title = item.error;
+        retry.setAttribute('aria-label', ui('Thử lại tải lên') + ': ' + item.name);
+        retry.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>';
+        const label = document.createElement('span'); label.textContent = ui('Thử lại');
+        retry.append(label);
+        retry.onclick = () => retryUpload(scope, item);
+        card.append(retry);
+      } else {
+        const ready = document.createElement('span'); ready.className = 'attachment-ready';
+        ready.title = ui('Đã tải lên'); ready.setAttribute('aria-label', ui('Đã tải lên') + ': ' + item.name); ready.setAttribute('role', 'img');
+        ready.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>';
+        card.append(ready);
       }
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'image-remove'; remove.textContent = ui('×'); remove.setAttribute('aria-label', ui('Bỏ đính kèm ') + item.name);
       remove.disabled = sending.has(scope);
@@ -150,49 +171,70 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     root.hidden = !scope;
     onChange();
   }
-  function addDrafts(scope, additions, prepareItem = item => item, notice) {
+  function queueUpload(scope, item) {
+    const controller = item.controller;
+    const task = (processing.get(scope) || Promise.resolve()).then(async () => {
+      const { signal } = controller;
+      try {
+        signal.throwIfAborted();
+        // An already prepared picture can be uploaded again without decoding it.
+        if (item.prepareItem && !item.dataUrl) {
+          const media = await item.prepareItem(item);
+          signal.throwIfAborted();
+          Object.assign(item, media);
+        }
+        item.started = true;
+        render();
+        await stageAttachment(api, item, item.uploadId, signal, value => {
+          item.progress = value;
+          const view = mounted?.progress.get(item);
+          if (view) {
+            view.label.textContent = uploadLabel(item);
+            view.indicator.setAttribute('aria-valuenow', value);
+          }
+        });
+        signal.throwIfAborted();
+        item.staged = item.uploadId;
+      } catch (error) {
+        if (!signal.aborted) {
+          item.error = item.name + ' · ' + error.message; discard(scope, item, true);
+        }
+      } finally {
+        item.loading = false;
+        delete item.controller;
+        // Keep the original Blob (or already-prepared data URL) only after failure
+        // so explicit retry can restart a fresh upload. Never retry a cancelled draft.
+        if (!item.error) {
+          delete item.blob; delete item.prepareItem;
+        }
+        if (processing.get(scope) === task) processing.delete(scope);
+        render();
+      }
+    });
+    processing.set(scope, task);
+  }
+  function retryUpload(scope, item) {
+    if (disposed || !item.error || item.loading || sending.has(scope) || !(drafts.get(scope) || []).includes(item)) return;
+    // The server marks discarded uploads as cancelled. A new UUID prevents a
+    // failed draft or cleanup request from interfering with the retried transfer.
+    const uploadId = clientId();
+    Object.assign(item, { uploadId, source: 'draft:' + uploadId, loading: true, controller: new AbortController() });
+    delete item.error; delete item.staged; delete item.started; delete item.progress;
+    notices.delete(scope);
+    render(); queueUpload(scope, item);
+  }
+  function addDrafts(scope, additions, prepareItem, notice) {
     if (!scope || disposed || sending.has(scope)) return;
     const previous = drafts.get(scope) || [];
     const accepted = additions.slice(0, attachmentCount - previous.length).map(item => {
       const uploadId = clientId();
-      return { ...item, source: 'draft:' + uploadId, uploadId, loading: true, controller: new AbortController() };
+      return { ...item, prepareItem, source: 'draft:' + uploadId, uploadId, loading: true, controller: new AbortController() };
     });
     if (accepted.length < additions.length) notices.set(scope, ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'));
     else if (notice) notices.set(scope, notice);
     else notices.delete(scope);
     drafts.set(scope, previous.concat(accepted)); render();
-    for (const item of accepted) {
-      const task = (processing.get(scope) || Promise.resolve()).then(async () => {
-        const { signal } = item.controller;
-        try {
-          signal.throwIfAborted();
-          const media = await prepareItem(item);
-          signal.throwIfAborted();
-          Object.assign(item, media);
-          item.started = true;
-          render();
-          await stageAttachment(api, item, item.uploadId, signal, value => {
-            item.progress = value;
-            const view = mounted?.progress.get(item);
-            if (view) {
-              view.label.textContent = uploadLabel(item);
-              view.indicator.setAttribute('aria-valuenow', value);
-            }
-          });
-          signal.throwIfAborted();
-          item.staged = item.uploadId;
-        } catch (error) {
-          if (!signal.aborted) { item.error = item.name + ' · ' + error.message; discard(scope, item, true); }
-        } finally {
-          item.loading = false;
-          delete item.controller;
-          delete item.blob;
-          if (processing.get(scope) === task) processing.delete(scope);
-          render();
-        }
-      });
-      processing.set(scope, task);
-    }
+    for (const item of accepted) queueUpload(scope, item);
   }
   function upload(files, mode = 'image', scope = getScope()) {
     if (!files.length) return;

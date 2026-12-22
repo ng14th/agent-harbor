@@ -41,11 +41,17 @@ button.folder-entry{user-select:none;-webkit-user-select:none}
 .attachment-host-row>button{min-width:0;overflow-wrap:anywhere}
 .attachment-host-picker label.folder-entry{flex-direction:row;align-items:center;margin:0;overflow-wrap:anywhere;cursor:pointer}
 .attachment-host-picker input[type=checkbox]{appearance:auto;flex:none;width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--mint)}
-.image-draft:has(.attachment-upload) .attachment-file{min-width:150px;padding-bottom:36px}
-.attachment-upload{position:absolute;inset:auto 8px 8px;display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.6875rem}
-.attachment-upload::before{content:"";width:12px;height:12px;flex:none;border:2px solid var(--line);border-top-color:var(--mint);border-radius:50%;animation:attachment-spin .8s linear infinite}
+.image-draft:is([data-upload-state="loading"],[data-upload-state="failed"])>:is(.attachment-file,.image-thumbnail){opacity:.27;pointer-events:none}
+.image-draft:is([data-upload-state="loading"],[data-upload-state="failed"]) .attachment-file{min-width:150px}
+.attachment-upload{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--muted);font-size:.6875rem;font-weight:600;pointer-events:none}
+.attachment-upload::before{content:"";width:26px;height:26px;flex:none;border:3px solid var(--line);border-top-color:var(--mint);border-radius:50%;animation:attachment-spin .8s linear infinite}
 @keyframes attachment-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.attachment-upload::before{animation:none}}
+.attachment-ready{position:absolute;top:6px;left:6px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#087858;color:#fff;pointer-events:none;box-shadow:0 1px 4px #0002}
+.image-draft[data-upload-state="ready"] .attachment-file{padding-left:32px}
+.image-draft>.attachment-retry{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:64px;min-height:42px;padding:5px 8px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--text,inherit);font-size:.75rem;white-space:nowrap}
+.image-draft>.attachment-retry:hover{border-color:var(--mint);color:var(--mint)}
+.image-draft>.image-remove{z-index:1}
 .folder-message{padding:16px 13px;color:var(--muted);font-size:.875rem;line-height:1.7}
 .folder-message.error{color:#e5a1a1}
 .folder-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:10px 13px}

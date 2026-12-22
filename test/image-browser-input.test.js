@@ -211,3 +211,42 @@ for (const complete of [false, true]) test(`removing a ${complete ? 'completed' 
   }
   assert.equal(f.calls.some(call => call.path === '/attachments/commit'), false);
 });
+
+test('failed file upload stays stopped until explicit retry, which uses a fresh staging ID', async t => {
+  let fail = true;
+  const f = fixture(t, { onStage: async () => { if (fail) { fail = false; throw new Error('fixture failure'); } } });
+  f.add.onclick(); f.choose.files = [new File(['movie'], 'clip.mp4', {type:'video/mp4'})]; f.choose.onchange();
+  await tick(); await tick();
+  const first = f.calls.find(call => call.path === '/attachments/stage').id;
+  assert.equal(f.cards.children[0].dataset.uploadState,'failed');
+  assert.equal(f.cards.children[0].children.some(node=>node.className==='attachment-upload'),false);
+  assert.equal(f.images.blocked,true); assert.equal(f.images.busy,false);
+  assert.equal(f.calls.at(-1).path,'/attachments/stage/'+first);
+  assert.ok(f.images.snapshot()[0].blob);
+  const retry = f.cards.children[0].children.find(node=>node.className==='attachment-retry');
+  const requests=f.calls.length; await tick(); assert.equal(f.calls.length,requests);
+  retry.onclick(); retry.onclick();
+  assert.equal(f.cards.children[0].dataset.uploadState,'loading');
+  await tick(); await tick();
+  const staged = f.calls.filter(call=>call.path==='/attachments/stage');
+  assert.equal(staged.length,2);assert.notEqual(staged[1].id,first);
+  assert.equal(staged[0].data,staged[1].data);
+  assert.equal(f.cards.children[0].dataset.uploadState,'ready');
+  assert.ok(f.cards.children[0].children.find(node=>node.className==='attachment-ready'));
+  assert.equal(f.images.blocked,false);assert.equal(f.images.snapshot()[0].blob,undefined);
+  await f.images.prepare('original',f.images.snapshot());
+  assert.deepEqual(f.calls.at(-1).ids,[staged[1].id]);
+});
+
+test('image preparation can be retried after FileReader failure and keeps original draft', async t => {
+  const f=fixture(t,{slow:true});
+  f.add.onclick();f.choose.files=[file()];f.choose.onchange();
+  await tick(); f.readers[0].onerror(); await tick();
+  assert.equal(f.cards.children[0].dataset.uploadState,'failed');
+  f.cards.children[0].children.find(node=>node.className==='attachment-retry').onclick();
+  await tick(); assert.equal(f.readers.length,2);
+  f.readers[1].onload(); await tick();
+  assert.equal(f.cards.children[0].dataset.uploadState,'ready');
+  assert.equal(f.images.snapshot().length,1);
+  assert.equal(f.calls.filter(call=>call.path==='/attachments/stage').length,1);
+});
