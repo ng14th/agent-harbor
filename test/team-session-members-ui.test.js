@@ -17,6 +17,12 @@ test('session roster shows saved timeout, options and protected leader; running 
   const html = renderSessionMemberRoster({ members, initial: new Set(configuration.agentIds), leaderId: 'one', fixedLeader: 'one', editing: true, locked: true, esc, badge: () => '', providerNames: {} });
   assert.match(html, /Session members/);
   assert.match(html, /Timeout \(seconds\)/);
+  assert.match(html, /session-member-provider-tile/);
+  assert.match(html, /session-leader-label/);
+  assert.match(html, /session-member-timeout-help"><summary aria-label="Timeout per agent turn in seconds/);
+  assert.match(html, /id="session-member-timeout-0-hint" class="session-member-timeout-tooltip" role="tooltip"/);
+  assert.match(html, /<label for="session-member-timeout-0"><svg/);
+  assert.match(html, /id="session-member-timeout-0" type="number"[^>]+aria-describedby="session-member-timeout-0-hint"/);
   assert.match(html, /data-session-member-timeout value="90"/);
   assert.match(html, /data-session-member-timeout value="120"/);
   assert.match(html, /&lt;Worker&gt;/);

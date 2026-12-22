@@ -124,16 +124,33 @@
 /* Session member policy cards share the modern dialog flow and never nest a scroll pane. */
 #dialog-form .team-session-member-roster{display:grid;gap:10px;padding:10px 12px 12px;max-height:none;overflow:visible;min-width:0}
 #dialog-form .team-session-member-roster>p.directory-help{margin:0}
-#dialog-form .session-member-card{display:grid;gap:9px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0;background:var(--panel)}
+#dialog-form .session-member-card{display:grid;gap:11px;border:1px solid var(--line);border-radius:12px;padding:11px 13px;min-width:0;background:color-mix(in srgb,var(--panel) 94%,var(--bg))}
 #dialog-form .session-member-header{display:flex;align-items:center;gap:8px;min-width:0}
 #dialog-form .session-member-header>.agent-pick{display:flex;flex:1;align-items:center;gap:8px;margin:0;padding:0;min-width:0}
+#dialog-form .session-member-provider-tile{display:grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--panel) 78%,var(--line))}
+#dialog-form .session-member-provider-tile>.agent-mark{display:grid;place-items:center;width:25px;height:25px;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+#dialog-form .session-member-provider-tile>.agent-mark>:is(svg,img){width:22px;height:22px}
 #dialog-form .session-member-header .session-agent-info{flex:1;min-width:0;overflow-wrap:anywhere}
+#dialog-form .session-member-header .session-agent-info>strong{display:block;font-size:.875rem;font-weight:700;line-height:1.35;color:var(--session-config-ink,var(--text))}
+#dialog-form .session-member-header .session-agent-info>small{display:block;margin-top:2px;font-size:.75rem;line-height:1.35;color:var(--muted)}
 #dialog-form .session-member-header .session-agent-info>.session-leader-label[hidden]{display:none}
-#dialog-form .session-member-header .session-agent-info>.session-leader-label{color:var(--mint)}
+#dialog-form .session-member-header .session-agent-info>.session-leader-label{display:inline-flex;align-items:center;width:max-content;max-width:100%;margin-top:5px;padding:2px 7px;border:1px solid color-mix(in srgb,var(--mint) 35%,var(--line));border-radius:999px;background:var(--mint-bg);font-size:.6875rem;font-weight:650;line-height:1.3;color:var(--mint)}
 #dialog-form .session-member-header [name="sessionAgent"][hidden]{display:none!important}
-#dialog-form .session-member-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-width:0}
-#dialog-form .session-member-options>label{display:grid;gap:4px;min-width:0;font-size:.8125rem;font-weight:400;margin:0;color:var(--muted)}
-#dialog-form .session-member-options :is(input[type=number],select){width:100%;min-width:0;font-size:.875rem}
+#dialog-form .session-member-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:10px;min-width:0;padding-top:10px;border-top:1px solid var(--line)}
+#dialog-form .session-member-timeout-field,#dialog-form .session-member-options>label{display:grid;gap:5px;min-width:0;font-size:.8125rem;font-weight:400;margin:0;color:var(--muted)}
+#dialog-form .session-member-timeout-field{position:relative}
+#dialog-form .session-member-timeout-caption{display:flex;align-items:center;gap:5px;min-width:0}
+#dialog-form .session-member-timeout-caption>label{display:flex;flex-direction:row;align-items:center;gap:5px;margin:0;min-width:0;font:inherit;line-height:1.25;color:var(--muted)}
+#dialog-form .session-member-timeout-caption>label svg{flex:none}
+#dialog-form .session-member-timeout-help{flex:none}
+#dialog-form .session-member-timeout-help>summary{display:grid;place-items:center;width:24px;height:24px;cursor:pointer;list-style:none;color:var(--muted);border-radius:6px}
+#dialog-form .session-member-timeout-help>summary::-webkit-details-marker{display:none}
+#dialog-form .session-member-timeout-help>summary:is(:hover,:focus-visible){color:var(--mint);background:var(--mint-bg)}
+#dialog-form .session-member-timeout-help:not([open])>.session-member-timeout-tooltip{display:none}
+#dialog-form .session-member-timeout-tooltip{display:block;position:absolute;z-index:5;inset:25px 0 auto;min-width:0;padding:9px 10px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 4px 18px color-mix(in srgb,#000 18%,transparent);border-radius:8px;font-size:.75rem;line-height:1.45;overflow-wrap:anywhere}
+#dialog-form .session-member-options :is(input[type=number],select){width:100%;min-width:0;min-height:42px;font-size:.875rem;padding:9px 11px;border:1px solid var(--control-border,var(--line));border-radius:var(--control-field-radius,8px);background:var(--control-input,var(--panel));color:var(--control-ink,var(--text))}
+#dialog-form .session-member-options input[type=number]{font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+#dialog-form .session-member-options input[type=number]::-webkit-inner-spin-button,#dialog-form .session-member-options input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #dialog-form .session-member-options :is(input[type=number],select):disabled{opacity:.55}
 #dialog-form .session-member-membership{flex:none;font-size:.75rem;white-space:normal;min-height:38px;text-align:center}
 #dialog-form .session-member-remove:not(:disabled){color:var(--danger,#f17d87)}
@@ -144,4 +161,9 @@
   #dialog-form .session-member-card{padding:9px}
   #dialog-form .session-member-membership{max-width:110px;min-height:44px;padding:5px 8px}
   #dialog-form .session-member-options{gap:8px}
+  #dialog-form .session-member-options:has(>input[type=hidden]){grid-template-columns:minmax(0,1fr)}
+  #dialog-form .session-member-provider-tile{width:34px;height:34px}
+  #dialog-form .session-member-timeout-caption{gap:3px}
+  #dialog-form .session-member-timeout-caption>label{gap:4px}
+  #dialog-form .session-member-timeout-help>summary{width:24px;height:24px}
 }

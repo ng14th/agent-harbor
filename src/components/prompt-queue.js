@@ -3,6 +3,7 @@ import { ui } from '../app/i18n.js';
 
 function queueIcon(name) {
   const paths = {
+    queued: '<path d="M12 3 13.9 8.1 19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 14l1 2.7 2.7 1-2.7 1L19 21l-1-2.3-2.7-1 2.7-1L19 14ZM5 2v5M2.5 4.5h5"/>',
     steer: '<path d="M4 20v-7a5 5 0 0 1 5-5h11m-5-5 5 5-5 5"/>',
     edit: '<path d="m16 3 5 5L8 21H3v-5L16 3Zm-2 2 5 5"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
@@ -104,18 +105,24 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
         if (edits.get(scope)?.current) { edits.delete(scope); if (current()) await onRestore?.(null, 'cancel'); }
         if (current()) await refresh();
       }, 'steer');
+      steer.className += ' queue-action-steer';
       steer.disabled ||= (!state.processing && !state.paused && !state.waiting) || state.pausing || state.available === false || !state.canSteer || item.editing || Boolean(item.error);
-      actions.append(steer, button('', ui('Sửa yêu cầu'), async () => {
+      const edit = button('', ui('Sửa yêu cầu'), async () => {
         const previous = edits.get(scope);
         if (previous?.id && previous.id !== item.id) await api(endpoint + '/' + previous.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: previous.revision }) });
         const edited = await api(endpoint + '/' + item.id + '/edit', { method: 'POST', body: JSON.stringify({ revision: item.revision }) });
         edits.set(scope, { id: edited.id, revision: edited.revision }); if (current()) { await onRestore?.(edited, 'queued'); await refresh(); }
-      }, 'edit'), button(ui('Hủy'), ui('Xóa yêu cầu'), async () => {
+      }, 'edit');
+      edit.className += ' queue-action-edit';
+      const cancel = button(ui('Hủy'), ui('Xóa yêu cầu'), async () => {
         await api(endpoint + '/' + item.id + '?revision=' + item.revision, { method: 'DELETE' });
         if (edits.get(scope)?.id === item.id) { edits.delete(scope); if (current()) await onRestore?.(null, 'cancel'); }
         if (current()) await refresh();
-      }, 'close'));
-      row.append(text);
+      }, 'close');
+      cancel.className += ' queue-action-remove';
+      actions.append(steer, edit, cancel);
+      const mark = document.createElement('span'); mark.className = 'composer-queue-mark'; mark.setAttribute('aria-hidden', 'true'); mark.innerHTML = queueIcon('queued');
+      row.append(mark, text);
       if (item.attachments.length) {
         const count = document.createElement('small'); count.className = 'composer-queue-attachments'; count.innerHTML = queueIcon('attachment');
         const label = document.createElement('span'); label.textContent = String(item.attachments.length); count.append(label);
