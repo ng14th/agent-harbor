@@ -3,7 +3,7 @@ import './team-report.css';
 import { renderTeamLiveActivity } from './team-live-activity.js';
 import './team-live-activity.css';
 import { renderAgentMarkdownImport, bindAgentMarkdownImport } from './agent-markdown-import.js';
-import { renderTeamAgentCard, openTeamAgentMarkdown } from './team-agent-cards.js';
+import { renderTeamAgentCard, openTeamAgentMarkdown, bindTeamAgentPathLists } from './team-agent-cards.js';
 import './team-agent-cards.css';
 import { renderAgentAccessChoices } from '../../components/agent-access.js';
 import { getSessionMembers, renderSessionMemberRoster, readSessionMemberSettings, bindSessionMemberRoster } from './team-session-members.js';
@@ -578,11 +578,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   function renderLibrary() {
     root.querySelector('#agent-skills-form [type="submit"]').disabled = skillsBusy || library.agents.length === 0;
     root.querySelector('#agent-folders').innerHTML = library.agents.length ? orderedTeamAgents(library.agents, library.leaderId).map(agent => renderTeamAgentCard(agent, { esc, icon, badge, leaderId: library.leaderId, leaderSaving: leaderSaving.has(selectedTeamId), skillsPaths: library.skillsPaths, providerNames, sharedFields })).join('') : `<p class="team-empty">${library.path ? ui('Team chưa có thành viên hợp lệ. Kiểm tra các file cấu hình hoặc tạo team từ tài khoản.') : ui('Bấm Tạo team mới để bắt đầu.')}</p>`;
-    for (const [selector, key, mode] of [
-      ['[data-agent-readme]', 'agentReadme', 'preview'],
-      ['[data-agent-readme-device]', 'agentReadmeDevice', 'device'],
-      ['[data-agent-readme-host]', 'agentReadmeHost', 'host'],
-    ]) root.querySelectorAll(selector).forEach(button => { button.onclick = () => editAgentMarkdown(button.dataset[key], mode); });
+    bindTeamAgentPathLists(root.querySelector('#agent-folders'));
+    root.querySelectorAll('[data-agent-readme]').forEach(button => { button.onclick = () => editAgentMarkdown(button.dataset.agentReadme, 'preview'); });
 
     root.querySelectorAll('[data-team-leader]').forEach(button => {
       button.onclick = async () => {

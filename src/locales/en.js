@@ -1,4 +1,5 @@
 export const english = {
+  "mục": "items",
   "Thống kê": "Statistics",
   "Tổng thời gian": "Total time",
   "Thời gian": "Time",

@@ -1,50 +1,47 @@
 /* Team configuration only: cards are independent compact surfaces. */
-#team-panel-settings #agent-folders{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:16px}
-#team-panel-settings #agent-folders .team-agent-card:has(>.agent-folder-heading){container-type:inline-size;container-name:team-agent-card;display:flex;flex-direction:column;align-items:stretch;gap:13px;min-width:0;padding:15px;border-radius:13px}
-#team-panel-settings #agent-folders .team-agent-card>.agent-folder-heading{padding:0;border:0;min-height:49px}
+#team-panel-settings #agent-folders{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:12px}
+#team-panel-settings #agent-folders .team-agent-card:has(>.agent-folder-heading){container-type:inline-size;container-name:team-agent-card;display:flex;flex-direction:column;align-items:stretch;gap:9px;min-width:0;padding:12px;border-radius:11px}
+#team-panel-settings #agent-folders .team-agent-card>.agent-folder-heading{padding:0;border:0;min-height:40px}
 #team-panel-settings #agent-folders .team-agent-card .agent-pick{align-items:center;gap:11px}
-#team-panel-settings #agent-folders .team-agent-card .agent-pick .agent-mark{width:44px;height:44px;border-radius:11px}
-#team-panel-settings #agent-folders .team-agent-card .agent-pick .agent-mark>:is(svg,img){width:27px;height:27px}
+#team-panel-settings #agent-folders .team-agent-card .agent-pick .agent-mark{width:36px;height:36px;border-radius:9px}
+#team-panel-settings #agent-folders .team-agent-card .agent-pick .agent-mark>:is(svg,img){width:24px;height:24px}
 .team-agent-identity{display:grid;min-width:0;gap:4px}
 .team-agent-identity strong{font-size:1.04rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .team-agent-identity>span{font-size:.78rem;line-height:1.35;color:var(--muted);white-space:normal}
 #team-panel-settings #agent-folders .team-agent-card .team-leader-toggle[aria-checked=true]>span:first-child{background:var(--mint-bg);color:var(--mint);border-radius:999px;padding:3px 8px;font-weight:700}
-#team-panel-settings #agent-folders .team-agent-card>.agent-folder-info{display:grid;gap:12px;min-width:0}
+#team-panel-settings #agent-folders .team-agent-card>.agent-folder-info{display:grid;gap:7px;min-width:0}
 .team-agent-path{display:flex;align-items:start;gap:8px;min-width:0;font-size:.8125rem;line-height:1.5;color:var(--muted)}
 .team-agent-path svg{flex:none;margin-top:2px}
 .team-agent-path span{overflow-wrap:anywhere;min-width:0}
 .team-agent-metadata{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:13px;min-width:0}
-#team-panel-settings #agent-folders .team-agent-metadata dl{grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:8px 10px;align-content:start;align-items:start;min-width:0;margin:0;font-size:.8125rem}
+#team-panel-settings #agent-folders .team-agent-metadata dl{grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:6px 8px;align-content:start;align-items:start;min-width:0;margin:0;font-size:.8125rem}
 #team-panel-settings #agent-folders .team-agent-metadata dl+dl{border-inline-start:1px solid var(--line);padding-inline-start:12px}
 #team-panel-settings #agent-folders .team-agent-metadata dd{min-width:0;margin:0;overflow-wrap:anywhere}
 .team-agent-effort{display:inline-block;border-radius:20px;background:var(--control-tab);color:var(--control-ink);padding:3px 8px;line-height:1.2;font-weight:600}
-#team-panel-settings #agent-folders .team-agent-card>.agent-folder-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:7px;border:0;border-top:1px solid var(--line);padding:12px 0 0;margin:auto 0 0;min-width:0;--agent-action-height:42px;--agent-action-gap:7px}
+#team-panel-settings #agent-folders .team-agent-card>.agent-folder-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:7px;border:0;border-top:1px solid var(--line);padding:8px 0 0;margin:auto 0 0;min-width:0;--agent-action-height:36px;--agent-action-gap:7px}
 #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>.agent-info-heading{grid-column:1/-1}
 #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>button{display:flex;flex-direction:row;gap:6px;font-size:.75rem;padding:6px;white-space:normal;line-height:1.3}
 #team-panel-settings #agent-folders .team-agent-card .agent-access-select{grid-template-columns:minmax(0,1fr);gap:7px;grid-column:1/-1;margin:5px 0 0}
 #team-panel-settings #agent-folders .team-agent-card .agent-access-choices{gap:7px}
-.team-agent-readme{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0;border-top:1px solid var(--line);padding-top:10px}
+.team-agent-readme{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0;border-top:1px solid var(--line);padding-top:7px}
 .team-agent-readme-open{display:flex;align-items:center;gap:8px;min-width:0;text-align:left;padding:5px 0;background:transparent;color:var(--mint);flex:1}
 .team-agent-readme-open>span{display:grid;gap:3px;min-width:0}
 .team-agent-readme-open strong{font-size:.81rem;line-height:1.3;color:var(--control-ink)}
 .team-agent-readme-open small{font-size:.69rem;line-height:1.3;color:var(--muted)}
 .team-agent-readme-open:hover strong{color:var(--mint)}
-.team-agent-readme-actions{display:flex;gap:6px;align-items:center;flex:none}
-#team-panel-settings #agent-folders .team-agent-readme-actions>button{min-height:36px;gap:5px;padding:6px 9px;font-size:.74rem}
 @container team-agent-card (min-width:500px){
   #team-panel-settings #agent-folders .team-agent-card>.agent-folder-controls{grid-template-columns:minmax(88px,.72fr) repeat(3,minmax(0,1fr))}
   #team-panel-settings #agent-folders .team-agent-card .agent-folder-controls>.agent-info-heading{grid-column:1}
   #team-panel-settings #agent-folders .team-agent-card .agent-access-select{grid-template-columns:minmax(88px,.72fr) minmax(0,3fr);align-items:center}
 }
-@media(max-width:980px){#team-panel-settings #agent-folders{grid-template-columns:minmax(0,1fr);gap:12px}}
+@media(max-width:1190px){#team-panel-settings #agent-folders{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){#team-panel-settings #agent-folders{grid-template-columns:minmax(0,1fr);gap:10px}}
 @container team-agent-card (max-width:450px){
   .team-agent-metadata{grid-template-columns:minmax(0,1fr);gap:9px}
   #team-panel-settings #agent-folders .team-agent-metadata dl{grid-template-columns:minmax(108px,.8fr) minmax(0,1.2fr)}
   #team-panel-settings #agent-folders .team-agent-metadata dl+dl{border:0;padding:0}
   .team-agent-readme{flex-wrap:wrap}
   .team-agent-readme-open{flex-basis:100%;min-height:36px}
-  .team-agent-readme-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  #team-panel-settings #agent-folders .team-agent-readme-actions>button{min-height:44px}
 }
 @media(max-width:720px){
   #team-panel-settings #agent-folders .team-agent-card:has(>.agent-folder-heading){padding:12px;gap:10px}
@@ -80,3 +77,7 @@
   .team-agent-md-modes{width:100%}.team-agent-md-modes>button{flex:1}
   #modal:has(.team-agent-md-editor) .dialog-actions button{min-height:44px}
 }
+
+.team-agent-path-inline{display:block;min-width:0;overflow-wrap:anywhere}.team-agent-path-group{position:relative;min-width:0;width:max-content;max-width:100%}.team-agent-path-count{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;background:var(--control-secondary);border:1px solid var(--line);border-radius:6px;color:var(--control-ink);font-size:.74rem;cursor:pointer;line-height:1.3}.team-agent-path-count:focus-visible{outline:2px solid var(--mint);outline-offset:2px}.team-agent-path-popover{position:absolute;display:none;inset-inline-start:0;top:100%;z-index:35;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 18px #0003;border-radius:8px;padding:7px 9px;width:min(320px,70vw);max-height:230px;overflow:auto;font-size:.73rem;color:var(--control-ink);text-align:left}.team-agent-path-popover ul{margin:0;padding-inline-start:15px;display:grid;gap:5px}.team-agent-path-popover li{overflow-wrap:anywhere}.team-agent-path-count[aria-expanded=true]+.team-agent-path-popover,.team-agent-path-count:focus-visible+.team-agent-path-popover{display:block}@media(hover:hover){.team-agent-path-group:hover>.team-agent-path-popover{display:block}}@media(max-width:820px){.team-agent-path-popover{position:static;width:100%;box-shadow:none;margin-top:4px;max-height:200px}.team-agent-path-group:has(.team-agent-path-count[aria-expanded=true]){width:100%}.team-agent-path-count{min-height:32px}}
+
+@media(min-width:821px){.team-agent-path-popover{translate:var(--team-path-shift,0) 0}.team-agent-path-group[data-path-up=true]>.team-agent-path-popover{top:auto;bottom:100%}}

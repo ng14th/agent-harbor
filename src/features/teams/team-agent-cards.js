@@ -3,11 +3,39 @@ import { renderAgentAccessChoices } from '../../components/agent-access.js';
 import { renderAgentMarkdownImport, bindAgentMarkdownImport } from './agent-markdown-import.js';
 import { agentMarkdownMaxBytes, decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
 
+export function renderTeamAgentPaths(value, { esc, id, label }) {
+  const paths=[...new Set((Array.isArray(value)?value:[value]).filter(path=>typeof path==='string'&&path.trim()))];
+  if(!paths.length)return ui('Chưa cấu hình');
+  if(paths.length<=2)return paths.map(path=>`<span class="team-agent-path-inline" title="${esc(path)}">${esc(path)}</span>`).join('');
+  return `<div class="team-agent-path-group"><button type="button" class="team-agent-path-count" aria-expanded="false" aria-controls="${esc(id)}" aria-label="${esc(label)}: ${paths.length} ${ui('mục')}"><span>${paths.length} ${ui('mục')}</span><span aria-hidden="true">⌄</span></button><div class="team-agent-path-popover" id="${esc(id)}" role="region" aria-label="${esc(label)}"><ul>${paths.map(path=>`<li>${esc(path)}</li>`).join('')}</ul></div></div>`;
+}
+
+export function bindTeamAgentPathLists(root) {
+  const buttons=[...root.querySelectorAll('.team-agent-path-count')];
+  const close=except=>buttons.forEach(button=>{if(button!==except)button.setAttribute('aria-expanded','false');});
+  for(const button of buttons){
+    const group=button.parentElement;
+    const place=()=>{
+      if(innerWidth<=820)return;
+      const rect=group.getBoundingClientRect(), width=Math.min(320,innerWidth*.7);
+      group.style.setProperty('--team-path-shift',Math.min(0,innerWidth-12-rect.left-width)+'px');
+      group.dataset.pathUp=String(innerHeight-rect.bottom<230 && rect.top>innerHeight-rect.bottom);
+    };
+    group.onpointerenter=place;
+    button.onfocus=place;
+    button.onclick=()=>{place();const opened=button.getAttribute('aria-expanded')==='true';close(button);button.setAttribute('aria-expanded',String(!opened));};
+    button.onkeydown=event=>{if(event.key==='Escape'){button.setAttribute('aria-expanded','false');button.blur();}};
+    button.onblur=()=>button.setAttribute('aria-expanded','false');
+  }
+}
+
 export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderSaving, skillsPaths, providerNames, sharedFields }) {
   const leader = agent.id === leaderId;
   const provider = providerNames[agent.provider] || 'Codex';
-  const shared = (skillsPaths || []).map(path => esc(path)).join('<br>') || ui('Chưa cấu hình');
-  const personal = (agent.personalSkillsPaths || []).map(path => esc(path)).join('<br>') || ui('Chưa cấu hình');
+  const pathOptions=(kind,label)=>({esc,id:'team-agent-path-'+agent.id+'-'+kind,label:ui(label)});
+  const shared=renderTeamAgentPaths(skillsPaths,pathOptions('shared','Skill chung'));
+  const personal=renderTeamAgentPaths(agent.personalSkillsPaths,pathOptions('personal','Skills riêng'));
+  const providerPaths=renderTeamAgentPaths(agent[sharedFields[agent.provider]],pathOptions('provider',provider+' dùng chung'));
   const path = esc(agent.path);
   const id = esc(agent.id);
   return ui`<article class="account-card agent-folder team-agent-card" data-agent-folder-id="${id}">
@@ -17,7 +45,7 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
     <div class="agent-folder-info"><p class="team-agent-path" title="${path}">${icon('folder',17)}<span>${path}</span></p>
       <div class="team-agent-metadata"><dl><dt>${icon('activity',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd>
         <dt>${icon('layers',15)}<span>Skill chung</span></dt><dd>${shared}</dd>
-        <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${esc(agent[sharedFields[agent.provider]] || ui('Chưa chọn'))}</dd></dl>
+        <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${providerPaths}</dd></dl>
         <dl><dt>${icon('settings',15)}<span>Model</span></dt><dd>${esc(agent.model)}</dd>
         <dt>${icon('account',15)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd>
         <dt>${icon('tag',15)}<span>Skills riêng</span></dt><dd>${personal}</dd></dl></div>
@@ -32,8 +60,7 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
     </div>
     <footer class="team-agent-readme">
       <button type="button" class="team-agent-readme-open" data-agent-readme="${id}" aria-label="Xem toàn màn hình Agent.md / README: ${esc(agent.name)}">${icon('message',17)}<span><strong>Agent.md / README</strong><small>Vai trò · Xem toàn màn hình</small></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <div class="team-agent-readme-actions"><button type="button" class="secondary" data-agent-readme-device="${id}" title="Nhập .md từ thiết bị này" aria-label="Nhập .md từ thiết bị này: ${esc(agent.name)}">${icon('folder',15)}<span>Thiết bị</span></button>
-      <button type="button" class="secondary" data-agent-readme-host="${id}" title="Nhập .md từ máy chủ" aria-label="Nhập .md từ máy chủ: ${esc(agent.name)}">${icon('server',15)}<span>Máy chủ</span></button></div>
+
     </footer>
   </article>`;
 }

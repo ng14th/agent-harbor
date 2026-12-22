@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderTeamAgentCard } from '../src/features/teams/team-agent-cards.js';
+import { renderTeamAgentCard, renderTeamAgentPaths } from '../src/features/teams/team-agent-cards.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -16,8 +16,9 @@ test('agent configuration card keeps the path beneath identity, permissions, act
   assert.ok(html.indexOf('team-agent-path')>html.indexOf('team-agent-identity'));
   assert.match(html,/data-team-leader="member-a"[^>]*aria-checked="true"/);
   assert.match(html,/value="full-access"[^>]*checked disabled/);
-  for(const key of ['data-edit-agent','data-edit-agent-skills','data-remove-team-agent','data-agent-readme','data-agent-readme-device','data-agent-readme-host'])assert.match(html,new RegExp(key+'="member-a"'));
+  for(const key of ['data-edit-agent','data-edit-agent-skills','data-remove-team-agent','data-agent-readme'])assert.match(html,new RegExp(key+'="member-a"'));
   assert.match(html,/Agent\.md \/ README/);
+  assert.doesNotMatch(html,/data-agent-readme-device|data-agent-readme-host/);
   assert.match(html,/View fullscreen/);
   assert.ok(html.indexOf('team-agent-readme')>html.indexOf('agent-access-select'));
   const worker=renderTeamAgentCard({...agent,id:'member-b'},opts);
@@ -35,7 +36,20 @@ test('fullscreen readme editor uses the existing import and revision-scoped save
   assert.match(impl,/fields\.instructions !== instructions/);
   assert.match(view,/revision: agent\.revision, model: agent\.model, effort: agent\.effort, accessMode: agent\.accessMode, instructions/);
   assert.match(view,/import-markdown.*editingTeamId/);
-  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
-  assert.match(css,/@media\(max-width:980px\).*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css,/@media\(max-width:820px\).*grid-template-columns:minmax\(0,1fr\)/);
   assert.match(css,/#modal:has\(\.team-agent-md-editor\).*width:100vw.*height:100dvh/);
+});
+
+test('path summaries preserve up to two entries and expose complete list by count above two',()=>{
+ setLanguage('vi');
+ const opts={esc,id:'list-a',label:'Skill chung'};
+ assert.doesNotMatch(renderTeamAgentPaths(['/a','/b'],opts),/team-agent-path-count/);
+ assert.match(renderTeamAgentPaths(['/a','/b'],opts),/\/a[^]*\/b/);
+ const result=renderTeamAgentPaths(['/a','/b','/c/<img>'],opts);
+ assert.match(result,/3 mục/);
+ assert.match(result,/aria-expanded="false" aria-controls="list-a"/);
+ assert.match(result,/\/a[^]*\/b[^]*\/c\/&lt;img&gt;/);
+ assert.doesNotMatch(result,/<img>/);
+ assert.match(renderTeamAgentPaths('/shared',opts),/\/shared/);
 });

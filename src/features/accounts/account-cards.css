@@ -116,3 +116,68 @@
   #accounts-view .account-controls>button{min-height:40px;flex:1 1 115px}
   #accounts-view .account-add-card{min-height:190px}
 }
+
+/* The account workspace is not a terminal dashboard: account-specific controls
+   and cards get the space rather than unrelated terminal stats. */
+.main[data-view="accounts"] #stats{display:none}
+@media(min-width:721px){
+  .main[data-view="accounts"] .page-content{padding-top:12px;padding-bottom:6px}
+  .main[data-view="accounts"] .page-title{margin:0 0 10px;align-items:center;gap:12px}
+  .main[data-view="accounts"] .page-title .eyebrow{display:none}
+  .main[data-view="accounts"] .page-title h1{font-size:1.22rem;line-height:1.3;margin:0 0 2px}
+  .main[data-view="accounts"] .page-title p{font-size:.75rem;line-height:1.4}
+  .main[data-view="accounts"] .page-title #create{min-height:34px;padding:6px 12px;font-size:.78rem}
+  #accounts-view>.usage-notice{
+    padding:6px 10px;gap:8px;margin:0 0 9px;font-size:.75rem;line-height:1.4
+  }
+  #accounts-view>.usage-notice>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;min-width:0}
+  #accounts-view>.usage-notice p{margin:0;font-size:.72rem;line-height:1.4}
+  #accounts-view>.section-toolbar{margin-bottom:8px;gap:8px}
+  #accounts-view .tabs button,#accounts-view .search input{padding-block:5px;min-height:32px;font-size:.75rem}
+  #accounts-view>.account-filters{margin:0 0 10px;gap:8px}
+  #accounts-view>.account-filters label{margin:0;gap:3px;font-size:.72rem}
+  #accounts-view>.account-filters select{min-height:32px;padding-block:5px;font-size:.75rem}
+  #accounts-view .account-grid{gap:10px}
+  #accounts-view .account-card{padding:12px;gap:7px;border-radius:10px}
+  #accounts-view .account-heading{grid-template-columns:40px minmax(0,1fr) auto auto;gap:6px}
+  #accounts-view .account-heading>.agent-mark{width:40px;height:40px}
+  #accounts-view .account-heading>.agent-mark>svg,
+  #accounts-view .account-heading>.agent-mark>img{width:24px;height:24px}
+  #accounts-view .account-heading h2{font-size:.92rem;line-height:1.25}
+  #accounts-view .account-heading-identity>span{font-size:.72rem;line-height:1.35;margin-top:2px}
+  #accounts-view .account-status-chip{font-size:.65rem;padding:4px 6px}
+  #accounts-view .account-info{gap:3px;grid-template-columns:minmax(0,1fr)}
+  #accounts-view .account-info .account-meta-row{font-size:.74rem;line-height:1.3;gap:6px;min-width:0}
+  #accounts-view .account-meta-row>svg{width:14px;height:14px;margin-top:1px}
+  #accounts-view .account-info .directory-help.account-meta-row>span{
+    flex:1 1 0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+  }
+  #accounts-view .account-inline-quota{
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px
+  }
+  #accounts-view .account-quota-window{gap:2px}
+  #accounts-view .account-quota-line{font-size:.71rem;line-height:1.3;gap:4px}
+  #accounts-view .account-quota-line strong{font-size:.72rem}
+  #accounts-view .account-quota-line small,#accounts-view .account-quota-reset{font-size:.63rem;line-height:1.25}
+  #accounts-view .account-quota-progress{height:3px}
+  #accounts-view .account-controls{padding-top:2px;gap:5px}
+  #accounts-view .account-controls>button{
+    min-height:30px;padding:5px 7px;font-size:.72rem;gap:4px
+  }
+  #accounts-view .account-card-footer{padding-top:5px}
+  #accounts-view .account-card-footer .account-clones summary,
+  #accounts-view .account-card-footer .clone-count{font-size:.7rem;line-height:1.35}
+  #accounts-view .account-add-card{min-height:180px;gap:5px;padding:12px}
+  #accounts-view .account-add-icon{width:38px;height:38px;margin:0}
+  #accounts-view .account-add-cta{margin-top:4px;padding:6px 10px}
+}
+/* Keep search, tabs and filter controls in one row when the grid has room. */
+@container(min-width:901px){
+  #accounts-view>.section-toolbar{float:left;width:calc(100% - 310px);padding-right:12px;margin-top:10px}
+  #accounts-view>.account-filters{width:310px;justify-content:flex-end}
+  #accounts-view>.account-filters label{flex:1;min-width:0}
+  #accounts-view>.account-grid{clear:both}
+  /* When all three columns are filled, the header's Add account button still
+     offers creation without forcing an otherwise empty third row. */
+  #accounts-view .account-card+.account-add-card:nth-child(3n+1){display:none}
+}
