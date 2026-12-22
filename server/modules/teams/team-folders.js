@@ -73,6 +73,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       store.db.exec('COMMIT');
     } catch (error) { store.db.exec('ROLLBACK'); throw error; }
     accounts.removeOwnedProfiles(clones);
+    if (!team.legacy && !team.profileLibrary) rmSync(team.path, { recursive: true, force: true });
     accounts.refreshResources();
     return { ok: true };
   }
