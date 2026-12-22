@@ -1,7 +1,5 @@
 export const english = {
   "Chưa phân loại": "Unclassified",
-  "Harness dùng model của Leader. Hàng này chỉ đếm token của lượt gọi Harness riêng; phần dùng chung được tính trong Leader và không thể tách chính xác từ số liệu provider. Input gồm cache nếu provider báo.": "Harness uses the Leader model. This row counts separate Harness calls only; combined usage is included in Leader and cannot be precisely separated from provider data. Input includes cache when reported.",
-  "Không có lượt gọi riêng; phần dùng chung đã tính vào Leader.": "No separate call; combined usage is included in Leader.",
   "mục": "items",
   "Thống kê": "Statistics",
   "Tổng thời gian": "Total time",

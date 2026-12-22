@@ -56,9 +56,25 @@
 @container workspace-session (max-width: 190px){
   .main[data-view] .workspace-session-meta{grid-template-columns:minmax(0,1fr);gap:0}
   .main[data-view] .workspace-session-meta>span:not(.workspace-session-stamp),
-  .workspace-session-stamp>span,
+  .workspace-session-stamp>span:not(.session-state-label),
   .workspace-session-time .session-stamp-clock,
   #mobile-nav-sessions .mobile-nav-session .mobile-session-full-meta{display:none}
   .workspace-session-stamp{justify-content:flex-start}
   .workspace-session-card .session-card-top{gap:6px}
+}
+
+/* Status is always visible, including narrow session drawers. Keep title bold,
+   status colored, and the date/account metadata neutral. */
+:is(.terminal-run-row,.team-run-row,.mobile-nav-run){--session-status-ink:var(--session-accent,var(--mint))}
+:is(.team-run-row,.mobile-nav-run:has(>[data-mobile-run])):is([data-session-state="idle"],[data-session-state="completed"]){--session-status-ink:#85b6ff}
+:root[data-theme="light"] :is(.team-run-row,.mobile-nav-run:has(>[data-mobile-run])):is([data-session-state="idle"],[data-session-state="completed"]){--session-status-ink:#2563a9}
+.main[data-view] .workspace-session-card .session-name{font-weight:700;color:var(--control-ink,var(--text))}
+.main[data-view] .workspace-session-meta .session-state-label,#mobile-nav-sessions .mobile-nav-session .session-state-label{color:var(--session-status-ink,var(--session-accent,var(--mint)));font-weight:650;flex:none;white-space:nowrap}
+:is(.team-run-row,.terminal-run-row) .workspace-session-dot{background:var(--session-status-ink,var(--session-accent,var(--mint)))}
+#mobile-nav-sessions .mobile-nav-session strong{font-weight:700;color:var(--control-ink,var(--text))}
+#mobile-nav-sessions .mobile-nav-session small{color:var(--muted);column-gap:5px;row-gap:2px;white-space:normal;overflow:visible}
+#mobile-nav-sessions .mobile-nav-session .mobile-session-full-meta{max-width:100%;color:var(--muted)}
+@container workspace-session (max-width:190px){
+  .main[data-view] .workspace-session-meta .workspace-session-stamp{flex-wrap:wrap;row-gap:1px}
+  .workspace-session-stamp>.session-state-label{display:inline}
 }
