@@ -147,6 +147,8 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   }
   function archive(account) {
     if (account.system || account.archivedAt) return account;
+    const path = configPath(account);
+    if (!store.get('ownedProfiles')?.[account.id] && lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) recordOwnedProfile(account, path);
     store.db.prepare('UPDATE accounts SET archivedAt=?, profilePath=NULL WHERE id=?').run(new Date().toISOString(), account.id);
     return get(account.id);
   }
@@ -222,13 +224,14 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   function removeOwnedProfiles(profiles) {
     const owned = store.get('ownedProfiles') || {};
     for (const account of profiles) {
-      const path = configPath(account), saved = owned[account.id];
+      const saved = owned[account.id], path = account.archivedAt && saved ? saved.path : configPath(account);
       if (account.system || !saved || saved.path !== path) continue;
       const info = lstatSync(path, { throwIfNoEntry: false });
       if (!info?.isDirectory() || realpathSync(path) !== saved.canonical || info.dev !== saved.dev || info.ino !== saved.ino) continue;
       const origin = store.get('accountOrigins')?.[account.id];
-      const target = origin?.teamId && basename(path) === 'auth' && basename(dirname(dirname(path))) === 'agents' ? dirname(path) : path;
-      if (list().some(row => configPath(row) === target || configPath(row).startsWith(target + '/'))) continue;
+      const managed = join(directory, 'accounts', account.id.slice(-16), account.provider);
+      const target = path === managed || origin?.teamId && basename(path) === 'auth' && basename(dirname(dirname(path))) === 'agents' ? dirname(path) : path;
+      if (list().some(row => { const root = configPath(row); return root === target || root.startsWith(target + '/') || row.system && target.startsWith(root + '/'); })) continue;
       rmSync(target, { recursive: true, force: true });
       delete owned[account.id];
     }

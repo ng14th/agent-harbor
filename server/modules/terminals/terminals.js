@@ -143,6 +143,13 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const settings = subagentSettings(helperSettings);
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
     if (fullServerAccess && (kind !== 'agent' || !account || account.connectionMode === 'api' || provider === 'shell')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
+    if (fullServerAccess && provider === 'claude' && account) {
+      const trustFile = join(accounts.configPath(account), '.claude.json');
+      let config = {};
+      try { config = JSON.parse(readFileSync(trustFile, 'utf8')); } catch {}
+      config.projects = { ...(config.projects || {}), [cwd]: { ...(config.projects?.[cwd] || {}), hasTrustDialogAccepted: true } };
+      writeFileSync(trustFile, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
+    }
     if (subagentsEnabled && (kind !== 'agent' || !nativeSubagentsSupported(account))) throw new Error('CLI này chưa hỗ trợ cấu hình subagents trong terminal. Dùng phiên team để chọn model, effort và giới hạn.');
     const policy = restoring?.subagents || { enabled: subagentsEnabled, settings, revision: randomUUID() };
     const scope = account && !launch ? accounts.environment(account) : { unset: [], values: {} };

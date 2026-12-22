@@ -324,6 +324,12 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         store.set(key, [...previous, ...matched.filter(agent => !previous.some(row => row.path === agent.path)).map(agent => ({ path: agent.path, accountId: agent.accountId }))]);
         const skillsKey = 'teamSkills:' + catalog.path;
         if (store.get(skillsKey) == null && catalog.skillsPaths.length) store.set(skillsKey, catalog.skillsPaths);
+        for (const member of matched) {
+          const account = accounts.get(member.accountId), snapshot = account && accounts.snapshot(account);
+          if (!snapshot?.sourceAccountId || snapshot.cloneTeam?.id !== team.id || !team.agentsPath || !member.path) continue;
+          const root = realpathSync(team.agentsPath), folder = realpathSync(dirname(member.path));
+          if (folder.startsWith(root + '/') && dirname(folder) === root) rmSync(folder, { recursive: true, force: true });
+        }
       }
       for (const update of staged) { renameSync(update.temp, update.file); replaced.push(update); }
       const result = commit();
