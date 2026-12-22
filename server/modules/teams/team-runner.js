@@ -298,6 +298,14 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       try {
         decision = coordinatorDecision(answer);
         if (harness) {
+          // With no dispatched tasks there is nothing to review. Do not record
+          // model-invented reviews or label a direct answer worker-accepted.
+          if (!harness.request.requiresWorkerAcceptance &&
+              ['finish', 'leader_result'].includes(decision.action) &&
+              Array.isArray(decision.assignments) && !decision.assignments.length &&
+              Array.isArray(decision.reviews) && decision.result?.trim()) {
+            decision = { ...decision, action: 'leader_result', reviews: [] };
+          }
           reportRecovery = decision.action === 'delegate' && (harness.unresolvedFailures().some(task => ['failed', 'interrupted'].includes(task.status)) || denialEvidence().some(row => row.status !== 'accepted'));
           if (reportRecovery && !decision.result.trim()) throw new Error('Leader cần giải thích lỗi worker và kế hoạch phục hồi trong result trước khi giao lại nhiệm vụ.');
           if (decision.action === 'delegate' && Array.isArray(decision.assignments)) for (const item of decision.assignments) {

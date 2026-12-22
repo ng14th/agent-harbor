@@ -37,13 +37,64 @@ test('actual direct Leader result and legacy-shaped finish return unverified res
   }
 });
 
-test('invented acceptance and invalid Leader result still rejected atomically', async t => {
-  for (const answer of [decision([], [review('backend')], 'finish'), decision([], [review('backend')], 'leader_result'), decision([assignment()], [], 'leader_result')]) {
+test('direct Leader summaries ignore stray reviews when no Worker task was dispatched', async t => {
+  for (const action of ['finish', 'leader_result']) {
+    const job = fixture(t); let calls = 0;
+    const result = 'Leader inspected the skill directories directly.';
+    const state = await runTeam(job, [], runtime(async member => {
+      assert.equal(member.id, 'leader'); calls++;
+      return JSON.stringify({ ...decision([], [review('worker-skills')], action), result });
+    }));
+    assert.equal(calls, 1);
+    assert.equal(state.status, 'completed');
+    assert.equal(state.result, result);
+    assert.equal(state.resultVerification, 'leader-unverified');
+    assert.equal(state.messages.at(-1).kind, 'leader_result');
+    assert.deepEqual(state.harness.requests[0].tasks, []);
+    assert.equal(state.harness.requests[0].rounds, 0);
+    assert.equal(state.harness.requests[0].requiresWorkerAcceptance, false);
+    assert.ok(!state.messages.some(message => message.kind === 'coordinator_validation'));
+  }
+});
+
+test('invalid Leader result still rejected atomically', async t => {
+  for (const answer of [decision([assignment()], [], 'leader_result'), { ...decision([], [review('backend')], 'finish'), result: '' }]) {
     const job = fixture(t);
     const state = await runTeam(job, [], runtime(async () => JSON.stringify(answer)));
     assert.equal(state.status, 'failed'); assert.equal(state.harness.requests[0].status, 'failed');
     assert.ok(!state.messages.some(message => ['result', 'leader_result'].includes(message.kind)));
   }
+});
+
+test('worker acceptance flag follows actual dispatch, survives resume and resets per request', t => {
+  const job = fixture(t), harness = createTeamHarness(job);
+  assert.equal(harness.request.requiresWorkerAcceptance, false);
+  assert.throws(() => harness.decide(decision([assignment('unknown')]), ['backend']));
+  assert.equal(harness.request.requiresWorkerAcceptance, false);
+  harness.decide(decision([assignment()]), ['backend']);
+  assert.equal(harness.request.requiresWorkerAcceptance, true);
+  harness.report('backend', 'failed', 'No report');
+  const saved = structuredClone(harness.snapshot);
+  saved.requests[0].requiresWorkerAcceptance = false;
+  const resumed = createTeamHarness(job, saved);
+  assert.equal(resumed.request.requiresWorkerAcceptance, true);
+  delete saved.requests[0].requiresWorkerAcceptance;
+  assert.equal(createTeamHarness(job, saved).request.requiresWorkerAcceptance, true);
+  const followup = createTeamHarness({ ...job, requestId: randomUUID() }, resumed.snapshot);
+  assert.equal(followup.request.requiresWorkerAcceptance, false);
+  assert.equal(followup.snapshot.requests[0].requiresWorkerAcceptance, true);
+});
+
+test('stray reviews remain invalid once a Worker task has been dispatched', async t => {
+  const job = fixture(t); let lead = 0;
+  const state = await runTeam(job, [], runtime(async member => {
+    if (member.id !== 'leader') return 'Actual worker report';
+    return JSON.stringify(++lead === 1 ? decision([assignment()]) : decision([], [review('worker-skills')], 'leader_result'));
+  }));
+  assert.equal(state.status, 'failed');
+  assert.equal(state.harness.requests[0].tasks[0].status, 'reported');
+  assert.equal(state.harness.requests[0].tasks[0].review, null);
+  assert.ok(!state.messages.some(message => message.kind === 'leader_result'));
 });
 
 test('Leader direct result preserves valid partial review but never accepts missing failed Worker output', async t => {

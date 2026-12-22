@@ -40,6 +40,8 @@ export function createTeamHarness(job, saved) {
     snapshot.requests.push(request);
   }
   snapshot.currentRequestId = id;
+  // Server-owned flag: recover old checkpoints and never trust a model/client override.
+  request.requiresWorkerAcceptance = request.tasks.length > 0 || request.rounds > 0;
   // A process can disappear after dispatch. Never infer success or replay a task.
   for (const task of request.tasks) if (task.status === 'running') {
     task.status = 'interrupted';
@@ -82,9 +84,10 @@ export function createTeamHarness(job, saved) {
         task.attempts.push({ memberId: item.memberId, task: item.task, status: 'running', startedAt: now(), report: null, error: null });
       }
       next.rounds++;
+      next.requiresWorkerAcceptance = true;
     } else {
       if (assignments.length || !text(result, 64000)) throw new Error('Kết thúc harness cần kết quả và không được giao thêm việc.');
-      if (action === 'finish' && (!next.tasks.length || next.tasks.some(task => task.status !== 'accepted'))) throw Object.assign(new Error('Chưa thể hoàn tất: mọi nhiệm vụ phải được trưởng nhóm nghiệm thu kèm bằng chứng.'), { code: 'WORKER_ACCEPTANCE_REQUIRED' });
+      if (action === 'finish' && (!next.requiresWorkerAcceptance || !next.tasks.length || next.tasks.some(task => task.status !== 'accepted'))) throw Object.assign(new Error('Chưa thể hoàn tất: mọi nhiệm vụ phải được trưởng nhóm nghiệm thu kèm bằng chứng.'), { code: 'WORKER_ACCEPTANCE_REQUIRED' });
       next.status = action === 'incomplete' ? 'incomplete' : 'completed';
       next.stopReason = action === 'leader_result' ? 'leader_result_unverified' : action === 'finish' ? null : next.rounds >= harnessRoundLimit ? 'round_limit' : 'leader_incomplete';
       if (action === 'leader_result' || action === 'finish') next.resultVerification = action === 'leader_result' ? 'leader-unverified' : 'worker-accepted';
