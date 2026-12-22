@@ -186,7 +186,7 @@
   .main[data-view="teams"] .chat-agent-exchanges section{padding:10px}
   .main[data-view="teams"] .chat-working{padding:10px 2px;gap:8px;font-size:.75rem}
   .main[data-view="teams"] .team-chat-bottom{padding:4px 6px}
-  .main[data-view="teams"] .team-composer-row{padding:2px;border-radius:24px}
+  .main[data-view="teams"] .team-composer-row{padding:1px 2px;border-radius:24px}
   .main[data-view="teams"] .chat-composer textarea{padding:9px 6px;max-height:100px}
   .main[data-view="teams"] .chat-composer-hint{margin-top:4px;font-size:.625rem}
   .main[data-view="teams"]{height:var(--workspace-content-height);padding-bottom:calc(54px + var(--mobile-bottom-space));position:relative}

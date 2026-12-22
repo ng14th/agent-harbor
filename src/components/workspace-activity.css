@@ -8,7 +8,7 @@
 .activity-widget-launcher{display:grid;place-items:center;width:45px;height:45px;padding:0;border:1px solid var(--line);border-radius:13px;background:var(--activity-bg);box-shadow:0 6px 20px #09121959;color:var(--activity-ink);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .activity-widget-launcher.is-dragging{cursor:grabbing}
 .activity-widget-launcher img{width:100%;height:100%;object-fit:contain;border-radius:12px;pointer-events:none}
-.activity-widget-badge{position:absolute;display:grid;place-items:center;min-width:15px;height:15px;padding:0 2px;border:1px solid var(--activity-ring);border-radius:99px;color:#fff;font-size:8.5px;font-weight:750;line-height:1;pointer-events:none;font-variant-numeric:tabular-nums}
+.activity-widget-badge{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;min-width:15px;height:15px;padding:0 1px;white-space:nowrap;border:1px solid var(--activity-ring);border-radius:99px;color:#fff;font-size:9px;font-weight:750;line-height:1;pointer-events:none;font-variant-numeric:tabular-nums}
 .activity-widget-badge[data-activity-count="terminal-working"],.activity-widget-badge[data-activity-count="terminal-idle"]{left:-5px}
 .activity-widget-badge[data-activity-count="team-working"],.activity-widget-badge[data-activity-count="team-idle"]{right:-5px}
 .activity-widget-badge[data-activity-count$="-working"]{top:-5px;background:var(--activity-blue)}
