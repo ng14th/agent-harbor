@@ -340,7 +340,7 @@ function renderShell(preserveUI = false) {
   stopVersionUpdates?.();
   stopVersionUpdates = watchVersionUpdates({ api, anchor: document.querySelector('.topbar') });
   document.querySelectorAll('.provider-count').forEach(count => { count.hidden = true; });
-  document.querySelector('.topbar>div:first-child').insertAdjacentHTML('afterbegin', '<span class="topbar-brand">agent<span>harbor</span></span>');
+  document.querySelector('.topbar>div:first-child').insertAdjacentHTML('afterbegin', '<span class="topbar-brand"><img class="harbor-app-logo" src="/icons/agent-harbor-192.png" alt="" width="24" height="24">agent<span>harbor</span></span>');
   document.querySelector('[data-view="host"]').insertAdjacentHTML('beforebegin', ui`<button data-view="accounts">${icon('account')}<span>Tài khoản agents</span></button>`);
   document.querySelector('#usage-view').insertAdjacentHTML('beforebegin', '<section id="accounts-view" hidden></section>');
   document.querySelector('[data-view="terminals"]').insertAdjacentHTML('afterend', `<button data-view="teams">${icon('users')}<span>Agent Teams</span></button>`);

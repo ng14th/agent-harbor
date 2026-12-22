@@ -29,6 +29,12 @@ export function bindTeamAgentPathLists(root) {
   }
 }
 
+// Reuse the existing team-member workflow; this tile is a visual shortcut.
+export function renderTeamAddAgentCard(team, { icon }) {
+  if (!team || !(team.profileLibrary || team.legacy) && (team.members || []).length >= 10) return '';
+  return ui`<button type="button" class="team-agent-add-card" data-add-team-agent><span class="team-agent-add-icon">${icon('users',24)}</span><strong>Thêm agents</strong><span class="team-agent-add-description">Thêm tài khoản agent vào team</span><span class="team-agent-add-cta">${icon('plus',16)}Thêm agents</span></button>`;
+}
+
 export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderSaving, skillsPaths, providerNames, sharedFields }) {
   const leader = agent.id === leaderId;
   const provider = providerNames[agent.provider] || 'Codex';

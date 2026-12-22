@@ -1,6 +1,7 @@
 export const english = {
   "Chưa phân loại": "Unclassified",
-  "Harness chỉ tính lượt gọi riêng. Token chung trong lời gọi Leader thuộc Leader; provider không tách riêng phần hướng dẫn Harness. Input gồm cache nếu provider báo.": "Harness only includes separate calls. Tokens in a combined Leader call belong to Leader; providers do not itemize Harness instructions. Input includes cache when reported.",
+  "Harness dùng model của Leader. Hàng này chỉ đếm token của lượt gọi Harness riêng; phần dùng chung được tính trong Leader và không thể tách chính xác từ số liệu provider. Input gồm cache nếu provider báo.": "Harness uses the Leader model. This row counts separate Harness calls only; combined usage is included in Leader and cannot be precisely separated from provider data. Input includes cache when reported.",
+  "Không có lượt gọi riêng; phần dùng chung đã tính vào Leader.": "No separate call; combined usage is included in Leader.",
   "mục": "items",
   "Thống kê": "Statistics",
   "Tổng thời gian": "Total time",
@@ -928,6 +929,7 @@ export const english = {
   "<h3>Thành viên</h3>": "<h3>Members</h3>",
   "Thành viên": "Member",
   "Thêm agents": "Add agents",
+  "Thêm tài khoản agent vào team": "Add agent accounts to the team",
   "Thêm agents ·": "Add agents ·",
   "Thêm hồ sơ có sẵn vào danh sách folder; đăng nhập và vị trí hồ sơ được giữ nguyên.": "Add existing profiles to the folder list while keeping their logins and locations unchanged.",
   "Thêm máy chủ": "Add server",

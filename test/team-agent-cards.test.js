@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderTeamAgentCard, renderTeamAgentPaths } from '../src/features/teams/team-agent-cards.js';
+import { renderTeamAgentCard, renderTeamAgentPaths, renderTeamAddAgentCard } from '../src/features/teams/team-agent-cards.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -52,4 +52,15 @@ test('path summaries preserve up to two entries and expose complete list by coun
  assert.match(result,/\/a[^]*\/b[^]*\/c\/&lt;img&gt;/);
  assert.doesNotMatch(result,/<img>/);
  assert.match(renderTeamAgentPaths('/shared',opts),/\/shared/);
+});
+
+test('add team agent tile uses existing members dialog and respects the ordinary team limit',()=>{
+ setLanguage('en');
+ const options={icon:name=>`<i>${name}</i>`};
+ assert.equal(renderTeamAddAgentCard(null,options),'');
+ assert.equal(renderTeamAddAgentCard({members:Array(10).fill({})},options),'');
+ assert.match(renderTeamAddAgentCard({members:[{},{}]},options),/data-add-team-agent[^]*Add agents[^]*Add agent accounts to the team/);
+ assert.match(renderTeamAddAgentCard({profileLibrary:true,members:Array(10).fill({})},options),/data-add-team-agent/);
+ const view=readFileSync(new URL('../src/features/teams/teams.js',import.meta.url),'utf8');
+ assert.match(view,/if \(addCard\) addCard.onclick = addTeamMembers/);
 });
