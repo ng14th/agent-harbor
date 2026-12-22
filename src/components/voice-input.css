@@ -2,7 +2,7 @@
 .voice-input-language-menu{position:absolute;bottom:calc(100% + 8px);right:0;z-index:30;display:grid;gap:4px;min-width:160px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 6px 24px #0004}
 .voice-input-language-menu[hidden]{display:none}
 .voice-input-control .voice-input-language-menu>button{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:8px;background:transparent;color:var(--text);text-align:left;white-space:nowrap}
-.voice-input-language-menu>button[aria-checked="true"]::after{content:'✓';float:right;margin-left:16px}
+.voice-input-language-menu>button[aria-checked="true"]::after{content:'';float:right;width:16px;height:16px;margin:2px 0 0 16px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='9' y='2' width='6' height='12' rx='3'/%3E%3Cpath d='M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8'/%3E%3C/svg%3E") center/contain no-repeat}
 .voice-input-language-menu>button:is(:hover,:focus-visible){background:var(--line)}
 .voice-input-button{display:inline-grid;place-items:center;flex-shrink:0;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--chat-muted,var(--muted));touch-action:manipulation}
 .voice-input-button:hover:not(:disabled){background:var(--chat-input,var(--line));color:var(--chat-text,inherit)}
