@@ -65,6 +65,7 @@ import { createLiveSocket } from './app/live-socket.js';
 import { createCompletionPushToggle, resolveNotificationDestination, clearNotificationDestination, stopCompletionNotifications, logoutCompletionPush } from './app/completion-push.js';
 import { watchVersionUpdates } from './app/version-updates.js';
 import './styles/mobile-dialog-viewport.css';
+import './styles/session-config.css';
 
 const root = document.querySelector('#app');
 const mobileTabFeedback = window.matchMedia('(max-width:720px) and (any-pointer:coarse)');
@@ -1234,7 +1235,7 @@ function createDialog() {
   const agentSelect = document.querySelector('#dialog-form [name="provider"]');
   if (!overview.windowsSessions && [...agentSelect.options].some(option => option.value === filter && !option.disabled)) agentSelect.value = filter;
   const accountField = document.createElement('label');
-  accountField.innerHTML = ui('Tài khoản<select name="accountId" aria-label="Tài khoản agent"></select>');
+  accountField.innerHTML = ui`<span class="session-config-field-label">${icon('account',18)}Tài khoản</span><select name="accountId" aria-label="Tài khoản agent"></select>`;
   agentSelect.closest('label').after(accountField);
   const selectedAccount = () => agentAccounts.find(account => account.id === accountField.querySelector('select').value);
   subagents = bindTerminalSubagents(document.querySelector('#dialog-form .subagent-settings'), { api, esc, account: selectedAccount, provider: () => agentSelect.value });

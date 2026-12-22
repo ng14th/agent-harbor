@@ -1,0 +1,87 @@
+/* One visual language for the Terminal and Team session dialogs. */
+#modal:has(.session-config-modern){
+  width:min(640px,calc(100vw - 32px));height:min(720px,calc(100dvh - 32px));
+  max-height:calc(100dvh - 32px);border-radius:16px;padding:24px;
+  background:linear-gradient(145deg,var(--panel),var(--bg));overflow:hidden
+}
+#dialog-form.session-config-form.session-config-modern{--session-config-ink:light-dark(#243247,#dce3ed);display:flex;flex-direction:column;gap:14px;height:100%;min-height:0}
+.session-config-modern>.dialog-heading{display:flex;align-items:flex-start;justify-content:flex-start;gap:12px}
+.session-config-heading-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--mint);border-radius:10px;background:var(--mint-bg);color:var(--mint)}
+.session-config-heading-copy{flex:1;min-width:0}
+.session-config-modern .dialog-heading h2{margin:0;font-size:1.125rem;font-weight:700;line-height:1.35}
+.session-config-subtitle{margin:3px 0 0;color:var(--muted);font-size:.8125rem;line-height:1.45}
+.session-config-modern #close-dialog{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:8px;background:var(--panel);color:var(--muted)}
+.session-config-modern .session-config-tabs{display:flex;align-items:stretch;gap:4px;padding:4px 4px 7px;border-bottom:1px solid var(--line);min-height:46px}
+.session-config-modern .session-config-tabs>button{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:7px 12px;border:1px solid transparent;border-radius:8px;font-weight:600;background:color-mix(in srgb,var(--panel) 85%,var(--line));color:var(--muted)}
+.session-config-modern .session-config-tabs>button[aria-selected="true"]{background:var(--mint-bg);border-color:var(--mint);color:var(--mint);font-weight:700}
+.session-config-modern .session-config-tabs>button[hidden]{display:none}
+.session-config-modern .session-config-tabs>button svg{flex:none;width:17px;height:17px}
+#dialog-form.session-config-modern>.session-config-panels{display:block;flex:1;min-height:0;height:auto;max-height:none;overflow-y:auto;overscroll-behavior:contain;padding:3px 2px 8px}
+#dialog-form.session-config-modern .session-config-panels>.session-config-section{display:grid;align-content:start;gap:13px;contain:none;overflow:visible;min-height:0}
+#dialog-form.session-config-modern .session-config-panels>.session-config-section[hidden]{display:none!important}
+#dialog-form.session-config-modern .session-config-field-label{display:flex;flex-direction:row;align-items:center;gap:7px;font-weight:600;color:var(--session-config-ink);font-size:.8125rem;min-width:0}
+.session-config-modern .session-config-field-label svg{flex:none;color:var(--muted)}
+.session-config-modern .session-config-section>label:not(.agent-pick){font-weight:600;color:var(--session-config-ink)}
+.session-config-modern .session-config-section :is(input:not([type=checkbox]),select,textarea){border-radius:8px}
+.session-config-modern .session-config-section :is(input:not([type=checkbox]),select){min-height:42px}
+.session-config-modern .session-config-section .directory-input button{border-radius:8px}
+.session-config-modern>.dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding-top:13px;margin:0}
+.session-config-modern>.dialog-actions>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:9px;min-height:44px;font-weight:700;padding:10px 15px}
+.session-config-modern>.dialog-actions>.primary{background:linear-gradient(135deg,var(--mint),color-mix(in srgb,var(--mint) 90%,var(--session-config-ink)));color:light-dark(#fff,#0d241b)}
+.session-config-modern>.dialog-actions>button svg{flex:none}
+.session-config-modern>#dialog-error:empty{display:none}
+#dialog-form.session-config-modern .subagent-settings{gap:16px}
+#dialog-form.session-config-modern .subagent-settings>.subagent-enable-card{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 90%,var(--line));min-height:76px}
+.subagent-enable-copy,.sudo-enable-copy{display:grid;gap:4px;flex:1;min-width:0}
+.subagent-enable-copy strong,.sudo-enable-copy strong{font-size:.875rem;font-weight:650;line-height:1.35;color:var(--session-config-ink)}
+.subagent-enable-copy small,.sudo-enable-copy small{font-size:.75rem;font-weight:400;line-height:1.45;color:var(--muted)}
+.sudo-enable-copy strong{display:flex;align-items:center;gap:7px}
+.sudo-enable-copy strong svg{flex:none;color:var(--mint)}
+.session-config-modern .subagent-settings [data-subagent-options]{gap:18px}
+.subagent-limit-field{display:grid;gap:8px;justify-items:start}
+.subagent-limit-info{display:inline-flex;color:var(--muted)}
+.subagent-stepper{display:grid;grid-template-columns:44px minmax(58px,88px) 44px;border:1px solid var(--line);border-radius:9px;overflow:hidden;min-height:44px}
+#dialog-form .subagent-stepper>button{display:grid;place-items:center;min-width:0;min-height:44px;padding:0;background:var(--panel);color:var(--session-config-ink);font-size:1.25rem;border:0}
+#dialog-form .subagent-stepper>button:hover:not(:disabled){background:var(--mint-bg);color:var(--mint)}
+#dialog-form .subagent-stepper>[data-subagent-limit]{width:100%;max-width:none;height:44px;min-height:44px;padding:0;text-align:center;border:0;border-inline:1px solid var(--line);border-radius:0;font-weight:700;appearance:textfield;-moz-appearance:textfield}
+.subagent-stepper>[data-subagent-limit]::-webkit-inner-spin-button,.subagent-stepper>[data-subagent-limit]::-webkit-outer-spin-button{appearance:none;margin:0}
+#dialog-form.session-config-modern .subagent-model-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#dialog-form.session-config-modern .subagent-model-options select{min-width:0;width:100%;text-overflow:ellipsis}
+.subagent-default-card{display:flex;align-items:center;gap:13px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+#dialog-form .subagent-default-card>[data-subagent-default]{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;min-height:40px;border:1px solid var(--mint);color:var(--mint);background:var(--mint-bg);border-radius:8px;font-weight:700}
+.subagent-default-help{display:flex;align-items:flex-start;gap:8px;padding-inline-start:12px;border-inline-start:1px solid var(--line);min-width:0}
+.subagent-default-help>svg,.sudo-info>svg{flex:none;color:var(--muted)}
+.session-config-modern :is(.terminal-sudo-settings,.team-sudo-settings){display:grid;gap:0;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 85%,var(--line));overflow:hidden}
+.session-config-modern .sudo-enable-card{padding:12px;gap:12px;min-height:64px}
+.session-config-modern .sudo-enable-card .session-switch{flex:none}
+.session-config-modern :is([data-terminal-sudo-password],#team-sudo-fields){padding:12px;border-top:1px solid var(--line)}
+.session-config-modern .sudo-info{display:flex;align-items:flex-start;gap:8px}
+.session-config-modern .terminal-sudo-settings[hidden]{display:none}
+.session-config-password{position:relative;display:block;min-width:0}
+#dialog-form.session-config-modern .session-config-password>input{width:100%;padding-inline-end:44px}
+#dialog-form.session-config-modern .session-config-password-toggle{position:absolute;inset-inline-end:3px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:38px;height:38px;border:0;background:transparent;color:var(--muted);border-radius:6px;padding:0}
+.session-config-password-toggle>svg{pointer-events:none}
+.session-config-modern .session-config-password-toggle:hover:not(:disabled){background:var(--mint-bg);color:var(--mint)}
+.session-config-modern .session-config-section [aria-disabled="true"]{opacity:.5}
+@media(min-width:721px){
+  #dialog-form.session-config-modern .terminal-create-details{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px),(max-height:520px){
+  :root:not([data-keyboard-workspace]) #modal:has(.session-config-modern){width:min(540px,calc(100vw - 16px));height:min(720px,calc(var(--workspace-height,100dvh) - 30px));max-height:calc(var(--workspace-height,100dvh) - 30px);padding:14px}
+  #dialog-form.session-config-modern{gap:10px}
+  .session-config-heading-icon{width:38px;height:38px}
+  .session-config-modern>.dialog-heading{gap:9px}
+  .session-config-modern .dialog-heading h2{font-size:1.0625rem}
+  .session-config-subtitle{font-size:.75rem}
+  #dialog-form.session-config-modern .session-config-tabs{min-height:42px;gap:3px;padding:3px 0 6px}
+  #dialog-form.session-config-modern .session-config-tabs>button{min-height:38px;padding:6px 8px;font-size:.75rem;gap:5px}
+  .session-config-team .session-config-tabs>button svg{display:none}
+  #dialog-form.session-config-modern .terminal-create-details{grid-template-columns:minmax(0,1fr)}
+  #dialog-form.session-config-modern .subagent-settings>.subagent-enable-card{padding:10px;min-height:64px}
+  #dialog-form.session-config-modern .subagent-settings [data-subagent-options]{gap:12px}
+  #dialog-form.session-config-modern .subagent-model-options{grid-template-columns:minmax(0,1fr);gap:12px}
+  .subagent-default-card{align-items:flex-start;flex-direction:column;gap:8px;padding:10px}
+  .subagent-default-help{padding:8px 0 0;border-inline-start:0;border-top:1px solid var(--line)}
+  #dialog-form.session-config-modern>.dialog-actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding-top:9px}
+  .session-config-modern>.dialog-actions>button{min-height:44px;padding:8px 10px;font-size:.8125rem}
+}
