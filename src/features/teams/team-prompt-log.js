@@ -1,5 +1,8 @@
 import { ui, locale } from '../../app/i18n.js';
 
+// Roles are recorded with each prompt, independent of the team's current leader.
+export const promptLeaderBadge = entry => entry.role === 'leader' ? `<span class="prompt-log-leader">Leader</span>` : '';
+
 const UNKNOWN_REQUEST = 'legacy';
 export const promptRequestKey = entry => typeof entry.requestId === 'string' && entry.requestId.length ? 'request:' + entry.requestId : UNKNOWN_REQUEST;
 
@@ -144,7 +147,7 @@ export function createTeamPromptLog({ api, esc, badge, isVisible }) {
   function renderList() {
     const scroll = list.scrollTop, focused = list.contains(document.activeElement) ? document.activeElement.dataset.promptId : null;
     const visible = entries.filter(matches);
-    list.innerHTML = visible.map(entry => `<li><button type="button" data-prompt-id="${esc(entry.id)}" aria-pressed="${entry.id === selectedId}" class="${entry.parentId ? 'prompt-log-child' : ''}"><span class="prompt-log-identity">${badge(entry.provider)}<strong>${esc(entry.agentName)}</strong><time>${esc(new Date(entry.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, fractionalSecondDigits: 3 }))}</time></span><span>#${entry.sequence + 1} · ${esc(labels()[entry.purpose] || entry.purpose)} · ${esc(entry.model)}</span><small>${esc(labels()[entry.status] || entry.status)} · ${entry.characters.toLocaleString(locale())} ${ui('ký tự')}</small></button></li>`).join('');
+    list.innerHTML = visible.map(entry => `<li><button type="button" data-prompt-id="${esc(entry.id)}" aria-pressed="${entry.id === selectedId}" class="${entry.parentId ? 'prompt-log-child' : ''}"><span class="prompt-log-identity">${badge(entry.provider)}<strong>${esc(entry.agentName)}</strong>${promptLeaderBadge(entry)}<time>${esc(new Date(entry.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, fractionalSecondDigits: 3 }))}</time></span><span>#${entry.sequence + 1} · ${esc(labels()[entry.purpose] || entry.purpose)} · ${esc(entry.model)}</span><small>${esc(labels()[entry.status] || entry.status)} · ${entry.characters.toLocaleString(locale())} ${ui('ký tự')}</small></button></li>`).join('');
     list.querySelectorAll('[data-prompt-id]').forEach(button => { button.onclick = () => select(button.dataset.promptId); });
     list.scrollTop = scroll;
     if (focused) [...list.querySelectorAll('[data-prompt-id]')].find(button => button.dataset.promptId === focused)?.focus({ preventScroll: true });

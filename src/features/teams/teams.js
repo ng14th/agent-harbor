@@ -16,6 +16,7 @@ import { agentMarkdownMaxBytes } from '../../../shared/agent-markdown.js';
 import { createImageInput, hydrateImages, clearImageScope } from '../workspace/images.js';
 import { bindFolderPicker } from '../../components/folders.js';
 import { sessionEndConfirmation } from '../../components/session-end-confirmation.js';
+import { resumeSessionWithPassword } from '../../components/session-resume.js';
 import { renderTeamPauseNotice, teamSessionPaused } from '../../components/session-pause-notice.js';
 import { renderTeamFlow, mountFlowEdges } from './team-flow.js';
 import { watchTeamRun } from './team-live.js';
@@ -1028,8 +1029,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   async function toggleRunPause(run, resumable) {
     if (resumable) {
       try {
-        await api(`/team-runs/${encodeURIComponent(run.sessionId)}/resume`, { method: 'POST' });
-        await refreshWorkspace();
+        await resumeSessionWithPassword({ api, endpoint: `/team-runs/${encodeURIComponent(run.sessionId)}/resume`, openDialog, esc, sessionName: run.name, afterResume: refreshWorkspace });
       } catch (error) { toast(error.message); }
       return;
     }

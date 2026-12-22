@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
+import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
 import { writeActivity } from '../server/modules/terminals/terminal-activity.js';
@@ -22,8 +23,8 @@ console.log('Fixture ready');require('node:readline').createInterface({input:pro
   const sudoPassword = 'fixture-sudo-password';
   const reserve = createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
   const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
-  const start = async () => {
-    monitor = await createMonitor({ port, dataDir: path, noVite: true, usageHome: path, terminalClock: () => clock,
+  const start = async (trustLoopbackHttpsProxy=false) => {
+    monitor = await createMonitor({ port, dataDir: path, noVite: true, usageHome: path, terminalClock: () => clock, origin:'https://terminal.fixture.test', trustLoopbackHttpsProxy,
       createSudoSession: async (password, { isActive }) => {
         if (password !== sudoPassword) throw new Error('Mật khẩu máy chủ không đúng.');
         const wrapper = join(path, 'grant-' + ++grants);
@@ -33,8 +34,14 @@ console.log('Fixture ready');require('node:readline').createInterface({input:pro
     });
     await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve)); base = `http://127.0.0.1:${port}`;
   };
-  const request = async (route, method = 'GET', body, anonymous = false) => {
-    const response = await fetch(base + '/api' + route, { method, headers: { Origin: base, Cookie: anonymous ? '' : cookie, 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const request = async (route, method = 'GET', body, anonymous = false, headers={}) => {
+    if(headers.Host) return new Promise((resolve,reject)=>{
+      const payload=body===undefined?'':JSON.stringify(body);
+      const req=httpRequest({hostname:'127.0.0.1',port,path:'/api'+route,method,headers:{Origin:base,Cookie:anonymous?'':cookie,'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload),Connection:'close',...headers}},res=>{
+        let response='';res.setEncoding('utf8');res.on('data',data=>response+=data);res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(response)}));
+      });req.on('error',reject);req.end(payload);
+    });
+    const response = await fetch(base + '/api' + route, { method, headers: { Origin: base, Cookie: anonymous ? '' : cookie, 'Content-Type': 'application/json', Connection: 'close', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') };
   };
   const until = async predicate => { for (let n = 0; n < 100; n++) { if (predicate()) return; await delay(25); } assert.fail('Fixture timeout'); };
@@ -69,10 +76,38 @@ console.log('Fixture ready');require('node:readline').createInterface({input:pro
     writeActivity(activity, { busy: false, hasConversation: true, sessionId: conversation });
     monitor.sweepTerminals(); clock += hibernateAfter; monitor.sweepTerminals();
     assert.equal(monitor.terminals.list().find(row => row.id === id).status, 'hibernated'); assert.equal(existsSync(grantFile), false);
-    assert.equal((await request(`/sessions/${id}/resume`, 'POST', {})).status, 409);
-    config = (await request(endpoint)).body; assert.equal(config.sudoAuthorized, false);
-    const restored = await request(endpoint, 'PUT', { ...values, revision: config.revision, sudoPassword, mediaAttachments: [] }); assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    const resumeRoute=`/sessions/${id}/resume`, proxy={Host:'terminal.fixture.test',Origin:'https://terminal.fixture.test','X-Forwarded-Proto':'https','X-Forwarded-For':'198.51.100.3'};
+    const missing=await request(resumeRoute,'POST',{});assert.equal(missing.status,409);assert.equal(missing.body.code,'SUDO_PASSWORD_REQUIRED');
+    config=(await request(endpoint)).body;assert.equal(config.sudoAuthorized,false);
+    const revision=config.revision, oldGrants=grants;
+    assert.equal((await request(resumeRoute,'POST',{sudoPassword},true)).status,401);
+    assert.equal((await request(resumeRoute,'POST',{sudoPassword},false,{Origin:'https://bad.test'})).status,403);
+    const blockedProxy=await request(resumeRoute,'POST',{sudoPassword},false,proxy);assert.equal(blockedProxy.status,403);assert.equal(blockedProxy.body.code,'SUDO_TRANSPORT_REQUIRED');assert.equal(grants,oldGrants);
+    const denied=await request(resumeRoute,'POST',{sudoPassword:'wrong'});assert.equal(denied.status,403);assert.equal(denied.body.code,'SUDO_PASSWORD_INVALID');assert.equal(existsSync(grantFile),false);
+    const originalResume=monitor.terminals.resume;
+    monitor.terminals.resume=()=>{throw new Error('Fixture launch failure');};
+    const failed=await request(resumeRoute,'POST',{sudoPassword});assert.equal(failed.status,400);assert.equal(existsSync(grantFile),false);assert.equal((await request(endpoint)).body.sudoAuthorized,false);
+    monitor.terminals.resume=originalResume;
+    await monitor.close();await start(true);
+    for(const headers of [{...proxy,'X-Forwarded-Proto':'https,http'},{...proxy,Forwarded:'proto=https'},{...proxy,'X-Forwarded-Proto':'http'}]){
+      const rejected=await request(resumeRoute,'POST',{sudoPassword},false,headers);assert.equal(rejected.status,403);assert.equal(rejected.body.code,'SUDO_TRANSPORT_REQUIRED');
+    }
+    const restored=await request(resumeRoute,'POST',{sudoPassword},false,proxy);assert.equal(restored.status,200,JSON.stringify(restored.body));
+    const reauthorized=(await request(endpoint)).body;assert.equal(reauthorized.sudoAuthorized,true);assert.equal(reauthorized.revision,revision);
     await until(() => readFileSync(trace, 'utf8').includes(conversation));
+    const beforeActive=grants;
+    assert.equal((await request(resumeRoute,'POST',{sudoPassword})).status,409);assert.equal(grants,beforeActive);
+    const normal=(await request('/sessions','POST',{name:'Normal terminal',provider:'claude',accountId:account.id,cwd:path})).body;
+    const normalActivity=monitor.store.get('terminalLifecycle')[normal.id].activityFile;
+    writeActivity(normalActivity,{busy:false,hasConversation:true,sessionId:'22222222-3333-4444-8555-666666666666'});
+    await until(()=>monitor.terminals.list().find(row=>row.id===normal.id)?.status==='running');
+    const slept=await request('/sessions/'+normal.id+'/hibernate','POST',{});assert.equal(slept.status,200,JSON.stringify(slept.body));
+    assert.equal((await request('/sessions/'+normal.id+'/resume','POST',{sudoPassword})).status,400);
+    assert.equal(grants,beforeActive);
+    assert.equal((await request('/sessions/'+normal.id+'/resume','POST',{})).status,200);
+    assert.equal((await request('/sessions/'+normal.id+'/configuration')).body.sudoAuthorized,false);
+    assert.equal(grants,beforeActive);
+    await request('/sessions/'+normal.id,'DELETE');
     await monitor.close(); monitor = null; assert.equal(existsSync(grantFile), false);
     await start(); config = (await request(endpoint)).body; assert.equal(config.fullServerAccess, true); assert.equal(config.sudoAuthorized, false);
     assert.ok(!JSON.stringify(config).includes(sudoPassword));

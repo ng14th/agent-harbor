@@ -8,7 +8,6 @@ const validTimeout = value => Number.isSafeInteger(value) && value >= 1 && value
 const memberTimeout = member => validTimeout(member.timeoutSeconds) ? member.timeoutSeconds : defaultAgentTimeoutSeconds;
 const memberAccess = member => accessModes.includes(member.accessMode) ? member.accessMode : 'default';
 const clockIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
-const crownIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 4 4 5-6 5 6 4-4-2 11H5L3 6ZM5 20h14"/></svg>';
 const infoIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>';
 
 export function getSessionMembers(configuration, library = {}) {
@@ -37,7 +36,7 @@ export function renderSessionMemberRoster({ members, initial, leaderId, fixedLea
   return ui`<fieldset class="team-session-agents team-session-member-roster"><legend>${label}</legend><p class="directory-help">${description}</p>${ordered.map((member, index) => {
     const joined = initial.has(member.id), isLeader = member.id === leaderId, access = memberAccess(member);
     const title = esc(member.name || member.id), subtitle = esc(providerNames[member.provider] || member.provider || '') + ' · ' + esc(member.model || ui('Mặc định'));
-    const info = `<span class="session-member-provider-tile" aria-hidden="true">${badge(member.provider)}</span><span class="session-agent-info"><span class="session-member-title"><strong title="${title}">${title}</strong></span><small title="${subtitle}">${subtitle}</small><span class="session-leader-label" data-session-member-leader ${isLeader ? '' : 'hidden'}>${crownIcon}Leader</span></span>`;
+    const info = `<span class="session-member-provider-tile" aria-hidden="true">${badge(member.provider)}</span><span class="session-agent-info"><span class="session-member-title"><strong title="${title}">${title}</strong></span><small title="${subtitle}">${subtitle}</small><span class="session-leader-label" data-session-member-leader ${isLeader ? '' : 'hidden'}>Leader</span></span>`;
     const membershipLocked = member.id === fixedLeader || editing && (isLeader || (joined ? count <= 2 : count >= 10));
     const checkbox = `<input type="checkbox" role="switch" class="session-switch" name="sessionAgent" value="${esc(member.id)}" ${joined ? 'checked' : ''} ${membershipLocked ? 'disabled' : ''} ${editing ? 'data-session-member-editing="true"' : ''} aria-label="${title}">`;
     const fieldId = 'session-member-timeout-' + index, hintId = fieldId + '-hint';

@@ -628,3 +628,23 @@ dialog.server-folder-dialog[open]{display:flex;flex-direction:column;gap:12px;an
 .account-mobile-metric{display:flex;align-items:flex-start;gap:4px;min-width:0}
 .account-mobile-metric>svg{flex:none;color:var(--muted);margin-top:1px}
 .account-mobile-metric>span{min-width:0;overflow-wrap:anywhere}
+
+/* A resume challenge is a small host-password dialog, not a full editor. */
+#modal:has(.resume-sudo-field){width:min(460px,calc(100vw - 24px));max-width:100%;height:fit-content;max-height:calc(var(--workspace-height,100dvh) - 24px);overflow:auto}
+.resume-sudo-field{display:grid;gap:9px;min-width:0}
+.resume-sudo-identity{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.resume-sudo-identity>svg{flex:none;color:var(--mint)}
+.resume-sudo-identity>div{min-width:0;overflow-wrap:anywhere}
+.resume-sudo-identity strong{font-weight:700;color:var(--control-ink)}
+.resume-sudo-identity p{margin:5px 0 0;color:var(--muted);font-size:.8125rem;line-height:1.45}
+#dialog-form .resume-sudo-field>label{font-weight:700;margin:4px 0 0}
+#dialog-form #resume-sudo-password{min-height:44px;width:100%;font-size:16px}
+.resume-sudo-field>.directory-help{margin:0}
+
+/* Brand lockup: keep the workspace tagline out of individual page titles. */
+.workspace .topbar-brand,.mobile-drawer-brand{display:inline-grid;grid-template-columns:minmax(0,1fr);gap:2px;align-items:center;min-width:0;line-height:1}
+.harbor-brand-name{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.harbor-wordmark{font-size:1rem;font-weight:700;letter-spacing:-.04em;line-height:1.1;color:var(--control-ink)}
+.harbor-wordmark>span{font-weight:400;color:var(--muted)}
+.harbor-brand-tagline{display:block;font-size:.52rem;font-weight:600;letter-spacing:.045em;line-height:1.15;white-space:nowrap;color:var(--muted)}
+@media(max-width:720px){.mobile-drawer-brand .harbor-brand-tagline{font-size:.53rem}.mobile-drawer-brand .harbor-brand-name{gap:7px}}

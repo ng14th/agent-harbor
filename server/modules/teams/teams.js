@@ -1157,20 +1157,46 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       return account?.provider === 'gemini' && originalTeamAccount(accounts, account).id !== account.id;
     })) throw Object.assign(new Error('Phiên này dùng clone Antigravity cũ. Tạo phiên team mới để dùng hồ sơ gốc; lịch sử phiên được giữ nguyên.'), { status: 409 });
   }
-  function resume(sessionId, upgradeIdleRunner = false) {
+  function validateResume(sessionId, accountLocks = new Set()) {
     const record = findRun(sessionId), current = state(record, true);
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
     if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
     requireOriginalAntigravity(record);
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
+    if (existing?.statusKnown === false) throw failure('Chưa xác nhận được trạng thái tiến trình team.');
+    if (record.accountIds.some(id => accountLocks.has(id) || accounts.get(id)?.archivedAt || sessions.some(row => row.accountId === id && ['login','logout','check','install'].includes(row.kind) && row.status === 'running'))) throw failure('Tài khoản thành viên đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
+    if (existing?.status !== 'running' && sessions.filter(row => row.status === 'running').length >= 32) throw failure('Tối đa 32 phiên đang chạy.');
+    const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file,'utf8'), job = JSON.parse(original);
+    if (job.members.some(member => member.provider === 'gemini' && member.connectionMode !== 'api' && basename(member.command || job.command || '') === 'gemini')) throw failure('Phiên team này dùng Gemini CLI cũ. Tạo phiên mới để dùng Antigravity CLI.');
+    directory(job.cwd);
+    const stateFile = join(dataDir, 'team-runs', record.id, 'state.json');
+    if (existsSync(stateFile)) {
+      try { if (!Array.isArray(JSON.parse(readFileSync(stateFile,'utf8')).messages)) throw new Error(); }
+      catch { throw failure('Không đọc được lịch sử phiên. Giữ các file hiện có và tạo phiên mới để tiếp tục.'); }
+    }
+    return { record, current, sessions, existing, file, original, job };
+  }
+  const resumeGrantFile = record => join(dataDir,'team-runs',record.id,'sudo-resume-grant.json');
+  function setResumeSudoGrant(sessionId, environment) {
+    const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId);
+    if (!record) return;
+    const file = resumeGrantFile(record);
+    if (!environment) { rmSync(file,{force:true}); return; }
+    const checked = validateResume(sessionId);
+    if (!checked.job.fullServerAccess || checked.job.members.some(member => member.connectionMode==='api')) throw failure('Phiên này không được cấp sudo.');
+    writePrivate(file,JSON.stringify(environment));
+  }
+  function clearResumeSudoGrants() { for (const record of records()) rmSync(resumeGrantFile(record),{force:true}); }
+  function resume(sessionId, upgradeIdleRunner = false, preserveJob = false) {
+    const { record,current,sessions,existing } = validateResume(sessionId);
     // Reopen older idle runners with native sessions; never interrupt active work.
     const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     const originalJob = readFileSync(jobFile, 'utf8'), job = JSON.parse(originalJob);
-    if (job.coordinationPrompt !== effectiveCoordinationRule(job.coordinationPrompt)) {
+    if (!preserveJob && job.coordinationPrompt !== effectiveCoordinationRule(job.coordinationPrompt)) {
       job.coordinationPrompt = effectiveCoordinationRule(job.coordinationPrompt);
       replaceFiles([{ file: jobFile, original: originalJob, content: JSON.stringify(job) }]);
     }
@@ -1189,21 +1215,33 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     catch (error) { if (!existing) terminals.remove(session.id); throw error; }
     return { session };
   }
-  function reopen(sessionId) {
-    const record = findRun(sessionId), current = state(record, true);
-    if (['stopped', 'hibernated', 'failed', 'completed', 'paused'].includes(current.status)) {
-      const path = join(dataDir, 'team-runs', record.id), queue = promptQueue(sessionId);
-      for (const name of ['next-prompt.json', 'steer.json']) {
-        const file = join(path, name);
-        if (!existsSync(file)) continue;
-        const item = JSON.parse(readFileSync(file, 'utf8'));
-        queue.add({ ...item, id: undefined, text: item.text || item.prompt }, { limit: 6000 });
-        rmSync(file);
+  function reopen(sessionId, { reauthorize = false } = {}) {
+    const {record,current} = validateResume(sessionId);
+    const path = join(dataDir, 'team-runs', record.id), queue = promptQueue(sessionId);
+    const queueKey = 'prompt-queue:team:' + record.id;
+    const oldQueue = reauthorize ? store.get(queueKey) : undefined;
+    const markerNames = ['next-prompt.json','steer.json','pause.json','interrupt.json'];
+    const oldMarkers = reauthorize ? new Map(markerNames.map(name => {
+      const file=join(path,name); return [file,existsSync(file)?readFileSync(file):null];
+    })) : null;
+    try {
+      if (['stopped','hibernated','failed','completed','paused'].includes(current.status)) {
+        for (const name of ['next-prompt.json','steer.json']) {
+          const file=join(path,name); if(!existsSync(file)) continue;
+          const item=JSON.parse(readFileSync(file,'utf8'));
+          queue.add({...item,id:undefined,text:item.text||item.prompt},{limit:6000}); rmSync(file);
+        }
+        queue.wait();
+        for (const name of ['pause.json','interrupt.json']) rmSync(join(path,name),{force:true});
       }
-      queue.wait();
-      for (const name of ['pause.json', 'interrupt.json']) rmSync(join(path, name), { force: true });
+      return resume(sessionId,current.status==='paused'||reauthorize,reauthorize);
+    } catch(error) {
+      if (reauthorize) {
+        store.set(queueKey,oldQueue??null);
+        for(const [file,content] of oldMarkers) { if(content===null)rmSync(file,{force:true});else writePrivate(file,content); }
+      }
+      throw error;
     }
-    return resume(sessionId, current.status === 'paused');
   }
   function setPaused(sessionId, paused) {
     const record = findRun(sessionId), current = state(record, true);
@@ -1313,5 +1351,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

@@ -29,7 +29,8 @@ test('session roster shows saved timeout, options and protected leader; running 
   assert.match(html, /&lt;Worker&gt;/);
   assert.match(html, /name="sessionAgent" value="one" checked disabled/);
   assert.match(html, /data-session-member-editing="true"/);
-  assert.match(html, /data-session-member-leader[^>]*><svg/);
+  assert.match(html, /data-session-member-leader[^>]*>Leader<\/span>/);
+  assert.doesNotMatch(html,/data-session-member-leader[^>]*><svg/);
   assert.match(html, /session-member-model-field[^>]*><span class="session-member-field-caption"><svg/);
   assert.match(html, /session-member-effort-field[^>]*><span class="session-member-field-caption"><svg/);
   assert.doesNotMatch(html, /value="three"/);

@@ -138,7 +138,7 @@
 #dialog-form .session-member-title>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9375rem;font-weight:700;line-height:1.35;color:var(--session-config-ink,var(--text))}
 #dialog-form .session-member-header .session-agent-info>small{display:block;margin-top:3px;font-size:.75rem;line-height:1.35;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dialog-form .session-agent-info>.session-leader-label[hidden]{display:none}
-#dialog-form .session-agent-info>.session-leader-label{display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;margin-top:4px;padding:3px 7px;border:1px solid color-mix(in srgb,var(--mint) 35%,var(--line));border-radius:999px;background:var(--mint-bg);font-size:.6875rem;font-weight:700;line-height:1.25;color:var(--mint)}
+#dialog-form .session-agent-info>.session-leader-label{display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;margin-top:4px;padding:3px 8px;border:0;border-radius:999px;background:var(--mint-bg);font-size:.6875rem;font-weight:700;line-height:1.25;color:var(--mint)}
 #dialog-form .session-member-options{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr);align-items:end;gap:8px;min-width:0;padding-top:9px;border-top:1px solid var(--line);position:relative}
 #dialog-form .session-member-timeout-field,#dialog-form .session-member-options>label{display:grid;gap:5px;min-width:0;font-size:.8125rem;font-weight:700;margin:0;color:var(--muted)}
 #dialog-form .session-member-field-caption,#dialog-form .session-member-timeout-caption{display:flex;align-items:center;gap:4px;min-width:0;min-height:24px;white-space:nowrap}
@@ -176,7 +176,6 @@
   #dialog-form .session-member-title{gap:4px}
   #dialog-form .session-member-title>strong{font-size:.875rem}
   #dialog-form .session-agent-info>.session-leader-label{padding:2px 5px;gap:3px}
-  #dialog-form .session-agent-info>.session-leader-label svg{width:11px;height:11px}
   #dialog-form .session-member-options{gap:6px}
   #dialog-form .session-member-access-field{font-size:.75rem}
   #dialog-form .session-member-access-field .agent-access-choices>button{min-height:44px;padding-inline:3px}

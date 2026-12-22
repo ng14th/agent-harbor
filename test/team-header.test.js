@@ -11,6 +11,7 @@ import vm from 'node:vm';
 import { teamSessionTitle } from '../shared/team-session-title.js';
 import { renderTeamPauseNotice } from '../src/components/session-pause-notice.js';
 import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
+import { resumeSessionWithPassword } from '../src/components/session-resume.js';
 import { renderAgentMarkdownImport } from '../src/features/teams/agent-markdown-import.js';
 import { agentMarkdownMaxBytes } from '../shared/agent-markdown.js';
 import { ui, getLanguage, setLanguage } from '../src/app/i18n.js';
@@ -132,7 +133,7 @@ test('Pause session stops temporarily and saved sessions resume without clearing
     let confirm, refreshed = false;
     const button = {}, calls = [], run = { sessionId: 'team/original' };
     const context = vm.createContext({
-      ui, run, resumable, detail: { querySelector: () => button },
+      ui, run, resumable, resumeSessionWithPassword, esc: String, detail: { querySelector: () => button },
       openDialog: (_title, body, _submit, action) => { assert.match(body, /History is kept/); confirm = action; },
       api: async (path, options) => { calls.push([path, options.method]); },
       refreshWorkspace: async () => { refreshed = true; }, toast() {},

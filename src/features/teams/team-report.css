@@ -70,12 +70,12 @@
 .team-report-token-row>span>span{min-width:0;overflow-wrap:anywhere}
 .team-report-token-row>strong{white-space:normal;font-size:inherit}
 .team-report-token-row>strong>small{display:block}
-.team-report-leader-tag{display:inline-flex;align-items:center;flex:none;color:var(--mint);background:var(--mint-bg);border:1px solid color-mix(in srgb,var(--mint) 30%,var(--line));border-radius:999px;font-size:.64rem;font-weight:650;padding:1px 5px;line-height:1.4}
+.team-report-leader-tag{display:inline-flex;align-items:center;flex:none;color:var(--mint);background:var(--mint-bg);border:0;border-radius:999px;font-size:.64rem;font-weight:700;padding:2px 7px;line-height:1.4}
 @media(max-width:720px){.team-report-token-row>strong{max-width:42%}}
 
 /* Leader is identifiable in both elapsed-time and token rows. */
 .team-report-time-row>span>span{min-width:0;overflow-wrap:anywhere}
-.team-report-time-row .team-report-leader-tag{color:var(--mint);background:color-mix(in srgb,var(--mint) 16%,var(--panel));border-color:color-mix(in srgb,var(--mint) 65%,var(--line));font-weight:750}
+.team-report-time-row .team-report-leader-tag{color:var(--mint);background:var(--mint-bg);font-weight:700}
 .team-report-statistics-body .team-report-token-row{align-items:center}
 .team-report-token-row>strong>.team-report-token-breakdown{color:var(--muted);font-size:.7rem;line-height:1.5;white-space:normal}
 @media(max-width:720px){.team-report-time-row>span{flex-wrap:wrap;column-gap:4px;row-gap:2px}.team-report-token-row>strong{max-width:49%}.team-report-token-row>strong>.team-report-token-breakdown{font-size:.65rem}}

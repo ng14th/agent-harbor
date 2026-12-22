@@ -305,7 +305,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (!store.db.prepare("SELECT id FROM terminals WHERE id=? AND kind='agent'").get(id)) return '';
     try { return readFileSync(historyFile(id), 'utf8'); } catch { return ''; }
   }
-  function resume(id) {
+  function validateResume(id) {
     const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
     const state = lifecycle[id];
     if (!session || state?.phase !== 'hibernated') throw new Error('Phiên không ở trạng thái tạm dừng.');
@@ -315,6 +315,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       if (!account || state.binding.mode !== (account.connectionMode || 'cli') || state.binding.profile !== accounts.configPath(account) || state.binding.mode === 'api' && state.binding.model !== account.model) throw new Error('Cấu hình hồ sơ đã thay đổi. Khôi phục chế độ kết nối, model và folder cũ trước khi tiếp tục hội thoại.');
     }
+    return { session, state };
+  }
+  function resume(id) {
+    const { session, state } = validateResume(id);
     return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint, subagents: state.subagents, fullServerAccess: state.fullServerAccess });
   }
   // Read the expensive first pass without blocking input. Retain only the verdict,
@@ -743,5 +747,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, validateResume, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

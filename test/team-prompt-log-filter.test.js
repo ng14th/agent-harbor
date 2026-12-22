@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { promptRequestGroups, promptEntryMatches, promptRequestKey } from '../src/features/teams/team-prompt-log.js';
+import { promptRequestGroups, promptEntryMatches, promptRequestKey, promptLeaderBadge } from '../src/features/teams/team-prompt-log.js';
 
 const entries = [
   { id:'legacy-1', agentId:'leader', at:'2026-12-22T07:00:00Z' },
@@ -74,4 +74,10 @@ test('continuation messages never replace the originating request and unlinked t
     {kind:'task',agentId:'worker',requestId:'req-1',text:'Generated task'},
   ]});
   assert.deepEqual(groups.map(group=>group.text),['','','Original request','']);
+});
+
+
+test('leader badge is based on historical prompt role, not agent identity or helper ownership',()=>{
+ assert.match(promptLeaderBadge({role:'leader',agentId:'former-worker'}),/<span class="prompt-log-leader">Leader<\/span>/);
+ for(const role of ['worker','leader-helper',undefined]) assert.equal(promptLeaderBadge({role,agentId:'current-leader',ownerId:'current-leader'}),'');
 });

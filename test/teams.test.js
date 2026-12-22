@@ -1660,9 +1660,12 @@ test('session configuration grants, renews and revokes sudo without replaying hi
 });
 
 test('paused and legacy hibernated sessions renew expired sudo into waiting for a new request', async () => {
-  sudoFactory = async password => {
+  let issue=0, closed=0, delayGrant=null, entered=null, lastCallbacks;
+  sudoFactory = async (password,callbacks) => {
     if (password !== 'fixture-password') throw new Error('Invalid password');
-    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() {} };
+    if(delayGrant){entered();await delayGrant;}
+    assert.equal(typeof callbacks.teamRunnerPid,'function');lastCallbacks=callbacks;
+    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token-'+(++issue) }, close(){closed++;} };
   };
   let id;
   try {
@@ -1672,18 +1675,36 @@ test('paused and legacy hibernated sessions renew expired sudo into waiting for 
     assert.equal(created.status, 201); id = created.body.session.id;
     const endpoint = `/team-runs/${id}`, path = join(directory, 'team-runs', created.body.run.id);
     await until(async () => (await request(endpoint)).body.status === 'idle');
-    const history = (await request(endpoint)).body.messages;
+    let history = (await request(endpoint)).body.messages;
+    const nativeIds=Object.fromEntries((await request(endpoint)).body.agentSessions.map(row=>[row.id,row.sessionId]));
     assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
     await until(async () => (await request(endpoint)).body.status === 'paused');
     await monitor.close(); await start();
     assert.equal((await request(endpoint)).body.configurationLocked, false);
     const expired = (await request(endpoint + '/configuration')).body;
     assert.equal(expired.sudoAuthorized, false);
-    const reauthorized = await request(endpoint + '/configuration', 'PUT', { ...expired, sudoPassword: 'fixture-password' });
-    assert.equal(reauthorized.status, 200, JSON.stringify(reauthorized.body));
-    assert.equal(reauthorized.body.sudoAuthorized, true);
+    const jobFile=join(path,'job.json'), originalJob=readFileSync(jobFile,'utf8'), sidecar=join(path,'sudo-resume-grant.json');
+    const missing=await request(endpoint+'/resume','POST',{});assert.equal(missing.status,409);assert.equal(missing.body.code,'SUDO_PASSWORD_REQUIRED');
+    const wrong=await request(endpoint+'/resume','POST',{sudoPassword:'wrong'});assert.equal(wrong.status,403);assert.equal(wrong.body.code,'SUDO_PASSWORD_INVALID');
+    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'},true)).status,401);
+    assert.equal(existsSync(sidecar),false);assert.equal(readFileSync(jobFile,'utf8'),originalJob);
+    const originalRestart=monitor.terminals.restart;monitor.terminals.restart=()=>{throw new Error('Fixture launch failure');};
+    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'})).status,400);
+    monitor.terminals.restart=originalRestart;
+    assert.equal(existsSync(sidecar),false);assert.equal(readFileSync(jobFile,'utf8'),originalJob);
+    let finishGrant, grantEntered;
+    delayGrant=new Promise(resolve=>finishGrant=resolve);grantEntered=new Promise(resolve=>entered=resolve);
+    const pending=request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'});await grantEntered;
+    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'})).status,409);
+    finishGrant();const reauthorized=await pending;delayGrant=null;
+    assert.equal(reauthorized.status,200,JSON.stringify(reauthorized.body));
+    assert.equal((await request(endpoint+'/configuration')).body.sudoAuthorized,true);
+    assert.equal((await request(endpoint+'/configuration')).body.revision,expired.revision);
+    assert.equal(readFileSync(jobFile,'utf8'),originalJob);assert.ok(existsSync(sidecar));assert.ok(!readFileSync(sidecar,'utf8').includes('fixture-password'));
+    assert.equal(lastCallbacks.isActive(),true);assert.equal(lastCallbacks.teamRunnerPid(),monitor.terminals.list().find(row=>row.id===id).pid);
     await until(async () => (await request(endpoint)).body.status === 'idle');
     assert.deepEqual((await request(endpoint)).body.messages, history);
+    assert.deepEqual(Object.fromEntries((await request(endpoint)).body.agentSessions.map(row=>[row.id,row.sessionId])),nativeIds);
     const waiting = (await request(endpoint + '/prompts')).body;
     assert.equal(waiting.paused, false); assert.equal(waiting.waiting, true);
     assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
@@ -1701,10 +1722,10 @@ test('paused and legacy hibernated sessions renew expired sudo into waiting for 
     const configuration = (await request(endpoint + '/configuration')).body;
     assert.equal(configuration.sudoAuthorized, false);
     const job = readFileSync(join(path, 'job.json'), 'utf8');
-    const denied = await request(endpoint + '/configuration', 'PUT', { ...configuration, sudoPassword: 'wrong-password' });
-    assert.equal(denied.status, 400); assert.equal(readFileSync(join(path, 'job.json'), 'utf8'), job);
-    const renewed = await request(endpoint + '/configuration', 'PUT', { ...configuration, sudoPassword: 'fixture-password' });
-    assert.equal(renewed.status, 200, JSON.stringify(renewed.body)); assert.equal(renewed.body.sudoAuthorized, true);
+    const denied = await request(endpoint + '/resume', 'POST', { sudoPassword: 'wrong-password' });
+    assert.equal(denied.status, 403);assert.equal(denied.body.code,'SUDO_PASSWORD_INVALID'); assert.equal(readFileSync(join(path, 'job.json'), 'utf8'), job);
+    const renewed = await request(endpoint + '/resume', 'POST', { sudoPassword: 'fixture-password' });
+    assert.equal(renewed.status, 200, JSON.stringify(renewed.body));assert.equal((await request(endpoint+'/configuration')).body.sudoAuthorized,true);assert.equal(readFileSync(jobFile,'utf8'),job);
     await until(async () => (await request(endpoint)).body.status === 'idle');
     assert.deepEqual((await request(endpoint)).body.messages, history);
     assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 200);

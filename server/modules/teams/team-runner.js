@@ -414,7 +414,16 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   return state;
 }
 
+// A renewed grant is a revocable broker capability, not a configuration
+// change. Keep it outside job.json and never copy it to transcript/checkpoint.
+function resumeSudoEnvironment(job) {
+  const grant = join(job.path,'sudo-resume-grant.json');
+  if (!job.fullServerAccess || !existsSync(grant)) return job;
+  return { ...job, sudoEnvironment: JSON.parse(readFileSync(grant,'utf8')) };
+}
+
 export async function runConversation(job) {
+  job = resumeSudoEnvironment(job);
   let state = null, stopped = false, wake = null;
   const statePath = join(job.path, 'state.json'), inbox = join(job.path, 'next-prompt.json');
   const dataDir = job.dataDir || (basename(dirname(job.path)) === 'team-runs' ? dirname(dirname(job.path)) : join(job.path, 'runner-data'));
@@ -489,7 +498,7 @@ export async function runConversation(job) {
       await waitForTeamResume(job.path, state, save, () => stopped);
       if (stopped) break;
       if (queue.read().paused) continue;
-      const configured = JSON.parse(readFileSync(join(job.path, 'job.json'), 'utf8'));
+      const configured = resumeSudoEnvironment(JSON.parse(readFileSync(join(job.path, 'job.json'), 'utf8')));
       if (configured.configurationRevision !== job.configurationRevision) {
         const reset = contextRevision(configured) !== contextRevision(job);
         runtime.onChange = null; runtime.close(); job = configured;
