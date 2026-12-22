@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { discoverUpdateService, restartUpdateService } from '../scripts/update-service.js';
 import { serviceArgs, existingServiceOwnedBy } from '../scripts/service-args.js';
 import { appVersion } from '../shared/app-version.js';
 import { installNative } from '../scripts/install-native.js';
@@ -54,5 +55,12 @@ if (command === 'install') {
 if (['start', 'restart'].includes(command)) {
   nativeBinary('harbor-host');
   nativeBinary('harbor-transport');
+}
+if (command === 'restart') {
+  try {
+    const service = discoverUpdateService(root);
+    if (service && !service.isDefault) { restartUpdateService(service); process.exit(0); }
+    if (!service) throw new Error('No launchd/systemd user service matches this checkout. Run agent-harbor install first, or restart the process in its own manager.');
+  } catch (error) { console.error(error.message); process.exit(1); }
 }
 run(process.execPath, [resolve(root, process.platform === 'darwin' ? 'scripts/service.js' : 'scripts/service-linux.js'), command, ...(noStart ? ['--no-start'] : port === undefined ? [] : [String(port)])]);

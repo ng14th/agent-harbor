@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, copyFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, copyFileSync, cpSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -29,25 +29,39 @@ for (const platform of ['darwin', 'linux']) test(`${platform} start saves the re
     writeFileSync(join(app, 'package.json'), '{"type":"module","version":"1.0.0"}');
     copyFileSync(resolve('shared/app-version.js'), join(app, 'shared/app-version.js'));
     writeFileSync(join(app, 'dist/index.html'), 'fixture');
-    for (const name of ['service.js', 'service-linux.js', 'service-args.js', 'uninstall-data.js']) copyFileSync(resolve('scripts', name), join(app, 'scripts', name));
+    for (const name of ['service.js', 'service-linux.js', 'service-args.js', 'update-service.js', 'uninstall-data.js']) copyFileSync(resolve('scripts', name), join(app, 'scripts', name));
     copyFileSync(resolve('bin/agent-harbor.js'), join(app, 'bin/agent-harbor.js'));
     for (const file of ['scripts/install-native.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
       mkdirSync(join(app, file, '..'), { recursive: true });
       copyFileSync(resolve(file), join(app, file));
     }
+    writeFileSync(join(app,'server/index.js'),'// fixture app entrypoint');
     const native = join(app, 'native-bin', `${platform}-${process.arch}`); mkdirSync(native, { recursive: true });
     for (const name of ['harbor-host', 'harbor-transport']) writeFileSync(join(native, name), 'fixture native runtime');
     const calls = join(home, 'service-calls');
     const bin = join(home, 'bin'); mkdirSync(bin);
     const fake = join(bin, platform === 'darwin' ? 'launchctl' : 'systemctl');
-    writeFileSync(fake, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HARBOR_TEST_CALLS"\n'); chmodSync(fake, 0o755);
+    writeFileSync(fake, `#!/bin/sh
+if [ "$2" = show ]; then
+cat <<EOT
+FragmentPath=$HOME/.config/systemd/user/agent-harbor.service
+WorkingDirectory=$HARBOR_TEST_APP
+ExecStart={ path=$HARBOR_TEST_NODE ; argv[]=$HARBOR_TEST_NODE $HARBOR_TEST_APP/server/index.js ; }
+ActiveState=active
+MainPID=111
+EOT
+exit 0
+fi
+printf "%s\\n" "$*" >> "$HARBOR_TEST_CALLS"
+`); chmodSync(fake, 0o755);
     const service = join(app, 'scripts', platform === 'darwin' ? 'service.js' : 'service-linux.js');
+    const awaitRoot = realpathSync(app);
     const run = (...args) => {
       // Exercise Linux argument forwarding through the public CLI on either test host.
       const entry = platform === 'linux' && args[0] !== 'install' ? join(app, 'bin/agent-harbor.js') : service;
       const source = `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} }); process.argv = [process.execPath, ${JSON.stringify(entry)}, ...${JSON.stringify(args)}]; await import(${JSON.stringify(pathToFileURL(entry).href)});`;
       return spawnSync(process.execPath, ['--input-type=module', '-e', source], {
-        env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, HARBOR_TEST_CALLS: calls }, encoding: 'utf8',
+        env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, HARBOR_TEST_CALLS: calls, HARBOR_TEST_APP: awaitRoot, HARBOR_TEST_NODE: process.execPath }, encoding: 'utf8',
       });
     };
     const config = join(home, platform === 'darwin' ? 'Library/LaunchAgents/io.agentharbor.app.plist' : '.config/systemd/user/agent-harbor.service');
@@ -151,7 +165,7 @@ for (const platform of ['darwin', 'linux']) test(`${platform} no-start prepares 
     const app = join(home, 'app space & 100%');
     for (const directory of ['scripts', 'bin', 'shared', 'server/runtime']) mkdirSync(join(app, directory), { recursive: true });
     writeFileSync(join(app, 'package.json'), '{"type":"module","version":"1.0.0"}');
-    for (const file of ['scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/uninstall-data.js', 'bin/agent-harbor.js', 'shared/app-version.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
+    for (const file of ['scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/update-service.js', 'scripts/uninstall-data.js', 'bin/agent-harbor.js', 'shared/app-version.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
       copyFileSync(resolve(file), join(app, file));
     }
     const prep = join(home, 'prepare-calls'), calls = join(home, 'service-calls');

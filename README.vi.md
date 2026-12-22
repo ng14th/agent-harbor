@@ -161,9 +161,9 @@ agent-harbor update
 
 ## Phiên bản và cập nhật
 
-Bản hiện tại: [v1.2.3](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.3) · [Ghi chú phát hành](docs/release/v1.2.3.md)
+Bản hiện tại: [v1.2.4](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.4) · [Ghi chú phát hành](docs/release/v1.2.4.md)
 
-Chạy `agent-harbor update` từ checkout sạch có nhánh theo dõi. Lệnh cài native runtime đúng phiên bản, build và khởi động lại dịch vụ mặc định, giữ nguyên cổng và dữ liệu. App kiểm tra bản mới nhưng không tự cài hay tải lại.
+Chạy `agent-harbor update` từ checkout sạch có nhánh theo dõi. Lệnh fast-forward Git, cài native runtime đúng phiên bản, build app và **tự khởi động lại dịch vụ đang chạy** thuộc checkout đó trên macOS (launchd) hoặc Linux (systemd user). Hỗ trợ tên service tùy chỉnh khi thư mục làm việc và lệnh chạy Node trực tiếp xác định đúng checkout. Giữ nguyên cấu hình dịch vụ, cổng và dữ liệu. Nếu dịch vụ đang dừng, lệnh update không tự bật lại; nếu không tìm thấy dịch vụ khớp, hãy đăng ký service hoặc tự khởi động lại tiến trình chạy thủ công. Lệnh `agent-harbor restart` cũng nhận diện được dịch vụ tùy chỉnh phù hợp. Build lỗi thì không restart. Quyền sudo của phiên cần được cấp lại sau khi restart dịch vụ web. App kiểm tra bản mới nhưng chỉ cài khi bạn chạy lệnh update. Nếu updater cũ vẫn báo restart thủ công trong lần nâng cấp đầu tiên, chạy lại lệnh để dùng updater vừa được cập nhật.
 
 ## Cấu hình
 

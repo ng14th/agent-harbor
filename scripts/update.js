@@ -1,7 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,11 +19,11 @@ try {
   run('npm', ['ci']);
   run(process.execPath, [join(root, 'scripts/install-native.js')]);
   run('npm', ['run', 'build']);
-  const service = process.platform === 'darwin'
-    ? join(homedir(), 'Library/LaunchAgents/io.agentharbor.app.plist')
-    : join(homedir(), '.config/systemd/user/agent-harbor.service');
-  if (existsSync(service)) run(process.execPath, [join(root, 'bin/agent-harbor.js'), 'restart']);
-  else console.log('Build updated. Restart your custom service or manual process to use the new version.');
+  // Re-read the newly updated helper after git pull rather than a pre-pull copy.
+  const { discoverUpdateService, restartUpdateService } = await import('./update-service.js');
+  const service = discoverUpdateService(root);
+  if (service) restartUpdateService(service, { automatic: true });
+  else console.log('Build updated. No matching running launchd/systemd user service was found. Register a service with agent-harbor install (or restart your manual process).');
   run(process.execPath, [join(root, 'bin/agent-harbor.js'), '--version']);
 } catch (error) {
   console.error(error.message);
