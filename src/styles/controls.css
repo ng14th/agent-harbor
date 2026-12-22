@@ -120,10 +120,36 @@ button.primary{font-weight:700}
 
 /* Every switch has its description first and the switch on the trailing edge. */
 #dialog-form .agent-pick>.session-switch{margin-inline-start:auto;order:2}
-#agent-folders .agent-folder-controls>.team-leader-toggle{
-  justify-content:space-between;justify-self:stretch;
-  width:100%;flex:1 0 100%;padding-inline:0
+/* The card identity and Leader preference share a single header row. */
+#agent-folders .agent-folder:has(>.agent-folder-heading){
+  grid-template-columns:minmax(0,1fr) minmax(150px,.32fr);
+  gap:12px 18px
+}
+#agent-folders .agent-folder-heading{
+  grid-column:1/-1;grid-row:1;display:flex;align-items:center;
+  justify-content:space-between;gap:10px;min-width:0
+}
+#agent-folders .agent-folder-heading>.agent-pick{
+  display:flex;align-items:center;flex:1;min-width:0;margin:0;gap:8px;line-height:1.35
+}
+#agent-folders .agent-folder-heading .agent-mark{
+  display:grid;place-items:center;flex:none;margin:0;width:24px;height:24px
+}
+#agent-folders .agent-folder-heading .agent-mark>:is(svg,img){display:block}
+#agent-folders .agent-folder-heading .agent-pick>strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#agent-folders .agent-folder-heading>.team-leader-toggle{
+  flex:none;min-height:38px;justify-content:flex-end;padding:0;gap:7px
+}
+#agent-folders .agent-folder:has(>.agent-folder-heading)>.agent-folder-info{grid-column:1;grid-row:2;min-width:0}
+#agent-folders .agent-folder:has(>.agent-folder-heading)>.agent-folder-controls{grid-column:2;grid-row:2}
+@container(max-width:850px){
+  #agent-folders .agent-folder:has(>.agent-folder-heading){grid-template-columns:minmax(0,1fr)}
+  #agent-folders .agent-folder:has(>.agent-folder-heading)>.agent-folder-info{grid-column:1;grid-row:2}
+  #agent-folders .agent-folder:has(>.agent-folder-heading)>.agent-folder-controls{grid-column:1;grid-row:3}
 }
 @media(max-width:720px){
-  #agent-folders .agent-folder-controls>.team-leader-toggle{grid-column:1/-1;justify-content:space-between;padding-inline:0}
+  #agent-folders .agent-folder:has(>.agent-folder-heading){grid-template-columns:minmax(0,1fr);gap:10px}
+  #agent-folders .agent-folder-heading>.team-leader-toggle{min-height:44px}
+  #agent-folders .agent-folder:has(>.agent-folder-heading)>.agent-folder-info{grid-column:1;grid-row:2}
+  #agent-folders .agent-folder:has(>.agent-folder-heading)>.agent-folder-controls{grid-column:1;grid-row:3}
 }
