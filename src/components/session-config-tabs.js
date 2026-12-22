@@ -7,6 +7,7 @@ const paths = {
   layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   task: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h4"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  tag: '<path d="M3 5h8l10 10-6 6L3 9Z"/><circle cx="7.5" cy="7.5" r="1"/>',
   bot: '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M2 12v3m20-3v3m-13-2h.01m6 0h.01M9 16h6"/>',
   effort: '<path d="M10 3a4 4 0 0 0-4 4v1a4 4 0 0 0-2 7 4 4 0 0 0 6 4m4-16a4 4 0 0 1 4 4v1a4 4 0 0 1 2 7 4 4 0 0 1-6 4M12 3v18m-5-9h5m0 4h5"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 4 2 2v3l3 2 1 3h6l1-3 3-2v-3l2-2-2-4-3-1-1-3Z"/>',
@@ -65,7 +66,7 @@ function decorateSessionForm(form, sections) {
   }
   for (const label of sections[0].querySelectorAll(':scope>label')) {
     const field = label.querySelector('input,select');
-    const kind = field?.name === 'name' ? 'bot' : field?.name === 'provider' ? 'bot' : label.htmlFor ? 'folder' : null;
+    const kind = field?.name === 'name' ? 'tag' : field?.name === 'provider' ? 'bot' : label.htmlFor ? 'folder' : null;
     if (!kind || !label.firstChild || label.firstChild.nodeType !== 3) continue;
     const caption = document.createElement('span'); caption.className = 'session-config-field-label'; caption.innerHTML = sessionConfigIcon(kind);
     caption.append(label.firstChild); label.prepend(caption);

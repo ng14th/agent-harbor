@@ -1,0 +1,28 @@
+/* Native select stays in the DOM for FormData, existing event handlers and programmatic selection. */
+.provider-select{position:relative;display:block;width:100%;min-width:0;font-weight:400}
+.provider-select-native{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;min-width:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;clip-path:inset(50%)}
+.provider-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-width:0;height:43px;padding:8px 12px;border:1px solid var(--control-border,var(--line));border-radius:var(--control-field-radius,8px);background:var(--control-input,var(--panel));color:var(--control-ink);font:inherit;font-size:.875rem;text-align:start;line-height:1.3}
+.provider-select-trigger:hover:not(:disabled),.provider-select-trigger:focus-visible{border-color:var(--mint)}
+.provider-select-trigger:disabled{opacity:.6;cursor:not-allowed}
+.provider-select-value,.provider-select-options [role=option]{display:flex;align-items:center;gap:7px;min-width:0}
+.provider-select-value>span:last-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.provider-select-arrow{flex:none;color:var(--muted)}
+.provider-select .agent-mark,.provider-select-all{width:21px;height:21px;display:grid;place-items:center;flex:none;background:none;border:0;color:inherit}
+.provider-select .agent-mark>:is(svg,img){width:17px;height:17px}
+.provider-select-options{position:absolute;z-index:50;top:calc(100% + 4px);inset-inline:0;min-width:min(160px,calc(100vw - 28px));display:grid;padding:4px;gap:3px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 8px 20px #0004;max-height:min(240px,45vh);overflow:auto}
+.provider-select-above>.provider-select-options{top:auto;bottom:calc(100% + 4px)}
+.provider-select-options [role=option]{width:100%;min-height:39px;padding:6px 8px;border-radius:6px;background:transparent;text-align:start;color:var(--control-ink);font-size:.8rem;white-space:normal}
+.provider-select-options [role=option]:is(:hover,:focus-visible,[aria-selected=true]):not(:disabled){background:var(--mint-bg);color:var(--mint)}
+.provider-select-options [role=option]:disabled{opacity:.5;cursor:not-allowed}
+#accounts-view .account-filters .provider-select-trigger{height:32px;font-size:.75rem;padding:4px 7px}
+#accounts-view .account-filters .provider-select .agent-mark,#accounts-view .account-filters .provider-select-all{width:18px;height:18px}
+#team-panel-settings .team-agent-filters .provider-select-trigger{height:38px;font-size:.8rem;padding:5px 8px}
+.team-source-filters>.provider-select{flex:1;min-width:150px}
+@media(max-width:720px){
+  .provider-select-trigger{min-height:44px}
+  #accounts-view .account-filters .provider-select-trigger{height:34px;min-height:34px;font-size:.72rem;padding-inline:6px}
+  #team-panel-settings .team-agent-filters .provider-select-trigger{height:38px;min-height:38px;font-size:.75rem;padding-inline:5px;gap:3px}
+  #team-panel-settings .team-agent-filters .provider-select .agent-mark,#team-panel-settings .team-agent-filters .provider-select-all{width:16px;height:16px}
+  .provider-select-options{inset-inline-start:auto;inset-inline-end:0}
+  .team-create-fields .team-source-filters>.provider-select{min-width:0}
+}

@@ -125,6 +125,7 @@ export async function createMonitor(options = {}) {
     if (run?.fullServerAccess && !sudoSessions.has(run.terminalId || run.sessionId)) { const error = new Error('Quyền sudo của phiên đã hết hiệu lực. Mở Cấu hình phiên và nhập lại mật khẩu.'); error.status = 409; throw error; }
   }
   accounts.archiveRemovedTeamClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
+  accounts.archiveDetachedAntigravityClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
   const images = createImageStore(dataDir, id => {
     if (archiveBlocked(id)) return null;
     const run = teams.get(id);

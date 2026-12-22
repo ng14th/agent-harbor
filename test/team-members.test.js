@@ -503,3 +503,54 @@ test('Team coordination Markdown imports are read-only; each run stores its own 
     assert.equal(reduced.status,200,JSON.stringify(reduced.body));assert.equal((await f.request(endpoint)).body.coordinationPrompt,rule);
   } finally {await f.close();}
 });
+
+test('renamed teams report the current name, and removing legacy Antigravity retains its folder but archives the stale clone', async () => {
+ const f=await fixture();
+ try {
+  const source=f.monitor.accounts.create({name:'Original anti',provider:'gemini'});
+  const team=(await f.request('/teams','POST',{name:'Old team',path:join(f.root,'Old team'),accountIds:f.sources.slice(0,2).map(a=>a.id)})).body;
+  const folder=join(team.agentsPath,'3-old-antigravity');mkdirSync(folder);
+  const clone=f.monitor.accounts.copyProfile(source,'Old team · legacy copy',join(folder,'auth'));
+  f.monitor.accounts.setOrigin(clone,{sourceAccountId:source.id,teamId:team.id,teamName:team.name});
+  const config={provider:'gemini',accountId:clone.id,sourceAccountId:source.id,model:'old-model',effort:'high'};
+  writeFileSync(join(folder,'config.json'),JSON.stringify(config));writeFileSync(join(folder,'agent.md'),'Keep this role');
+  team.members.push({id:'3-old-antigravity',accountId:clone.id,sourceAccountId:source.id});
+  writeFileSync(join(team.path,'team.json'),JSON.stringify(team));f.monitor.store.set('teamFolders',[team]);
+  assert.equal((await f.request('/teams/'+team.id,'PUT',{name:'New team'})).status,200);
+  assert.equal(f.monitor.accounts.snapshot(clone).cloneTeam.name,'New team');
+  const agent=(await f.request('/agents?teamId='+team.id)).body.agents.find(a=>a.provider==='gemini');
+  assert.equal(agent.accountId,source.id);
+  assert.equal((await f.request('/teams/'+team.id+'/members/'+agent.id,'DELETE')).status,200);
+  assert.ok(f.monitor.accounts.get(clone.id).archivedAt);
+  assert.equal(f.monitor.accounts.get(clone.id).profilePath,join(folder,'auth'));
+  assert.ok(!f.monitor.accounts.list().some(a=>a.id===clone.id));
+  assert.equal(f.monitor.accounts.snapshot(f.monitor.accounts.get(clone.id)).cloneTeam.removed,true);
+  assert.equal((await f.request('/agents?teamId='+team.id)).body.agents.length,2);
+  assert.ok(existsSync(join(folder,'auth')));assert.ok(existsSync(f.monitor.accounts.configPath(source)));
+  assert.equal(readFileSync(join(folder,'agent.md'),'utf8'),'Keep this role');
+  // Reproduce an older database where a removed Anti clone was still registered.
+  f.monitor.store.db.prepare('UPDATE accounts SET archivedAt=NULL WHERE id=?').run(clone.id);
+  const before=f.monitor.accounts.get(clone.id);
+  f.monitor.accounts.archiveDetachedAntigravityClones(a=>a.id===clone.id);
+  assert.deepEqual(f.monitor.accounts.get(clone.id),before);
+  await f.monitor.close();await f.open();
+  assert.ok(f.monitor.accounts.get(clone.id).archivedAt);
+  assert.equal(f.monitor.accounts.get(clone.id).profilePath,join(folder,'auth'));
+  assert.ok(!f.monitor.accounts.list().some(a=>a.id===clone.id));
+  assert.ok(existsSync(join(folder,'auth')));
+ }finally{await f.close();}
+});
+
+test('removing a managed Claude clone deletes only its team-owned member folder and retains the original', async ()=>{
+ const f=await fixture();
+ try {
+  const source=f.monitor.accounts.create({name:'Claude source',provider:'claude'});
+  const original=f.monitor.accounts.configPath(source);
+  const team=(await f.request('/teams','POST',{name:'Claude clone team',path:join(f.root,'Claude clones'),accountIds:[source.id,f.sources[0].id]})).body;
+  const member=(await f.request('/agents?teamId='+team.id)).body.agents.find(a=>a.provider==='claude');
+  assert.ok(member);assert.ok(existsSync(member.path));assert.ok(existsSync(original));
+  assert.equal((await f.request('/teams/'+team.id+'/members/'+member.id,'DELETE')).status,200);
+  assert.equal(existsSync(member.path),false);assert.ok(existsSync(original));
+  assert.ok(f.monitor.accounts.get(source.id));assert.equal(f.monitor.accounts.get(member.accountId),undefined);
+ }finally{await f.close();}
+});

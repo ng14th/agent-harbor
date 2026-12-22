@@ -1,3 +1,5 @@
+import { enhanceProviderSelects } from './components/provider-select.js';
+import './components/provider-select.css';
 import { renderAccountProviderPicker, bindAccountProviderPicker } from './features/accounts/account-provider-picker.js';
 import { createWorkspaceActivity } from './components/workspace-activity.js';
 import './components/workspace-activity.css';
@@ -958,6 +960,7 @@ function renderAccounts() {
   panel.querySelector('[data-add-account]')?.addEventListener('click', addAccountDialog);
   const providerFilter = panel.querySelector('#account-provider'), folderFilter = panel.querySelector('#account-folder-type');
   providerFilter.value = accountProvider; folderFilter.value = accountFolderType;
+  enhanceProviderSelects(panel, badge);
   providerFilter.onchange = () => { accountProvider = providerFilter.value; renderAccounts(); };
   folderFilter.onchange = () => { accountFolderType = folderFilter.value; renderAccounts(); };
   const input = document.querySelector('#account-search');
@@ -1241,6 +1244,7 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
   dialog.innerHTML = ui`<form id="dialog-form"${destructive ? ' class="dialog-destructive"' : ''}><div class="dialog-heading"><h2>${title}</h2><button type="button" class="icon-button" id="close-dialog" aria-label="Đóng">${icon('close')}</button></div>${body}<p class="error" id="dialog-error" role="alert"></p><div class="dialog-actions">${destructive ? '' : ui('<button type="button" class="secondary" id="cancel-dialog">Hủy</button>')}<button class="${destructive ? 'dialog-danger-submit' : archive ? 'archive-confirm-button' : 'primary'}" id="submit-dialog">${submitText}</button></div></form>`;
   const close = () => dialog.close();
   const form = dialog.querySelector('#dialog-form');
+  enhanceProviderSelects(form, badge);
   const button = form.querySelector('#submit-dialog');
   const agentInfoEditor = Boolean(form.querySelector('.agent-info-dialog-content'));
   if (agentInfoEditor) {

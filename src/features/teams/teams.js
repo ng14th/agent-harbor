@@ -1,3 +1,4 @@
+import { enhanceProviderSelects } from '../../components/provider-select.js';
 import { renderTeamReport } from './team-report.js';
 import './team-report.css';
 import { renderTeamLiveActivity } from './team-live-activity.js';
@@ -573,6 +574,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     root.querySelector('#team-agent-filter-count').textContent = library.agents.length ? ui`${matching.size}/${library.agents.length} agents` : '';
   }
   const agentSearchField = root.querySelector('#team-agent-search'), agentFilterType = root.querySelector('#team-agent-type');
+  enhanceProviderSelects(root, badge);
   agentSearchField.value = initialState?.agentSearch || '';
   agentFilterType.value = ['codex','claude','gemini'].includes(initialState?.agentFilter) ? initialState.agentFilter : 'all';
   agentSearchField.oninput = applyTeamAgentFilters;

@@ -282,6 +282,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         store.db.prepare('DELETE FROM accounts WHERE id=?').run(account.id);
         const connections = { ...(store.get('accountConnections') || {}) }; delete connections[account.id]; store.set('accountConnections', connections);
       }
+      if (account?.provider === 'gemini') accounts.archiveDetachedAntigravityClones(isBusy);
       store.db.exec('COMMIT');
     } catch (error) {
       store.db.exec('ROLLBACK');

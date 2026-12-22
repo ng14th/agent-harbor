@@ -39,7 +39,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       if (seen.has(parent) || !get(parent)) break;
       seen.add(parent); rootAccountId = parent;
     }
-    return { sourceAccountId: origin?.sourceAccountId || null, rootAccountId, cloneTeam: origin?.teamId ? { id: origin.teamId, name: origin.teamName, removed: !(store.get('teamFolders') || []).some(team => team.id === origin.teamId) } : null };
+    const team = origin?.teamId ? (store.get('teamFolders') || []).find(row => row.id === origin.teamId) : null;
+    // Display live team names, not the historical name from clone creation.
+    const removed = !team || Array.isArray(team.members) && !team.members.some(member => member.accountId === account.id);
+    return { sourceAccountId: origin?.sourceAccountId || null, rootAccountId, cloneTeam: origin?.teamId ? { id: origin.teamId, name: team?.name || origin.teamName, removed } : null };
   }
   function recoverOrigins() {
     const origins = store.get('accountOrigins') || {}, before = JSON.stringify(origins);
@@ -90,6 +93,29 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     const activeTeams = new Set((store.get('teamFolders') || []).map(team => team.id));
     const origins = store.get('accountOrigins') || {};
     for (const teamId of new Set(Object.values(origins).map(origin => origin.teamId).filter(Boolean))) if (!activeTeams.has(teamId)) archiveTeamClones(teamId, isBusy);
+  }
+  // Legacy Antigravity copies resolve to their original during team operations.
+  // A removed member may therefore leave the old copy registered under its old
+  // team origin. Reconcile only proven, excluded team-owned copies: never delete
+  // or move the directory, never clear credentials, and preserve the profile path.
+  function archiveDetachedAntigravityClones(isBusy = () => false) {
+    const teams = store.get('teamFolders') || [], origins = store.get('accountOrigins') || {};
+    const completed = { ...(store.get('completedAccountRemovals') || {}) }; let changed = false;
+    for (const account of list().filter(row => !row.system && row.provider === 'gemini')) {
+      const origin = origins[account.id], team = teams.find(row => row.id === origin?.teamId);
+      const source = origin?.sourceAccountId && get(origin.sourceAccountId);
+      if (!source || source.archivedAt || !Array.isArray(team?.members) || team.legacy || team.profileLibrary) continue;
+      if (teams.some(row => row.members?.some(member => member.accountId === account.id || member.sourceAccountId === account.id) || row.additionalAccountIds?.includes(account.id))) continue;
+      const excluded = store.get('teamExcludedAgents:' + team.agentsPath) || [];
+      const memberPath = dirname(configPath(account));
+      if (!memberPath.startsWith(team.agentsPath + '/') || dirname(memberPath) !== team.agentsPath ||
+        !excluded.some(row => row.path === memberPath && [origin.sourceAccountId, account.id].includes(row.accountId))) continue;
+      try { if (isBusy(account)) continue; } catch { continue; } // Unknown runtime ownership: leave it alone.
+      const archivedAt = new Date().toISOString();
+      store.db.prepare('UPDATE accounts SET archivedAt=? WHERE id=? AND archivedAt IS NULL').run(archivedAt, account.id);
+      completed[account.id] = archivedAt; changed = true;
+    }
+    if (changed) store.set('completedAccountRemovals', completed);
   }
   function archive(account) {
     if (account.system || account.archivedAt) return account;
@@ -497,5 +523,5 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     return check(account);
   }
   recoverOrigins();
-  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
+  return { list, get, family, teamClones, archive, archiveTeamClones, archiveRemovedTeamClones, archiveDetachedAntigravityClones, restore, create, registerProfile, environment, cliCommand, args, configPath, copyProfile, setOrigin, loginCommand, modelAccount, modelSelection, setModelSelection, configureConnection, configureProfileJson, configureResources, prepareResources, check, ensureStatus, snapshot, logout };
 }

@@ -578,3 +578,21 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .workspace .topbar-brand>.harbor-app-logo{margin-right:6px}
 .chat-assistant-mark.harbor-assistant-mark{padding:0;overflow:hidden;border:0;background:transparent;flex:none}
 .chat-assistant-mark.harbor-assistant-mark>.harbor-app-logo{width:100%;height:100%;border-radius:inherit}
+
+/* Host folder picker opens as a separate top-layer full-screen view.
+   Keeping the original form underneath preserves its draft and selected tab. */
+dialog.server-folder-dialog{position:fixed;inset:var(--workspace-top,0px) 0 auto;margin:0;width:100vw;max-width:none;height:var(--workspace-height,100dvh);max-height:100dvh;border:0;border-radius:0;padding:clamp(12px,2vw,28px);background:var(--panel);color:var(--control-ink);overflow:hidden}
+dialog.server-folder-dialog[open]{display:flex;flex-direction:column;gap:12px;animation:none;opacity:1;transform:none}
+.server-folder-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
+.server-folder-dialog-heading h2{font-size:clamp(1rem,2vw,1.35rem);font-weight:700;color:var(--control-ink)}
+.server-folder-dialog>.folder-picker{display:flex;flex-direction:column;flex:1;min-height:0;margin:0;border-radius:10px}
+.server-folder-dialog .folder-toolbar,.server-folder-dialog .folder-current,.server-folder-dialog .folder-actions,.server-folder-dialog .folder-create{flex:none}
+.server-folder-dialog .folder-list{flex:1;max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain}
+.server-folder-dialog .folder-entry{min-height:40px;font-size:.9rem}
+.server-folder-dialog .folder-entry:hover{background:var(--control-hover,var(--line))}
+.server-folder-dialog .folder-create{order:2;border-top:1px solid var(--line)}
+.server-folder-dialog .folder-actions{order:3}
+.server-folder-dialog .folder-picker>[role=alert]{order:2;flex:none;overflow-wrap:anywhere}
+.server-folder-dialog .folder-create input{min-width:0;margin:0}
+.server-folder-dialog .folder-create button{min-height:43px;flex:none}
+@media(max-width:720px){dialog.server-folder-dialog{padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));gap:9px}.server-folder-dialog .folder-entry{min-height:44px}.server-folder-dialog .folder-create{padding:8px;gap:6px}.server-folder-dialog .folder-create button{font-size:.76rem;padding:8px}.server-folder-dialog .folder-create input{font-size:16px}.server-folder-dialog .folder-actions{padding:8px;gap:7px}}

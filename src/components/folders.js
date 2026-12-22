@@ -1,6 +1,6 @@
 import { ui } from '../app/i18n.js';
 // Browse execution-host folders in the browser, including remote desktops.
-export function bindFolderPicker({ api, input, button, picker, onSelect, allowCreate = false, endpoint = '/directories/select' }) {
+export function bindFolderPicker({ api, input, button, picker, onSelect, allowCreate = true, endpoint = '/directories/select' }) {
   let choosing = false;
   if (endpoint === '/directories/select') {
     bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate });
@@ -28,7 +28,32 @@ export function bindFolderPicker({ api, input, button, picker, onSelect, allowCr
 }
 
 function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate }) {
-  let current, loading = false;
+  let current, loading = false, generation = 0;
+  let overlay = null, anchor = null, observer = null, owner = null;
+  const live = version => generation === version && picker.isConnected && !picker.hidden;
+  function openFullscreen() {
+    if (!document.body || typeof document.createComment !== 'function') return;
+    const dialog = document.createElement('dialog');
+    if (typeof dialog.showModal !== 'function') return;
+    owner = button.closest('dialog');
+    anchor = document.createComment('server-folder-picker');
+    picker.before(anchor);
+    overlay = dialog; dialog.className = 'server-folder-dialog';
+    dialog.setAttribute('aria-label', ui('Chọn thư mục trên máy chủ'));
+    const caption = document.createElement('header'); caption.className = 'server-folder-dialog-heading';
+    const title = document.createElement('h2'); title.textContent = ui('Chọn thư mục trên máy chủ');
+    caption.append(title, action(ui('Đóng'), close, 'secondary server-folder-dialog-close'));
+    dialog.append(caption, picker); document.body.append(dialog);
+    button.setAttribute('aria-haspopup', 'dialog');
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    dialog.addEventListener('close', () => { if (overlay === dialog) close(); });
+    owner?.addEventListener('close', close);
+    if (globalThis.MutationObserver) {
+      observer = new MutationObserver(() => { if (!button.isConnected || !anchor?.isConnected) close(); });
+      observer.observe(document.body, { subtree: true, childList: true });
+    }
+    dialog.showModal();
+  }
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-controls', picker.id);
   button.removeAttribute('aria-haspopup');
@@ -49,7 +74,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
   }
   async function browse(path) {
     if (loading) return;
-    loading = true; picker.setAttribute('aria-busy', 'true');
+    const version = generation; loading = true; picker.setAttribute('aria-busy', 'true');
     if (!current) {
       const toolbar = element('div', 'folder-toolbar', '');
       toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Đóng'), close));
@@ -57,7 +82,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
     }
     try {
       const result = await api('/directories' + (path ? '?path=' + encodeURIComponent(path) : ''));
-      if (!picker.isConnected) return;
+      if (!live(version)) return;
       current = result.path;
       const toolbar = element('div', 'folder-toolbar', '');
       toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Thư mục cha'), () => browse(result.parent)));
@@ -72,37 +97,51 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
       const actions = element('div', 'folder-actions', '');
       actions.append(action(ui('Đóng'), close), action(ui('Chọn thư mục này'), async () => {
         if (loading) return;
-        loading = true;
+        const selecting = generation; loading = true;
         try {
           await onSelect?.(current);
-          if (!input.isConnected) return;
+          if (!input.isConnected || !live(selecting)) return;
           input.value = current; input.dispatchEvent?.(new Event('input', { bubbles: true })); close();
-        } catch (error) { if (picker.isConnected) showError(error); }
-        finally { loading = false; }
+        } catch (error) { if (live(selecting)) showError(error); }
+        finally { if (generation === selecting) loading = false; }
       }, 'primary'));
       picker.replaceChildren(toolbar, element('div', 'folder-current', current), list, actions);
       if (allowCreate) {
         const form = element('div', 'folder-create', '');
         const name = document.createElement('input'); name.placeholder = ui('Tên folder mới'); name.maxLength = 100; name.setAttribute('aria-label', ui('Tên folder mới'));
-        form.append(name, action(ui('Tạo folder mới'), async () => {
-          if (loading) return;
-          loading = true;
+        const create = async () => {
+          if (loading || !name.value.trim()) return;
+          const creating = generation; loading = true;
           try {
-            const created = await api('/directories', { method: 'POST', body: JSON.stringify({ parent: current, name: name.value }) });
-            loading = false;
-            if (picker.isConnected) await browse(created.path);
-          } catch (error) { if (picker.isConnected) showError(error); }
-          finally { loading = false; }
-        }));
+            const created = await api('/directories', { method: 'POST', body: JSON.stringify({ parent: current, name: name.value.trim() }) });
+            if (live(creating)) { loading = false; await browse(created.path); }
+          } catch (error) { if (live(creating)) showError(error); }
+          finally { if (generation === creating) loading = false; }
+        };
+        name.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); create(); } };
+        form.append(name, action(ui('Tạo folder mới'), create, 'secondary'));
         picker.append(form);
       }
-    } catch (error) { if (picker.isConnected) showError(error); }
-    finally { loading = false; picker.removeAttribute('aria-busy'); }
+    } catch (error) { if (live(version)) showError(error); }
+    finally { if (generation === version) { loading = false; picker.removeAttribute('aria-busy'); } }
   }
-  function close() { picker.hidden = true; button.setAttribute('aria-expanded', 'false'); }
+  function close() {
+    generation++; loading = false;
+    picker.hidden = true; picker.removeAttribute('aria-busy'); button.setAttribute('aria-expanded', 'false');
+    if (!overlay) return;
+    const dialog = overlay; overlay = null;
+    observer?.disconnect(); observer = null;
+    owner?.removeEventListener('close', close); owner = null;
+    if (anchor?.isConnected) anchor.replaceWith(picker);
+    anchor = null;
+    if (dialog.open) dialog.close();
+    dialog.remove();
+    if (button.isConnected) button.focus({ preventScroll: true });
+  }
   button.onclick = () => {
     if (!picker.hidden) { close(); return; }
     picker.hidden = false; button.setAttribute('aria-expanded', 'true');
+    openFullscreen();
     return browse(current || input.value || undefined);
   };
 }
