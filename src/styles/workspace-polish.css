@@ -1,0 +1,113 @@
+/* Shared workspace surfaces for the Terminal and Team session views.
+   Keep the existing responsive navigation, session resize, and composer behavior. */
+.main:is([data-view="terminals"],[data-view="teams"]){
+  --workspace-panel:color-mix(in srgb,var(--panel) 82%,var(--bg));
+  --workspace-frame:color-mix(in srgb,var(--session-frame) 68%,var(--line));
+  --workspace-surface:color-mix(in srgb,var(--session-surface) 64%,var(--panel));
+}
+.main[data-view="terminals"] .section-toolbar{background:transparent;border-bottom:0;padding:8px 16px}
+.main[data-view="terminals"] .section-toolbar .tabs{gap:6px;align-items:center;min-width:0}
+.main[data-view="terminals"] .section-toolbar .tabs button{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:8px 12px;min-height:38px;border-radius:11px;font-weight:650;white-space:nowrap;
+  background:var(--control-tab);color:var(--control-ink)
+}
+.main[data-view="terminals"] .section-toolbar .tabs .workspace-filter-label{background:none;padding:0;margin:0;font:inherit;color:inherit}
+.main[data-view="terminals"] .section-toolbar .tabs #total-count{background:var(--control-hover);color:inherit;border-radius:6px;margin:0;padding:2px 7px}
+.main[data-view="terminals"] .section-toolbar .tabs .active #total-count{background:var(--mint);color:var(--control-primary-ink)}
+.main[data-view="terminals"] .section-toolbar .tabs button:hover{border-color:var(--workspace-frame)}
+.main[data-view="terminals"] .terminal-layout,
+.main[data-view="teams"] .team-panels .team-chat-workspace{
+  border:1px solid var(--workspace-frame);border-radius:13px;background:var(--workspace-panel)
+}
+.main[data-view="terminals"] .terminal-panel,
+.main[data-view="teams"] .team-run-detail{background:var(--workspace-panel);border-radius:12px;min-width:0}
+.main[data-view="terminals"] .session-panel,.main[data-view="teams"] .team-sessions{
+  background:var(--workspace-panel);border-color:var(--workspace-frame);border-radius:12px 0 0 12px
+}
+.main[data-view="terminals"] .panel-heading,
+.main[data-view="teams"] .team-sessions .chat-sidebar-heading h2{color:var(--control-ink);font-size:.75rem;font-weight:750;letter-spacing:0}
+.main:is([data-view="terminals"],[data-view="teams"]) .session-heading-actions .icon-button{
+  color:var(--control-ink);border:1px solid transparent;border-radius:8px
+}
+.main:is([data-view="terminals"],[data-view="teams"]) .session-heading-actions .icon-button:hover{
+  border-color:var(--workspace-frame);background:var(--control-tab)
+}
+.main[data-view="terminals"] .session-panel>.search,
+.main[data-view="teams"] .team-session-search{
+  background:var(--control-secondary);border:1px solid var(--workspace-frame);border-radius:9px
+}
+.main:is([data-view="terminals"],[data-view="teams"]) .session-footer{color:var(--muted);padding:12px 14px;line-height:1.5;text-align:left}
+.main:is([data-view="terminals"],[data-view="teams"]) .workspace-empty-header{
+  min-height:48px;padding:0 18px;background:var(--workspace-panel);border-radius:12px 12px 0 0;border-bottom:1px solid var(--workspace-frame)
+}
+.workspace-empty-header .terminal-label{
+  position:relative;align-self:stretch;align-items:center;gap:8px;color:var(--control-ink);font-weight:750;letter-spacing:0
+}
+.workspace-empty-header .terminal-label::after{
+  content:"";position:absolute;inset:auto 0 0;height:2px;border-radius:3px;background:var(--mint)
+}
+.workspace-empty-status{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:.8125rem}
+.main[data-view="terminals"] #terminal-placeholder,
+.main[data-view="teams"] .workspace-empty-surface{
+  display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;overflow:auto;
+  margin:12px 16px 16px;border:1px solid var(--workspace-frame);border-radius:11px;background:var(--workspace-surface)
+}
+.main[data-view="terminals"] #terminal-placeholder[hidden]{display:none}
+.main[data-view="teams"] .team-empty-state{overflow:hidden}
+.main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty{
+  width:100%;max-width:520px;align-self:center;text-align:center;padding:24px 18px;margin-block:auto
+}
+.main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty h2{
+  font-size:clamp(1.45rem,2.25vw,2rem);font-weight:750;line-height:1.2;max-width:400px;margin:22px auto 12px;color:var(--control-ink);text-wrap:balance
+}
+.main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty p{
+  font-size:.9375rem;line-height:1.65;color:var(--muted);max-width:430px;margin:0 auto
+}
+.main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty .empty-terminal-icon{
+  width:68px;height:68px;margin:0;border-radius:16px;border-color:color-mix(in srgb,var(--mint) 50%,var(--workspace-frame));
+  background:radial-gradient(ellipse at top,var(--mint-bg),var(--workspace-panel));color:var(--mint);
+  box-shadow:0 0 36px color-mix(in srgb,var(--mint) 13%,transparent)
+}
+.main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty>.primary{
+  min-height:46px;margin-top:24px;padding:10px 20px;border-radius:9px;gap:9px;font-size:.9375rem
+}
+.main[data-view="terminals"] #sessions>.empty-list,.main[data-view="teams"] .team-session-empty-desktop{
+  display:flex;align-items:center;flex-direction:column;justify-content:flex-start;gap:11px;text-align:center;
+  padding:clamp(36px,8vh,82px) 14px 24px;min-height:0;color:var(--muted);width:100%
+}
+.workspace-empty-mark{
+  display:grid;place-items:center;width:46px;height:46px;border-radius:11px;color:var(--mint);
+  border:1px solid var(--workspace-frame);background:var(--workspace-surface)
+}
+.main[data-view="terminals"] #sessions>.empty-list strong,.main[data-view="teams"] .team-session-empty-desktop strong{
+  color:var(--control-ink);font-size:.9375rem;font-weight:750;margin:0;line-height:1.4
+}
+.main[data-view="terminals"] #sessions>.empty-list p,.main[data-view="teams"] .team-session-empty-desktop p{font-size:.875rem;margin:0;color:var(--muted);line-height:1.55}
+.main:is([data-view="terminals"],[data-view="teams"]) .workspace-empty-action{
+  display:inline-flex;align-items:center;min-height:42px;padding:8px 14px;gap:8px;
+  border:1px solid color-mix(in srgb,var(--mint) 55%,var(--line))!important;color:var(--mint);background:var(--mint-bg);font-weight:700;margin:8px 0 0
+}
+@media(min-width:721px){
+  .main[data-view="terminals"] .terminal-layout{margin:0 12px 12px}
+  .main[data-view="teams"] .team-panels{padding:8px 12px 12px;min-width:0}
+}
+@media(max-width:1100px){
+  .main[data-view="terminals"] .section-toolbar .tabs{overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
+  .main[data-view="terminals"] .section-toolbar .tabs button{flex:none}
+}
+@media(max-width:720px){
+  .main[data-view="terminals"] .terminal-layout{margin:5px 6px 6px;border-radius:11px}
+  .main[data-view="teams"] .team-panels .team-chat-workspace{border-radius:11px}
+  .main:is([data-view="terminals"],[data-view="teams"]) .workspace-empty-header{padding:0 10px;min-height:44px}
+  .workspace-empty-header .terminal-label,.workspace-empty-status{font-size:.75rem}
+  .main[data-view="terminals"] #terminal-placeholder,.main[data-view="teams"] .workspace-empty-surface{margin:6px;border-radius:9px}
+  .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty{padding:18px 14px}
+  .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty h2{font-size:1.35rem;margin:18px 0 10px}
+  .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty p{font-size:.875rem;line-height:1.6}
+  .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty .empty-terminal-icon{width:58px;height:58px;border-radius:13px}
+  .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty>.primary{margin-top:20px;font-size:.875rem}
+  .main[data-view="teams"] .team-session-empty-desktop{display:none}
+  :root[data-compact-workspace] .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty .empty-terminal-icon{display:none}
+  :root[data-compact-workspace] .main:is([data-view="terminals"],[data-view="teams"]) .terminal-empty{padding:10px}
+}

@@ -33,4 +33,10 @@ test('session splitter drags, clamps, persists, resets and cleans up its listene
   emit('dblclick'); assert.equal(saved.get('width'), '240');
   dispose(); assert.equal(observer.disconnected, true);
   emit('keydown', { key: 'ArrowRight' }); assert.equal(saved.get('width'), '240');
+  workspace.clientWidth = 1600;
+  const disposeWide = bindSessionListResize(workspace, handle, 'new-width');
+  assert.equal(styles['--session-list-width'], '336px');
+  workspace.clientWidth = 1100; observer.callback();
+  assert.equal(styles['--session-list-width'], '240px');
+  disposeWide();
 });

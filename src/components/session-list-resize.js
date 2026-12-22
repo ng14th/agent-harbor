@@ -1,7 +1,8 @@
 export function bindSessionListResize(workspace, handle, storageKey) {
   const controller = new AbortController();
   const options = { signal: controller.signal };
-  let preferredWidth = 240, width = 240, drag = null;
+  const defaultWidth = () => Math.round(Math.max(240, Math.min(340, workspace.clientWidth * .21)));
+  let preferredWidth = null, width = 240, drag = null;
   try { const saved = Number(localStorage.getItem(storageKey)); if (Number.isFinite(saved) && saved > 0) preferredWidth = saved; } catch {}
   const update = (next, persist = false) => {
     const max = Math.max(180, Math.min(520, workspace.clientWidth - 280));
@@ -36,9 +37,9 @@ export function bindSessionListResize(workspace, handle, storageKey) {
     if (next === undefined) return;
     event.preventDefault(); update(next, true);
   }, options);
-  handle.addEventListener('dblclick', () => update(240, true), options);
-  const observer = new ResizeObserver(() => { if (workspace.clientWidth > 0) update(drag ? width : preferredWidth); });
+  handle.addEventListener('dblclick', () => update(defaultWidth(), true), options);
+  const observer = new ResizeObserver(() => { if (workspace.clientWidth > 0) update(drag ? width : preferredWidth ?? defaultWidth()); });
   observer.observe(workspace);
-  if (workspace.clientWidth > 0) update(drag ? width : preferredWidth);
+  if (workspace.clientWidth > 0) update(drag ? width : preferredWidth ?? defaultWidth());
   return () => { controller.abort(); observer.disconnect(); workspace.classList.remove('resizing-sessions'); };
 }
