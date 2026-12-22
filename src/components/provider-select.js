@@ -74,6 +74,9 @@ export function enhanceProviderSelects(root, badge) {
       const providers = select.matches(providerSelector) && providerSelectOptions(select).length;
       if (providers && providerTypes.has(option?.value)) target.insertAdjacentHTML('beforeend', badge(option.value));
       else if (providers && option?.value === 'all') target.insertAdjacentHTML('beforeend', '<span class="provider-select-all" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>');
+      else if (select.dataset.optionIcon === 'session') {
+        target.insertAdjacentHTML('beforeend', '<svg class="flow-session-option-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 0 1-1-5V5a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 7h10M7 11h7"/></svg>');
+      }
       else if (select.dataset.optionIcon === 'request') {
         // Only the raw prompt request picker opts into these decorative icons.
         const path = option?.value

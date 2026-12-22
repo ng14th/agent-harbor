@@ -560,3 +560,11 @@ test('Team setup starts with session details and keeps common coordination in th
   assert.match(task, /name="coordinationPrompt"/);
   assert.match(task, /<h3>Nhiệm vụ<\/h3>[\s\S]*?\$\{coordinationField\}<\/section>/);
 });
+
+test('opening a session from the flow keeps the flow tab active', async () => {
+  const { context, opened } = runSelectionContext();
+  const tabs = []; context.selectTab = tab => tabs.push(tab);
+  await vm.runInContext('openRun("two", "flow")', context);
+  assert.deepEqual(tabs, ['flow']);
+  assert.equal(opened[0][0], 'two');
+});

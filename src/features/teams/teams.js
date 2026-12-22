@@ -18,7 +18,7 @@ import { bindFolderPicker } from '../../components/folders.js';
 import { sessionEndConfirmation } from '../../components/session-end-confirmation.js';
 import { resumeSessionWithPassword } from '../../components/session-resume.js';
 import { renderTeamPauseNotice, teamSessionPaused } from '../../components/session-pause-notice.js';
-import { renderTeamFlow, mountFlowEdges } from './team-flow.js';
+import { renderTeamFlow, updateTeamFlowPanel, mountFlowEdges } from './team-flow.js';
 import { watchTeamRun } from './team-live.js';
 import { renderMarkdown } from '../../components/chat-content.js';
 import { renderTeamUsage, teamUsageAccounts } from './team-usage.js';
@@ -754,7 +754,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     try { const run = await api(`/team-runs/${encodeURIComponent(id)}`); if (activeRun === id) { renderRun(run); if (visible) rememberMediaWorkspace({ id, kind: "team", serverId }); } return run; }
     catch (error) { toast(error.message); }
   }
-  async function openRun(id) {
+  async function openRun(id, tab = 'sessions') {
     const summary = allRuns.find(run => run.sessionId === id);
     const teamId = summary?.teamId || 'legacy';
     if (!summary || deletedRuns.has(id) || !teamFolders.some(team => team.id === teamId)) return;
@@ -767,7 +767,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const selection = ++openingRun;
     await switching;
     if (selection !== openingRun || teamId !== selectedTeamId || deletedRuns.has(id)) return;
-    selectTab('sessions');
+    selectTab(tab);
     return showRun(id);
   }
 
@@ -796,9 +796,10 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.flowPick : null;
     const scroll = Number.isInteger(flowSelection.message) ? panel.querySelector('.flow-exchange pre')?.scrollTop || 0 : 0;
     stopEdges?.();
-    panel.innerHTML = renderTeamFlow(run, runs, flowSelection, esc);
+    updateTeamFlowPanel(panel, renderTeamFlow(run, runs, flowSelection, esc));
+    enhanceProviderSelects(panel, badge);
     promptLog.mount(flow, run, flowSelection.node?.startsWith('agent:') ? flowSelection.node.slice(6) : '');
-    panel.querySelector('#flow-run-selector').onchange = event => openRun(event.target.value);
+    panel.querySelector('#flow-run-selector').onchange = event => openRun(event.target.value, 'flow');
     panel.querySelectorAll('[data-flow-pick]').forEach(button => { button.onclick = () => { flowSelection = { node: button.dataset.flowPick, message: null }; renderFlow(run); }; });
     stopEdges = mountFlowEdges(panel, run);
     if (focused) [...panel.querySelectorAll('[data-flow-pick]')].find(button => button.dataset.flowPick === focused)?.focus({ preventScroll: true });

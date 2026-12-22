@@ -210,3 +210,19 @@ test('direct Leader result is user-addressed and distinguished from accepted Wor
   assert.match(html,/Codex Leader → You[^]*?Leader result · No Worker acceptance[^]*?Direct file check/);
   setLanguage('vi');
 });
+
+test('flow session picker uses the shared dropdown with a localized title, session icons and safe exact session values', () => {
+  const other = { ...run, sessionId: 'other<&', name: 'Another <session>' };
+  for (const language of ['vi', 'en']) {
+    setLanguage(language);
+    const label = language === 'vi' ? 'Phiên team' : 'Team session';
+    const html = renderTeamFlow(run, [run, other], {}, esc);
+    assert.ok(html.includes('<span class="flow-session-title">'+label+'</span>'));
+    assert.ok(html.includes('data-option-icon="session" aria-label="'+label+'"'));
+    assert.match(html, /value="tm-fixture" selected>Fixture team/);
+    assert.match(html, /value="other&lt;&amp;"\s*>Another &lt;session&gt;/);
+    const empty = renderTeamFlow({...run, preview:true}, [], {}, esc);
+    assert.match(empty, /id="flow-run-selector"[^>]*disabled>/);
+  }
+  setLanguage('vi');
+});
