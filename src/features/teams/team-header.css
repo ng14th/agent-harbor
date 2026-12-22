@@ -195,7 +195,9 @@
 
 .session-agent-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .session-agent-row>.agent-pick { flex: 1; min-width: 0; gap: 8px; }
-.session-agent-row>.agent-pick>.agent-mark { width: 24px; height: 24px; }
+.session-agent-row>.agent-pick>.agent-mark { width: 24px; height: 24px; flex-shrink: 0; }
+.session-agent-row>.agent-pick>.session-agent-info { flex: 1; min-width: 0; }
+.session-agent-row .session-leader-label { display: block; margin-top: 4px; font-weight: 700; }
 .session-agent-row>.agent-pick>.agent-mark>:is(svg,img) { width: 18px; height: 18px; }
 .session-agent-row:has([name="sessionAgent"]:not(:checked))>.agent-pick>span { opacity: .5; }
 .session-leader-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-height: 44px; padding: 4px 0 4px 6px; border: 0; background: transparent; color: var(--muted); font-size: .75rem; white-space: nowrap; }

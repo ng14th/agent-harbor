@@ -478,6 +478,18 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .team-task-attachments .image-input-status:empty{display:none}
 .team-task-attachments .image-drafts:empty{display:none}
 
+/* Team task drafts: three columns and at most two rows per desktop view. */
+@media(min-width:721px){
+  .team-task-attachments .image-drafts:not(:empty){display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,112px);grid-auto-columns:calc((100% - 24px)/3);gap:12px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline:10px}
+  .team-task-attachments .image-drafts:not(:empty):not(:has(>.image-draft:nth-child(4))){grid-template-rows:112px}
+  .team-task-attachments .image-drafts>.image-draft{min-width:0;min-height:0;scroll-snap-align:start}
+  .team-task-attachments .image-draft>:is(.image-thumbnail,.attachment-file-card){width:100%;max-width:100%;height:100%;min-height:0;min-width:0}
+  .team-task-attachments .image-draft>.image-thumbnail{display:flex}
+  .team-task-attachments .image-draft .image-thumbnail img{flex:1;width:100%;max-width:100%;min-height:0;height:0;object-fit:contain}
+  .team-task-attachments .image-draft .image-caption{max-width:100%;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .team-task-attachments .image-draft>.image-remove{top:3px;right:3px}
+}
+
 /* Four equally sized draft cards in a single mobile scroll strip. */
 @media(max-width:720px){
   :root .image-input .image-drafts:not(:empty){flex-wrap:nowrap;gap:8px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline:6px;min-width:0}
