@@ -105,7 +105,9 @@ test('Team context includes only recognized references; API lists/reads rules an
   const member={id:'worker',provider:'gemini',instructions:'ROLE',skillsPaths:[f.p('mixed'),f.p('team-rules')]};
   const job={id:'job',path:f.p('run'),leaderId:'leader',members:[member],prompt:'Task'};
   const prompt=createTeamPrompt(job,member,[],'Work',null).build({});
-  assert.ok(prompt.includes(f.solo));assert.ok(prompt.includes(f.nested));assert.ok(prompt.includes(f.p('mixed/skills/helper')));
+  const manifest=JSON.parse(readFileSync(JSON.parse(prompt.match(/RESOURCE MANIFEST: ([^\n]+)/)[1])));
+  assert.ok(manifest.rules.some(rule=>join(manifest.roots[rule.root],rule.entry)===f.solo));assert.ok(manifest.rules.some(rule=>join(manifest.roots[rule.root],rule.entry)===f.nested));assert.ok(manifest.skills.some(skill=>join(manifest.roots[skill.root],skill.entry)===f.p('mixed/skills/helper/SKILL.md')));
+  assert.ok(!prompt.includes(f.solo));assert.ok(!prompt.includes(f.nested));
   for(const rejected of ['STYLE','REVIEW','NATIVE EXECUTION POLICY','credentials.md','notes.md'])assert.ok(!prompt.includes(rejected));
   const library=discoverResourceLibraries(member.skillsPaths);
   const call=(name,path,content)=>workspaceTool(name,{path,content},cwd,[],false,[],{},library);

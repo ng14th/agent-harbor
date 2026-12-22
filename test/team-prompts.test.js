@@ -1,10 +1,13 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { roleDirectory, roleResourceRoot } from '../server/modules/teams/team-resources.js';
 import { createTeamPrompt, defaultCoordinationPrompt, teamPromptVersion } from '../server/modules/teams/team-prompts.js';
 
-const job = { path: '/session', id: 'session', requestId: 'request', prompt: 'Keep the exact user constraints.', coordinationPrompt: defaultCoordinationPrompt, leaderId: 'leader',
+const fixtureRoot=mkdtempSync('/tmp/harbor-prompt-manifest-');
+after(()=>rmSync(fixtureRoot,{recursive:true,force:true}));
+const job = { path: fixtureRoot, id: 'session', requestId: 'request', prompt: 'Keep the exact user constraints.', coordinationPrompt: defaultCoordinationPrompt, leaderId: 'leader',
   members: [{ id: 'leader', name: 'Lead', instructions: 'Review evidence carefully.' }, { id: 'worker', name: 'Builder', instructions: 'Implement and verify.' }] };
 const make = (configured = job, history = [], harness = null) => createTeamPrompt(configured, configured.members[0], history, 'Review this round.', harness);
 const parse = (text, label) => JSON.parse(text.match(new RegExp(label + '[^\\n]*\\n([^\\n]+)'))[1]);
@@ -110,13 +113,13 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
 
-test('v10 replaces the v9 bootstrap once and reuses acknowledged task and policy', () => {
+test('v11 replaces the v10 bootstrap once and reuses acknowledged task and policy', () => {
   const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
   configured.members.forEach(member => {
     const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
     assert.equal(prompt.promptState.version, teamPromptVersion);
-    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 9 } });
-    assert.match(migrated, /v10 bootstrap replaces earlier Harbor team rules/);
+    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 10 } });
+    assert.match(migrated, /v11 bootstrap replaces earlier Harbor team rules/);
     assert.doesNotMatch(migrated, /USER TASK:|SESSION SUBAGENTS:/);
     const reused = prompt.build({ seeded: true, cursor: 7, promptState: prompt.promptState });
     assert.doesNotMatch(reused, /ROLE DIRECTORY from|SHARED COORDINATION|TEAM:/);
@@ -125,7 +128,7 @@ test('v10 replaces the v9 bootstrap once and reuses acknowledged task and policy
     const changed = createTeamPrompt(configured, { ...member, instructions: member.instructions + '\nNew exact user rule.' }, [], 'Review.', null);
     const updated = changed.build({ seeded: true, cursor: 0, promptState: prompt.promptState });
     assert.match(updated, /ROLE DIRECTORY:/); assert.doesNotMatch(updated, /New exact user rule/);
-    assert.notEqual(changed.promptState.context, prompt.promptState.context);
+    assert.notEqual(changed.promptState.resources, prompt.promptState.resources);
   });
 });
 

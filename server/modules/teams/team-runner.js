@@ -11,6 +11,7 @@ import { createLeaderApprover } from './team-approval.js';
 import { openStore } from '../../infrastructure/store.js';
 import { createPromptQueue } from '../agents/prompt-queue.js';
 import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit, harnessCorrectionLimit, harnessDenialRecoveryLimit } from './team-harness.js';
+import { prepareTeamRoleResources } from './team-resources.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
 import { ensureSessionOutput } from '../workspace/session-output.js';
@@ -46,6 +47,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.harness = harness.snapshot; state.taskPrompt = harness.request.prompt;
     if (harness.request.prompt !== job.prompt) job = { ...job, prompt: harness.request.prompt + '\n\nCONTINUATION REQUEST:\n' + job.prompt };
   }
+  prepareTeamRoleResources(job);
   let stopped = false, interrupted = false, resuming = null, steerInFlight = null;
   const activities = new Map(), activeAssignments = new Map();
   const legacyDenials = [];

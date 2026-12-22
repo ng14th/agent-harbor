@@ -4,7 +4,7 @@ import { relative } from 'node:path';
 import { harnessRoundLimit } from './team-harness.js';
 import { roleDirectory, roleResourceRoot, teamResourceReferences } from './team-resources.js';
 
-export const teamPromptVersion = 10;
+export const teamPromptVersion = 11;
 export const teamPromptFormatVersion = 5;
 export const legacyCoordinationPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 const previousDefaultCoordinationPrompt = legacyCoordinationPrompt + '\n\nWorker có thể tham khảo leader khi nhiệm vụ rủi ro cao, khó kiểm soát hoặc phức tạp. Trước khi thực hiện phần chưa chắc chắn, worker nêu vấn đề, rủi ro và phương án đề xuất để leader hướng dẫn, chia nhỏ hoặc điều chỉnh kế hoạch. Tham khảo không đồng nghĩa đã hoàn thành nhiệm vụ hay được cấp thêm quyền; worker tiếp tục theo hướng dẫn và leader vẫn kiểm tra, nghiệm thu kết quả.';
@@ -35,9 +35,9 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
   const roles = roleResourceRoot(job);
   const roster = job.members.filter(other => other.id !== member.id).map(other => ({ id: other.id, name: other.name, roleDirectory: relative(roles, roleDirectory(job, other)), provider: other.provider || 'codex', model: other.model }));
   const coordination = effectiveCoordinationRule(job.coordinationPrompt);
+  const resources = teamResourceReferences(job, member);
   const context = [
-    `You are agent ${JSON.stringify(member.id)} in a managed team. This v10 bootstrap replaces earlier Harbor team rules, preserving user constraints and native history. The shared coordination rule below governs this session; it supersedes previous coordination rules without changing permissions or the required protocol. TEAM lists other agents; coordinator ID: ${JSON.stringify(job.leaderId)}.`,
-    teamResourceReferences(job, member),
+    `You are agent ${JSON.stringify(member.id)} in a managed team. This v11 bootstrap replaces earlier Harbor team rules, preserving user constraints and native history. The shared coordination rule below governs this session; it supersedes previous coordination rules without changing permissions or the required protocol. TEAM lists other agents; coordinator ID: ${JSON.stringify(job.leaderId)}.`,
     `SHARED COORDINATION RULE:\n${coordination}`,
     `TEAM roleDirectory paths are relative to ${JSON.stringify(roles)}.`,
     `TEAM: ${JSON.stringify(roster)}`,
@@ -50,14 +50,14 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
     !leader ? `WORKER EXECUTION POLICY: Configured access mode is ${JSON.stringify(member.accessMode || 'default')}. Do not infer additional authority from another agent's configuration. Provider approval, filesystem and OS restrictions remain binding.` : '',
     leader ? `SESSION SUBAGENTS: ${job.leaderSubagentsEnabled ? `The harness can run up to ${job.leaderSubagentSettings?.maxConcurrent || 3} read-only review helpers with model/effort selected by your isolated planning conversation. Messages with source leader-subagent are advisory reviews. Compare them against original acceptance criteria; you retain final task acceptance and privileged execution.` : 'Harness review helpers are disabled.'} Do not spawn additional agents outside the harness.` : '',
   ].filter(Boolean).join('\n\n');
-  const promptState = { version: teamPromptVersion, context: fingerprint(context), policy: fingerprint(policy), task: fingerprint([job.requestId || job.id, job.prompt]) };
+  const promptState = { version: teamPromptVersion, context: fingerprint(context), resources: fingerprint(resources), policy: fingerprint(policy), task: fingerprint([job.requestId || job.id, job.prompt]) };
   const checkpoint = harness && structuredClone({ requestId: harness.request.id, rounds: harness.request.rounds, limit: harnessRoundLimit, tasks: harness.request.tasks.map(task => ({ id: task.id, memberId: task.memberId, task: task.task, acceptance: task.acceptance, status: task.status, attempts: task.attempts.length, latest: task.attempts.at(-1), review: task.review })) });
   if (checkpoint) promptState.checkpoint = { requestId: checkpoint.requestId, tasks: Object.fromEntries(checkpoint.tasks.map(task => [task.id, fingerprint(task)])) };
   return {
     promptState,
     build(record) {
       // Earlier compatible task/checkpoint references survive a bootstrap update.
-      const previous = record.seeded && [2, 3, 4, 5, 6, 7, 8, 9, teamPromptVersion].includes(record.promptState?.version) ? record.promptState : {};
+      const previous = record.seeded && [2, 3, 4, 5, 6, 7, 8, 9, 10, teamPromptVersion].includes(record.promptState?.version) ? record.promptState : {};
       const cursor = record.cursor || 0;
       const seen = new Map();
       const delta = conversation.slice(cursor).map((message, offset) => {
@@ -90,6 +90,7 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
       })();
       return [
         previous.version !== teamPromptVersion || previous.context !== promptState.context ? context : '',
+        previous.version !== teamPromptVersion || previous.resources !== promptState.resources ? resources : '',
         previous.policy !== promptState.policy ? policy : '',
         previous.task !== promptState.task ? `USER TASK:\n${job.prompt}` : '',
         `SHARED CONVERSATION (first message index ${cursor}):\n${JSON.stringify(delta)}`,

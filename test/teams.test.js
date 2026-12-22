@@ -77,11 +77,14 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   thread.history+=prompt+'\\n';save();const input=thread.history;
   const roleDirectory=JSON.parse([...input.matchAll(/ROLE DIRECTORY: ([^\\n]+)/g)].at(-1)[1]);
   if(thread.roleDirectory!==roleDirectory){thread.role=fs.readFileSync(path.join(roleDirectory,'role.md'),'utf8');thread.roleDirectory=roleDirectory;save();}
-  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
+  const resourceFile=JSON.parse([...input.matchAll(/RESOURCE MANIFEST: ([^\\n]+)/g)].at(-1)[1]);
+  const resources=JSON.parse(fs.readFileSync(resourceFile,'utf8'));
+  const resourceReferences=JSON.stringify(resources);
+  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!resourceReferences.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
   if(!input.includes('SESSION_MODEL_EDIT_FIXTURE')&&thread.settings.model!==(input.includes('SESSION_MODEL_FIXTURE')&&!leader?'fixture-alt':('fixture-'+(leader?'planner':'builder'))))process.exit(9);
   if(input.includes('SESSION_MODEL_FIXTURE')&&!leader&&m.params.effort!=='high')process.exit(10);
-  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,model:thread.settings.model,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('Shared Codex'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
+  fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,model:thread.settings.model,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:resourceReferences.includes('Shared Codex'),extraSkills:resourceReferences.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
   if(input.includes('BOUND_SUDO_FIXTURE')){
