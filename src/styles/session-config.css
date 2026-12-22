@@ -85,3 +85,9 @@
   #dialog-form.session-config-modern>.dialog-actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding-top:9px}
   .session-config-modern>.dialog-actions>button{min-height:44px;padding:8px 10px;font-size:.8125rem}
 }
+
+/* Dialogs in the Terminal/Team workspace remain scrollable without visible chrome. */
+:root:has(.main:is([data-view="terminals"],[data-view="teams"])) :is(dialog,dialog *){scrollbar-width:none}
+:root:has(.main:is([data-view="terminals"],[data-view="teams"])) :is(dialog,dialog *)::-webkit-scrollbar{display:none;width:0;height:0}
+/* Labels stay bold; the actual task/coordination prompts use normal text weight. */
+#dialog-form.session-config-modern :is(textarea[name="coordinationPrompt"],textarea[name="taskPrompt"]){font-weight:400}
