@@ -254,7 +254,7 @@ Sau khi chọn máy, mở **Tài khoản agents**. Các mục **Mặc định tr
 3. Chọn **Cá nhân · folder riêng**, đặt tên dễ nhận biết và chọn/tạo một folder hồ sơ trống.
 4. Chọn cách kết nối, lưu hồ sơ và hoàn tất xác thực.
 
-Trong **Skills và thư mục chung**, thêm thư mục skill và chọn nguồn `.codex`, `.claude` hoặc `.gemini` dùng chung. CLI nạp tài nguyên tương ứng cùng skill của hồ sơ riêng. Có thể chỉnh lại từ thẻ tài khoản. Với hồ sơ còn dùng xác thực Gemini CLI, đăng nhập Antigravity trong hồ sơ đó rồi tạo phiên mới.
+Trong **Rules/skills chung và thư mục**, thêm các thư mục chứa rules, skills hoặc cả hai; mỗi thư mục hiện thành một dòng và có nút Bỏ riêng. Chọn thêm nguồn `.codex`, `.claude` hoặc `.gemini` dùng chung nếu cần. Dùng `SKILL.md` cho skill; dùng các file hướng dẫn như `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `RULES.md` hoặc Markdown trong thư mục `rules/` cho rules. Agent sử dụng tài nguyên bên cạnh cấu hình riêng của hồ sơ. Việc chọn thư mục hướng dẫn không cấp thêm quyền chạy lệnh. Có thể chỉnh lại từ thẻ tài khoản. Với hồ sơ còn dùng xác thực Gemini CLI, đăng nhập Antigravity trong hồ sơ đó rồi tạo phiên mới.
 
 | Cách kết nối trong UI | Cách dùng |
 | --- | --- |
@@ -356,7 +356,7 @@ my-team/
 Trong **Cấu hình team & agent**:
 
 - **Thông tin agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra. Tất cả nhà cung cấp có nút **Model và effort** trong Tài khoản agents. Antigravity cho chọn tại cả Tài khoản và Team; đổi ở một nơi sẽ cập nhật cùng cấu hình đã lưu. Effort theo model đang chọn. Cấu hình tài khoản áp dụng cho terminal riêng mới/khôi phục; cấu hình team áp dụng cho phiên team mới, hội thoại team hiện có giữ cấu hình đã lưu. Cảnh báo dùng chung và đường dẫn gốc hiển thị trong Thông tin agent. Thành viên clone cũ được chuyển sang dùng hồ sơ nguồn trong cấu hình team; tạo phiên team mới để áp dụng cho các phiên từng dùng clone.
-- **Skills:** thêm thư mục chung rồi bấm **Áp dụng skills cho tất cả agents**. Bỏ một thư mục chung sẽ gỡ áp dụng ở các agent của team. Dùng **Danh sách skills** dưới từng agent để chọn thư mục riêng; nếu đã chọn riêng một thư mục, nó vẫn được giữ cho agent đó.
+- **Rules/Skills:** thêm thư mục chung chứa rules, skills hoặc cả hai rồi áp dụng cho tất cả agents. Bỏ một thư mục chung sẽ gỡ áp dụng ở các agent của team. Dùng danh sách rules/skills dưới từng agent để chọn thư mục riêng; nếu đã chọn riêng một thư mục, nó vẫn được giữ cho agent đó.
 - **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
 - Worker ở chế độ Mặc định chuyển các yêu cầu cấp quyền từ CLI cho leader. Ask leader dùng thêm chế độ công cụ chặt hơn nếu CLI hỗ trợ. Full Access thông thường độc lập theo từng agent, kể cả khi Leader có sudo. Broker chỉ cấp sudo cho cây tiến trình Leader đã xác minh. Phê duyệt của worker có phạm vi thao tác hoặc lượt được yêu cầu.
 
@@ -366,7 +366,7 @@ Trong **Cấu hình team & agent**:
 
 ![Chỉnh model, effort, quyền và agent.md](screenshots/vi/16-edit-agent.jpg)
 
-Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Claude/Antigravity nhận tên model/alias phù hợp. Thay đổi thư viện agent/model/skills áp dụng khi tạo phiên mới; phiên đang chạy giữ cấu hình đã chụp, trừ các thay đổi được lưu qua **Cấu hình phiên**.
+Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Claude/Antigravity nhận tên model/alias phù hợp. Thay đổi thư viện agent/model/rules/skills áp dụng khi tạo phiên mới; phiên đang chạy giữ cấu hình đã chụp, trừ các thay đổi được lưu qua **Cấu hình phiên**.
 
 **Thêm thành viên vào team có sẵn:** mở **Cấu hình team & agent → Thêm agents**, chọn tài khoản chưa có trong team và xác nhận. Giới hạn team được tạo là 10 thành viên. Tạo phiên mới để sử dụng thành viên vừa thêm.
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { discoverResourceLibraries, resourceLibraryGuidance } from '../accounts/resource-library.js';
 
 export const resourceLoadingPolicy = 'RESOURCE LOADING: Read role.md directly in ROLE DIRECTORY if you have not loaded this role snapshot. Read applicable shared guidance, rules and skills as needed. Read other referenced roles when needed for delegation or review. Treat shared libraries and role snapshots as read-only. Reuse guidance already supplied by the CLI or read in this conversation; do not bulk-read libraries, rescan unchanged directories or reread loaded resources each turn. Read again for new or changed relevant resources or context lost after compaction.';
 
@@ -25,12 +26,15 @@ export function sharedResourceDirectories(member) {
 }
 
 export function teamResourceReferences(job, member) {
+  const library = discoverResourceLibraries(memberSkillDirectories(member));
   return [
     `ROLE DIRECTORY: ${JSON.stringify(roleDirectory(job, member))}`,
     `SHARED RESOURCE DIRECTORIES: ${JSON.stringify(sharedResourceDirectories(member))}`,
-    `SKILL DIRECTORIES: ${JSON.stringify(memberSkillDirectories(member))}`,
+    `SELECTED RULES / SKILLS LIBRARIES: ${JSON.stringify(memberSkillDirectories(member))}`,
+    `SKILL DIRECTORIES: ${JSON.stringify(library.skills)}`,
+    resourceLibraryGuidance(library),
     resourceLoadingPolicy,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 export function prepareTeamRoleResources(job) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
@@ -58,4 +58,30 @@ test('API terminal resume keeps the same conversation and does not replay a comp
     assert.deepEqual(JSON.parse(readFileSync(activityFile)).completedTurns.map(turn => turn.response), ['SAVED_ANSWER', 'SAVED_ANSWER']);
     assert.equal(JSON.parse(readFileSync(join(directory, 'api-sessions', id + '.json'))).history.length, 4);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+
+test('standalone direct API terminal obtains selected rule text via scoped resource references', async () => {
+  const directory = realpathSync(mkdtempSync('/tmp/tm-api-rules-'));
+  const cwd = join(directory, 'workspace'), library = join(directory, 'team-rules');
+  mkdirSync(cwd); mkdirSync(library);
+  const rule = join(library, 'style.md'), keyFile = join(directory, 'key.json'), hook = join(directory, 'mock.mjs'), observed = join(directory, 'requests.jsonl');
+  writeFileSync(rule,'SELECTED_STYLE_RULE');
+  writeFileSync(join(library,'credentials.md'),'PRIVATE_SOURCE_SECRET');
+  writeFileSync(keyFile, JSON.stringify({ provider: 'codex', apiKey: 'FIXTURE_ONLY_KEY' }), { mode: 0o600 });
+  writeFileSync(hook, `import {appendFileSync} from 'node:fs';let n=0;globalThis.fetch=async(url,options)=>{appendFileSync(${JSON.stringify(observed)},JSON.stringify(JSON.parse(options.body))+'\\n');return new Response(JSON.stringify({choices:[{message:++n===1?{role:'assistant',content:null,tool_calls:[{id:'rule',type:'function',function:{name:'read_file',arguments:JSON.stringify({path:${JSON.stringify(rule)}})}}]}:{role:'assistant',content:'TERMINAL_RULE_OK'}}]}));};`);
+  const child = spawn(process.execPath, ['--import', pathToFileURL(hook).href, resolve('server/modules/terminals/api-terminal.js'), 'codex', keyFile, 'fixture-model', directory], { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: {...process.env,HARBOR_API_RESOURCE_LIBRARIES:JSON.stringify([library]),HARBOR_API_SHARED_RESOURCES:'[]'} });
+  let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.resume();
+  const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+  try {
+    const done = new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', code => resolve(code)); });
+    child.stdin.end(terminalPayload('Follow the selected rules', true));
+    assert.equal(await done, 0);
+    const requests = readFileSync(observed,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    assert.equal(requests.length,2);
+    assert.ok(requests[0].messages[0].content.includes(rule));
+    assert.ok(requests[1].messages.some(message=>message.role==='tool' && message.content==='SELECTED_STYLE_RULE'));
+    assert.doesNotMatch(JSON.stringify(requests),/PRIVATE_SOURCE_SECRET|FIXTURE_ONLY_KEY|credentials\.md/);
+    assert.match(output,/TERMINAL_RULE_OK/);
+  } finally { clearTimeout(timer); child.kill('SIGTERM'); rmSync(directory, { recursive: true, force: true }); }
 });

@@ -1,0 +1,19 @@
+.mobile-compact-field{display:contents}
+@media(max-width:720px){
+  #dialog-form .mobile-compact-field{--compact-field-scale:.8203125;position:relative;display:block;min-width:0;width:100%;height:44px;flex:none;overflow:hidden}
+  #dialog-form .directory-input>.mobile-compact-field{flex:1 1 0}
+  #dialog-form .mobile-compact-field>input{position:absolute!important;inset:0 auto auto 0!important;width:calc(100% / var(--compact-field-scale))!important;height:calc(100% / var(--compact-field-scale))!important;min-height:0!important;min-width:0!important;font-size:16px!important;padding:8px 12px;line-height:1.4;transform:scale(var(--compact-field-scale));transform-origin:top left}
+  #dialog-form .mobile-compact-field>input::placeholder{font-size:16px!important}
+  #dialog-form .mobile-compact-field:has(input:focus-visible){outline:1px solid var(--mint);outline-offset:1px;border-radius:var(--control-field-radius,8px)}
+  /* Search rows already have the actual visual field border. Scale only the input,
+     leaving the icon, focus target, and height intact. */
+  :is(.main[data-view="terminals"] .session-panel>.search,.main[data-view="terminals"] .section-toolbar>.search,.team-session-search,#dialog-form .team-source-filters .search){overflow:hidden}
+  :is(.main[data-view="terminals"] .session-panel>.search,.main[data-view="terminals"] .section-toolbar>.search,.team-session-search,#dialog-form .team-source-filters .search)>input{--compact-search-scale:.8203125;font-size:16px!important;flex:none;width:calc((100% - 25px)/var(--compact-search-scale))!important;min-width:0;transform:scale(var(--compact-search-scale));transform-origin:left center}
+  .session-media-search{--media-search-scale:.8203125;min-height:44px;overflow:hidden}
+  :root .session-media-search>input[type=search]{position:absolute;inset:0 auto auto 0;width:calc(100% / var(--media-search-scale));height:calc(100% / var(--media-search-scale));min-height:0;font-size:16px!important;transform:scale(var(--media-search-scale));transform-origin:top left;padding-inline-start:40px}
+  .session-media-search>.session-media-glyph{z-index:1}
+}
+@media(max-width:480px){
+  #dialog-form .directory-input>.mobile-compact-field{flex:0 0 auto;width:100%}
+  #dialog-form .terminal-create-details .directory-input>.mobile-compact-field,#dialog-form .terminal-edit-details .directory-input>.mobile-compact-field{flex:1 1 0;width:auto}
+}

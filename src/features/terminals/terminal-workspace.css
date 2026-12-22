@@ -156,7 +156,9 @@
   body:has(.terminal-workspace){overflow:hidden}
   .terminal-workspace{position:fixed;top:var(--workspace-top,0px);left:0;width:100%}
   /* Prevent focus zoom in mobile form fields, including the new-terminal dialog. */
-  :is(input,select,textarea){font-size:16px!important}
+  :is(input:not([readonly]),textarea:not([readonly])){font-size:16px!important}
+  /* Read-only paths and native picker choices do not open the typing keyboard. */
+  :is(input[readonly],textarea[readonly],select){font-size:var(--mobile-control-text,.875rem)!important}
 }
 @media(max-width:1100px){
   .main[data-view="terminals"] #toggle-terminal-sessions{display:inline-flex}

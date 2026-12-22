@@ -102,3 +102,16 @@
   #team-panel-settings .team-agent-search{overflow:hidden;min-height:38px}
   #team-panel-settings .team-agent-search input{--agent-search-scale:.703125;font-size:16px!important;flex:none;width:calc((100% - 21px)/var(--agent-search-scale));min-height:36px;transform:scale(var(--agent-search-scale));transform-origin:left center;padding-inline:0}
 }
+
+/* Match the account/media filter panels while preserving the mobile count heading. */
+#team-panel-settings .team-agent-filters{--team-filter-font:.8rem;--team-filter-height:38px;display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,190px) auto;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--control-border,var(--line));border-radius:9px;background:var(--panel);min-width:0}
+#team-panel-settings .team-agent-search{height:var(--team-filter-height);min-height:var(--team-filter-height);padding-inline:8px;overflow:hidden;color:var(--control-ink);background:var(--control-input,var(--panel));border-radius:var(--control-field-radius,8px)}
+#team-panel-settings .team-agent-search input{min-width:0;width:100%;height:100%;min-height:0;flex:1;padding:4px 0;font-size:var(--team-filter-font)!important;color:var(--control-ink)}
+#team-panel-settings .team-agent-search input::placeholder{color:var(--muted);font-size:inherit!important}
+#team-panel-settings .team-agent-filters .provider-select-trigger{width:100%;height:var(--team-filter-height);min-height:var(--team-filter-height);font-size:var(--team-filter-font)!important}
+#team-panel-settings #team-agent-filter-count{padding-inline:4px;font-size:.75rem;white-space:nowrap;color:var(--muted)}
+@media(max-width:720px){
+  #team-panel-settings .team-agent-filters{grid-template-columns:minmax(0,1fr) minmax(116px,.8fr);gap:6px;padding:7px}
+  #team-panel-settings .team-agent-search input{--agent-search-scale:.75;font-size:16px!important;flex:none;width:calc((100% - 21px)/var(--agent-search-scale));min-height:0;transform:scale(var(--agent-search-scale));transform-origin:left center}
+  #team-panel-settings .team-agent-search input::placeholder{font-size:16px!important}
+}

@@ -164,7 +164,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     if (!launch && kind === 'agent' && account && policy.enabled) {
       const helpers = terminalSubagentLaunch(provider, true, policy.settings);
-      args = [...args, ...helpers.args]; Object.assign(scope.values, helpers.env);
+      if (provider === 'claude' && args.includes('--append-system-prompt') && helpers.args.includes('--append-system-prompt')) {
+        const existing = args.indexOf('--append-system-prompt'), addition = helpers.args.indexOf('--append-system-prompt');
+        args[existing + 1] += '\n\n' + helpers.args[addition + 1];
+        args.push(...helpers.args.slice(0, addition), ...helpers.args.slice(addition + 2));
+      } else args = [...args, ...helpers.args];
+      Object.assign(scope.values, helpers.env);
     }
     let activity;
     if (!launch && kind === 'agent' && provider !== 'shell' && account) {
@@ -177,7 +182,13 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
         args = [...args, ...{ codex: ['resume', resumeId], claude: ['--resume', resumeId], gemini: ['--conversation', resumeId] }[provider]];
       }
     }
-    if (!launch && account?.connectionMode === 'api') args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
+    if (!launch && account?.connectionMode === 'api') {
+      const resources = account.resources || {};
+      const shared = resources[{ codex: 'sharedCodexPath', claude: 'sharedClaudePath', gemini: 'sharedGeminiPath' }[provider]];
+      scope.values.HARBOR_API_RESOURCE_LIBRARIES = JSON.stringify(resources.skillsPaths || []);
+      scope.values.HARBOR_API_SHARED_RESOURCES = JSON.stringify(shared ? [shared] : []);
+      args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
+    }
     else if (!launch && account?.authMode === 'api-key') { args = [fileURLToPath(new URL('../accounts/credential-launcher.js', import.meta.url)), command, ...args]; command = process.execPath; }
     // Set remain-on-exit before starting quick commands such as login status.
     run(['new-session', '-d', '-s', id, '-c', cwd, '-x', '120', '-y', '35', '--', '/bin/sh', '-i']);

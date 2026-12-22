@@ -722,8 +722,12 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const account = accounts.get(member.accountId), field = sharedProviderFields[member.provider];
     const source = member[field] || account.resources?.[field];
     const skillsPaths = account.resources?.skillsPaths || [];
-    const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(account), { skillsPaths });
-    member.skillsPaths = [...new Set([...member.skillsPaths, ...skillsPaths])];
+    member.skillsPaths = [...new Set([...(member.skillsPaths || (member.skillsPath ? [member.skillsPath] : [])), ...skillsPaths])];
+    // Clone profiles may load selected skill assets natively. An original
+    // shared profile is not modified just to install team-specific resources:
+    // the team's prompt still provides its scoped, selected references.
+    const nativePaths = account.system || member.sharedProfile ? skillsPaths : member.skillsPaths;
+    const shared = member.connectionMode === 'api' ? inspectSharedProvider(member.provider, source) : prepareSharedProvider(member.provider, source, accounts.configPath(account), { skillsPaths: nativePaths });
     if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
     if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
     member.sharedInstructions = shared.instructions;

@@ -1,5 +1,6 @@
-import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { discoverResourceLibraries } from './resource-library.js';
 
 export const sharedProviderFields = { codex: 'sharedCodexPath', claude: 'sharedClaudePath', gemini: 'sharedGeminiPath' };
 
@@ -19,12 +20,9 @@ export function accountResources(input) {
 }
 
 export function linkAccountSkills(paths, destination, link) {
-  const isSkill = path => statSync(join(path, 'SKILL.md'), { throwIfNoEntry: false })?.isFile();
-  for (const path of paths) {
-    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
-    const skills = isSkill(path) ? [path] : readdirSync(path).filter(name => !name.startsWith('.')).map(name => join(path, name)).filter(isSkill);
-    for (const skill of skills) link(skill, join(destination, basename(skill)));
-  }
+  // Preserve the historical field while resolving recognized skill layouts.
+  const { skillLinks } = discoverResourceLibraries(paths);
+  for (const skill of skillLinks) link(skill.path, join(destination, skill.name));
 }
 
 export function hasLocalParents(home, file) {

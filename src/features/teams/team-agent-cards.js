@@ -39,8 +39,8 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
   const leader = agent.id === leaderId;
   const provider = providerNames[agent.provider] || 'Codex';
   const pathOptions=(kind,label)=>({esc,id:'team-agent-path-'+agent.id+'-'+kind,label:ui(label)});
-  const shared=renderTeamAgentPaths(skillsPaths,pathOptions('shared','Skill chung'));
-  const personal=renderTeamAgentPaths(agent.personalSkillsPaths,pathOptions('personal','Skills riêng'));
+  const shared=renderTeamAgentPaths(skillsPaths,pathOptions('shared','Rules/skills chung'));
+  const personal=renderTeamAgentPaths(agent.personalSkillsPaths,pathOptions('personal','Rules/skills riêng'));
   const providerPaths=renderTeamAgentPaths(agent[sharedFields[agent.provider]],pathOptions('provider',provider+' dùng chung'));
   const path = esc(agent.path);
   const id = esc(agent.id);
@@ -50,17 +50,17 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
     </header>
     <div class="agent-folder-info"><p class="team-agent-path" title="${path}">${icon('folder',17)}<span>${path}</span></p>
       <div class="team-agent-metadata"><dl><dt>${icon('activity',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd>
-        <dt>${icon('layers',15)}<span>Skill chung</span></dt><dd>${shared}</dd>
+        <dt>${icon('layers',15)}<span>Rules/skills chung</span></dt><dd>${shared}</dd>
         <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${providerPaths}</dd></dl>
         <dl><dt>${icon('settings',15)}<span>Model</span></dt><dd>${esc(agent.model)}</dd>
         <dt>${icon('account',15)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd>
-        <dt>${icon('tag',15)}<span>Skills riêng</span></dt><dd>${personal}</dd></dl></div>
+        <dt>${icon('tag',15)}<span>Rules/skills riêng</span></dt><dd>${personal}</dd></dl></div>
       ${agent.sharedProfile ? ui`<p class="directory-help">Antigravity dùng hồ sơ gốc; model/effort đồng bộ giữa Tài khoản và Team. Hồ sơ chỉ thuộc team này đến khi được gỡ.<br><code>${esc(agent.profilePath)}</code></p>` : ''}
       ${agent.metadataPending ? ui('<p class="directory-help">Chưa có cấu hình của web; sẽ tạo khi bạn lưu chỉnh sửa.</p>') : ''}
     </div>
     <div class="agent-folder-controls"><span class="agent-info-heading">${icon('info',16)}Thông tin</span>
       <button type="button" class="secondary agent-edit-button" data-edit-agent="${id}">${icon('info',16)}Thông tin agent</button>
-      <button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${id}">${icon('layers',16)}Danh sách skills</button>
+      <button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${id}">${icon('layers',16)}Danh sách rules/skills</button>
       <button type="button" class="secondary danger-text" data-remove-team-agent="${id}">${icon('trash',16)}Gỡ khỏi team</button>
       <div class="agent-access-select"><span class="agent-access-heading">${icon('shield',16)}Quyền</span>${renderAgentAccessChoices({ mode: agent.accessMode, name: 'agent-access-' + agent.id, agentId: agent.id, locked: leader, label: ui('Quyền thực thi') + ': ' + agent.name }, esc)}</div>
     </div>

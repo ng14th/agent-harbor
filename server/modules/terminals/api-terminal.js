@@ -9,7 +9,11 @@ const activity = (busy, completed = false, response) => {
   const file = process.env.HARBOR_TERMINAL_ACTIVITY;
   writeActivity(file, { sessionId: id, busy, hasConversation: true, ready: true, controlSupported: true, completedTurns: completedTurns(readActivity(file), completed, response) });
 };
-const conversation = createApiConversation({ provider, model, credentialFile, file: join(profile, 'api-sessions', id + '.json'), sessionId: id, cwd: process.cwd(), imageRoot: process.env.HARBOR_IMAGE_ROOT, imageScope: process.env.HARBOR_IMAGE_SCOPE });
+function resourcePaths(key) {
+  try { const list = JSON.parse(process.env[key] || '[]'); return Array.isArray(list) && list.every(path => typeof path === 'string') ? list : []; }
+  catch { return []; }
+}
+const conversation = createApiConversation({ resourceLibraries: resourcePaths('HARBOR_API_RESOURCE_LIBRARIES'), resources: resourcePaths('HARBOR_API_SHARED_RESOURCES'), provider, model, credentialFile, file: join(profile, 'api-sessions', id + '.json'), sessionId: id, cwd: process.cwd(), imageRoot: process.env.HARBOR_IMAGE_ROOT, imageScope: process.env.HARBOR_IMAGE_SCOPE });
 const queue = []; let running = false, ended = false;
 const write = text => process.stdout.write(text);
 function close() { conversation.close(); if (process.stdin.isTTY) process.stdin.setRawMode(false); write('\x1b[?2004l'); process.exit(0); }

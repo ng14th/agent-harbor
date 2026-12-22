@@ -257,7 +257,7 @@ Select a machine, then open **Agent accounts**. The automatically listed **Defau
 3. Choose **Personal · separate folder**, give it a name, and select/create an empty profile directory.
 4. Choose a connection method, save, and finish authentication.
 
-In **Skills and shared folders**, add one or more skill directories and choose shared `.codex`, `.claude`, or `.gemini` directories. The selected CLI loads its provider’s resources alongside the profile’s own skills. Edit the same settings from the private account card. For profiles with Gemini CLI credentials, sign in with Antigravity and start a new session.
+In **Shared rules/skills and folders**, add directories containing instruction rules, skills, or both. Each selected directory is listed separately and can be removed without affecting the others. Then choose shared `.codex`, `.claude`, or `.gemini` directories if needed. Use `SKILL.md` for a skill and named guidance such as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `RULES.md`, or Markdown in a `rules/` directory for instructions. The selected agent uses these resources alongside the profile’s own configuration. Selecting a guidance directory does not grant additional command permissions. Edit the same settings from the private account card. For profiles with Gemini CLI credentials, sign in with Antigravity and start a new session.
 
 | UI choice | Workflow |
 | --- | --- |
@@ -357,7 +357,7 @@ my-team/
 Use the settings tab to configure:
 
 - **Agent info**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks. All providers expose **Model and effort** in Agent accounts. Antigravity allows selection in both Agent accounts and Team; either screen updates the same saved selection. Efforts follow the selected model. Account settings apply to new/restored individual terminals; team settings apply to new team sessions, while existing team conversations keep their saved snapshot. Agent information shows the sharing warning and original path. Existing cloned members resolve to their source in the team configuration; create a new team session to apply this to conversations that previously used clones.
-- **Skills:** add shared skill folders and select **Apply skills to all agents**. Removing a shared folder removes that assignment from the team’s agents. Use **Skill list** on an individual agent for private selections; a folder selected separately there remains assigned to that agent.
+- **Rules/skills:** add shared folders containing rules, skills, or both and apply them to all agents. Removing a shared folder removes that assignment from the team’s agents. Use the individual agent’s rules/skills list for private selections; a folder selected separately there remains assigned to that agent.
 - **Shared resources:** choose a provider and its Codex/Claude/Antigravity resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
 - Default workers send CLI permission requests to the leader. Ask leader also uses the stricter tool policy where available. Ordinary Full Access is independent per agent, including when the Leader has session sudo. The session sudo broker authorizes only the verified Leader process tree. Worker tool approvals apply to the requested action or turn.
 
@@ -367,7 +367,7 @@ Use the settings tab to configure:
 
 ![Editing model, effort, permissions, and role instructions](screenshots/en/16-edit-agent.jpg)
 
-Choose models supported by the account. Codex reads its profile's model catalog; Claude/Antigravity accept appropriate model names/aliases. Library/model/skill changes apply to new sessions; existing sessions retain their captured configuration except for changes saved through **Session configuration**.
+Choose models supported by the account. Codex reads its profile's model catalog; Claude/Antigravity accept appropriate model names/aliases. Library/model/rules and skills changes apply to new sessions; existing sessions retain their captured configuration except for changes saved through **Session configuration**.
 
 **Add another member:** open settings → **Add agents**, choose an account not already in the team, and confirm. Created teams allow up to ten members. Start a new session to use the newly added member.
 

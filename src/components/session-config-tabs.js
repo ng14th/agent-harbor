@@ -86,7 +86,7 @@ export function bindSessionConfigTabs(form, { canSelect = () => true, lockedTitl
     const button = document.createElement('button');
     button.type = 'button'; button.id = 'session-config-tab-' + index;
     const label = section.querySelector('h3').textContent;
-    const glyph = (label === ui('Subagents') || label === ui('Skills và thư mục chung')) ? 'layers' : (label === ui('Nhiệm vụ') || label === 'Agent.md') ? 'task' : label === ui('Thành viên') ? 'team' : 'info';
+    const glyph = (label === ui('Subagents') || label === ui('Rules/skills chung và thư mục')) ? 'layers' : (label === ui('Nhiệm vụ') || label === 'Agent.md') ? 'task' : label === ui('Thành viên') ? 'team' : 'info';
     button.innerHTML = sessionConfigIcon(glyph); button.append(document.createTextNode(label));
     button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', 'session-config-panel-' + index);
     section.id = 'session-config-panel-' + index; section.setAttribute('role', 'tabpanel'); section.setAttribute('aria-labelledby', button.id);

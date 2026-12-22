@@ -129,13 +129,6 @@
   }
   #accounts-view>.usage-notice>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;min-width:0}
   #accounts-view>.usage-notice p{margin:0;font-size:.72rem;line-height:1.4}
-  #accounts-view .account-toolbar>.section-toolbar{margin-bottom:8px;gap:8px}
-  #accounts-view .tabs button{padding-block:5px;min-height:32px;font-size:.75rem}
-  #accounts-view .account-toolbar .search{height:32px}
-  #accounts-view .account-toolbar .search input{padding-block:5px;min-height:0;height:100%;font-size:.75rem}
-  #accounts-view .account-toolbar>.account-filters{margin:0 0 10px;gap:8px}
-  #accounts-view .account-toolbar>.account-filters label{margin:0;gap:3px;font-size:.72rem}
-  #accounts-view .account-toolbar>.account-filters select{min-height:32px;height:32px;padding-block:5px;font-size:.75rem}
   #accounts-view .account-grid{gap:10px}
   #accounts-view .account-card{padding:12px;gap:7px;border-radius:10px}
   #accounts-view .account-heading{grid-template-columns:40px minmax(0,1fr) auto auto;gap:6px}
@@ -172,10 +165,6 @@
 }
 /* Keep search, tabs and filter controls in one row when the grid has room. */
 @container(min-width:901px){
-  #accounts-view .account-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;align-items:end;margin-bottom:10px}
-  #accounts-view .account-toolbar>.section-toolbar{margin:0;min-width:0;align-items:end}
-  #accounts-view .account-toolbar>.account-filters{margin:0;align-items:end;justify-content:flex-end}
-  #accounts-view .account-toolbar>.account-filters label{flex:1;min-width:0}
   /* When all three columns are filled, the header's Add account button still
      offers creation without forcing an otherwise empty third row. */
   #accounts-view .account-card+.account-add-card:nth-child(3n+1){display:none}
@@ -192,13 +181,6 @@
   .main[data-view="accounts"] .page-title #create{margin:0;padding:6px 8px;font-size:.72rem;min-height:38px;gap:4px}
   #accounts-view>.usage-notice{margin:0 0 9px;padding:7px 9px;gap:7px;font-size:.72rem;line-height:1.35}
   #accounts-view>.usage-notice p{font-size:.69rem;line-height:1.4;margin-top:2px}
-  #accounts-view .account-toolbar>.section-toolbar{gap:6px;margin-bottom:7px}
-  #accounts-view .tabs button{min-height:34px;padding-block:5px;font-size:.75rem}
-  #accounts-view .account-toolbar .search{height:34px}
-  #accounts-view .account-toolbar .search input{height:100%;min-height:0;padding-block:5px;font-size:.75rem}
-  #accounts-view .account-toolbar>.account-filters{gap:6px;margin:0 0 9px}
-  #accounts-view .account-toolbar>.account-filters label{min-width:0;flex:1 1 0;gap:3px;font-size:.7rem}
-  #accounts-view .account-toolbar>.account-filters select{min-height:34px;height:34px;padding-block:5px;font-size:.72rem}
   #accounts-view .account-grid{grid-template-columns:minmax(0,1fr);gap:9px}
   #accounts-view .account-card{padding:11px;gap:7px;border-radius:9px}
   #accounts-view .account-heading{
@@ -293,3 +275,70 @@
 @media(max-width:720px){#modal:has(.account-create-dialog-form){width:calc(100vw - 16px);max-height:calc(var(--workspace-height,100dvh) - 20px);padding:14px}.account-create-dialog-form .session-config-tabs>button{font-size:.75rem;min-height:42px}.account-create-dialog-form .session-config-tabs>button svg{width:15px;height:15px}.account-provider-trigger{min-height:44px}}
 
 @media(max-width:350px){#accounts-view .account-controls>button{height:56px;min-height:56px}}
+
+/* Compact typography for directory inputs without iOS zoom on focus. */
+.compact-resource-field{display:contents}
+@media(max-width:720px){
+  .directory-input>.compact-resource-field{--resource-font-scale:.8203125;position:relative;display:block;flex:1;min-width:0;width:100%;overflow:hidden;height:var(--mobile-control-height,38px)}
+  .directory-input>.compact-resource-field-multiline{height:clamp(44px,8vh,62px)}
+  .directory-input>.compact-resource-field>:is(input,textarea){position:absolute;top:0;left:0;width:calc(100% / var(--resource-font-scale));height:calc(100% / var(--resource-font-scale));min-height:0;min-width:0;font-size:16px!important;line-height:1.45;padding:9px 12px;transform:scale(var(--resource-font-scale));transform-origin:top left;resize:none}
+  .account-skill-input{align-items:flex-start}
+}
+
+
+@media(max-width:480px){.directory-input>.compact-resource-field{flex:0 0 auto;width:100%}}
+
+/* Keep the personal-profile directory picker next to its path at phone widths. */
+@media(max-width:720px){
+  #dialog-form #personal-account-fields>.directory-input,
+  #dialog-form .account-profile-fields[data-shared-account-provider]>.directory-input{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:stretch;gap:7px}
+  #dialog-form #personal-account-fields>.directory-input>input{flex:1 1 0;width:0;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+  #dialog-form .account-profile-fields[data-shared-account-provider]>.directory-input>.compact-resource-field{flex:1 1 0;width:0;min-width:0;height:44px}
+  #dialog-form :is(#personal-account-fields,.account-profile-fields[data-shared-account-provider])>.directory-input>.secondary{flex:none;align-self:stretch;min-height:44px;min-width:0;padding-inline:9px;white-space:nowrap;font-size:.8125rem}
+  #dialog-form #personal-account-fields>.directory-input>input{min-height:44px}
+}
+
+/* The selected rules/skills directories form a retained list, not an editable textarea. */
+.account-resource-list{display:grid;gap:6px;min-width:0;margin-bottom:8px}
+.account-resource-list>.directory-help{margin:0}
+.account-resource-row{display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;padding:4px 5px 4px 10px;border:1px solid var(--control-border,var(--line));border-radius:var(--control-field-radius,8px);background:var(--control-input,var(--panel));}
+.account-resource-row code{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-family:inherit;font-size:.875rem;line-height:1.45;color:var(--control-ink);user-select:text}
+.account-resource-row>.secondary{flex:none;min-height:34px;padding:5px 9px;font-size:.75rem;white-space:nowrap}
+.account-resource-actions{display:flex;justify-content:flex-start;margin-bottom:8px}
+.account-provider-path-control{position:relative;flex:1 1 0;min-width:0;width:100%}
+.account-provider-path-control input{width:100%;min-width:0;padding-inline-end:76px;text-overflow:ellipsis}
+.account-provider-path-control>.account-provider-clear{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);height:34px;min-height:34px;min-width:40px;padding:5px 9px;font-size:.75rem;white-space:nowrap}
+@media(max-width:720px){
+  .account-resource-row{min-height:48px}
+  .account-resource-row code{font-size:var(--mobile-control-text,.875rem)}
+  .account-resource-row>.secondary{min-height:40px}
+  #dialog-form .account-provider-path-control>.compact-resource-field{--resource-font-scale:.8203125;position:relative;display:block;width:100%;min-width:0;height:44px;overflow:hidden}
+  #dialog-form .account-provider-path-control>.compact-resource-field>input{position:absolute;top:0;left:0;width:calc(100% / var(--resource-font-scale));height:calc(100% / var(--resource-font-scale));min-height:0;min-width:0;font-size:16px!important;line-height:1.45;padding:9px 12px;padding-inline-end:calc(57px / var(--resource-font-scale));transform:scale(var(--resource-font-scale));transform-origin:top left}
+  #dialog-form .account-provider-path-control>.account-provider-clear{height:36px;min-height:36px;min-width:38px;padding-inline:5px;font-size:.75rem}
+}
+
+/* Account status is one connected segment; filtering is its own compact panel. */
+#accounts-view .account-toolbar{--account-filter-font:.8rem;--account-filter-height:34px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px;min-width:0}
+#accounts-view .account-status-tabs{display:inline-flex;align-items:center;justify-content:flex-start;justify-self:start;gap:3px;padding:3px;min-width:0;border:1px solid var(--control-border,var(--line));background:var(--control-input,var(--panel));border-radius:9px}
+#accounts-view .account-status-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;white-space:nowrap;min-height:32px;margin:0;padding:4px 8px;border-radius:6px;font-size:var(--account-filter-font);line-height:1.2}
+#accounts-view .account-status-tabs button>span{display:grid;place-items:center;min-width:20px;height:20px;margin:0;padding:2px 4px;border-radius:5px;font-size:.7rem;line-height:1;font-variant-numeric:tabular-nums}
+#accounts-view .account-toolbar>.account-filters{display:grid;grid-template-columns:minmax(150px,1fr) minmax(140px,170px) minmax(140px,170px);align-items:end;gap:8px;margin:0;padding:6px 8px;border:1px solid var(--control-border,var(--line));border-radius:9px;background:var(--panel);min-width:0}
+#accounts-view .account-filters>label{display:flex;flex-direction:column;min-width:0;gap:3px;margin:0;font-size:.72rem;color:var(--muted)}
+#accounts-view .account-filters .search{align-self:end;width:100%;max-width:none;min-width:0;height:var(--account-filter-height);padding:0 8px;border-color:var(--control-border,var(--line));background:var(--control-input,var(--panel));border-radius:var(--control-field-radius,8px);color:var(--control-ink);overflow:hidden}
+#accounts-view .account-filters .search>svg{flex:none;color:var(--muted)}
+#accounts-view .account-filters .search input{flex:1;min-width:0;width:100%;height:100%;min-height:0;padding:4px 0;font-size:var(--account-filter-font)!important;color:var(--control-ink)}
+#accounts-view .account-filters .search input::placeholder{font-size:inherit!important;color:var(--muted)}
+#accounts-view .account-filters :is(.provider-select-trigger,#account-folder-type){width:100%;min-width:0;height:var(--account-filter-height);min-height:var(--account-filter-height);font-size:var(--account-filter-font)!important;padding-block:4px}
+#accounts-view .account-filters #account-folder-type{padding-inline-start:8px;padding-inline-end:23px;background-position:right 7px center}
+@container(max-width:800px){
+  #accounts-view .account-toolbar{grid-template-columns:minmax(0,1fr);gap:7px}
+}
+@media(max-width:720px){
+  #accounts-view .account-toolbar{--account-filter-height:38px;grid-template-columns:minmax(0,1fr);gap:7px;margin-bottom:10px}
+  #accounts-view .account-status-tabs button{min-height:34px;padding-inline:9px}
+  #accounts-view .account-toolbar>.account-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px}
+  #accounts-view .account-filters .search{grid-column:1/-1}
+  #accounts-view .account-filters .search input{--account-search-scale:.75;font-size:16px!important;flex:none;width:calc((100% - 25px)/var(--account-search-scale));transform:scale(var(--account-search-scale));transform-origin:left center}
+  #accounts-view .account-filters .search input::placeholder{font-size:16px!important}
+  #accounts-view .account-filters>label{font-size:.7rem}
+}
