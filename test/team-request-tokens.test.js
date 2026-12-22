@@ -12,7 +12,7 @@ test('request tokens separate native sessions, cumulative duplicates, streamed c
  write(join(path,'agent-sessions.json'),Object.fromEntries(members.map(m=>[m.id,{provider:m.provider,connectionMode:m.connectionMode,sessionId:m.id+'-native',cursor:0}])));
  const dispatch=(id,agentId,from,to,extra={})=>({id,agentId,agentName:members.find(m=>m.id===agentId).name,provider:members.find(m=>m.id===agentId).provider,sessionId:agentId+'-native',connectionMode:'cli',purpose:'turn',status:'completed',at:at(from),endedAt:at(to),...extra});
  jsonl(join(path,'prompt-log','timeline.jsonl'),[
-  dispatch('c1','c',11,16),dispatch('a1','a',12,16),dispatch('g1','g',15,18),
+  dispatch('c1','c',11,16,{role:'leader',ownerId:'c'}),dispatch('a1','a',12,16,{role:'worker'}),dispatch('g1','g',15,18,{role:'worker'}),
   dispatch('api1','api',11,19,{connectionMode:'api'}),dispatch('api-a','api',12,13,{connectionMode:'api',purpose:'api-call',parentId:'api1',status:'responded',usage:{prompt_tokens:50,completion_tokens:10}}),
   dispatch('api-b','api',14,15,{connectionMode:'api',purpose:'api-call',parentId:'api1',status:'responded',usage:{prompt_tokens:70,completion_tokens:15}}),
   dispatch('api-c','api',16,17,{connectionMode:'api',purpose:'api-call',parentId:'api1',status:'failed'}),
@@ -28,9 +28,13 @@ test('request tokens separate native sessions, cumulative duplicates, streamed c
  {source:'MODEL',step_index:1,created_at:at(4),input_tokens:500,output_tokens:500},{source:'MODEL',step_index:2,created_at:at(16),input_tokens:30,cache_read_tokens:40,output_tokens:5},{source:'MODEL',step_index:2,created_at:at(17),input_tokens:30,cache_read_tokens:40,output_tokens:8}
  ]);
  const msg=(kind,sec,id='c',target)=>({kind,agentId:id,target,at:at(sec)});
- const {reports}=await readTeamRequestTokens({path,members},[msg('task',10,'user'),msg('assignment',11,'c','a'),msg('result',20),msg('task',30,'user'),msg('result',36)]);
+ const {reports,statistics}=await readTeamRequestTokens({path,members},[msg('task',10,'user'),msg('assignment',11,'c','a'),msg('result',20),msg('task',30,'user'),msg('result',36)]);
  const one=Object.fromEntries(reports[2].map(row=>[row.id,row]));
  assert.deepEqual([one.c.inputTokens,one.c.outputTokens,one.c.totalTokens],[200,15,215]);
+ assert.equal(one.c.category,'harness');assert.equal(one.a.category,'agent');
+ assert.equal(statistics[2].totalMs,10000);assert.equal(statistics[2].harborMs,2000);
+ assert.equal(statistics[2].agentTimes.find(row=>row.id==='api').durationMs,8000);
+ assert.equal(statistics[2].agentTimes.find(row=>row.id==='a').durationMs,4000);
  assert.deepEqual([one.a.inputTokens,one.a.outputTokens],[45,7]);
  assert.deepEqual([one.g.inputTokens,one.g.outputTokens],[70,8]);
  assert.deepEqual([one.api.inputTokens,one.api.outputTokens,one.api.partial],[120,25,true]);
@@ -41,4 +45,18 @@ test('unlogged legacy requests show unknown instead of session-wide token totals
  const root=mkdtempSync('/tmp/harbor-request-legacy-');t.after(()=>rmSync(root,{recursive:true,force:true}));
  const {reports}=await readTeamRequestTokens({path:root,members:[{id:'a',name:'A',provider:'codex'}]},[{kind:'task',at:at(10)},{kind:'result',agentId:'a',at:at(20)}]);
  assert.equal(reports[1][0].totalTokens,null);
+});
+
+test('harness API calls and helper calls group under Leader with no double-counting or overlapping time',async t=>{
+ const root=mkdtempSync('/tmp/harbor-stats-harness-');t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const members=[{id:'lead',name:'Leader',provider:'codex'},{id:'worker',name:'Worker',provider:'codex'}];
+ const e=(id,agentId,role,start,end,extras={})=>({id,agentId,role,agentName:agentId,provider:'codex',ownerId:role==='leader-helper'?'lead':agentId,connectionMode:'api',at:at(start),endedAt:at(end),purpose:'turn',status:'completed',...extras});
+ jsonl(join(root,'prompt-log','timeline.jsonl'),[
+ e('lead','lead','leader',1,6),e('child1','lead','leader',2,3,{purpose:'api-call',parentId:'lead',status:'responded',usage:{prompt_tokens:100,completion_tokens:10}}),
+ e('helper','review','leader-helper',4,7),e('child2','review','leader-helper',5,6,{purpose:'api-call',parentId:'helper',status:'responded',usage:{prompt_tokens:40,completion_tokens:5}}),
+ e('worker','worker','worker',5,9),e('child3','worker','worker',6,8,{purpose:'api-call',parentId:'worker',status:'responded',usage:{prompt_tokens:200,completion_tokens:20}})]);
+ const {reports,statistics}=await readTeamRequestTokens({path:root,members},[{kind:'task',at:at(0)},{kind:'assignment',agentId:'lead',target:'worker',at:at(1)},{kind:'result',agentId:'lead',at:at(10)}]);
+ assert.deepEqual(reports[2].map(row=>[row.id,row.category,row.totalTokens]),[['lead','harness',155],['worker','agent',220]]);
+ assert.deepEqual(statistics[2].agentTimes.map(row=>[row.id,row.durationMs]),[['lead',6000],['worker',4000]]);
+ assert.equal(statistics[2].harborMs,2000);
 });

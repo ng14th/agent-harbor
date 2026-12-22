@@ -754,26 +754,28 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   }
   function requestTokenSnapshot(run) {
     const id=run.sessionId, key=requestTokenKey(run);
-    if (!id || !key) return {};
+    if (!id || !key) return {reports:{},statistics:{}};
     let cached=requestTokenSnapshots.get(id);
     if (cached?.key !== key || cached.failed && Date.now() >= cached.retryAt) {
-      const next={key,reports:cached?.reports||{}};
+      const next={key,reports:cached?.reports||{},statistics:cached?.statistics||{}};
       requestTokenSnapshots.set(id,next);
       if (requestTokenSnapshots.size>32) requestTokenSnapshots.delete(requestTokenSnapshots.keys().next().value);
       api(`/team-runs/${encodeURIComponent(id)}/request-tokens`).then(data=>{
         if(requestTokenSnapshots.get(id)!==next)return;
         next.reports=data?.reports&&typeof data.reports==='object'?data.reports:{};
+        next.statistics=data?.statistics&&typeof data.statistics==='object'?data.statistics:{};
         if(!disposed&&activeRun===id&&currentRun?.sessionId===id&&requestTokenKey(currentRun)===key){runVersion='';renderRun(currentRun);}
       }).catch(()=>{
         if(requestTokenSnapshots.get(id)===next){next.failed=true;next.retryAt=Date.now()+30_000;}
       });
       cached=next;
     }
-    return cached.reports;
+    return cached;
   }
   function renderRun(run) {
     if (deletedRuns.has(run.sessionId)) return;
-    run = { ...run, members: run.members.map(member => ({ ...member, name: teamAgentName(member) })), requestTokenUsage: requestTokenSnapshot(run) };
+    const stats = requestTokenSnapshot(run);
+    run = { ...run, members: run.members.map(member => ({ ...member, name: teamAgentName(member) })), requestTokenUsage: stats.reports, requestStatistics: stats.statistics };
     if (currentRun?.sessionId === run.sessionId && (run.revision || 0) < (currentRun.revision || 0)) return;
     allRuns = allRuns.map(row => row.sessionId === run.sessionId ? { ...row, status: run.status, pauseRequested: run.pauseRequested, hasTerminal: run.hasTerminal, leaderId: run.leaderId, members: run.members } : row);
     onActivity?.(allRuns);

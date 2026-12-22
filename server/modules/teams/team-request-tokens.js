@@ -13,6 +13,16 @@ const pair = (inputTokens, outputTokens) => count(inputTokens) && count(outputTo
 const extra = value => count(value) ? value : 0;
 const refKey = row => JSON.stringify([row.agentId,row.provider,row.sessionId]);
 const empty = () => ({inputTokens:0,outputTokens:0,observed:0,missing:0});
+const isHarness = entry => ['leader','leader-helper'].includes(entry.role);
+function unionDuration(intervals) {
+  let total=0,start=null,end=null;
+  for(const [a,b] of [...intervals].sort((x,y)=>x[0]-y[0])){
+    if(start===null){start=a;end=b;continue;}
+    if(a<=end){end=Math.max(end,b);continue;}
+    total+=end-start;start=a;end=b;
+  }
+  return total+(start===null?0:end-start);
+}
 function add(sum, usage) {
   if (!usage) { sum.missing++; return; }
   sum.inputTokens += usage.inputTokens; sum.outputTokens += usage.outputTokens; sum.observed++;
@@ -107,8 +117,8 @@ async function allRefs(job) {
   return new Map([...read(job.path),...current,...helpers].filter(ref=>validId(ref.sessionId)&&providerNames.has(ref.provider)&&typeof ref.profile==='string'&&ref.connectionMode!=='api').map(ref=>[refKey(ref),ref]));
 }
 export async function readTeamRequestTokens(job, messages) {
-  const turns=completedWindows(messages), result={};
-  if (!turns.length) return {reports:result};
+  const turns=completedWindows(messages), result={}, statistics={};
+  if (!turns.length) return {reports:result,statistics};
   const entries=readPromptLog(job.path).entries, refs=await allRefs(job);
   const rows=new Map(), native=new Map(), indexed=new Map();
   for (const turn of turns) {
@@ -116,18 +126,41 @@ export async function readTeamRequestTokens(job, messages) {
     const matching=entries.filter(e=>typeof e.agentId==='string'&&providerNames.has(e.provider)&&time(e.at)>=turn.start&&time(e.at)<=turn.final.end);
     const lookup=id=>job.members?.find(m=>m.id===id);
     const rowFor=entry=>{
-      const id=entry.agentId, key=JSON.stringify([id,entry.provider]);
-      if (!byAgent.has(key)) byAgent.set(key,{id,name:entry.agentName||lookup(id)?.name||id,provider:entry.provider,...empty()});
+      const category=isHarness(entry)?'harness':entry.role==='worker'?'agent':'unclassified';
+      const id=category==='harness'?(entry.ownerId||entry.agentId):entry.agentId, key=JSON.stringify([id,entry.provider,category]);
+      if (!byAgent.has(key)) byAgent.set(key,{id,name:category==='harness'?(lookup(id)?.name||entry.agentName||id):(entry.agentName||lookup(id)?.name||id),provider:entry.provider,category,...empty()});
       return byAgent.get(key);
     };
+    // Top-level dispatch intervals measure agent wall time; nested API calls
+    // and steering belong to their parent and must not be counted twice.
+    const agentTimes=new Map(), allIntervals=[];
+    let incompleteTime=false;
     const parents=new Map(matching.filter(e=>e.connectionMode==='api'&&e.purpose!=='api-call'&&e.purpose!=='steer').map(e=>[e.id,e]));
+    const timedEntries=matching.filter(e=>e.purpose!=='steer'&&(e.purpose!=='api-call'||!parents.has(e.parentId)));
+    for(const e of timedEntries){
+      const id=isHarness(e)?e.ownerId||e.agentId:e.agentId;
+      const tag=JSON.stringify([id,e.provider]);
+      if(!agentTimes.has(tag))agentTimes.set(tag,{id,name:isHarness(e)?lookup(id)?.name||e.agentName||id:e.agentName||lookup(id)?.name||id,provider:e.provider,intervals:[],partial:false});
+      const row=agentTimes.get(tag),start=time(e.at),end=time(e.endedAt);
+      if(e.purpose==='api-call'){row.partial=true;incompleteTime=true;}
+      if(!Number.isFinite(end)||end<start||end>turn.final.end){row.partial=true;incompleteTime=true;continue;}
+      row.intervals.push([start,end]);allIntervals.push([start,end]);
+    }
+    for(const id of turn.participants) if(![...agentTimes.values()].some(row=>row.id===id)){
+      const info=lookup(id);
+      if(info&&providerNames.has(info.provider)){agentTimes.set(JSON.stringify([id,info.provider]),{id,name:info.name||id,provider:info.provider,intervals:[],partial:true});incompleteTime=true;}
+    }
+    const totalMs=turn.final.end-turn.start;
+    statistics[turn.final.index]={totalMs,agentTimes:[...agentTimes.values()].map(({id,name,provider,intervals,partial})=>({id,name,provider,durationMs:intervals.length?unionDuration(intervals):null,partial})),
+      harborMs:allIntervals.length&&!incompleteTime?Math.max(0,totalMs-unionDuration(allIntervals)):null,partialTime:incompleteTime||!allIntervals.length};
     const childParents=new Set();
     for(const e of matching) {
       if(e.purpose==='steer') continue;
       if(e.connectionMode==='api') {
         if(e.purpose!=='api-call') continue;
         childParents.add(e.parentId);
-        const sum=rowFor(e);
+        const parent=parents.get(e.parentId);
+        const sum=rowFor(parent?{...e,role:parent.role,ownerId:parent.ownerId}:e);
         add(sum,e.status==='responded'&&time(e.endedAt)<=turn.final.end?apiUsage(e.provider,e.usage):null);
         continue;
       }
@@ -152,8 +185,8 @@ export async function readTeamRequestTokens(job, messages) {
       else target.missing++;
     }
   }
-  for(const [index,byAgent] of rows) result[index]=[...byAgent.values()].map(({id,name,provider,inputTokens,outputTokens,observed,missing})=>({
-    id,name,provider,inputTokens:observed?inputTokens:null,outputTokens:observed?outputTokens:null,totalTokens:observed?inputTokens+outputTokens:null,partial:observed>0&&missing>0
+  for(const [index,byAgent] of rows) result[index]=[...byAgent.values()].map(({id,name,provider,category,inputTokens,outputTokens,observed,missing})=>({
+    id,name,provider,category,inputTokens:observed?inputTokens:null,outputTokens:observed?outputTokens:null,totalTokens:observed?inputTokens+outputTokens:null,partial:observed>0&&missing>0
   }));
-  return {reports:result};
+  return {reports:result,statistics};
 }

@@ -118,6 +118,8 @@ export function teamReport(run, turn, final) {
   return {
     durationMs,
     tokenUsage: Number.isInteger(final.index) ? run.requestTokenUsage?.[final.index] || null : null,
+    statistics: Number.isInteger(final.index) ? run.requestStatistics?.[final.index] || null : null,
+    statisticsKey: Number.isInteger(final.index) ? 'statistics:' + final.index : 'statistics:legacy:' + turn.index,
     leader: { id: knownLeader, name: prefix?.[1] || leaderMeta?.name || knownLeader, provider: leaderMeta?.provider, model: leaderMeta?.model, quote: leaderQuote, interim: leaderQuote?.kind === 'leader_report' },
     workers, outcome, debate, resultContent, facts, system: ['failure', 'unattributed'].includes(outcome) ? source(final) : null,
   };
@@ -156,12 +158,24 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
   const quote = (citation, plain) => `<div class="team-report-evidence">${text(citation.text, plain)}${citation.permission ? '' : renderSource(citation)}</div>`;
   const tokenNumber = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString(locale()) : null;
   const tokenRows = Array.isArray(report.tokenUsage) ? report.tokenUsage.filter(row => row && typeof row.name === 'string' && Object.hasOwn(providerName,row.provider)) : [];
-  const tokenMarkup = `<section class="team-report-tokens"><h4>${ui('Token của request')}</h4>${tokenRows.length ? `<div class="team-report-token-list">${tokenRows.map(row=>{
+  const tokenRow = row => {
     const total=tokenNumber(row.totalTokens),input=tokenNumber(row.inputTokens),output=tokenNumber(row.outputTokens);
     return `<div class="team-report-token-row"><span class="team-report-token-agent">${badge(row.provider)}<span title="${esc(row.name)}">${esc(row.name)}</span></span><div class="team-report-token-value"><strong>${total===null?ui('Chưa ghi nhận'):esc(total)+' token'}</strong>${row.partial? `<small>${ui('Dữ liệu chưa đầy đủ')}</small>` : ''}</div>${input!==null&&output!==null?`<small class="team-report-token-breakdown">${ui('Input')}: ${esc(input)} · ${ui('Output')}: ${esc(output)}</small>`:''}</div>`;
-  }).join('')}</div><p class="team-report-token-note">${ui('Token do provider ghi nhận, gồm cache input nếu có; không phải chi phí.')}</p>` : `<p class="team-report-token-note">${ui('Chưa ghi nhận token riêng của request này.')}</p>`}</section>`;
-  const result = report.resultContent;
+  };
   const duration = formatTeamReportDuration(report.durationMs);
+  const statistics=report.statistics;
+  const displayTime = ms => formatTeamReportDuration(ms) || ui('Chưa ghi nhận');
+  const timeRows=Array.isArray(statistics?.agentTimes)?statistics.agentTimes.filter(row=>row&&typeof row.name==='string'&&Object.hasOwn(providerName,row.provider)):[];
+  const timeRow=(name,value,mark='',partial=false)=>`<div class="team-report-time-row"><span>${mark}${esc(name)}</span><strong>${esc(displayTime(value))}${partial?` <small>${ui('Dữ liệu chưa đầy đủ')}</small>`:''}</strong></div>`;
+  const agentTokens=tokenRows.filter(row=>row.category==='agent'), harnessTokens=tokenRows.filter(row=>row.category==='harness'), unclassified=tokenRows.filter(row=>row.category!=='agent'&&row.category!=='harness'&&row.totalTokens!=null);
+  const statsKey=report.statisticsKey||'statistics';
+  const statsMarkup=`<details class="team-report-statistics" data-exchanges="${esc(statsKey)}" ${expanded.has(statsKey)?'open':''}><summary><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${ui('Thống kê')}: <strong>${esc(duration||ui('Chưa ghi nhận'))}</strong></span></summary><div class="team-report-statistics-body">
+    <section><h4>${ui('Thời gian')}</h4><div class="team-report-time-list">${timeRow(ui('Tổng thời gian'),report.durationMs)}${timeRows.map(row=>timeRow(row.name,row.durationMs,badge(row.provider),row.partial)).join('')}${timeRow(ui('Harbor (ngoài lượt gọi agent)'),statistics?.harborMs)}</div><p class="team-report-token-note">${ui('Harbor là thời gian còn lại ngoài các lượt gọi agent; các lượt song song không được cộng chồng.')}</p></section>
+    <section class="team-report-tokens"><h4>${ui('Token của agent (không gồm Harness)')}</h4>${agentTokens.length?`<div class="team-report-token-list">${agentTokens.map(tokenRow).join('')}</div>`:`<p class="team-report-token-note">${ui('Chưa ghi nhận token riêng của agent.')}</p>`}</section>
+    <section class="team-report-tokens"><h4>SESSION HARNESS · TEAM RUNNER</h4>${harnessTokens.length?`<div class="team-report-token-list">${harnessTokens.map(tokenRow).join('')}</div>`:`<p class="team-report-token-note">${ui('Chưa ghi nhận token riêng của Harness.')}</p>`}<p class="team-report-token-note">${ui('Token điều phối của Leader và trợ lý được tách khỏi agent thực thi; không cộng trùng. Token input gồm cache nếu provider báo.')}</p></section>
+    ${unclassified.length?`<section class="team-report-tokens"><h4>${ui('Token chưa phân loại')}</h4><div class="team-report-token-list">${unclassified.map(tokenRow).join('')}</div></section>`:''}
+    </div></details>`;
+  const result = report.resultContent;
   const main = result ? text(report.outcome === 'failure' ? shortSystemDiagnostic(result.text) : result.text, report.outcome === 'failure') : '';
   const debate = report.debate;
   const oneLine = value => {
@@ -175,12 +189,11 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
   return `<div class="team-report">${debate ? ui`<section class="team-report-debate"><h3>Trao đổi cuối khi có lỗi</h3>
   ${debate.leader ? entry(debate.key + ':leader', 'Theo Leader', report.leader, debate.leader.text, (debate.leader.kind === 'leader_report' ? ui('<p class="team-report-note">Báo cáo giữa lượt, chưa phải kết quả cuối.</p>') : '') + quote(debate.leader, false)) : ''}
   ${debate.workers.map(worker => entry(debate.key + ':worker:' + worker.id, worker.evidence.some(item => !item.diagnostic) ? 'Theo Worker' : 'Worker', worker, worker.evidence.at(-1)?.text || ui('Chưa có báo cáo kết quả từ Worker này.'), worker.evidence.map(item => `${item.diagnostic ? ui('<p class="team-report-note">Chẩn đoán, không phải báo cáo của Worker.</p>') : item.consultation ? ui('<p class="team-report-note">Trao đổi với Leader, chưa phải báo cáo kết quả.</p>') : item.permission ? ui('<p class="team-report-note">Lý do xin quyền, chưa phải báo cáo kết quả.</p>') : ''}${quote(item, item.diagnostic)}`).join('') + (worker.hasReport ? '' : ui('<p class="team-report-note">Chưa có báo cáo kết quả từ Worker này.</p>')))).join('')}
-  </section>` : ''}<section class="team-report-main"><header class="team-report-heading"><h3>${ui('Tổng kết của Harbor')}</h3>${duration ? `<span class="team-report-duration"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${ui('Thời gian thực hiện')}: <strong>${esc(duration)}</strong></span></span>` : ''}</header>
+  </section>` : ''}<section class="team-report-main"><header class="team-report-heading"><h3>${ui('Tổng kết của Harbor')}</h3>${statsMarkup}</header>
   ${main}
   ${factSection('Thông tin đã ghi nhận', report.facts?.findings)}
   ${factSection('Nguyên nhân và vấn đề còn lại', report.facts?.blockers)}
   ${factSection('Phương án tiếp theo', report.facts?.options)}
-  ${tokenMarkup}
   <p class="team-report-conclusion"><strong>${ui(outcomes[report.outcome])}</strong>${report.workers.length ? ' ' + ui`Có báo cáo từ ${report.workers.length - missing}/${report.workers.length} Worker được giao việc trong lượt này.` : ''}</p>
   ${result ? renderSource(result) : ''}
   </section></div>`;

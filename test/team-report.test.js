@@ -157,9 +157,9 @@ test('report duration uses this request start and final timestamp, not earlier t
   assert.equal(results[0].durationMs,10000);
   assert.equal(results[1].durationMs,495854);
   setLanguage('vi');
-  assert.match(html(results[1]), /Thời gian thực hiện[^]*8 phút 16 giây/);
+  assert.match(html(results[1]), /Thống kê[^]*8 phút 16 giây/);
   setLanguage('en');
-  assert.match(html(results[1]), /Execution time[^]*8 minutes 16 seconds/);
+  assert.match(html(results[1]), /Statistics[^]*8 minutes 16 seconds/);
   assert.equal(formatTeamReportDuration(3660000),'1 hour 1 minute');
   assert.equal(formatTeamReportDuration(500),'0.5 seconds');
   const [failure]=report(run([stamped(task('fail'),'2026-12-22T06:00:00Z'), stamped(msg('error','system','failure'),'2026-12-22T06:01:02Z')],{status:'failed'}));
@@ -175,10 +175,29 @@ test('legacy missing, invalid, or reversed timestamps do not invent a processing
 });
 test('request report shows each agent logo, name and actual token totals, no guessed zero',()=>{
  setLanguage('en');
- const [result]=report(run([task('task'),final('done')],{requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',inputTokens:1000,outputTokens:51,totalTokens:1051,partial:false},{id:'one',name:'Claude Worker',provider:'claude',inputTokens:null,outputTokens:null,totalTokens:null},{id:'two',name:'Anti Worker',provider:'gemini',inputTokens:20,outputTokens:3,totalTokens:23,partial:true}]}}));
+ const [result]=report(run([task('task'),final('done')],{requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',category:'agent',inputTokens:1000,outputTokens:51,totalTokens:1051,partial:false},{id:'one',name:'Claude Worker',provider:'claude',category:'agent',inputTokens:null,outputTokens:null,totalTokens:null},{id:'two',name:'Anti Worker',provider:'gemini',category:'agent',inputTokens:20,outputTokens:3,totalTokens:23,partial:true}]}}));
  const markup=html(result);
- assert.match(markup,/Request tokens/);
+ assert.match(markup,/Agent tokens \(excluding Harness\)/);
  assert.match(markup,/data-provider="codex"[^]*Codex Lead[^]*1,051 token/);
  assert.match(markup,/data-provider="claude"[^]*Claude Worker[^]*Recorded|data-provider="claude"[^]*Claude Worker[^]*Not recorded/i);
  assert.match(markup,/Anti Worker[^]*23 token[^]*Incomplete data/);
+});
+
+test('statistics collapsed shows total, opens times and separates leader harness from worker tokens',()=>{
+ setLanguage('en');
+ const value=run([{...task('request'),at:'2026-12-22T06:00:00Z'},{...final('done'),at:'2026-12-22T06:03:49Z'}],{
+ requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',category:'harness',inputTokens:400,outputTokens:30,totalTokens:430},{id:'one',name:'Claude Worker',provider:'claude',category:'agent',inputTokens:600,outputTokens:20,totalTokens:620}]},
+ requestStatistics:{1:{agentTimes:[{id:'lead',name:'Codex Lead',provider:'codex',durationMs:87000},{id:'one',name:'Claude Worker',provider:'claude',durationMs:140000}],harborMs:2000,totalMs:229000}}});
+ const [result]=report(value);
+ const markup=html(result);
+ assert.match(markup,/class="team-report-statistics" data-exchanges="statistics:1"\s*>/);
+ assert.match(markup,/Statistics: <strong>3 minutes 49 seconds/);
+ const sections=markup.split('SESSION HARNESS · TEAM RUNNER');
+ assert.match(sections[0],/Agent tokens \(excluding Harness\)[^]*620 token/);
+ assert.doesNotMatch(sections[0],/430 token/);
+ assert.match(sections[1],/Codex Lead[^]*430 token/);
+ assert.doesNotMatch(sections[1],/620 token/);
+ assert.match(markup,/Harbor \(non-agent time\)[^]*2 seconds/);
+ const opened=renderTeamReport(result,{esc:String,text:String,badge:()=>'',expanded:new Set(['statistics:1'])});
+ assert.match(opened,/data-exchanges="statistics:1" open/);
 });
