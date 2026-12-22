@@ -71,13 +71,13 @@ test('version API requires login and never forwards user credentials to the rele
 });
 
 const client = readFileSync(new URL('../src/app/version-updates.js', import.meta.url), 'utf8').replace(/^import .*\n/gm, '').replace(/^export /gm, '');
-function fixture(status, customNotify = true) {
+function fixture(status, customNotify = true, clientEntry = null, remoteEntry = null) {
   setLanguage('en');
   let tick, banner, reloads = 0, cleared = false;
   const notices = [], copied = [], listeners = new Map(), storage = new Map();
   const element = () => ({ hidden: false, textContent: '', children: [], setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, remove() { this.removed = true; } });
   const context = vm.createContext({
-    ui, appVersion: '1.0.0', releaseVersion, isNewerVersion, state: { status },
+    ui, appVersion: '1.0.0', releaseVersion, isNewerVersion, state: { status, remoteEntry }, clientEntry,
     api: async path => { assert.equal(path, '/version'); return context.state.status; },
     anchor: { after(node) { banner = node; } }, document: { createElement: element },
     location: { reload() { reloads++; } },
@@ -86,9 +86,9 @@ function fixture(status, customNotify = true) {
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     setInterval: handler => { tick = handler; return 1; }, clearInterval: () => { cleared = true; },
     addEventListener: (name, handler) => listeners.set(name, handler), removeEventListener: name => listeners.delete(name),
-    deliver: async version => { notices.push(version); return true; },
+    deliver: async version => { notices.push(version); return true; }, readEntry: async () => context.state.remoteEntry,
   });
-  vm.runInContext(client + `\nglobalThis.dispose = watchVersionUpdates({api, anchor${customNotify ? ', notify: deliver' : ''}});`, context);
+  vm.runInContext(client + `\nglobalThis.dispose = watchVersionUpdates({api, anchor, clientEntry, readEntry${customNotify ? ', notify: deliver' : ''}});`, context);
   return { context, notices, copied, storage, listeners, get banner() { return banner; }, get reloads() { return reloads; }, get cleared() { return cleared; }, async tick() { await tick(); }, ready: () => new Promise(setImmediate) };
 }
 
@@ -133,5 +133,26 @@ test('system update notifications respect opt-in, deduplicate and request no per
   assert.equal(f.notices[0][1].data.kind, 'update');
   assert.equal(f.notices[0][1].icon, '/icons/agent-harbor-192.png');
   await f.tick(); assert.equal(f.notices.length, 1);
+  f.context.dispose();
+});
+
+test('same-release frontend deployment shows a manual reload without a system notification', async () => {
+  const oldEntry = '/assets/index-oldBuild.js', newEntry = '/assets/index-newBuild.js';
+  const f = fixture({ version: '1.0.0', latestVersion: '1.0.0' }, true, oldEntry, oldEntry);
+  await f.ready(); assert.equal(f.banner.hidden, true);
+  f.context.state.remoteEntry = newEntry;
+  await f.tick();
+  assert.equal(f.banner.hidden, false);
+  const [message, reload, command, copy] = f.banner.children;
+  assert.match(message.textContent, /interface has been updated/);
+  assert.equal(reload.hidden, false);
+  assert.equal(command.hidden, true);
+  assert.equal(copy.hidden, true);
+  assert.equal(f.notices.length, 0); assert.equal(f.reloads, 0);
+  f.context.state.remoteEntry = null;
+  await f.tick(); assert.equal(f.banner.hidden, false);
+  reload.onclick(); assert.equal(f.reloads, 1);
+  f.context.state.remoteEntry = oldEntry;
+  await f.tick(); assert.equal(f.banner.hidden, true);
   f.context.dispose();
 });

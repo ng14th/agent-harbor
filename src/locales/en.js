@@ -649,6 +649,7 @@ export const english = {
   "Kết thúc phiên": "End session",
   "Bật thông báo hoàn tất": "Enable completion notifications",
   "Tải lại app": "Reload app",
+  "Giao diện Agent Harbor đã cập nhật. Tải lại app khi sẵn sàng.": "The Agent Harbor interface has been updated. Reload the app when ready.",
   "Sao chép lệnh cập nhật": "Copy update command",
   "Chọn và sao chép lệnh bên cạnh": "Select and copy the command beside this button",
   "Hướng dẫn cập nhật": "Update instructions",

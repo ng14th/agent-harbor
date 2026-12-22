@@ -372,3 +372,53 @@
   #accounts-view .account-controls>button>svg{width:14px;height:14px}
 }
 @media(max-width:350px){#accounts-view .account-controls>button{height:auto;min-height:56px}}
+
+/* Keep account setup fields on the same vertical rhythm, independent of
+   whether the connection and profile options reveal additional controls. */
+#dialog-form.account-create-dialog-form .account-create-info:not([hidden]){display:grid;gap:12px;align-content:start}
+#dialog-form.account-create-dialog-form .account-create-info>label,
+#dialog-form.account-create-dialog-form .account-create-info #personal-account-name>label,
+#dialog-form.account-create-dialog-form .account-create-info .agent-connection-fields>label,
+#dialog-form.account-create-dialog-form .account-create-info #shared-account-fields>label{margin:0;gap:7px}
+#dialog-form.account-create-dialog-form .account-create-info .account-provider-picker>label,
+#dialog-form.account-create-dialog-form .account-create-info #personal-account-fields>label{margin:0 0 7px}
+#dialog-form.account-create-dialog-form #personal-account-fields>.directory-input{margin-top:0}
+#dialog-form.account-create-dialog-form #personal-account-fields>.directory-help,
+#dialog-form.account-create-dialog-form #shared-account-fields>.directory-help{margin-top:7px}
+
+/* Independent rule/skill list and provider folder cards in Add AND Edit. */
+#dialog-form .account-resource-groups{display:grid;gap:12px;min-width:0}
+#dialog-form .account-resource-group{
+  display:grid;align-content:start;gap:9px;min-width:0;margin:0;padding:12px;
+  border:1px solid var(--control-border,var(--line));border-radius:11px;
+  background:color-mix(in srgb,var(--panel) 94%,var(--control-input,var(--bg)))
+}
+#dialog-form .account-resource-group .account-field-title{margin:0;font-weight:650}
+#dialog-form .account-resource-group .account-field-title svg{color:var(--mint)}
+#dialog-form .account-resource-group .account-resource-list{margin:0}
+#dialog-form .account-resource-group .account-resource-actions{margin:0}
+#dialog-form .account-resource-group .directory-help{margin:0;font-size:.75rem;line-height:1.5}
+#dialog-form .account-resource-group .directory-help:empty{display:none}
+#dialog-form .account-resource-group-provider .account-profile-fields:not([hidden]){display:grid;gap:7px;min-width:0}
+#dialog-form .account-resource-group-provider .account-profile-fields>label{margin:0}
+#dialog-form .account-resource-group-provider .directory-input{margin:0;display:flex;flex-direction:row;flex-wrap:nowrap;align-items:stretch;gap:7px}
+#dialog-form .account-resource-group-provider .account-provider-path-control{min-width:0;flex:1 1 0;width:0}
+#dialog-form .account-resource-group-provider .directory-input>.secondary{flex:none;align-self:stretch;white-space:nowrap}
+@media(max-width:720px){
+  #dialog-form.account-create-dialog-form .account-create-info:not([hidden]){gap:10px}
+  #dialog-form .account-resource-groups{gap:10px}
+  #dialog-form .account-resource-group{padding:10px;gap:8px}
+  #dialog-form .account-resource-group .directory-help{font-size:.72rem}
+  #dialog-form .account-resource-group-provider .directory-input>.secondary{min-height:44px}
+}
+@media(max-width:350px){
+  #dialog-form .account-resource-group{padding:8px}
+  #dialog-form .account-resource-group-provider .directory-input>.secondary{font-size:.72rem;padding-inline:6px;gap:4px}
+  #dialog-form .account-resource-group-provider .directory-input>.secondary>svg{width:14px;height:14px}
+}
+
+#dialog-form .account-provider-choose-short{display:none}
+@media(max-width:350px){
+  #dialog-form .account-resource-group-provider .account-provider-choose-label{display:none}
+  #dialog-form .account-resource-group-provider .account-provider-choose-short{display:inline}
+}

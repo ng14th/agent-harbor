@@ -17,7 +17,22 @@ async function notifyVersion(version, active) {
   } catch { return false; }
 }
 
-export function watchVersionUpdates({ api, anchor, clientVersion = appVersion, notify = notifyVersion }) {
+// A redeploy can change Vite's content-hashed entry without changing the
+// release version. Only compare production entry assets; never reload a
+// session automatically or mistake a dev page/fetch failure for an update.
+export const frontendEntry = doc => {
+  const source = doc?.querySelector?.('script[type="module"][src]')?.getAttribute('src');
+  return typeof source === 'string' && /^\/assets\/index-[A-Za-z0-9_-]+\.js$/.test(source) ? source : null;
+};
+async function readFrontendEntry() {
+  try {
+    const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin', signal: globalThis.AbortSignal?.timeout?.(5000) });
+    if (!response.ok) return null;
+    return frontendEntry(new DOMParser().parseFromString(await response.text(), 'text/html'));
+  } catch { return null; }
+}
+
+export function watchVersionUpdates({ api, anchor, clientVersion = appVersion, notify = notifyVersion, clientEntry = frontendEntry(document), readEntry = readFrontendEntry }) {
   const banner = document.createElement('aside');
   banner.className = 'version-banner'; banner.hidden = true;
   banner.setAttribute('role', 'status');
@@ -36,27 +51,33 @@ export function watchVersionUpdates({ api, anchor, clientVersion = appVersion, n
   help.target = '_blank'; help.rel = 'noopener noreferrer';
   banner.append(message, reload, command, copy, help);
   anchor.after(banner);
-  let disposed = false, pending = false, notified = null;
+  let disposed = false, pending = false, notified = null, buildChanged = false;
   async function check() {
     if (disposed || pending) return;
     pending = true;
     try {
       const status = await api('/version');
       if (disposed || !releaseVersion(status.version)) return;
-      const browserOld = isNewerVersion(status.version, clientVersion);
+      const versionChanged = isNewerVersion(status.version, clientVersion);
+      if (clientEntry && status.version === clientVersion) {
+        const entry = await readEntry();
+        if (disposed) return;
+        if (entry) buildChanged = entry !== clientEntry;
+      } else buildChanged = false;
+      const browserOld = versionChanged || buildChanged;
       const serverOld = isNewerVersion(status.latestVersion, status.version);
       banner.hidden = !browserOld && !serverOld;
       if (banner.hidden) return;
       const target = serverOld ? status.latestVersion : status.version;
       message.textContent = browserOld
-        ? ui`Bạn đang dùng ${clientVersion}. Máy chủ đã có ${status.version}; tải lại app khi sẵn sàng.`
+        ? (versionChanged ? ui`Bạn đang dùng ${clientVersion}. Máy chủ đã có ${status.version}; tải lại app khi sẵn sàng.` : ui('Giao diện Agent Harbor đã cập nhật. Tải lại app khi sẵn sàng.'))
         : ui`Có phiên bản Agent Harbor ${target}. Cập nhật trên máy triển khai để sử dụng bản mới.`;
       help.textContent = serverOld ? ui`Cập nhật máy chủ lên ${target}` : ui('Hướng dẫn cập nhật');
       reload.hidden = !browserOld;
       command.hidden = copy.hidden = !serverOld || !status.updateCommand;
       command.textContent = serverOld ? status.updateCommand || '' : '';
       help.hidden = !serverOld;
-      if (target !== notified && await notify(target, () => !disposed)) notified = target;
+      if ((versionChanged || serverOld) && target !== notified && await notify(target, () => !disposed)) notified = target;
     } catch {} finally { pending = false; }
   }
   void check();
