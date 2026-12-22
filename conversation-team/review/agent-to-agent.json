@@ -1,0 +1,30 @@
+{
+  "status": "implemented",
+  "instruction": "Mẫu đã được áp dụng trong luồng chạy có sổ nhiệm vụ. Hai ngôn ngữ dùng cùng cấu trúc dữ liệu.",
+  "formats": {
+    "vi": "../agent-to-agent.json",
+    "en": "../agent-to-agent.en.json"
+  },
+  "table": [
+    {
+      "key": "sessionId, requestId, taskId",
+      "instruction": "Gắn thông điệp với đúng phiên, yêu cầu và nhiệm vụ; không dùng tên hiển thị để định tuyến."
+    },
+    {
+      "key": "from, to",
+      "instruction": "Chỉ rõ ID bên gửi và bên nhận; Harbor kiểm tra họ thuộc phiên."
+    },
+    {
+      "key": "type",
+      "instruction": "Phân biệt giao việc, báo cáo, tham vấn, hướng dẫn và đề nghị thao tác cần quyền quản trị."
+    },
+    {
+      "key": "payload",
+      "instruction": "Nội dung theo loại thông điệp; không trộn báo cáo thành viên vào chỉ thị của trưởng nhóm."
+    },
+    {
+      "key": "references",
+      "instruction": "Trỏ tới tệp bằng chứng hoặc tin nhắn lịch sử; không chèn lại toàn bộ hội thoại."
+    }
+  ]
+}

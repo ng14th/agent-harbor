@@ -38,7 +38,7 @@ test('leader review is read-only, logs each request/decision, and denies invalid
   let answer = '{"approved":true,"reason":"Needed for the task"}', closeCount = 0;
   const reviewer = createLeaderApprover(job, { event: (...args) => events.push(args), runtimeFactory: reviewJob => {
     assert.equal(reviewJob.members[0].accessMode, 'default');
-    return { request: async (member, prompt, cursor, structured) => { assert.equal(structured, true); assert.match(prompt(), /untrusted data/); return answer; }, close: () => closeCount++ };
+    return { request: async (member, prompt, cursor, structured) => { assert.equal(structured, true); assert.equal(JSON.parse(prompt()).event.type, 'approval'); return answer; }, close: () => closeCount++ };
   } });
   try {
     assert.equal(await reviewer.approve(worker, { method: 'write_file', path: 'result.txt' }), true);

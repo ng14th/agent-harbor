@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { harnessRoundLimit } from './team-harness.js';
 import { sharedConversationReference } from './team-conversation.js';
+import { teamJsonPrompt } from './team-json.js';
 
 export const teamPromptVersion = 11;
-export const teamPromptFormatVersion = 6;
+export const teamPromptFormatVersion = 8;
 export const legacyCoordinationPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 const previousDefaultCoordinationPrompt = legacyCoordinationPrompt + '\n\nWorker có thể tham khảo leader khi nhiệm vụ rủi ro cao, khó kiểm soát hoặc phức tạp. Trước khi thực hiện phần chưa chắc chắn, worker nêu vấn đề, rủi ro và phương án đề xuất để leader hướng dẫn, chia nhỏ hoặc điều chỉnh kế hoạch. Tham khảo không đồng nghĩa đã hoàn thành nhiệm vụ hay được cấp thêm quyền; worker tiếp tục theo hướng dẫn và leader vẫn kiểm tra, nghiệm thu kết quả.';
 
@@ -32,7 +33,7 @@ const referenceProtocol = 'Exact refs: SHARED CONVERSATION may reference an immu
 export function createTeamPrompt(job, member, conversation, assignment, harness) {
   const leader = member.id === job.leaderId;
   const roster = job.members.filter(other => other.id !== member.id).map(other => ({ id: other.id, name: other.name, provider: other.provider || 'codex', model: other.model }));
-  const coordination = effectiveCoordinationRule(job.coordinationPrompt);
+  const coordination = effectiveCoordinationRule(job.coordinationPrompt ?? coordinationRules[job.promptLanguage === 'en' ? 'en' : 'vi']);
   const resources = member.systemProfile ? member.instructions : '';
   const context = [
     `You are agent ${JSON.stringify(member.id)} in a managed team. This v11 bootstrap replaces earlier Harbor team rules, preserving user constraints and native history. The shared coordination rule below governs this session; it supersedes previous coordination rules without changing permissions or the required protocol. TEAM lists other agents; coordinator ID: ${JSON.stringify(job.leaderId)}.`,
@@ -48,7 +49,7 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
     !leader ? `WORKER EXECUTION POLICY: Configured access mode is ${JSON.stringify(member.accessMode || 'default')}. Do not infer additional authority from another agent's configuration. Provider approval, filesystem and OS restrictions remain binding.` : '',
     leader ? `SESSION SUBAGENTS: ${job.leaderSubagentsEnabled ? `The harness can run up to ${job.leaderSubagentSettings?.maxConcurrent || 3} read-only review helpers with model/effort selected by your isolated planning conversation. Messages with source leader-subagent are advisory reviews. Compare them against original acceptance criteria; you retain final task acceptance and privileged execution.` : 'Harness review helpers are disabled.'} Do not spawn additional agents outside the harness.` : '',
   ].filter(Boolean).join('\n\n');
-  const promptState = { version: teamPromptVersion, context: fingerprint(context), resources: fingerprint(resources), policy: fingerprint(policy), task: fingerprint([job.requestId || job.id, job.prompt]) };
+  const promptState = { version: teamPromptVersion, context: fingerprint([context, job.promptLanguage, harness ? [teamPromptFormatVersion, job.members.map(member => [member.id, member.path])] : null]), resources: fingerprint(resources), policy: fingerprint([policy, job.leaderSubagentSettings]), task: fingerprint([job.requestId || job.id, job.prompt]) };
   const checkpoint = harness && structuredClone({ requestId: harness.request.id, requiresWorkerAcceptance: harness.request.requiresWorkerAcceptance ?? (harness.request.tasks.length > 0 || harness.request.rounds > 0), rounds: harness.request.rounds, limit: harnessRoundLimit, tasks: harness.request.tasks.map(task => ({ id: task.id, memberId: task.memberId, task: task.task, acceptance: task.acceptance, status: task.status, attempts: task.attempts.length, latest: task.attempts.at(-1), review: task.review })) });
   if (checkpoint) promptState.checkpoint = { requestId: checkpoint.requestId, tasks: Object.fromEntries(checkpoint.tasks.map(task => [task.id, fingerprint(task)])) };
   return {
@@ -82,12 +83,19 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
           report: reference(task.latest.report, message => message.agentId === task.memberId && ['reply', 'privileged_request', 'consultation_request'].includes(message.kind)),
         },
       })) };
-      const currentAssignment = typeof assignment === 'string' ? assignment : (() => {
+      const currentAssignment = typeof assignment === 'string' ? assignment : leader ? '' : (() => {
         const task = assignment.task.length > 128 ? reference(assignment.task, message => message.agentId === job.leaderId && message.target === member.id && message.kind === 'assignment') : assignment.task;
         return `YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\n${typeof task === 'string' ? task : JSON.stringify(task)}${harness ? `\nTASK ID: ${assignment.taskId}\nACCEPTANCE CRITERIA: ${assignment.acceptance}` : ''}`;
       })();
-      const shared = sharedConversationReference(job, [...conversation.slice(0, cursor), ...delta], cursor);
       const attachments = [...new Set(delta.flatMap(message => typeof message.text === 'string' ? [...message.text.matchAll(/harbor-(?:image|file):[a-f0-9-]{36}/g)].map(match => match[0]) : []))];
+      const initialLeader = leader && harness && !record.seeded;
+      const hasHistory = conversation.some(message => !(message.agentId === 'user' && message.kind === 'task' && message.text === job.prompt));
+      const shared = !initialLeader || hasHistory || JSON.stringify(projected)?.includes('"sharedMessageIndex"')
+        ? sharedConversationReference(job, [...conversation.slice(0, cursor), ...delta], cursor) : null;
+      if (harness) {
+        const task = !leader && typeof assignment === 'object' ? { ...assignment, task: assignment.task.length > 128 ? reference(assignment.task, message => message.agentId === job.leaderId && message.target === member.id && message.kind === 'assignment') : assignment.task } : assignment;
+        return teamJsonPrompt(job, member, coordination, projected, harness, shared, attachments, task, previous, promptState, delta, cursor);
+      }
       return [
         previous.version !== teamPromptVersion || previous.context !== promptState.context ? context : '',
         previous.version !== teamPromptVersion || previous.resources !== promptState.resources ? resources : '',

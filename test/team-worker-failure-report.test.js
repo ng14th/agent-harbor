@@ -31,12 +31,12 @@ test('denied ACP with no reply is never reviewed; invalid Leader review correcte
       case 1: return decide('delegate', [task('anti'), task('other')]);
       case 2:
         assert.match(prompt, /permission denied/);
-        assert.match(prompt, /omit them from reviews, even passed=false/);
+        assert.equal(JSON.parse(prompt).taskRules.reviews.requiredStatus, 'reported');
         return decide('incomplete', [], [review('anti', false), review('other')], 'Invalid review');
       case 3:
-        assert.match(prompt, /CORRECT YOUR PREVIOUS COORDINATOR DECISION/);
-        assert.match(prompt, /Task ID .*anti.*trạng thái failed/);
-        assert.match(prompt, /"taskId":"anti","status":"failed"/);
+        assert.equal(JSON.parse(prompt).currentTurn.harbor.event.type, 'correction');
+        assert.match(JSON.parse(prompt).currentTurn.harbor.payload.validationError, /Task ID .*anti.*trạng thái failed/);
+        assert.equal(JSON.parse(prompt).currentTurn.checkpoint.tasks.find(task => task.id === 'anti').status, 'failed');
         return decide('incomplete', [], [review('other')], leaderResult);
       default: assert.fail('No further Leader call after incomplete');
     }
@@ -71,14 +71,14 @@ test('invalid failure review is corrected to a reported reassignment and success
     const prompt = build({ cursor: 0 });
     if (member.id === 'anti') { workerCalls.push('anti'); throw new Error(denied); }
     if (member.id === 'other') {
-      workerCalls.push(prompt.includes('YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nInspect anti') ? 'retried-anti' : 'other');
+      workerCalls.push(JSON.parse(prompt).assignment.payload.task === 'Inspect anti' ? 'retried-anti' : 'other');
       return 'Verified concrete references';
     }
     switch (++leadCalls) {
       case 1: return decide('delegate', [task('anti'), task('other')]);
       case 2: return decide('delegate', [task('anti', 'other')], [review('anti', false), review('other')], recovery);
       case 3:
-        assert.match(prompt, /runner rejected it without applying any review or assignment/);
+        assert.equal(JSON.parse(prompt).currentTurn.harbor.event.type, 'correction');
         return decide('delegate', [task('anti', 'other')], [review('other')], recovery);
       case 4: return decide('finish', [], [review('anti')], result);
       default: assert.fail('Unexpected replay');
@@ -192,7 +192,7 @@ test('actual Leader denial is visible immediately, redacts raw command and retri
     if (member.id === 'leader') {
       if (++leader === 1) return decide('delegate', [task('anti')]);
       if (leader === 2) {
-        assert.match(prompt, /ACTUAL TOOL PERMISSION DENIALS/);
+        assert.equal(JSON.parse(prompt).currentTurn.permissionDenials.items[0].taskId, 'anti');
         assert.match(prompt, /Operation exceeds read-only scope/);
         return decide('delegate', [{ ...task('anti'), task: 'Use permitted read-only alternative' }], [], 'Denied write; use read-only alternative.');
       }
@@ -205,7 +205,7 @@ test('actual Leader denial is visible immediately, redacts raw command and retri
       assert.doesNotMatch(saved.messages.find(row => row.kind === 'approval_denied').text, /SECRET-FIXTURE/);
       throw new Error('Denied, no report');
     }
-    assert.match(prompt, /PERMISSION DENIAL CONSTRAINT/);
+    assert.equal(JSON.parse(prompt).assignment.payload.permissionDenials.length, 1);
     assert.equal(await runtime.onApproval(member, deniedTool), false);
     return 'Verified using permitted read-only path';
   }, 'Operation exceeds read-only scope: dangerous command SECRET-FIXTURE'));
@@ -286,7 +286,7 @@ test('Leader direct result after actual denial is an unverified report, denial l
   const state = await runTeam(job, [], denialModel(async (runtime, member, build) => {
     if (member.id === 'leader') {
       if (++leader === 1) return decide('delegate', [task('anti')]);
-      assert.match(build({ cursor: 0 }), /Never take over a denied operation to bypass its denial/);
+      assert.equal(JSON.parse(build({ cursor: 0 })).taskRules.permissionDenial.maxRecoveryRounds, 3);
       return decide('leader_result', [], [], actual);
     }
     worker++;

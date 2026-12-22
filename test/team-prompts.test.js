@@ -9,7 +9,13 @@ after(()=>rmSync(fixtureRoot,{recursive:true,force:true}));
 const job = { path: fixtureRoot, id: 'session', requestId: 'request', prompt: 'Keep the exact user constraints.', coordinationPrompt: defaultCoordinationPrompt, leaderId: 'leader',
   members: [{ id: 'leader', name: 'Lead', instructions: 'Review evidence carefully.' }, { id: 'worker', name: 'Builder', instructions: 'Implement and verify.' }] };
 const make = (configured = job, history = [], harness = null) => createTeamPrompt(configured, configured.members[0], history, 'Review this round.', harness);
-const parse = (text, label) => JSON.parse(text.match(new RegExp(label + '[^\\n]*\\n([^\\n]+)'))[1]);
+const parse = (text, label) => {
+  if (text.startsWith('{')) {
+    const data = JSON.parse(text);
+    return label === 'SHARED CONVERSATION' ? data.sharedConversation || [] : data.currentTurn.checkpoint;
+  }
+  return JSON.parse(text.match(new RegExp(label + '[^\\n]*\\n([^\\n]+)'))[1]);
+};
 const sharedMessages = text => {
   const reference = parse(text, 'SHARED CONVERSATION');
   return Array.isArray(reference) ? reference : JSON.parse(readFileSync(reference.path, 'utf8')).slice(reference.firstMessageIndex);
@@ -94,7 +100,7 @@ test('leader and every worker receive lossless checkpoint updates, while retries
     const assignment = member.id === 'leader' ? 'Review the evidence.' : { taskId: member.id, task, acceptance: 'Preserve every original criterion.' };
     const create = () => createTeamPrompt(configured, member, history, assignment, harness);
     const first = create(), input = first.build({ cursor: 0 });
-    const roster = JSON.parse(input.match(/TEAM: ([^\n]+)/)[1]);
+    const roster = input.startsWith('{') ? JSON.parse(input).team?.member || [] : JSON.parse(input.match(/TEAM: ([^\n]+)/)[1]);
     assert.ok(!roster.some(row => row.id === member.id));
     assert.doesNotMatch(input, /ROLE DIRECTORY|RESOURCE MANIFEST/); assert.ok(!input.includes(member.instructions), 'role contents stay outside the prompt');
     const messages = sharedMessages(input);
@@ -108,7 +114,7 @@ test('leader and every worker receive lossless checkpoint updates, while retries
     const saved = { cursor: history.length, seeded: true, promptState: structuredClone(first.promptState) };
     const stable = create().build(saved);
     assert.deepEqual(parse(stable, 'SESSION TASK CHECKPOINT').tasks, []);
-    assert.ok(stable.length < input.length / 5);
+    assert.ok(stable.length < input.length / 2);
     harness.request.tasks[0].review = { passed: false, evidence: 'Missing independent verification.' };
     const changed = create(), update = parse(changed.build(saved), 'SESSION TASK CHECKPOINT');
     assert.deepEqual(update.tasks.map(task => task.id), ['codex']);
@@ -130,7 +136,7 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   const checkpoint = parse(payload, 'SESSION TASK CHECKPOINT');
   assert.equal(checkpoint.tasks[0].task, task);
   assert.equal(checkpoint.tasks[0].latest.report, 'Question never published in this history');
-  assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
+  assert.equal(JSON.parse(payload).assignment.payload.task, task);
 });
 
 test('v11 replaces the v10 bootstrap once and reuses acknowledged task and policy', () => {

@@ -1,0 +1,112 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "taskId": {
+      "type": "string"
+    },
+    "result": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "recommendation": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "cwd": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "report",
+        "consult_leader",
+        "request_privileged",
+        "failed"
+      ]
+    }
+  },
+  "required": [
+    "action",
+    "taskId"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": [
+              "report",
+              "failed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "result",
+          "evidence",
+          "checks",
+          "limitations"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "consult_leader"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "question",
+          "reason",
+          "recommendation"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "request_privileged"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "command",
+          "cwd",
+          "reason"
+        ]
+      }
+    }
+  ]
+}

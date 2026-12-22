@@ -1307,7 +1307,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
         runVersion = ''; await refreshWorkspace(); toast(ui(values.taskPrompt !== undefined ? 'Đã lưu nhiệm vụ mới. Leader sẽ nhận điều chỉnh ở lượt xử lý kế tiếp.' : 'Đã lưu cấu hình phiên. Áp dụng từ yêu cầu tiếp theo.')); return;
       }
       let result;
-      try { result = await api('/team-runs', { method: 'POST', body: JSON.stringify({ ...values, leaderSubagentsEnabled: fields.leaderSubagentsEnabled === 'on', leaderSubagentSettings: subagents.value(), fullServerAccess: fields.fullServerAccess === 'on', teamId: selectedTeamId, agentIds, memberSettings }) }); }
+      try { result = await api('/team-runs', { method: 'POST', body: JSON.stringify({ ...values, promptLanguage: getLanguage(), leaderSubagentsEnabled: fields.leaderSubagentsEnabled === 'on', leaderSubagentSettings: subagents.value(), fullServerAccess: fields.fullServerAccess === 'on', teamId: selectedTeamId, agentIds, memberSettings }) }); }
       finally { const password = document.querySelector('#dialog-form [name="sudoPassword"]'); if (password) password.value = ''; }
       voice.stop(); activeRun = result.session.id; runVersion = ''; selectTab('sessions'); await refreshWorkspace(); toast(ui('Đã bắt đầu phiên team.'));
     }), uploadOptions);

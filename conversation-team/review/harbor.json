@@ -1,0 +1,43 @@
+{
+  "status": "implemented",
+  "instruction": "Mẫu đã được áp dụng trong luồng chạy có sổ nhiệm vụ. Hai ngôn ngữ dùng cùng cấu trúc dữ liệu.",
+  "formats": {
+    "vi": "../harbor.json",
+    "en": "../harbor.en.json"
+  },
+  "table": [
+    {
+      "key": "input",
+      "instruction": "Nhận quyết định của trưởng nhóm hoặc thông điệp thành viên và xác định nguồn thực tế."
+    },
+    {
+      "key": "validation",
+      "instruction": "Kiểm tra schema, ID thành viên, ID nhiệm vụ, trạng thái, tiêu chí nghiệm thu và giới hạn lượt."
+    },
+    {
+      "key": "stateUpdate",
+      "instruction": "Chỉ Harbor ghi trạng thái nhiệm vụ; nghiệm thu cần đánh giá hợp lệ của trưởng nhóm và báo cáo đã nhận."
+    },
+    {
+      "key": "dispatch",
+      "instruction": "Định tuyến tới đúng phiên gốc; chạy các nhiệm vụ độc lập theo cấu hình đã cấp."
+    },
+    {
+      "key": "event",
+      "instruction": "Gửi dữ liệu sự kiện và checkpoint cho lượt tiếp theo; lưu lịch sử bằng tham chiếu tệp."
+    },
+    {
+      "key": "failure",
+      "instruction": "Giữ lỗi thực tế, bằng chứng đã nhận và khả năng tiếp tục; không tự đánh dấu thành công."
+    }
+  ],
+  "eventTypes": [
+    "coordinate",
+    "correction",
+    "limit",
+    "steer",
+    "review-plan",
+    "approval",
+    "review"
+  ]
+}

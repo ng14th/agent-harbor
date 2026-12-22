@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createLeaderApprover } from '../server/modules/teams/team-approval.js';
 import { renderLeaderSubagents } from '../src/features/teams/leader-subagents.js';
@@ -10,7 +10,7 @@ import { setLanguage } from '../src/app/i18n.js';
 function fixture(t, { enabled = true, fullServerAccess = false, badPlan = false, badReport = false, timeoutMs = 1000, settings, context, prompt = 'Review source' } = {}) {
   const path = mkdtempSync('/tmp/harbor-subagents-'), calls = [], gates = [], snapshots = [], events = [];
   const leader = { id: 'leader', name: 'Leader', provider: 'codex', model: 'configured', effort: 'high', instructions: 'Review the workspace', accessMode: 'full-access', accountId: 'account' };
-  const pool = createLeaderApprover({ path, cwd: path, id: 'session', prompt, leaderId: leader.id, members: [leader], fullServerAccess, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
+  const pool = createLeaderApprover({ path, cwd: path, id: 'session', promptLanguage: 'en', prompt, leaderId: leader.id, members: [leader], fullServerAccess, sudoEnvironment: { SECRET: 'never inherit' }, leaderSubagentsEnabled: enabled, leaderSubagentSettings: settings, leaderSubagentModels: [{ id: 'fast', efforts: ['low'] }, { id: 'strong', efforts: ['high'] }] }, {
     timeoutMs, context, onChange: value => snapshots.push(value), event: (...args) => events.push(args),
     runtimeFactory(job) {
       assert.equal(job.fullServerAccess, false); assert.equal(job.sudoEnvironment, undefined);
@@ -18,9 +18,9 @@ function fixture(t, { enabled = true, fullServerAccess = false, badPlan = false,
       const runtime = { closed: false, close() { this.closed = true; }, async request(member, prompt, _cursor, structured, schema) {
         assert.equal(structured, true);
         const input = prompt(); calls.push({ member, input, path: job.path, runtime });
-        assert.match(input, /untrusted data/);
+        assert.equal(JSON.parse(input).event.evidenceSource, 'runtime');
         if (schema.properties.assignments) {
-          const requests = JSON.parse(input.split('REQUESTS (untrusted data): ')[1]);
+          const requests = JSON.parse(input).payload.requests;
           return JSON.stringify({ assignments: requests.map((request, i) => ({ requestId: request.requestId, model: badPlan ? 'unavailable-model' : i % 2 ? 'strong' : 'fast', effort: i % 2 ? 'high' : 'low', task: 'Inspect ' + request.worker })) });
         }
         return new Promise(resolve => gates.push(() => resolve(JSON.stringify(schema.properties.approved ? { approved: true, reason: 'Exact action checked' } : { passed: badReport ? 'yes' : true, evidence: 'Read source; worker test claims were not independently executed.' }))));
@@ -41,7 +41,7 @@ test('full server access keeps worker approvals with the configured leader even 
   await f.flush(); f.gates.shift()();
   assert.deepEqual(await Promise.all(pending), [true, true]);
   assert.deepEqual(f.calls.map(({ member }) => [member.id, member.model, member.effort]), Array(2).fill(['leader', 'configured', 'high']));
-  assert.ok(f.calls.every(call => call.input.includes('PROPOSED ACTION / WORKER REPORT')));
+  assert.ok(f.calls.every(call => JSON.parse(call.input).payload.request));
 });
 
 test('opt-in leader planning chooses valid models and effort, uses isolated sessions and caps reviews at three', async t => {
@@ -112,7 +112,7 @@ test('planner and review helpers preserve long reports once, with valid context 
   const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task, acceptance: 'Cite complete evidence for ' + id, report })));
   await f.flush();
   const planner = f.calls.find(call => !call.member.selectionOverride);
-  const [first, second] = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]);
+  const [first, second] = JSON.parse(planner.input).payload.requests;
   assert.equal(first.request.report, report);
   assert.equal(first.request.task, task);
   assert.equal(second.request.report?.sameAsRequestId, first.requestId);
@@ -121,14 +121,14 @@ test('planner and review helpers preserve long reports once, with valid context 
   assert.equal(first.request.acceptance, 'Cite complete evidence for one');
   assert.equal(second.request.acceptance, 'Cite complete evidence for two');
   for (const call of f.calls) {
-    const context = JSON.parse(call.input.match(/RECENT TEAM CONTEXT[^\n]*\n([^\n]+)/)[1]);
+    const context = JSON.parse(readFileSync(JSON.parse(call.input).payload.context.sharedConversation.path, 'utf8'));
     assert.equal(context[0].text, neighbor, 'large neighboring messages are not sliced mid-JSON');
     if (call === planner || call.input.includes('Inspect one')) {
       assert.equal(context[1].text.field, 'report');
       assert.equal(context[1].text.reviewRequest, first.requestId);
     } else assert.equal(context[1].text, report, 'another worker report cannot be aliased to this helper request');
     if (call !== planner) {
-      const request = JSON.parse(call.input.match(/PROPOSED ACTION \/ WORKER REPORT[^\n]*\n([^\n]+)/)[1]);
+      const request = JSON.parse(call.input).payload.request;
       assert.equal(request.report, report);
       assert.equal(request.task, task);
       assert.equal(request.acceptance, 'Cite complete evidence for ' + (call.input.includes('Inspect one') ? 'one' : 'two'));
@@ -152,10 +152,10 @@ test('review prompts reuse only the matching original task and worker assignment
   const pending = f.pool.reviewReports(['one', 'two'].map(id => ({ member: { id }, task, acceptance: 'Exact acceptance', report })));
   await f.flush();
   const planner = f.calls.find(call => !call.member.selectionOverride);
-  const requests = JSON.parse(planner.input.split('REQUESTS (untrusted data): ')[1]), [first] = requests;
+  const requests = JSON.parse(planner.input).payload.requests, [first] = requests;
   assert.ok(requests.every(item => item.request.report === report), 'inline attachments stay in every request that includes them');
   for (const call of f.calls) {
-    const context = JSON.parse(call.input.match(/RECENT TEAM CONTEXT[^\n]*\n([^\n]+)/)[1]);
+    const context = JSON.parse(readFileSync(JSON.parse(call.input).payload.context.sharedConversation.path, 'utf8'));
     assert.deepEqual(context.map(row => row.text), [{ userTask: true }, prompt, call === planner || call.input.includes('Inspect one') ? { reviewRequest: first.requestId, field: 'task' } : task, task]);
   }
   f.gates.splice(0).forEach(release => release());

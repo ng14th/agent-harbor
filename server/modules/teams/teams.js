@@ -583,7 +583,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         api: Object.fromEntries(apiFiles.map(file => [file, readJSON(join(dir, file))])),
         queue: { ...queued, active: null, last: queued.last || active, waiting: true, paused: false, needsContinuation: false, items: [...queued.items, ...pending] },
         // Never serialize the executable job, member scopes, arguments or sudo grants.
-        job: { prompt: job.prompt, attachments: job.attachments, coordinationPrompt: job.coordinationPrompt,
+        job: { prompt: job.prompt, attachments: job.attachments, coordinationPrompt: job.coordinationPrompt, promptLanguage: job.promptLanguage,
           taskOverride: job.taskOverride, taskMission: job.taskMission, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision, contextRevision: job.contextRevision,
           leaderSubagentModels: job.leaderSubagentModels,
           members: job.members.map(member => ({ ...exportMember(member), sourceId: member.archiveSourceId || member.id,
@@ -690,9 +690,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }
     const sourceIds = payload.job.members.map(member => original.get(member.id) || replacements[member.id]);
     if (new Set(sourceIds).size !== sourceIds.length) throw failure('Mỗi vị trí cần một agent khác nhau.');
-    const { name, cwd, coordinationPrompt, members, command } = prepareRun({
+    const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun({
       ...record, agentIds: sourceIds, leaderId: sourceIds[payload.job.members.findIndex(member => member.id === record.leaderId)],
-      fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt,
+      fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt, promptLanguage: payload.job.promptLanguage,
     }, accountLocks, true);
     for (const member of members) bindMemberProfile(member);
     const rebound = members.map((member, index) => {
@@ -701,7 +701,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         ...(same ? { accessMode: accessMode(saved.accessMode), ...(saved.sessionModelOverride === true ? { model: saved.model, effort: saved.effort, sessionModelOverride: true } : {}) } : {}),
         id: saved.id, archiveSourceId: member.id };
     });
-    const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, members: rebound, command,
+    const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, promptLanguage, members: rebound, command,
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
       prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission,
@@ -812,6 +812,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const name = text(input.name, 'Tên phiên', 80);
     const cwd = directory(input.cwd);
     const coordinationPrompt = validateCoordinationRule(input.coordinationPrompt);
+    const promptLanguage = input.promptLanguage ?? 'vi';
+    if (!['vi', 'en'].includes(promptLanguage)) throw new Error('Ngôn ngữ prompt phải là vi hoặc en.');
     if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
     const catalog = library(input.teamId, false, { resources: false });
     if (catalog.leaderId && input.leaderId !== catalog.leaderId)
@@ -835,7 +837,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }
     if (input.fullServerAccess && members.some(member => member.connectionMode === 'api')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
     const command = members.find(member => member.id === input.leaderId).command;
-    return { name, cwd, coordinationPrompt, members, command, catalog };
+    return { name, cwd, coordinationPrompt, promptLanguage, members, command, catalog };
   }
   function bindMemberProfile(member) {
     const account = accounts.get(member.accountId);
@@ -854,7 +856,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const missionPrompt = text(input.prompt, 'Nhiệm vụ', 6000);
     let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
-    const { name, cwd, coordinationPrompt, members, command } = prepareRun(input, accountLocks, true, modelOverrides);
+    const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun(input, accountLocks, true, modelOverrides);
     for (const member of members) bindMemberProfile(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
@@ -872,7 +874,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {
       mkdirSync(path, { recursive: true, mode: 0o700 });
-      const job = { id, name, cwd, prompt, attachments, taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() }, coordinationPrompt, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+      const job = { id, name, cwd, prompt, attachments, taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() }, coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
       writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
       const leader = members.find(member => member.id === input.leaderId);
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
@@ -1054,7 +1056,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, taskAttachments, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), revision: job.configurationRevision || 'initial' };
+    return { taskPrompt, taskRevision, taskAttachments, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), promptLanguage: job.promptLanguage || 'vi', leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -1141,7 +1143,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
     if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
     const existingSettings = Object.fromEntries(previous.members.filter(member => input.agentIds?.includes(member.id)).map(member => [member.id, { timeoutSeconds: member.timeoutSeconds, ...(member.id !== previous.leaderId || input.leaderId === previous.leaderId ? { accessMode: member.accessMode } : {}) }]));
-    const prepared = prepareRun({ ...input, memberSettings: input.memberSettings ?? existingSettings, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks, false, modelOverrides);
+    const prepared = prepareRun({ ...input, promptLanguage: input.promptLanguage ?? previous.promptLanguage, memberSettings: input.memberSettings ?? existingSettings, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks, false, modelOverrides);
     // A session-specific choice must survive later settings edits. Replacing
     // a member is a new identity and uses that member's own defaults.
     for (const member of prepared.members) {

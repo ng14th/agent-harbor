@@ -3,7 +3,7 @@ import { join, dirname, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
-import { coordinatorDecision, workerPrivilegeRequest, workerConsultation } from '../agents/provider-runs.js';
+import { coordinatorDecision, workerPrivilegeRequest, workerConsultation, workerReport } from '../agents/provider-runs.js';
 import { createAgentSessions } from '../agents/agent-sessions.js';
 import { waitForTeamResume } from './team-pause.js';
 import { teamAccessVersion } from './team-access.js';
@@ -12,6 +12,7 @@ import { openStore } from '../../infrastructure/store.js';
 import { createPromptQueue } from '../agents/prompt-queue.js';
 import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit, harnessCorrectionLimit, harnessDenialRecoveryLimit } from './team-harness.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
+import { harborEvent } from './team-json.js';
 import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
 import { ensureSessionOutput } from '../workspace/session-output.js';
 import { promptLogVersion } from './team-prompt-log.js';
@@ -78,8 +79,8 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), join(job.path, 'state.json'));
   }
-  function message(agentId, kind, text, target = null) {
-    state.messages.push({ agentId, kind, text, target, at: new Date().toISOString(), ...(agentId === 'user' && kind === 'task' ? { requestId: state.requestId, ...(job.requestContinuation ? { requestContinuation: true } : {}) } : {}) });
+  function message(agentId, kind, text, target = null, taskId) {
+    state.messages.push({ agentId, kind, text, target, at: new Date().toISOString(), ...(taskId ? { taskId } : {}), ...(agentId === 'user' && kind === 'task' ? { requestId: state.requestId, ...(job.requestContinuation ? { requestContinuation: true } : {}) } : {}) });
     save(); console.log(`\n[${agentId} · ${kind}${target ? ` → ${target}` : ''}]\n${text}\n`);
   }
   // Per-request transient activity is separate from model history. Reuse the
@@ -183,8 +184,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
         }
         console.log('\n[system · steer_status]\n' + notice);
         if (target) {
-          const content = (item.replaceTask ? 'User changed the team task. Preserve existing evidence but reassess what is required; add or revise work to satisfy this updated task.\n' : 'User steering update:\n') + item.prompt
-            + (target.id !== job.leaderId ? '\nApply this update only within your current assignment, then report any needed coordination to the leader.' : '');
+          const content = JSON.stringify(harborEvent(job, target.id, 'steer', { content: item.prompt, replaceTask: item.replaceTask === true }));
           steerInFlight = Promise.resolve().then(() => runtime.steer(target.id, content)).then(accepted => {
             message('system', 'steer_status', accepted === true
               ? 'Đã chuyển steer trực tiếp đến ' + target.name + '. Agent đã nhận yêu cầu; Leader vẫn sẽ nhận ngữ cảnh khi điều phối tiếp.'
@@ -290,7 +290,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       const correction = correctionReason
         ? '\n\nCORRECT YOUR PREVIOUS COORDINATOR DECISION. The runner rejected it without applying any review or assignment: ' + correctionReason + '\nReturn one corrected JSON decision within the original user task and remaining delegation budget; do not assume rejected actions occurred.'
         : '';
-      const answer = await call(leader, base + failurePrompt(evidence) + denialPrompt() + correction, true);
+      const answer = await call(leader, harness ? { delegationLimitReached: limit, ...(correctionReason ? { validationError: correctionReason } : {}) } : base + failurePrompt(evidence) + denialPrompt() + correction, true);
       // A concurrent user steer changes task semantics; reassess the entire
       // decision without charging a delegation round or a correction.
       if (taskAtDispatch !== job.prompt) return null;
@@ -369,26 +369,26 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
         state.status = 'completed'; save(); return state;
       }
       const assignments = decision.assignments ?? [{ memberId: decision.memberId, task: decision.task }];
-      for (const item of assignments) message(leader.id, 'assignment', item.task, item.memberId);
+      for (const item of assignments) message(leader.id, 'assignment', item.task, item.memberId, item.taskId);
       // Drain the entire round even if one worker fails, keeping sessions and state consistent.
       const results = await Promise.allSettled(assignments.map(async item => {
         const member = workers.find(worker => worker.id === item.memberId);
         activeAssignments.set(member.id, item);
         try {
-          const deniedTask = harness?.request.tasks.find(task => task.id === item.taskId);
-          const assignment = deniedTask?.denials?.length ? { ...item, task: item.task + '\n\nPERMISSION DENIAL CONSTRAINT: ' + JSON.stringify(deniedTask.denials.map(({ reason, memberId }) => ({ reason, memberId }))) + '\nDo not repeat previously denied actions or bypass restrictions. Use an allowed alternative; if blocked, return consult_leader with your question, risk and proposed safe alternative. Report only work actually performed and checks.' } : item;
-          const answer = await call(member, assignment);
+          const answer = await call(member, item);
+          const report = harness ? workerReport(answer, item.taskId) : null;
+          if (report?.action === 'failed') throw new Error(JSON.stringify(report));
           const privileged = workerPrivilegeRequest(answer), consultation = privileged ? null : workerConsultation(answer);
           const blocked = privileged || consultation;
           harness?.report(item.taskId, blocked ? 'blocked' : 'reported', answer);
-          message(member.id, privileged ? 'privileged_request' : consultation ? 'consultation_request' : 'reply', blocked ? JSON.stringify(blocked) : answer, leader.id);
+          message(member.id, privileged ? 'privileged_request' : consultation ? 'consultation_request' : 'reply', blocked ? JSON.stringify(blocked) : answer, leader.id, item.taskId);
           if (!blocked) return { member, taskId: item.taskId || member.id, task: item.task, acceptance: harness?.request.tasks.find(task => task.id === item.taskId)?.acceptance || 'Complete the assigned work and report checks and limitations.', report: answer };
         } catch (error) {
           const failureStatus = stopped || interrupted ? 'interrupted' : 'failed';
           harness?.report(item.taskId, failureStatus, error.message);
           if (!harness && failureStatus === 'failed') legacyFailures.push({ taskId: item.taskId || member.id, memberId: member.id,
             attempt: 1, status: 'failed', attemptStatus: 'failed', acceptance: 'Complete the assigned work and report checks and limitations.', diagnostic: error.message });
-          message(member.id, 'error', error.message, leader.id);
+          message(member.id, 'error', error.message, leader.id, item.taskId);
           throw error;
         } finally { activeAssignments.delete(member.id); }
       }));

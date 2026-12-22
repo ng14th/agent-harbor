@@ -9,24 +9,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 const taskId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
 const now = () => new Date().toISOString();
 
-export const harnessSchema = {
-  type: 'object', additionalProperties: false,
-  properties: {
-    action: { type: 'string', enum: ['delegate', 'finish', 'leader_result', 'incomplete'] },
-    assignments: { type: 'array', items: {
-      type: 'object', additionalProperties: false,
-      properties: { taskId: { type: 'string' }, memberId: { type: 'string' }, task: { type: 'string' }, acceptance: { type: 'string' } },
-      required: ['taskId', 'memberId', 'task', 'acceptance'],
-    } },
-    reviews: { type: 'array', items: {
-      type: 'object', additionalProperties: false,
-      properties: { taskId: { type: 'string' }, passed: { type: 'boolean' }, evidence: { type: 'string' } },
-      required: ['taskId', 'passed', 'evidence'],
-    } },
-    result: { type: 'string' },
-  },
-  required: ['action', 'assignments', 'reviews', 'result'],
-};
+export { default as harnessSchema } from '../../../conversation-team/leader-response.schema.json' with { type: 'json' };
 
 // Checkpoints belong to one team session; each user request has its own task ledger.
 export function createTeamHarness(job, saved) {

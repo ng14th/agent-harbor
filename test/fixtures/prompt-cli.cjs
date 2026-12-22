@@ -26,7 +26,7 @@ if (args.includes('app-server')) {
       active = { threadId: params.threadId, id: crypto.randomUUID(), structured: Boolean(params.outputSchema) };
       const prompt = params.input[0].text; log({ type: 'start', prompt, pid: process.pid, threadId: params.threadId });
       (histories[params.threadId] ||= []).push(prompt); fs.writeFileSync(historyFile, JSON.stringify(histories));
-      active.prompt = histories[params.threadId].join('\n');
+      active.prompt = (harnessDecision.readPrompt || (value => value))(histories[params.threadId].join('\n'));
       send({ id: message.id, result: { turn: { id: active.id, status: 'inProgress' } } });
       const task = [...active.prompt.matchAll(/USER TASK:\n([\s\S]*?)\n\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)?.[1] || prompt;
       if (!task.includes('HOLD')) setTimeout(() => finish('completed', 'Completed: ' + task), 100);

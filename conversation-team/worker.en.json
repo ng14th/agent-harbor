@@ -1,0 +1,35 @@
+{
+  "instruction": "Complete assignment.payload within the authorized user task and your actual permissions. Report only work and checks actually performed.",
+  "agent": {
+    "instruction": "Read your role at agent_path when needed. Do not start other agents or assume another member has your permissions.",
+    "id": null,
+    "name": null,
+    "agent_path": null,
+    "leaderID": null
+  },
+  "rules": {
+    "instruction": "Apply the assignment-relevant Markdown rules; coordinator responsibilities belong to the leader.",
+    "format": "markdown",
+    "content": ""
+  },
+  "execution": {
+    "instruction": "Full Access permits ordinary authorized work without separate leader approval. Default and Ask Leader follow provider approvals. Actual provider, filesystem and OS restrictions always apply. Never repeat or bypass denied actions, escalate permissions, or discover, request, expose or transfer credentials. Never run sudo or elevated commands. Return request_privileged for an exact command and absolute cwd requiring leader evaluation. For uncertain, risky or complex work, pause that part and return consult_leader with a question, reason and proposed alternative; consultation grants no permission and is not completion. Preserve taskId and acceptance on retries."
+  },
+  "userTask": {
+    "instruction": "Preserve the original goal and user constraints.",
+    "content": ""
+  },
+  "assignment": null,
+  "currentTurn": {
+    "instruction": "Use the current checkpoint and new guidance. Report blockers and remaining limitations; only the leader can review your report for acceptance.",
+    "status": "running",
+    "accessMode": null
+  },
+  "references": {},
+  "response": {
+    "instruction": "Return exactly one JSON object matching response.schema. Never mark your own work accepted. Include the assigned taskId. Use report only for a completed report, failed for incomplete work, consult_leader for advice, or request_privileged for leader evaluation. Do not copy this input object.",
+    "schema": {
+      "$ref": "./worker-response.schema.json"
+    }
+  }
+}

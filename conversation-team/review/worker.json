@@ -1,0 +1,39 @@
+{
+  "status": "implemented",
+  "instruction": "Mẫu đã được áp dụng trong luồng chạy có sổ nhiệm vụ. Hai ngôn ngữ dùng cùng cấu trúc dữ liệu.",
+  "formats": {
+    "vi": "../worker.json",
+    "en": "../worker.en.json"
+  },
+  "table": [
+    {
+      "key": "agent",
+      "instruction": "Định danh thành viên và đường dẫn tệp mô tả vai trò."
+    },
+    {
+      "key": "rules",
+      "instruction": "Quy tắc từ cấu hình phiên, áp dụng phần liên quan tới công việc và quyền của thành viên."
+    },
+    {
+      "key": "userTask",
+      "instruction": "Giữ mục tiêu và ràng buộc của yêu cầu gốc."
+    },
+    {
+      "key": "assignment",
+      "instruction": "assignment là thông điệp agent-to-agent: sessionId, requestId, taskId, from, to, type và payload gồm nhiệm vụ cùng tiêu chí nghiệm thu."
+    },
+    {
+      "key": "currentTurn",
+      "instruction": "Trạng thái của nhiệm vụ này, hướng dẫn mới và quyền thực tế."
+    },
+    {
+      "key": "sharedConversation",
+      "instruction": "Chỉ thêm khi có lịch sử hoặc tham chiếu cần đọc."
+    },
+    {
+      "key": "response",
+      "instruction": "Phản hồi JSON để Harbor phân biệt báo cáo, tham vấn, lỗi và yêu cầu thao tác quản trị."
+    }
+  ],
+  "responseSchema": "../worker-response.schema.json"
+}

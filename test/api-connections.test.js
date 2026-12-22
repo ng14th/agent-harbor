@@ -36,7 +36,7 @@ const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, pr
     const key = req.headers.authorization?.replace('Bearer ', '') || req.headers['x-goog-api-key'];
     if (key === 'reject-key') { res.statusCode = 401; res.end('{"error":"PRIVATE_PROVIDER_ERROR"}'); return; }
     if (req.method === 'GET') { res.end('{"data":[],"models":[]}'); return; }
-    const messages = body.messages || body.contents, text = messages.map(textOf).join('\n'), leader = !JSON.stringify(body.tools).includes('write_file');
+    const messages = body.messages || body.contents, text = harnessDecision.readPrompt(messages.map(textOf).join('\n')), leader = !JSON.stringify(body.tools).includes('write_file');
     let answer, tool;
     if (leader && text.includes('PROPOSED ACTION / WORKER REPORT')) {
       answer = JSON.stringify({ approved: true, reason: 'Approved the exact fixture file write' });

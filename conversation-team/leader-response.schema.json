@@ -1,0 +1,74 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "action",
+    "assignments",
+    "reviews",
+    "result"
+  ],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "delegate",
+        "finish",
+        "leader_result",
+        "incomplete"
+      ]
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "taskId",
+          "memberId",
+          "task",
+          "acceptance"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "acceptance": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reviews": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "taskId",
+          "passed",
+          "evidence"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "string"
+    }
+  }
+}

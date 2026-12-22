@@ -29,7 +29,7 @@ const liveRoots = paths => paths.flatMap(path => {
   try { return [realpathSync(path)]; } catch { return []; }
 });
 
-export function workspaceTool(name, args, cwd, skills = [], readOnly = false, resources = [], attachments = {}, library = { roots: [], skills: [], rules: [] }, manifestScope) {
+export function workspaceTool(name, args, cwd, skills = [], readOnly = false, resources = [], attachments = {}, library = { roots: [], skills: [], rules: [] }, manifestScope, roleFiles = []) {
   try {
     if (!args || typeof args.path !== 'string' || args.path.includes('\0')) throw new Error();
     const root = realpathSync(cwd), write = name === 'write_file';
@@ -40,6 +40,10 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
     if (!requested) throw new Error();
     const target = write ? join(realpathSync(dirname(requested)), basename(requested)) : realpathSync(requested);
     if ([apiKeyName, 'auth.json', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_ed25519'].includes(basename(target)) || target.split(sep).includes('ssh-secrets')) throw new Error();
+    const roleFile = roleFiles.some(file => {
+      try { return lstatSync(file).isFile() && realpathSync(file) === target; } catch { return false; }
+    });
+    if (roleFile && name !== 'read_file') throw new Error();
     // Only generated snapshots are readable in a scoped context directory,
     // even if the user workspace surrounds Harbor's state directory.
     let manifestFile = false;
@@ -81,7 +85,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
     });
     const inside = roots.some(path => relativeResourcePath(path, target) !== null);
     const attached = name === 'read_file' && isScopedAttachmentFile(attachments.root, attachments.scope, target);
-    if (!inside && !resourcePath(target, name === 'list_directory') && !selected(target, name === 'list_directory') && !attached) throw new Error();
+    if (!inside && !resourcePath(target, name === 'list_directory') && !selected(target, name === 'list_directory') && !attached && !roleFile) throw new Error();
     if (write) {
       if ((library.rules || []).includes(target) || [...(library.skills || []), ...liveRoots(skills), ...liveRoots(resources)].some(directory => relativeResourcePath(directory, target) !== null)) throw new Error();
       if (typeof args.content !== 'string' || Buffer.byteLength(args.content) > 256 * 1024 || lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error();
@@ -101,7 +105,7 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 
-export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], resourceLibraries = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, onActivity, onResponse, manifestScope, role = '', teamPromptCaching = false }) {
+export function createApiConversation({ provider, model, credentialFile, file, sessionId, cwd, skills = [], resources = [], resourceLibraries = [], readOnly = false, authorizeWrite, fetcher = fetch, imageRoot, imageScope, onRequest, onActivity, onResponse, manifestScope, roleFiles = [], role = '', teamPromptCaching = false }) {
   const useClaudeCache = teamPromptCaching && provider === 'claude';
   let history = [], tokenUsage = null, tokenUsageIncomplete = false, lastClaudeRequestStartedAt;
   if (existsSync(file)) {
@@ -217,7 +221,7 @@ export function createApiConversation({ provider, model, credentialFile, file, s
           const approved = call.name !== 'write_file' || !authorizeWrite || await authorizeWrite({ method: 'write_file', path: args?.path, content: args?.content });
           if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
           if (call.name === 'read_file' && entries.has(args?.path)) args = { ...args, path: entries.get(args.path) };
-          const output = approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }, library, manifestScope) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.';
+          const output = approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }, library, manifestScope, roleFiles) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.';
           onActivity?.(activityKey, call.name, approved && !output.startsWith('Tool denied or unavailable:') ? 'completed' : 'failed');
           results.push({ ...call, output });
         }

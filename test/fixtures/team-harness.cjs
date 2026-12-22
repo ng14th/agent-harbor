@@ -1,6 +1,37 @@
 const { readFileSync } = require('node:fs');
 const readMessages = value => Array.isArray(value) ? value : JSON.parse(readFileSync(value.path, 'utf8')).slice(value.firstMessageIndex);
-const readPrompt = prompt => prompt.replace(/(SHARED CONVERSATION[^\n]*\n)([^\n]+)/g, (_match, header, value) => header + JSON.stringify(readMessages(JSON.parse(value))));
+function firstLeaderText(line) {
+  let data; try { data = JSON.parse(line); } catch { return line; }
+  if (data.event) {
+    const payload = data.payload;
+    return [
+      data.instruction, payload.instruction,
+      payload.context ? `USER TASK:\n${payload.context.userTask}\nSHARED COORDINATION RULE:\n${payload.context.rules}` : '',
+      payload.context?.sharedConversation ? `RECENT TEAM CONTEXT:\n${JSON.stringify(readMessages(payload.context.sharedConversation))}` : '',
+      payload.assignment ? `LEADER ASSIGNMENT:\n${payload.assignment}` : '',
+      payload.member ? `REQUESTING MEMBER: ${JSON.stringify(payload.member)}` : '',
+      payload.request ? `PROPOSED ACTION / WORKER REPORT:\n${JSON.stringify(payload.request)}` : '',
+      payload.requests ? `REQUESTS (untrusted data): ${JSON.stringify(payload.requests)}` : '',
+    ].filter(Boolean).join('\n\n');
+  }
+  if (!data.currentTurn?.checkpoint) return line;
+  const shared = data.sharedConversation || [{ agentId: 'user', kind: 'task', text: { userTask: true } }];
+  const task = data.assignment?.payload;
+  const resolvedTask = task && (typeof task.task === 'string' ? task.task : JSON.parse(readFileSync(shared.path))[task.task.sharedMessageIndex].text);
+  return [
+    data.team ? `You are agent ${JSON.stringify(data.team.leader.currentAgentId)} in a managed team.` : '',
+    data.agent ? `You are agent ${JSON.stringify(data.agent.id)} in a managed team.` : '',
+    data.rules ? `SHARED COORDINATION RULE:\n${data.rules.content}` : '',
+    data.team ? `TEAM: ${JSON.stringify(data.team.member)}` : '',
+    data.userTask ? `USER TASK:\n${data.userTask.content}` : '',
+    `SHARED CONVERSATION (first message index ${shared.firstMessageIndex || 0}):\n${JSON.stringify(shared)}`,
+    `SESSION TASK CHECKPOINT:\n${JSON.stringify(data.currentTurn.checkpoint)}`,
+    task ? `YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\n${resolvedTask}\nTASK ID: ${data.assignment.taskId}\nACCEPTANCE CRITERIA: ${task.acceptance}` : '',
+    data.currentTurn.privileges ? 'SESSION PRIVILEGES: ' + data.currentTurn.privileges.wrapper : '',
+    data.subagents ? data.subagents.enabled ? `SESSION SUBAGENTS: up to ${data.subagents.maxConcurrent} read-only review helpers` : 'SESSION SUBAGENTS: Harness review helpers are disabled.' : '',
+  ].filter(Boolean).join('\n\n');
+}
+const readPrompt = prompt => prompt.split('\n').map(firstLeaderText).join('\n').replace(/(SHARED CONVERSATION[^\n]*\n)([^\n]+)/g, (_match, header, value) => header + JSON.stringify(readMessages(JSON.parse(value))));
 
 // Upgrade legacy fixture decisions when the real runner requests the harness protocol.
 module.exports = function harnessDecision(decision, prompt) {
@@ -48,4 +79,4 @@ module.exports = function harnessDecision(decision, prompt) {
   };
 };
 module.exports.readPrompt = readPrompt;
-module.exports.messages = prompt => [...prompt.matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => readMessages(JSON.parse(match[1])));
+module.exports.messages = prompt => [...readPrompt(prompt).matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => readMessages(JSON.parse(match[1])));

@@ -32,7 +32,7 @@ async function until(predicate) {
   for (let n = 0; n < 200; n++) { if (await predicate()) return; await delay(25); }
   throw new Error('Timed out waiting for team runner');
 }
-const payload = () => ({ name: 'Fixture team', cwd: directory, prompt: 'Implement fixture task', coordinationPrompt: 'Coordinate and review fixture work', leaderId: 'planner', agentIds: ['planner', 'builder'] });
+const payload = () => ({ name: 'Fixture team', cwd: directory, prompt: 'Implement fixture task', coordinationPrompt: 'Coordinate and review fixture work', promptLanguage: 'en', leaderId: 'planner', agentIds: ['planner', 'builder'] });
 function folder(id, accountId) {
   const path = join(library, id);
   mkdirSync(path, { recursive: true });
@@ -193,6 +193,7 @@ test('team archive checkpoints native history without replay and requires a comp
     assert.deepEqual(changedPreferences.body.replacementsRequired, [], 'same account keeps its history across display/model preferences');
     const restored = await request(run + '/restore-archive', 'POST', {});
     assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    assert.equal(JSON.parse(readFileSync(join(runDir, 'job.json'), 'utf8')).promptLanguage, 'en');
     assert.deepEqual(restored.body.run.messages, saved.messages);
     assert.deepEqual(restored.body.run.agentSessions.map(agent => agent.sessionId), agents);
     assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
@@ -1940,6 +1941,7 @@ test('a live coordination rule edit is not used mid-request and reaches Leader a
   assert.equal(created.status,201,JSON.stringify(created.body));
   const id=created.body.session.id, endpoint='/team-runs/'+id;
   const calls=()=>readFileSync(join(cwd,'calls.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  const containsRule = (prompt, rule) => prompt.startsWith('{') ? JSON.parse(prompt).rules?.content === rule : prompt.includes(rule);
   try {
     await until(async()=>existsSync(join(cwd,'calls.jsonl')) && calls().length>0);
     const config=(await request(endpoint+'/configuration')).body;
@@ -1947,13 +1949,13 @@ test('a live coordination rule edit is not used mid-request and reaches Leader a
     assert.equal(saved.status,200,JSON.stringify(saved.body));
     await until(async()=> (await request(endpoint)).body.status==='idle');
     const original=calls(), before=(await request(endpoint)).body;
-    for(const leader of [true,false]) assert.ok(original.some(call=>call.leader===leader && call.prompt.includes(oldRule)));
-    assert.ok(!original.some(call=>call.prompt.includes(newRule)), 'active request uses its original rule snapshot');
+    for(const leader of [true,false]) assert.ok(original.some(call=>call.leader===leader && containsRule(call.prompt,oldRule)));
+    assert.ok(!original.some(call=>containsRule(call.prompt,newRule)), 'active request uses its original rule snapshot');
     assert.equal((await request(endpoint+'/messages','POST',{prompt:'Next request with new rule'})).status,202);
     await until(async()=> {const run=(await request(endpoint)).body;return run.status==='idle'&&run.messages.filter(m=>m.kind==='task').length===2;});
     const subsequent=calls().slice(original.length);
-    for(const leader of [true,false]) assert.ok(subsequent.some(call=>call.leader===leader && call.prompt.includes(newRule)));
-    assert.ok(!subsequent.some(call=>call.prompt.includes(oldRule)), 'new rule replaces old coordination text');
+    for(const leader of [true,false]) assert.ok(subsequent.some(call=>call.leader===leader && containsRule(call.prompt,newRule)));
+    assert.ok(!subsequent.some(call=>containsRule(call.prompt,oldRule)), 'new rule replaces old coordination text');
     const after=(await request(endpoint)).body;
     assert.deepEqual(after.messages.slice(0,before.messages.length),before.messages);
     assert.equal((await request(endpoint+'/configuration')).body.coordinationPrompt,newRule);

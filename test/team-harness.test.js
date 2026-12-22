@@ -23,7 +23,9 @@ test('actual direct Leader result and legacy-shaped finish return unverified res
     const state = await runTeam(job, [], runtime(async (member, build, cursor, structured, schema) => {
       assert.equal(member.id, 'leader'); calls++;
       assert.ok(schema.properties.action.enum.includes('leader_result'));
-      assert.match(build({ cursor: 0 }), /No worker task is required for leader_result/);
+      const prompt = JSON.parse(build({ cursor: 0 }));
+      assert.deepEqual(prompt.currentTurn.directResult.whenNoTaskHasBeenAssigned.assignments, []);
+      assert.deepEqual(prompt.currentTurn.directResult.whenNoTaskHasBeenAssigned.reviews, []);
       return JSON.stringify({ ...decision([], [], action), result: 'Actual Leader work: inspected source directly.' });
     }));
     assert.equal(calls, 1); assert.equal(state.status, 'completed');
@@ -119,7 +121,7 @@ test('parallel reports require explicit reviews, persist provenance and isolate 
   const job = fixture(t); let workers = 0, leaderCalls = 0;
   const allStarted = Promise.withResolvers();
   const sessions = runtime(async (member, build, cursor, structured, schema) => {
-    const prompt = build({ seeded: false, cursor: 0 });
+    const prompt = harnessFixture.readPrompt(build({ seeded: false, cursor: 0 }));
     assert.match(prompt, /SESSION TASK CHECKPOINT/);
     if (structured) {
       assert.ok(schema.properties.reviews);
@@ -217,7 +219,10 @@ test('a worker consultation reaches the leader, stays blocked, and resumes under
       return JSON.stringify(decision([], [review('backend')], 'finish'));
     }
     if (++workers === 1) return JSON.stringify(request);
-    const prompt = harnessFixture.readPrompt(build({ cursor: 0 }));
+    const raw = build({ cursor: 0 });
+    assert.equal(JSON.parse(raw).assignment.type, 'guidance');
+    assert.equal(JSON.parse(raw).assignment.taskId, 'backend');
+    const prompt = harnessFixture.readPrompt(raw);
     assert.match(prompt, /Leader guidance: inspect dependencies/); assert.match(prompt, /ACCEPTANCE CRITERIA: Report findings with file references/);
     return 'Verified dependencies in schema.js:10; no migration was executed.';
   }));
