@@ -85,7 +85,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     mkdirSync(folder, { mode: 0o700 });
     createdFolders?.push(folder);
     const sharedProfile = source.provider === 'gemini';
-    const account = sharedProfile ? source : accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), join(folder, 'auth'));
+    const account = sharedProfile ? source : accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), folder);
     if (!sharedProfile) accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name, generatedName: account.name });
     let role = inherited.find(agent => agent.accountId === source.id);
     for (const sourceFolder of [accounts.configPath(source), dirname(accounts.configPath(source))]) {
@@ -169,8 +169,9 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         const folder = join(agentsPath, member.id), config = JSON.parse(readFileSync(join(folder, 'config.json'), 'utf8'));
         if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== folder || config.accountId !== account.id) throw new Error('Liên kết hồ sơ Antigravity gốc không hợp lệ.');
       } else {
-        const auth = realpathSync(join(agentsPath, member.id, 'auth'));
-        if (!auth.startsWith(agentsPath + '/') || realpathSync(accounts.configPath(account)) !== auth) throw new Error('Hồ sơ thành viên chưa được đăng ký hoặc không thuộc folder team.');
+        const folder = realpathSync(join(agentsPath, member.id));
+        const profile = realpathSync(accounts.configPath(account));
+        if (!folder.startsWith(agentsPath + '/') || (profile !== folder && profile !== join(folder, 'auth'))) throw new Error('Hồ sơ thành viên chưa được đăng ký hoặc không thuộc folder team.');
       }
     }
     assertAvailable(saved.members.map(member => accounts.get(member.accountId)), saved.id, agentsPath);
@@ -257,7 +258,8 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       folder = join(team.agentsPath, agent.id);
       const agentsRoot = realpathSync(team.agentsPath), teamRoot = realpathSync(team.path);
       const parent = accounts.get(snapshot.sourceAccountId);
-      if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== join(agentsRoot, agent.id) || !agentsRoot.startsWith(teamRoot + '/') || realpathSync(accounts.configPath(account)) !== join(realpathSync(folder), 'auth')) throw new Error('Folder clone không nằm đúng vị trí do team quản lý.');
+      const profile = realpathSync(accounts.configPath(account));
+      if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== join(agentsRoot, agent.id) || !agentsRoot.startsWith(teamRoot + '/') || (profile !== realpathSync(folder) && profile !== join(realpathSync(folder), 'auth'))) throw new Error('Folder clone không nằm đúng vị trí do team quản lý.');
       if (parent && realpathSync(accounts.configPath(parent)).startsWith(realpathSync(folder) + '/')) throw new Error('Không được xóa folder chứa hồ sơ tài khoản gốc.');
       if (list().some(other => other.id !== team.id && legacyLibrary(other.id).agents.some(member => member.accountId === account.id))) { const error = new Error('Clone còn được liên kết với team khác. Gỡ liên kết đó trước khi xóa.'); error.status = 409; throw error; }
     }

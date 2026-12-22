@@ -205,7 +205,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     // Keep CLI sessions bound to their private home. Only mirror into a registered member directory.
     const team = member && (store.get('teamFolders') || []).find(row => row.members?.some(item => item.accountId === account.id && item.id === member.id));
     if (team && member.path === join(team.agentsPath, member.id) && dirname(member.path) === team.agentsPath &&
-        realpathSync(member.path) === member.path && (path === join(member.path, 'auth') || account.provider === 'gemini')) {
+        realpathSync(member.path) === member.path && (path === member.path || path === join(member.path, 'auth') || account.provider === 'gemini')) {
       copyResources(account.provider, member.path, source, { ...options, memberRoot: true });
     }
     return settings;
