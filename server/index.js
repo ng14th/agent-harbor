@@ -714,7 +714,7 @@ export async function createMonitor(options = {}) {
         const queue = session.kind === 'agent' ? store.get('prompt-queue:' + session.id) : null;
         return {
           ...session,
-          ...(session.kind === 'agent' ? { paused: Boolean(queue?.paused && (queue.active || queue.needsContinuation || queue.items?.length)) } : {}),
+          ...(session.kind === 'agent' ? { workState: session.workState || 'unknown', paused: Boolean(queue?.paused && (queue.active || queue.needsContinuation || queue.items?.length)) } : {}),
           imageScopeId: session.kind === 'team' ? scopes.get(session.id) || session.id : session.id,
         };
       }),
@@ -1287,7 +1287,7 @@ export async function createMonitor(options = {}) {
         await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.coordinationPrompt !== configuration.coordinationPrompt ? { coordinationPrompt: input.coordinationPrompt, memberRevision: input.revision } : {}), ...(input.memberSettings !== undefined || JSON.stringify([...input.agentIds].sort()) !== JSON.stringify([...configuration.agentIds].sort()) ? { agentIds: input.agentIds, memberSettings: input.memberSettings, memberRevision: input.revision } : {}), ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
-      if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });
+      if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running'), teamRunnerPid: () => terminals.list().find(session => session.id === boundSession && session.kind === 'team' && session.status === 'running')?.pid });
       input.leaderSubagentModels = (input.leaderSubagentsEnabled ?? configuration.leaderSubagentsEnabled) ? await teams.leaderSubagentModels(input.leaderId, run.teamId, input.leaderSubagentSettings) : [];
       const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null));
       saved = true;
@@ -1310,7 +1310,7 @@ export async function createMonitor(options = {}) {
     try {
       teams.validateLeader(input, input.teamId || 'legacy');
       if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
-      if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running') });
+      if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running'), teamRunnerPid: () => terminals.list().find(session => session.id === sessionId && session.kind === 'team' && session.status === 'running')?.pid });
       if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings);
       input.leaderSubagentModels = input.leaderSubagentsEnabled ? await teams.leaderSubagentModels(input.leaderId, input.teamId, input.leaderSubagentSettings) : [];

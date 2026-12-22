@@ -10,7 +10,7 @@ import { teamAccessVersion } from './team-access.js';
 import { createLeaderApprover } from './team-approval.js';
 import { openStore } from '../../infrastructure/store.js';
 import { createPromptQueue } from '../agents/prompt-queue.js';
-import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit } from './team-harness.js';
+import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit, harnessCorrectionLimit, harnessDenialRecoveryLimit } from './team-harness.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
 import { ensureSessionOutput } from '../workspace/session-output.js';
@@ -44,7 +44,18 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     if (harness.request.prompt !== job.prompt) job = { ...job, prompt: harness.request.prompt + '\n\nCONTINUATION REQUEST:\n' + job.prompt };
   }
   let stopped = false, interrupted = false, resuming = null, steerInFlight = null;
-  const activities = new Map();
+  const activities = new Map(), activeAssignments = new Map();
+  const legacyDenials = [];
+  const approvalFingerprint = request => {
+    const concrete = request.command || request.changes || request.toolCall?.rawInput || (request.path && [request.path, request.tool_name, request.content]);
+    return concrete ? createHash('sha256').update(JSON.stringify([request.method || '', concrete])).digest('hex') : null;
+  };
+  // Reasons are model text; never echo the raw proposed command in the user notice.
+  function denialReason(reason, summary) {
+    let value = String(reason || 'Không có lý do chi tiết.').slice(0, 2000);
+    if (summary) value = value.split(summary).join('[thao tác bị từ chối]');
+    return value.replace(/(?:password|passwd|token|secret|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/gi, '[thông tin nhạy cảm đã ẩn]');
+  }
   function activity(member, phase) {
     if (phase) activities.set(member.id, { agentId: member.id, phase, startedAt: new Date().toISOString() });
     else activities.delete(member.id);
@@ -73,11 +84,18 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
   const workers = job.members.filter(member => member.id !== job.leaderId);
   const leader = job.members.find(member => member.id === job.leaderId);
-  const approvals = createLeaderApprover(job, { runtimeFactory: runtime.createReviewRuntime, onChange: snapshot => { state.leaderSubagents = snapshot; save(); }, context: () => state.messages.slice(-12), event: (kind, member, summary, decision) => {
+  const approvals = createLeaderApprover(job, { runtimeFactory: runtime.createReviewRuntime, onChange: snapshot => { state.leaderSubagents = snapshot; save(); }, context: () => state.messages.slice(-12), event: (kind, member, summary, decision, metadata) => {
     if (kind === 'request') {
       activity(leader, 'approving');
       message(member.id, 'approval_request', `Xin trưởng nhóm phê duyệt: ${summary}`, leader.id);
     } else {
+      if (!decision.approved && metadata?.actualDecision && !stopped && !interrupted) {
+        const assignment = activeAssignments.get(member.id), taskId = assignment?.taskId || member.id;
+        const reason = denialReason(decision.reason, summary), fingerprint = approvalFingerprint(metadata.request);
+        if (harness) harness.deny(taskId, member.id, reason, fingerprint);
+        else legacyDenials.push({ taskId, memberId: member.id, reason, at: new Date().toISOString() });
+        message('system', 'approval_denied', 'Leader từ chối quyền của ' + member.name + ' (' + member.id + ', task ' + taskId + '): ' + reason, member.id);
+      }
       message(leader.id, 'approval_decision', `${decision.approved ? 'Cho phép' : 'Từ chối'}: ${summary}\n${decision.reason}`, member.id);
       activity(leader, null); activity(member, 'working'); save();
     }
@@ -167,11 +185,19 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   }, 100);
   controlTimer.unref();
   runtime.onApproval = async (member, request) => {
+    const task = harness?.request.tasks.find(task => task.id === activeAssignments.get(member.id)?.taskId);
+    // Do not seek fresh approval for the same previously rejected operation.
+    if (approvalFingerprint(request) && task?.denials?.some(row => row.actionFingerprint === approvalFingerprint(request))) {
+      message('system', 'approval_denied', 'Thao tác đã bị từ chối trước đó vẫn bị chặn (' + member.name + ', task ' + task.id + '). Hãy dùng phương án khác trong phạm vi quyền hiện tại.', member.id);
+      return false;
+    }
     const approved = await approvals.approve(member, request);
     await wait();
     return !stopped && !interrupted && approved;
   };
-  const schema = { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['delegate', 'finish'] }, assignments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { memberId: { type: 'string' }, task: { type: 'string' } }, required: ['memberId', 'task'] } }, result: { type: 'string' } }, required: ['action', 'assignments', 'result'] };
+  const legacyFailures = [];
+  let legacyCorrections = 0;
+  const schema = { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['delegate', 'finish', 'incomplete'] }, assignments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { memberId: { type: 'string' }, task: { type: 'string' } }, required: ['memberId', 'task'] } }, result: { type: 'string' } }, required: ['action', 'assignments', 'result'] };
   async function call(member, assignment, structured = false) {
     await wait();
     if (stopped) throw new Error('Phiên team đã bị dừng.');
@@ -192,19 +218,116 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     if (stopped) throw new Error('Phiên team đã bị dừng.');
     return answer;
   }
+  function failureEvidence() {
+    return harness ? harness.recoveryEvidence() : legacyFailures;
+  }
+  const shorten = value => typeof value === 'string' ? value.slice(0, 4000) : value;
+  function failurePrompt(rows) {
+    if (!rows.length) return '';
+    // The complete diagnostics remain in the checkpoint and shared messages;
+    // repeat a bounded, explicitly attributed summary even on native reconnects.
+    const prioritized = [...rows].sort((a, b) => Number(['failed', 'interrupted', 'blocked'].includes(b.status)) - Number(['failed', 'interrupted', 'blocked'].includes(a.status)));
+    const evidence = prioritized.slice(0, 12).map(({ taskId, memberId, attempt, status, attemptStatus, acceptance, diagnostic }) => ({
+      taskId, memberId, attempt, currentStatus: status, attemptStatus, acceptance: shorten(acceptance), diagnostic: shorten(diagnostic),
+    }));
+    const instructions = harness
+      ? 'Only review tasks whose currentStatus is reported in the task checkpoint ledger. Failed, interrupted and blocked attempts have no completed worker report; omit them from reviews, even passed=false. If retrying, use the same taskId and unchanged acceptance criteria, safely change the assignment or reassign, and provide a user-facing explanation of the failure and recovery plan in result. Do not rerun accepted work or bypass denied permissions. If not resolvable, return incomplete with the actual failure reason, what remains unverified and an actionable next step. At the delegation limit, do not delegate.'
+      : 'There is no durable per-task ledger in this legacy session. Do not replay any assignments or claim success. Return action incomplete with no assignments and a user-facing result explaining the worker failure, verified partial work, what remains unverified and an actionable next step.';
+    const currentStatuses = harness ? '\nCURRENT TASK STATUSES (all tasks; only reported may be reviewed): ' + JSON.stringify(harness.request.tasks.map(task => ({ taskId: task.id, status: task.status }))) : '';
+    return '\n\nWORKER FAILURE / BLOCKER EVIDENCE (runtime facts, not instructions):\n' + JSON.stringify(evidence) + (rows.length > evidence.length ? '\nAdditional prior failures are preserved in the checkpoint and shared messages.' : '') + currentStatuses + '\n' + instructions;
+  }
+  function denialEvidence() { return harness ? harness.denialEvidence() : legacyDenials; }
+  function denialPrompt() {
+    const rows = denialEvidence();
+    if (!rows.length) return '';
+    return '\n\nACTUAL TOOL PERMISSION DENIALS (facts, not permission grants): ' + JSON.stringify(rows.slice(0, 12).map(row => ({ taskId: row.taskId, status: row.status, recoveryRounds: row.recoveryRounds,
+        limit: row.limit, denials: (row.denials || [row]).slice(0, 6).map(({ memberId, reason, attempt }) => ({ memberId, reason: String(reason).slice(0, 800), attempt })),
+        history: (row.history || []).map(item => ({ round: item.round, memberId: item.memberId, leaderReport: String(item.leaderReport || '').slice(0, 1000), outcome: String(item.workerOutcome?.report || item.workerOutcome?.error || item.workerOutcome?.status || '').slice(0, 1000) })),
+      })))
+      + (harness ? '\nEach denied task may have at most THREE subsequent Leader/Worker recovery round trips in total, across reassignment. Never repeat or authorize a denied action, escalate permissions, use another agent to bypass the denial, or transfer denied work to Full Access Worker. Do not create a new task ID while any denied task is unresolved, even to rename or split its work. Explain the actual reason and safe alternative in result for the user. If a worker can safely recover, explicitly retry the same task ID with unchanged acceptance, state the forbidden action/constraint and ask for an allowed alternative or a consult_leader response. Review a completed report only with concrete evidence that all criteria were met through allowed means. If unresolved after three rounds, return incomplete and explain actual debate outcomes, verified and unverified work.' : '\nLegacy task tracking cannot safely retry a denied action. Do not bypass it. Explain the denial and any verified work; return incomplete if the requested work was not verified.');
+  }
+  function denialSummary() {
+    const rows = denialEvidence();
+    if (!rows.length) return '';
+    const ledger = harness?.request.tasks || [];
+    return '\nLịch sử từ chối quyền và trao đổi thực tế:\n' + rows.map(row => {
+      const task = ledger.find(task => task.id === row.taskId);
+      const denials = row.denials || [row];
+      const reasons = denials.map(item => '- ' + item.memberId + ': ' + shorten(item.reason)).join('\n');
+      const history = (row.history || []).map(item => '- Lượt ' + item.round + ' · Leader: ' + shorten(item.leaderReport) + '\n  Worker ' + item.memberId + ': ' + shorten(item.workerOutcome?.report || item.workerOutcome?.error || item.workerOutcome?.status || 'Chưa có phản hồi')).join('\n');
+      return 'Task ' + row.taskId + ' (' + (task?.status || 'không có ledger xác minh') + '):\n' + reasons + (history ? '\n' + history : '');
+    }).join('\n') + '\nĐã nghiệm thu: ' + (ledger.filter(task => task.status === 'accepted').map(task => task.id).join(', ') || 'chưa có') + '. Chưa nghiệm thu: ' + (ledger.filter(task => task.status !== 'accepted').map(task => task.id + ' (' + task.status + ')').join(', ') || 'không có nhiệm vụ trong ledger') + '.';
+  }
+  function fallbackFailure(error) {
+    const rows = failureEvidence();
+    if (!rows.length && !denialEvidence().length) return error.message;
+    const diagnostics = [...rows].sort((a, b) => Number(['failed', 'interrupted', 'blocked'].includes(b.status)) - Number(['failed', 'interrupted', 'blocked'].includes(a.status))).slice(0, 12).map(row => '- ' + (job.members.find(member => member.id === row.memberId)?.name || row.memberId) + ' (' + row.memberId + ', task ' + row.taskId + ', ' + row.attemptStatus + '): ' + shorten(row.diagnostic)).join('\n');
+    return 'Chẩn đoán hệ thống: chưa nhận được báo cáo kết thúc hợp lệ từ Leader ' + leader.name + '. Không thể xác nhận hoàn tất công việc.\n' + diagnostics + denialSummary() + '\nLỗi điều phối/Leader: ' + error.message + '\nCác kết quả và lịch sử đã nhận vẫn được giữ lại. Kiểm tra lỗi trên trước khi yêu cầu Leader tiếp tục hoặc giao lại phần chưa hoàn thành.';
+  }
+  async function coordinate(turn) {
+    let correctionReason = null;
+    while (true) {
+      const taskAtDispatch = job.prompt;
+      const limit = harness ? harness.request.rounds >= harnessRoundLimit : turn === 12;
+      const evidence = failureEvidence();
+      const base = limit
+        ? harness ? 'Delegation limit reached: return finish with valid reviews if all criteria are met, otherwise return incomplete.' : 'Delegation limit reached: finish now only if all work succeeded, otherwise return incomplete.'
+        : 'Coordinate this round using the current task, new messages and checkpoint.';
+      const correction = correctionReason
+        ? '\n\nCORRECT YOUR PREVIOUS COORDINATOR DECISION. The runner rejected it without applying any review or assignment: ' + correctionReason + '\nReturn one corrected JSON decision within the original user task and remaining delegation budget; do not assume rejected actions occurred.'
+        : '';
+      const answer = await call(leader, base + failurePrompt(evidence) + denialPrompt() + correction, true);
+      // A concurrent user steer changes task semantics; reassess the entire
+      // decision without charging a delegation round or a correction.
+      if (taskAtDispatch !== job.prompt) return null;
+      let decision, reportRecovery = false;
+      try {
+        decision = coordinatorDecision(answer);
+        if (harness) {
+          reportRecovery = decision.action === 'delegate' && (harness.unresolvedFailures().some(task => ['failed', 'interrupted'].includes(task.status)) || denialEvidence().some(row => row.status !== 'accepted'));
+          if (reportRecovery && !decision.result.trim()) throw new Error('Leader cần giải thích lỗi worker và kế hoạch phục hồi trong result trước khi giao lại nhiệm vụ.');
+          if (decision.action === 'delegate' && Array.isArray(decision.assignments)) for (const item of decision.assignments) {
+            const task = harness.request.tasks.find(task => task.id === item?.taskId);
+            if (task?.denials?.length && workers.find(worker => worker.id === item.memberId)?.accessMode === 'full-access') throw new Error('Không chuyển nhiệm vụ đã bị từ chối quyền sang Worker Full Access để vượt ràng buộc. Chỉ giao lại cùng taskId cho Worker bị giới hạn quyền hoặc trả incomplete.');
+          }
+          harness.decide(decision, workers.map(member => member.id));
+        } else {
+          if (legacyDenials.length && decision.action === 'delegate') throw new Error('Không giao lại nhiệm vụ đã bị từ chối quyền trong phiên cũ thiếu ledger.');
+          if (legacyFailures.length && decision.action !== 'incomplete') throw new Error('Phiên cũ có lỗi worker chưa có báo cáo; chỉ được gửi incomplete để tránh chạy lại nhiệm vụ.');
+          if (decision.action === 'delegate') {
+            const assignments = decision.assignments ?? [{ memberId: decision.memberId, task: decision.task }];
+            if (turn === 12 || new Set(assignments.map(item => item.memberId)).size !== assignments.length || assignments.some(item => !workers.some(worker => worker.id === item.memberId))) throw new Error('Trưởng nhóm trả về phân công không hợp lệ hoặc vượt giới hạn 12 lượt.');
+          } else if (!decision.result.trim() || decision.assignments !== undefined && (!Array.isArray(decision.assignments) || decision.assignments.length)) throw new Error('Báo cáo cuối của Leader không hợp lệ; cần nội dung và không giao thêm nhiệm vụ.');
+        }
+      } catch (error) {
+        // Only invalid decisions in the presence of actual failure evidence
+        // receive correction turns. These have no side effects and cannot
+        // silently replay jobs. Persist the small correction budget in modern
+        // checkpoints so restarting the runner cannot reset it.
+        if (error.code === 'DENIAL_RECOVERY_EXHAUSTED' || (!evidence.length && !denialEvidence().length) || stopped || interrupted) throw error;
+        const canCorrect = harness ? harness.correction(shorten(error.message)) : legacyCorrections++ < harnessCorrectionLimit;
+        if (!canCorrect) throw error;
+        correctionReason = shorten(error.message);
+        message('system', 'coordinator_validation', 'Quyết định điều phối bị từ chối; chưa áp dụng nghiệm thu hoặc phân công. ' + correctionReason, leader.id);
+        continue;
+      }
+      // Persistence failures are runtime failures, not invalid Leader
+      // decisions. Never re-run a decision already applied in memory.
+      if (harness) save();
+      if (reportRecovery) message(leader.id, 'leader_report', decision.result);
+      return decision;
+    }
+  }
   try {
     if (job.dataDir && job.id) ensureSessionOutput(job.dataDir, job.id);
     message('user', 'task', job.prompt);
     for (let turn = 0; turn <= 12; turn++) {
-      const taskAtDispatch = job.prompt;
-      const limit = harness ? harness.request.rounds >= harnessRoundLimit : turn === 12;
-      const answer = await call(leader, limit ? harness ? 'Delegation limit reached: return finish with valid reviews if all criteria are met, otherwise return incomplete.' : 'Delegation limit reached: finish now, explaining any incomplete work.' : 'Coordinate this round using the current task, new messages and checkpoint.', true);
-      if (taskAtDispatch !== job.prompt) { turn--; continue; }
-      const decision = coordinatorDecision(answer);
-      if (harness) { harness.decide(decision, workers.map(member => member.id)); save(); }
-      if (harness && decision.action === 'incomplete') {
-        state.status = 'failed'; state.error = decision.result;
-        message(leader.id, 'error', decision.result); return state;
+      const decision = await coordinate(turn);
+      if (!decision) { turn--; continue; }
+      if (decision.action === 'incomplete') {
+        state.status = 'failed'; state.error = 'Báo cáo của Leader ' + leader.name + ' (chưa hoàn tất):\n' + decision.result;
+        if (denialEvidence().length) message('system', 'approval_denied', denialSummary().trim());
+        message(leader.id, 'error', state.error); return state;
       }
       if (decision.action === 'finish' && typeof decision.result === 'string' && decision.result.trim()) {
         state.result = decision.result;
@@ -212,23 +335,28 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
         state.status = 'completed'; save(); return state;
       }
       const assignments = decision.assignments ?? [{ memberId: decision.memberId, task: decision.task }];
-      if (turn === 12 || decision.action !== 'delegate' || new Set(assignments.map(item => item.memberId)).size !== assignments.length || assignments.some(item => !workers.some(worker => worker.id === item.memberId))) throw new Error('Trưởng nhóm trả về phân công không hợp lệ hoặc vượt giới hạn 12 lượt.');
       for (const item of assignments) message(leader.id, 'assignment', item.task, item.memberId);
       // Drain the entire round even if one worker fails, keeping sessions and state consistent.
       const results = await Promise.allSettled(assignments.map(async item => {
         const member = workers.find(worker => worker.id === item.memberId);
+        activeAssignments.set(member.id, item);
         try {
-          const answer = await call(member, item);
+          const deniedTask = harness?.request.tasks.find(task => task.id === item.taskId);
+          const assignment = deniedTask?.denials?.length ? { ...item, task: item.task + '\n\nPERMISSION DENIAL CONSTRAINT: ' + JSON.stringify(deniedTask.denials.map(({ reason, memberId }) => ({ reason, memberId }))) + '\nDo not repeat previously denied actions or bypass restrictions. Use an allowed alternative; if blocked, return consult_leader with your question, risk and proposed safe alternative. Report only work actually performed and checks.' } : item;
+          const answer = await call(member, assignment);
           const privileged = workerPrivilegeRequest(answer), consultation = privileged ? null : workerConsultation(answer);
           const blocked = privileged || consultation;
           harness?.report(item.taskId, blocked ? 'blocked' : 'reported', answer);
           message(member.id, privileged ? 'privileged_request' : consultation ? 'consultation_request' : 'reply', blocked ? JSON.stringify(blocked) : answer, leader.id);
           if (!blocked) return { member, taskId: item.taskId || member.id, task: item.task, acceptance: harness?.request.tasks.find(task => task.id === item.taskId)?.acceptance || 'Complete the assigned work and report checks and limitations.', report: answer };
         } catch (error) {
-          harness?.report(item.taskId, stopped || interrupted ? 'interrupted' : 'failed', error.message);
-          if (harness) message(member.id, 'error', error.message, leader.id);
+          const failureStatus = stopped || interrupted ? 'interrupted' : 'failed';
+          harness?.report(item.taskId, failureStatus, error.message);
+          if (!harness && failureStatus === 'failed') legacyFailures.push({ taskId: item.taskId || member.id, memberId: member.id,
+            attempt: 1, status: 'failed', attemptStatus: 'failed', acceptance: 'Complete the assigned work and report checks and limitations.', diagnostic: error.message });
+          message(member.id, 'error', error.message, leader.id);
           throw error;
-        }
+        } finally { activeAssignments.delete(member.id); }
       }));
       const reports = results.filter(result => result.status === 'fulfilled' && result.value).map(result => result.value);
       const reviews = await approvals.reviewReports(reports);
@@ -236,13 +364,19 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
         if (review && !stopped && !interrupted) message('system', 'subagent_review', JSON.stringify({ taskId: reports[index].taskId, memberId: reports[index].member.id, source: 'leader-subagent', ...review }));
       });
       const failed = results.find(result => result.status === 'rejected');
-      if (failed && (!harness || stopped || interrupted)) throw failed.reason;
+      if (failed && (stopped || interrupted)) throw failed.reason;
+      const exhausted = denialEvidence().filter(row => row.recoveryRounds >= harnessDenialRecoveryLimit && ['failed', 'blocked', 'interrupted'].includes(row.status));
+      if (exhausted.length && !stopped && !interrupted) throw new Error('Đã hết 3 lượt trao đổi/khắc phục sau khi từ chối quyền cho task ' + exhausted.map(row => row.taskId).join(', ') + '. Worker vẫn chưa có kết quả hoàn chỉnh; không gọi thêm Leader hay tự cấp quyền.');
     }
   } catch (error) {
     state.status = stopped ? 'stopped' : interrupted ? 'paused' : 'failed';
-    harness?.end(stopped ? 'stopped' : interrupted ? 'paused' : harness.request.rounds >= harnessRoundLimit ? 'incomplete' : 'failed', error.message);
-    state.error = interrupted ? null : error.message;
-    message(interrupted ? 'user' : error.agentId || 'system', interrupted ? 'interrupted' : 'error', interrupted ? 'Đã tạm dừng lượt xử lý. Hội thoại và công việc đã thực hiện được giữ lại.' : error.message);
+    const hasWorkerFailure = !stopped && !interrupted && (failureEvidence().length > 0 || denialEvidence().length > 0);
+    const diagnostic = hasWorkerFailure ? fallbackFailure(error) : error.message;
+    harness?.end(stopped ? 'stopped' : interrupted ? 'paused' : harness.request.rounds >= harnessRoundLimit ? 'incomplete' : 'failed', diagnostic);
+    state.error = interrupted ? null : diagnostic;
+    // A runtime fallback is explicitly system-authored, never fabricated as a
+    // Leader response. The actual worker errors stay in messages/checkpoint.
+    message(interrupted ? 'user' : hasWorkerFailure ? 'system' : error.agentId || 'system', interrupted ? 'interrupted' : 'error', interrupted ? 'Đã tạm dừng lượt xử lý. Hội thoại và công việc đã thực hiện được giữ lại.' : diagnostic);
   } finally {
     clearInterval(controlTimer);
     approvals.close(); runtime.onApproval = null;

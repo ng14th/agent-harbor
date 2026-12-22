@@ -29,11 +29,16 @@ module.exports = function harnessDecision(decision, prompt) {
       decision = { action: 'delegate', result: '', assignments: [{ memberId: worker, task: 'Complete the follow-up fixture task' }] };
     }
   }
+  const assignments = decision.action === 'delegate' ? (decision.assignments || [decision]).map(item => {
+    const previous = tasks.filter(task => task.memberId === item.memberId).at(-1);
+    const id = previous && previous.status !== 'accepted' ? previous.id : previous ? 'task-' + item.memberId + '-' + tasks.filter(task => task.memberId === item.memberId).length : 'task-' + item.memberId;
+    return { taskId: id, memberId: item.memberId, task: item.task, acceptance: 'Return the expected fixture report.' };
+  }) : [];
   return {
-    action: decision.action, result: decision.result,
-    assignments: decision.action === 'delegate' ? (decision.assignments || [decision]).map(item => ({
-      taskId: 'task-' + item.memberId, memberId: item.memberId, task: item.task, acceptance: 'Return the expected fixture report.',
-    })) : [],
-    reviews: tasks.filter(task => task.status === 'reported').map(task => ({ taskId: task.id, passed: true, evidence: 'Fixture report contains its expected result.' })),
+    action: decision.action, result: decision.result, assignments,
+    reviews: tasks.filter(task => task.status === 'reported').map(task => {
+      const revising = assignments.some(item => item.taskId === task.id);
+      return { taskId: task.id, passed: !revising, evidence: revising ? 'Fixture requires an explicit revision before acceptance.' : 'Fixture report contains its expected result.' };
+    }),
   };
 };

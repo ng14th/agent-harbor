@@ -84,12 +84,14 @@ for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} native t
     const cases = [
       ['default', false, false, false], ['default', true, false, true],
       ['ask-leader', false, false, true], ['ask-leader', true, false, true],
-      ['full-access', true, false, true], ['full-access', true, false, false], ['default', true, true, true],
+      ['full-access', false, false, true], ['full-access', true, false, false], ['default', true, true, true],
     ];
     for (const [i, [mode, approved, isLeader, fullServerAccess]] of cases.entries()) {
       const path = join(root, String(i)); mkdirSync(path);
       const artifact = join(path, 'artifact'), trace = join(path, 'trace.json');
       const member = { id: isLeader ? 'leader' : 'worker', name: provider, provider, accessMode: mode, command, model: 'default', args: [], scope: { unset: [], values: { FIXTURE_ARTIFACT: artifact, FIXTURE_TRACE: trace } } };
+      const full = isLeader || mode === 'full-access';
+      const expectedAllowed = full || approved;
       const emptyOnDenial = provider === 'gemini' && mode === 'ask-leader' && !approved;
       if (emptyOnDenial) member.scope.values.FIXTURE_EMPTY_ON_DENIAL = '1';
       const runtime = createAgentSessions({ id: 'fixture', path, cwd: root, leaderId: 'leader', members: [member], fullServerAccess });
@@ -98,9 +100,8 @@ for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} native t
       try {
         const pending = runtime.request(member, () => 'Perform fixture action', 0, false, {});
         if (emptyOnDenial) await assert.rejects(pending, /thao tác không được phê duyệt/);
-        else assert.equal(await pending, approved ? 'allowed' : 'denied');
-        assert.equal(existsSync(artifact), approved);
-        const full = isLeader || mode === 'full-access' && !fullServerAccess;
+        else assert.equal(await pending, expectedAllowed ? 'allowed' : 'denied');
+        assert.equal(existsSync(artifact), expectedAllowed);
         assert.equal(requests, full ? 0 : 1);
         const config = JSON.parse(readFileSync(trace, 'utf8'));
         if (provider === 'codex') {

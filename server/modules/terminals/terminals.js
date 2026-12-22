@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { readFile } from 'node:fs/promises';
 import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, lstatSync } from 'node:fs';
 import { join, isAbsolute, relative } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -14,7 +15,7 @@ import { ensureSessionOutput } from '../workspace/session-output.js';
 import { imageReferences } from '../workspace/session-images.js';
 import { captureSessionReview, markSharedSessionReviews, clearSessionReviews } from '../workspace/workspace-review.js';
 import { shellColorDefaults } from './shell-colors.js';
-import { idleAction, processTree, processTreeAsync, terminalIdle } from './terminal-lifecycle.js';
+import { idleAction, processTree, processTreeAsync, terminalIdle, terminalWorkState } from './terminal-lifecycle.js';
 import { activityLaunch, activityRevision, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
 import { terminalSudoBridge, writeTerminalSudoGrant } from './terminal-sudo.js';
@@ -111,10 +112,17 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const pending = Promise.all([
         readPanes(),
         execute('ps', discoveryArgs, discoveryOptions).catch(() => null),
-      ]).then(([{ active, healthy }, ps]) => ({
-        sessions: describe(rows, active, healthy),
-        external: ps ? discover(active, ps.stdout) : [],
-      })).finally(() => { if (pendingOverview === pending) pendingOverview = null; });
+      ]).then(async ([{ active, healthy }, ps]) => {
+        const processes = ps ? discoveryRows(ps.stdout) : null;
+        const sessions = await Promise.all(describe(rows, active, healthy).map(async session => {
+          if (session.kind !== 'agent' || session.status !== 'running') return session;
+          let activity = null;
+          const file = lifecycle[session.id]?.activityFile;
+          if (session.provider !== 'shell' && file) try { activity = JSON.parse(await readFile(file, 'utf8')); } catch {}
+          return { ...session, workState: terminalWorkState(session, active.get(session.id), processes, activity) };
+        }));
+        return { sessions, external: processes ? discover(active, ps.stdout, processes) : [] };
+      }).finally(() => { if (pendingOverview === pending) pendingOverview = null; });
       pendingOverview = pending;
     }
     return pendingOverview;
@@ -637,13 +645,16 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     return { ...session, status: 'running', attachable: true };
   }
   // Preserve direct callers of terminals.discover(); HTTP uses the shared async snapshot.
-  function discover(active = live(), stdout) {
+  function discoveryRows(stdout) {
+    return stdout.trim().split('\n')
+      .map(line => { const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/); return match && { pid: +match[1], ppid: +match[2], tty: match[3], command: match[4] }; }).filter(Boolean);
+  }
+  function discover(active = live(), stdout, parsed) {
     if (stdout === undefined) {
       try { stdout = execFileSync('ps', discoveryArgs, discoveryOptions); } catch { return []; }
     }
     const managed = new Set([...active.values()].map(p => p.pid));
-    const rows = stdout.trim().split('\n')
-      .map(line => { const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/); return match && { pid: +match[1], ppid: +match[2], tty: match[3], command: match[4] }; }).filter(Boolean);
+    const rows = parsed || discoveryRows(stdout);
     const parents = new Map(rows.map(row => [row.pid, row.ppid]));
     const candidates = rows.flatMap(row => {
       const words = row.command.split(/\s+/);

@@ -34,3 +34,21 @@ export function terminalIdle(session, pane, processes, output, activity) {
   // A silent network request is still work. Missing provider state is not proof of idle.
   return activity?.busy === false && !/(esc to interrupt|esc to cancel|ctrl.c to interrupt)/i.test(output);
 }
+
+
+// Only report activity when the provider hook or observed process state supports it.
+// A missing process sample or absent provider hook is not evidence of idle.
+export function terminalWorkState(session, pane, processes, activity) {
+  if (session.kind !== 'agent' || !pane?.running) return 'unknown';
+  if (['working', 'blocked'].includes(pane.programState)) return 'working';
+  if (session.provider !== 'shell') {
+    return activity?.busy === true ? 'working' : activity?.busy === false ? 'idle' : 'unknown';
+  }
+  const process = processes?.find(candidate => candidate.pid === pane.pid);
+  if (!process) return 'unknown';
+  const shellName = value => /^(ba|da|k|z|fi|tc|c)?sh$|^fish$/.test(String(value || '').split('/').at(-1).replace(/^-/, ''));
+  if (!shellName(process.command.trim().split(/\s+/)[0])) return 'unknown';
+  if (processes.some(row => row.ppid === pane.pid)) return 'working';
+  if (pane.command && !shellName(pane.command)) return 'working';
+  return 'idle';
+}

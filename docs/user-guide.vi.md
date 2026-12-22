@@ -358,7 +358,7 @@ Trong **Cấu hình team & agent**:
 - **Thông tin agent:** tên hiển thị, model, effort, nội dung `agent.md` và quyền. Ví dụ Planner điều phối, Developer thực hiện, Reviewer kiểm tra. Tất cả nhà cung cấp có nút **Model và effort** trong Tài khoản agents. Antigravity cho chọn tại cả Tài khoản và Team; đổi ở một nơi sẽ cập nhật cùng cấu hình đã lưu. Effort theo model đang chọn. Cấu hình tài khoản áp dụng cho terminal riêng mới/khôi phục; cấu hình team áp dụng cho phiên team mới, hội thoại team hiện có giữ cấu hình đã lưu. Cảnh báo dùng chung và đường dẫn gốc hiển thị trong Thông tin agent. Thành viên clone cũ được chuyển sang dùng hồ sơ nguồn trong cấu hình team; tạo phiên team mới để áp dụng cho các phiên từng dùng clone.
 - **Skills:** thêm thư mục chung rồi bấm **Áp dụng skills cho tất cả agents**. Bỏ một thư mục chung sẽ gỡ áp dụng ở các agent của team. Dùng **Danh sách skills** dưới từng agent để chọn thư mục riêng; nếu đã chọn riêng một thư mục, nó vẫn được giữ cho agent đó.
 - **Thư mục dùng chung:** chọn provider và nguồn Codex/Claude/Antigravity tương ứng, rồi áp dụng cho các agent cùng loại. Không dùng tính năng này để chia sẻ file đăng nhập.
-- Worker ở chế độ Mặc định chuyển các yêu cầu cấp quyền từ CLI cho leader. Ask leader dùng thêm chế độ công cụ chặt hơn nếu CLI hỗ trợ. Khi bật toàn quyền máy chủ cho phiên, chỉ leader nhận toàn quyền và sudo. Phê duyệt của worker có phạm vi thao tác hoặc lượt được yêu cầu.
+- Worker ở chế độ Mặc định chuyển các yêu cầu cấp quyền từ CLI cho leader. Ask leader dùng thêm chế độ công cụ chặt hơn nếu CLI hỗ trợ. Full Access thông thường độc lập theo từng agent, kể cả khi Leader có sudo. Broker chỉ cấp sudo cho cây tiến trình Leader đã xác minh. Phê duyệt của worker có phạm vi thao tác hoặc lượt được yêu cầu.
 
 ![Skills, nguồn dùng chung và thành viên team](screenshots/vi/15-team-settings.jpg)
 
@@ -408,7 +408,7 @@ Khi team đang xử lý, Enter đưa yêu cầu tiếp theo vào hàng đợi. D
 
 ![Sửa cấu hình một phiên team có sẵn](screenshots/vi/22-team-session-settings.jpg)
 
-Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần quyền quản trị. Mật khẩu được xác thực trên máy thực thi, giữ trong bộ nhớ và hết hiệu lực khi kết thúc/restart dịch vụ; worker chuyển việc đặc quyền lên leader. Repo có script thiết lập sudo dành cho quản trị viên; đây không phải bước bắt buộc của quickstart.
+Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần quyền quản trị. Mật khẩu được xác thực trên máy thực thi, giữ trong bộ nhớ và hết hiệu lực khi kết thúc/restart dịch vụ; worker chuyển việc đặc quyền lên leader. Full Access thông thường được giữ theo từng agent; chỉ Leader được cấp sudo theo tiến trình đã xác minh. Agents chung tài khoản hệ điều hành không có ranh giới cách ly OS riêng. Repo có script thiết lập sudo dành cho quản trị viên; đây không phải bước bắt buộc của quickstart.
 
 **Xem luồng agent:** chọn **robot → Luồng agent** hoặc tab **Luồng Agent · điều phối realtime**. Chọn node/thông điệp để xem agent nào nhận việc, trạng thái, PID, session/thread và nội dung trao đổi. Đây là thông điệp phối hợp được chia sẻ, không phải suy nghĩ nội bộ của model.
 

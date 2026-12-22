@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 export const harnessVersion = 1;
 export const harnessRoundLimit = 12;
+export const harnessCorrectionLimit = 2;
+export const harnessDenialRecoveryLimit = 3;
+const missingReportStatuses = new Set(['failed', 'interrupted', 'blocked']);
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit;
 const taskId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
 const now = () => new Date().toISOString();
@@ -51,7 +54,8 @@ export function createTeamHarness(job, saved) {
     if (!['delegate', 'finish', 'incomplete'].includes(action) || !Array.isArray(assignments) || !Array.isArray(reviews) || typeof result !== 'string' || new Set(reviews.map(item => item?.taskId)).size !== reviews.length) throw new Error('Quyết định harness không hợp lệ.');
     for (const review of reviews) {
       const task = next.tasks.find(item => item.id === review?.taskId);
-      if (!task || task.status !== 'reported' || typeof review.passed !== 'boolean' || !text(review.evidence, 8000)) throw new Error('Nghiệm thu cần phản hồi worker và bằng chứng cho đúng nhiệm vụ.');
+      if (!task || task.status !== 'reported') throw new Error('Nghiệm thu cần phản hồi worker và bằng chứng cho đúng nhiệm vụ. Task ID ' + JSON.stringify(review?.taskId) + ': trạng thái ' + (task?.status || 'unknown') + '; chỉ review nhiệm vụ reported.');
+      if (typeof review.passed !== 'boolean' || !text(review.evidence, 8000)) throw new Error('Nghiệm thu cần phản hồi worker và bằng chứng cho đúng nhiệm vụ. Task ID ' + JSON.stringify(task.id) + ': bằng chứng không hợp lệ.');
       task.review = { passed: review.passed, evidence: review.evidence, source: 'leader-review', at: now() };
       task.attempts.at(-1).review = task.review;
       task.status = review.passed ? 'accepted' : 'rejected';
@@ -64,8 +68,15 @@ export function createTeamHarness(job, saved) {
         let task = next.tasks.find(task => task.id === item.taskId);
         if (task && task.acceptance !== item.acceptance) throw new Error('Không được thay đổi tiêu chí nghiệm thu của nhiệm vụ đã giao.');
         if (task?.status === 'reported') throw new Error('Nghiệm thu phản hồi trước khi giao lại nhiệm vụ.');
+        if (task?.status === 'accepted') throw new Error('Nhiệm vụ đã nghiệm thu (' + task.id + '). Không chạy lại công việc đã hoàn tất; dùng taskId mới cho việc bổ sung.');
+        if (task?.denials?.length && (task.denialRecoveryRounds || 0) >= harnessDenialRecoveryLimit) throw Object.assign(new Error('Task ' + task.id + ': đã hết 3 lượt trao đổi/khắc phục sau khi từ chối quyền. Không giao lại; trả incomplete nếu chưa nghiệm thu.'), { code: 'DENIAL_RECOVERY_EXHAUSTED' });
+        if (!task && next.tasks.some(existing => existing.denials?.length && existing.status !== 'accepted')) throw new Error('Không tạo taskId mới khi còn nhiệm vụ bị từ chối quyền chưa nghiệm thu. Dùng lại taskId và ràng buộc quyền hiện có.');
         if (!task) {
           task = { id: item.taskId, acceptance: item.acceptance, attempts: [] }; next.tasks.push(task);
+        }
+        if (task.denials?.length) {
+          task.denialRecoveryRounds = (task.denialRecoveryRounds || 0) + 1;
+          (task.denialRecoveryHistory ||= []).push({ round: task.denialRecoveryRounds, memberId: item.memberId, at: now(), leaderReport: result });
         }
         task.memberId = item.memberId; task.task = item.task; task.status = 'running'; task.review = null;
         task.attempts.push({ memberId: item.memberId, task: item.task, status: 'running', startedAt: now(), report: null, error: null });
@@ -86,10 +97,40 @@ export function createTeamHarness(job, saved) {
     if (status === 'failed' || status === 'interrupted') attempt.error = answer;
     else attempt.report = answer;
   }
+  function deny(id, memberId, reason, actionFingerprint) {
+    const task = request.tasks.find(task => task.id === id && task.status === 'running' && task.memberId === memberId);
+    if (!task) return;
+    (task.denials ||= []).push({ memberId, reason, actionFingerprint, attempt: task.attempts.length, at: now() });
+  }
+  function denialEvidence() {
+    return request.tasks.filter(task => task.denials?.length).map(task => ({ taskId: task.id, status: task.status,
+      recoveryRounds: task.denialRecoveryRounds || 0, limit: harnessDenialRecoveryLimit,
+      denials: task.denials.map(({ actionFingerprint, ...row }) => row), history: (task.denialRecoveryHistory || []).map(row => ({ ...row,
+        workerOutcome: task.attempts.find((attempt, index) => index + 1 === (task.denials[0].attempt + row.round)),
+      })), acceptance: task.acceptance,
+    }));
+  }
+  function recoveryEvidence() {
+    return request.tasks.flatMap(task => {
+      const index = task.attempts.findLastIndex(attempt => missingReportStatuses.has(attempt.status));
+      if (index < 0) return [];
+      const attempt = task.attempts[index];
+      return [{ taskId: task.id, memberId: attempt.memberId || task.memberId, attempt: index + 1,
+        status: task.status, attemptStatus: attempt.status, acceptance: task.acceptance,
+        diagnostic: attempt.error || (attempt.status === 'blocked' ? attempt.report : null) || 'No worker report was received.' }];
+    });
+  }
+  const unresolvedFailures = () => request.tasks.filter(task => missingReportStatuses.has(task.status));
+  function correction(reason) {
+    const history = request.coordinatorCorrections ||= [];
+    if (history.length >= harnessCorrectionLimit) return false;
+    history.push({ at: now(), reason });
+    return true;
+  }
   function end(status, reason = null) {
     request.status = status; request.stopReason = reason;
     if (status !== 'running') request.finishedAt = now();
     for (const task of request.tasks) if (task.status === 'running') report(task.id, 'interrupted', reason || status);
   }
-  return { snapshot, request, decide, report, end };
+  return { snapshot, request, decide, report, end, recoveryEvidence, unresolvedFailures, correction, deny, denialEvidence };
 }

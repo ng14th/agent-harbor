@@ -1,0 +1,13 @@
+package main
+
+import "syscall"
+
+const peerPIDSupported = true
+
+func unixPeerPID(fd int) (int, error) {
+	cred, err := syscall.GetsockoptUcred(fd, syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	if err != nil {
+		return 0, err
+	}
+	return int(cred.Pid), nil
+}

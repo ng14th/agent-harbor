@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { execFile } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { execFile, fork } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createSudoSession, verifySudoPassword } from '../server/modules/teams/team-sudo.js';
 import { executionAccess } from '../server/modules/teams/team-access.js';
+import { createConnection } from 'node:net';
 const run = promisify(execFile);
 
 function verifier(valid) {
@@ -61,11 +62,11 @@ test('session sudo uses authenticated askpass, does not persist passwords, and r
   } finally { grant.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test('session privileges belong to the leader while workers retain workspace access', () => {
+test('session sudo belongs to the leader while ordinary worker access remains independently configured', () => {
   for (const accessMode of ['default', 'ask-leader', 'full-access']) {
     const member = { id: 'worker', accessMode };
-    assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, false), 'ask-leader');
-    assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, true), 'default');
+    assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, false), accessMode === 'full-access' ? 'full-access' : 'ask-leader');
+    assert.equal(executionAccess(member, { fullServerAccess: true, leaderId: 'leader' }, true), accessMode === 'full-access' ? 'full-access' : 'default');
     assert.equal(member.accessMode, accessMode);
     assert.equal(executionAccess({ id: 'leader', accessMode }, { fullServerAccess: true, leaderId: 'leader' }, true), 'full-access');
   }
@@ -106,4 +107,42 @@ test('a root execution account uses its existing privileges without storing a su
     assert.equal((await run(grant.environment.HARBOR_SUDO_WRAPPER, [process.execPath, '-e', 'process.stdout.write("ROOT_WRAPPER_OK")'])).stdout, 'ROOT_WRAPPER_OK');
     assert.ok(!readFileSync(grant.environment.HARBOR_SUDO_WRAPPER, 'utf8').includes('fixture-password'));
   } finally { grant.close(); }
+});
+
+// Real kernel-peer binding with dummy password only. The sibling Worker is
+// deliberately given the test token to prove that possession alone is denied.
+test('team sudo broker accepts only a bound Leader descendant, not the Worker or unbound token', { skip: process.platform === 'win32', timeout: 15000 }, async () => {
+  const root = mkdtempSync('/tmp/team-sudo-peer-'), fakeSudo = join(root, 'sudo'), script = join(root,'worker.cjs');
+  writeFileSync(fakeSudo, '#!/bin/sh\n[ "$1" = "-A" ] && [ "$2" = "-k" ] || exit 9\nexec "$SUDO_ASKPASS"\n', { mode: 0o700 });
+  writeFileSync(script, `
+    const {execFile}=require('node:child_process'),net=require('node:net');
+    process.on('message', request=>{
+      if(request.bind){
+        const s=net.connect(process.env.HARBOR_SUDO_SOCKET);let text='';
+        s.on('connect',()=>s.write(JSON.stringify({token:process.env.HARBOR_SUDO_TOKEN,action:'bind_leader',pid:process.pid})+'\\n'));
+        s.on('data',b=>text+=b);s.on('error',()=>{});s.on('close',()=>process.send({bind:text.includes('"ok":true')}));
+      } else execFile(process.env.HARBOR_SUDO_WRAPPER,['fixture-only'],(err,stdout)=>process.send({allowed:!err&&stdout==='fixture-password\\n'}));
+    }); process.send({ready:true});
+  `);
+  const grant=await createSudoSession('fixture-password',{uid:1000,verify:async()=>true,isActive:()=>true,sudoCommand:fakeSudo,teamRunnerPid:()=>process.pid,peerBinary:process.env.HARBOR_PEER_TEST_BINARY});
+  const env={...process.env,...grant.environment};
+  const leader=fork(script,[],{env,execArgv:[],stdio:['ignore','ignore','inherit','ipc']}),worker=fork(script,[],{env,execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+  const next=child=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>{cleanup();reject(new Error('Fixture child timeout'));},3500);const cleanup=()=>{clearTimeout(timer);child.off('message',message);child.off('exit',exit);};const message=value=>{cleanup();resolve(value);};const exit=code=>{cleanup();reject(new Error('Fixture child exited: '+code));};child.once('message',message);child.once('exit',exit);});
+  const call=async (child, message)=>{const answer=next(child);child.send(message);return answer;};
+  const bind=pid=>new Promise(resolve=>{
+    const socket=createConnection(env.HARBOR_SUDO_SOCKET);let text='';
+    socket.on('connect',()=>socket.write(JSON.stringify({token:env.HARBOR_SUDO_TOKEN,action:'bind_leader',pid})+'\n'));
+    socket.on('data',chunk=>text+=chunk);socket.on('error',()=>{});socket.on('close',()=>resolve(text.includes('"ok":true')));
+  });
+  try {
+    await Promise.all([next(leader),next(worker)]);
+    assert.equal((await call(worker,{run:true})).allowed,false,'unbound token must fail');
+    assert.equal(await bind(leader.pid),true,'kernel verifies the actual runner');
+    assert.equal((await call(worker,{bind:true})).bind,false,'worker cannot impersonate runner');
+    assert.equal((await call(worker,{run:true})).allowed,false,'worker cannot use copied token');
+    assert.equal((await call(leader,{run:true})).allowed,true,'actual Leader descendant may authenticate');
+    await assert.rejects(run(env.SUDO_ASKPASS,[],{env}),'runner itself is not Leader child');
+    grant.close();
+    assert.equal((await call(leader,{run:true})).allowed,false,'revocation applies to Leader');
+  } finally {leader.kill();worker.kill();grant.close();rmSync(root,{recursive:true,force:true});}
 });

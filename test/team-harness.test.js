@@ -88,7 +88,7 @@ test('a worker failure preserves successful reports and lets the leader retry on
   const state = await runTeam(job, [], runtime(async member => {
     if (member.id === 'leader') {
       leaders++;
-      return JSON.stringify(leaders === 1 ? decision([assignment(), assignment('frontend')]) : leaders === 2 ? decision([assignment()], [review('frontend')]) : decision([], [review('backend')], 'finish'));
+      return JSON.stringify(leaders === 1 ? decision([assignment(), assignment('frontend')]) : leaders === 2 ? { ...decision([assignment()], [review('frontend')]), result: 'Backend provider failed temporarily. Retry only backend; frontend evidence was verified.' } : decision([], [review('backend')], 'finish'));
     }
     if (member.id === 'backend' && ++backend === 1) throw new Error('Temporary provider failure');
     if (member.id === 'frontend') frontend++;
@@ -167,7 +167,7 @@ test('interruption checkpoints parallel progress and continuation keeps the requ
   let leaders = 0; const executed = [];
   const resumed = await runTeam({ ...job, prompt: 'Continue from where you stopped.' }, paused.messages, runtime(async (member, build) => {
     assert.match(build({ seeded: true, cursor: 0 }), /Analyze only; do not edit files/);
-    if (member.id === 'leader') return JSON.stringify(++leaders === 1 ? decision([assignment()], [review('frontend')]) : decision([], [review('backend')], 'finish'));
+    if (member.id === 'leader') return JSON.stringify(++leaders === 1 ? { ...decision([assignment()], [review('frontend')]), result: 'Backend was interrupted; resume only that task using existing frontend evidence.' } : decision([], [review('backend')], 'finish'));
     executed.push(member.id); return 'Backend findings in api.js:2';
   }), paused.revision, paused.harness);
   assert.equal(resumed.status, 'completed'); assert.deepEqual(executed, ['backend']);

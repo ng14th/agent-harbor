@@ -1,3 +1,5 @@
+import { createWorkspaceActivity } from './components/workspace-activity.js';
+import './components/workspace-activity.css';
 import { renderModelEffort, bindModelEffort } from './components/model-effort.js';
 import { bindSessionConfigTabs } from './components/session-config-tabs.js';
 import { terminalSubagentFields, bindTerminalSubagents, terminalSudoFields, bindTerminalSudo, editTerminalSession } from './features/terminals/terminal-subagents.js';
@@ -133,6 +135,7 @@ let teamsView;
 let sessionTools;
 let mobileSelectedRun = null;
 let stopVersionUpdates, disposeMobileSessionSwipe, disposeSessionRowHold;
+let workspaceActivity;
 let themeToggle = createThemeToggle(() => { if (terminal) selectSession(selected, true); });
 
 function toast(message) {
@@ -250,6 +253,7 @@ async function changeLanguage(previous) {
 }
 
 function renderAuth() {
+  workspaceActivity?.dispose(); workspaceActivity = null;
   clearMediaReturn();
   clearMediaWorkspace();
   disposeMobileSessionSwipe?.(); disposeMobileSessionSwipe = undefined;
@@ -293,6 +297,7 @@ function renderAuth() {
 }
 
 function renderShell(preserveUI = false) {
+  workspaceActivity?.dispose(); workspaceActivity = null;
   disposeMobileSessionSwipe?.();
   disposeSessionRowHold?.();
   closeRowActions();
@@ -314,7 +319,22 @@ function renderShell(preserveUI = false) {
   const languageControl = document.createElement('div');
   languageControl.className = 'language-control';
   languageControl.append(createLanguageSelect(changeLanguage));
-  document.querySelector('.topbar-right').prepend(languageControl, themeToggle, createCompletionPushToggle(api, toast));
+  const activityServerId = selectedServer;
+  const activity = createWorkspaceActivity({
+    workspace: root.querySelector('.workspace'), icon, badge, esc,
+    serverId: () => selectedServer === activityServerId ? activityServerId : null,
+    onNavigate: (kind, id) => {
+      if (selectedServer !== activityServerId) return;
+      closeMobileNavigation();
+      if (kind === 'terminal') { changeView('terminals'); selectSession(id); }
+      else {
+        mobileSelectedRun = id; changeView('teams');
+        void teamsView.openRun(id).catch(error => toast(error.message));
+      }
+    }
+  });
+  workspaceActivity = activity;
+  document.querySelector('.topbar-right').prepend(languageControl, themeToggle, activity.toggle, createCompletionPushToggle(api, toast));
   stopVersionUpdates?.();
   stopVersionUpdates = watchVersionUpdates({ api, anchor: document.querySelector('.topbar') });
   document.querySelectorAll('.provider-count').forEach(count => { count.hidden = true; });
@@ -323,7 +343,12 @@ function renderShell(preserveUI = false) {
   document.querySelector('#usage-view').insertAdjacentHTML('beforebegin', '<section id="accounts-view" hidden></section>');
   document.querySelector('[data-view="terminals"]').insertAdjacentHTML('afterend', `<button data-view="teams">${icon('users')}<span>Agent Teams</span></button>`);
   document.querySelector('#accounts-view').insertAdjacentHTML('afterend', '<section id="teams-view" hidden></section>');
-  teamsView = createTeamsView({ initialState: teamState, serverId: selectedServer, api, esc, icon, badge, openDialog, toast, refreshWorkspace: refresh, onPinsChange: renderMobileNavigation, defaultCwd: () => overview.defaultCwd });
+  teamsView = createTeamsView({ initialState: teamState, serverId: selectedServer, api, esc, icon, badge, openDialog, toast, refreshWorkspace: refresh, onPinsChange: renderMobileNavigation,
+    onActivity: runs => {
+      if (workspaceActivity !== activity || selectedServer !== activityServerId) return;
+      const sessions = overview?.sessions || [], unverified = new Set(sessions.filter(row => row.kind === 'team' && row.statusKnown === false).map(row => row.id));
+      activity.update(sessions, runs.filter(run => !unverified.has(run.terminalId || run.sessionId)));
+    }, defaultCwd: () => overview.defaultCwd });
   serverControls = createServerControls({ api, esc, openDialog, selected: selectedServer, onSelect: switchServer, onError: toast });
   terminalInput = createTerminalInput(document.querySelector('#terminal-input'), {
     promptControls: true,
@@ -537,6 +562,7 @@ function changeView(next, { restoringWorkspace = false } = {}) {
     closeRowActions();
   }
   view = next;
+  workspaceActivity?.reposition();
   document.querySelector('.workspace').classList.toggle('terminal-workspace', view === 'terminals');
   const copy = { terminals: ['Terminals', 'Terminal agents', ui('Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.')], teams: ['Agent Teams', 'Agent Teams', ui('Chọn folder agent, giao nhiệm vụ và theo dõi trưởng nhóm điều phối.')], accounts: [ui('Tài khoản agents'), ui('Tài khoản agents'), ui('Thêm tài khoản, quản lý đăng nhập và chọn tài khoản cho từng terminal.')], usage: [ui('Usage & giới hạn'), ui('Usage & giới hạn'), ui('Quota tài khoản và chi phí API, với nguồn dữ liệu rõ ràng.')], host: [ui('Máy chủ'), 'Mac workspace', ui('Kết nối, tiến trình và cách truy cập workspace của bạn.')] }[view];
   for (const key of ['terminals', 'teams', 'accounts', 'usage', 'host']) document.querySelector(`#${key}-view`).hidden = key !== view;
@@ -1333,6 +1359,7 @@ async function switchServer(id, { restoreWorkspace = false } = {}) {
   if (id === selectedServer) return;
   if (!restoreWorkspace) { clearMediaWorkspace(); clearMediaReturn(); }
   resetImageCaches();
+  workspaceActivity?.dispose(); workspaceActivity = null;
   switchingServer = true; clearInterval(poll); sessionTools?.dispose(); teamsView?.dispose(); disposeTerminal(); terminalInput?.dispose(); serverEpoch++; accountQuotaChecked.clear(); accountQuotaRefresh = null;
   mobileSelectedRun = null; closeMobileNavigation();
   selectedServer = id; localStorage.setItem('selected-server', id); selected = localStorage.getItem(terminalStorageKey());
@@ -1370,7 +1397,7 @@ async function start({ preserveUI = false } = {}) {
       toast(ui('Máy chủ trong thông báo không còn khả dụng.'));
     }
     if (!profiles.some(profile => profile.id === selectedServer)) {
-      selectedServer = ''; localStorage.removeItem('selected-server'); selected = null;
+      selectedServer = ''; workspaceActivity?.dispose(); workspaceActivity = null; localStorage.removeItem('selected-server'); selected = null;
       overview = null; usage = []; agentAccounts = []; archivedAccounts = [];
       teamsView?.dispose(); disposeTerminal();
       document.querySelector('.workspace').classList.remove('terminal-workspace');

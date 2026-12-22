@@ -114,7 +114,7 @@ export function createLeaderReviewPool(job, { context, event, onChange, runtimeF
     } catch (error) { result = null; row.status = closed ? 'cancelled' : 'failed'; row.result = error.message; }
     finally {
       if (closed) { row.status = 'cancelled'; result = null; }
-      if (kind === 'approval' && !closed) event?.('decision', member, approvalSummary(request), result || { approved: false, reason: row.result });
+      if (kind === 'approval' && !closed) event?.('decision', member, approvalSummary(request), result || { approved: false, reason: row.result }, { actualDecision: Boolean(result), request });
       active.delete(row.id); item.resolve(kind === 'approval' ? result?.approved === true : result); changed(); schedule();
     }
   }

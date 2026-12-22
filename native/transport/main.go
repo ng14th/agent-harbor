@@ -323,6 +323,24 @@ func run(ctx context.Context, input io.Reader, output io.Writer) {
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "peer-pid" {
+		if len(os.Args) == 3 && os.Args[2] == "--probe" {
+			if !peerPIDSupported {
+				os.Exit(1)
+			}
+			_, _ = io.WriteString(os.Stdout, "peer-pid-v1\n")
+			return
+		}
+		if len(os.Args) != 2 {
+			os.Exit(1)
+		}
+		pid, err := unixPeerPID(3)
+		if err != nil || pid <= 0 {
+			os.Exit(1)
+		}
+		_, _ = io.WriteString(os.Stdout, strconv.Itoa(pid)+"\n")
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		_, _ = io.WriteString(os.Stdout, "harbor-transport "+version+"\n")
 		return

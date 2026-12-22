@@ -8,7 +8,7 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
     events.push({ position: turn.index * 2 + 1, kind: 'question', turn });
     for (const message of [...turn.exchanges, ...turn.answers]) events.push({
       position: Number.isInteger(message.index) ? message.index * 2 + 1 : count * 2 - 0.75,
-      kind: ['steer', 'steer_status'].includes(message.kind) ? message.kind : ['result', 'error'].includes(message.kind) ? 'answer' : 'exchange', turn, message,
+      kind: ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : ['result', 'error'].includes(message.kind) ? 'answer' : 'exchange', turn, message,
     });
   }
   if (busy && turns.length) events.push({ position: count * 2 - 0.5, kind: 'working', turn: turns.at(-1) });
@@ -20,7 +20,7 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
     if (event.kind === 'progress') {
       timeline.push({ type: 'progress', progress: event.progress }); fragment = null; continue;
     }
-    if (event.kind === 'steer' || event.kind === 'steer_status') {
+    if (['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(event.kind)) {
       timeline.push({ type: event.kind, message: event.message }); fragment = null; continue;
     }
     if (!fragment || fragment.index !== event.turn.index) {

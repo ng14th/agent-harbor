@@ -359,7 +359,7 @@ Use the settings tab to configure:
 - **Agent info**: display name, model, effort, `agent.md` role instructions, and permissions. For example: Planner coordinates, Developer implements, Reviewer checks. All providers expose **Model and effort** in Agent accounts. Antigravity allows selection in both Agent accounts and Team; either screen updates the same saved selection. Efforts follow the selected model. Account settings apply to new/restored individual terminals; team settings apply to new team sessions, while existing team conversations keep their saved snapshot. Agent information shows the sharing warning and original path. Existing cloned members resolve to their source in the team configuration; create a new team session to apply this to conversations that previously used clones.
 - **Skills:** add shared skill folders and select **Apply skills to all agents**. Removing a shared folder removes that assignment from the team’s agents. Use **Skill list** on an individual agent for private selections; a folder selected separately there remains assigned to that agent.
 - **Shared resources:** choose a provider and its Codex/Claude/Antigravity resource directory, then apply to agents of that provider. This is not an authentication-sharing mechanism.
-- Default workers send CLI permission requests to the leader. Ask leader also uses the stricter tool policy where available. When session full server access is enabled, only the leader gets full access and session sudo. Worker tool approvals apply to the requested action or turn.
+- Default workers send CLI permission requests to the leader. Ask leader also uses the stricter tool policy where available. Ordinary Full Access is independent per agent, including when the Leader has session sudo. The session sudo broker authorizes only the verified Leader process tree. Worker tool approvals apply to the requested action or turn.
 
 ![Skills, shared resources, and team members](screenshots/en/15-team-settings.jpg)
 
@@ -409,7 +409,7 @@ While a request is running, Enter queues another request. Use **Steer**, **Edit*
 
 ![Editing an existing team session](screenshots/en/22-team-session-settings.jpg)
 
-Only enable leader **full access + sudo** when administrator actions are required. The password is verified on the execution host, kept in memory, and expires when the session ends or the service restarts; workers route privileged requests through the leader. The repository includes an administrator sudo setup script; it is not required for the quickstart.
+Only enable leader **full access + sudo** when administrator actions are required. The password is verified on the execution host, kept in memory, and expires when the session ends or the service restarts; workers route privileged requests through the leader. Ordinary Full Access remains per-agent; only the Leader receives the bound session sudo grant. Agents sharing one OS user are trusted processes, not separate OS security identities. The repository includes an administrator sudo setup script; it is not required for the quickstart.
 
 **Inspect coordination:** use the **robot → Agent flow** menu, or the **Agent flow · live coordination** tab. Select a node/message to inspect assignments, activity, PID, session/thread IDs, and shared exchanges. These are coordination messages, not a model's private chain of thought.
 

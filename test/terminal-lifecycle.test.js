@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { idleAction, terminalIdle, hibernateAfter, removeAfter } from '../server/modules/terminals/terminal-lifecycle.js';
+import { idleAction, terminalIdle, terminalWorkState, hibernateAfter, removeAfter } from '../server/modules/terminals/terminal-lifecycle.js';
 
 const ordinary = { id: 'terminal', kind: 'agent', provider: 'shell' };
 test('ordinary terminals hibernate after 15 idle minutes and are removed after 24 idle hours', () => {
@@ -34,4 +34,19 @@ test('provider busy hooks and working state protect silent long-running work', (
   assert.equal(terminalIdle(session, { ...pane, programState: 'working' }, processes, '', { busy: false }), false);
   assert.equal(terminalIdle(session, pane, processes, '', { busy: false }), true);
   assert.equal(terminalIdle(session, pane, processes, 'Unrecognized CLI view', null), false);
+});
+
+
+test('floating activity status distinguishes observed provider work, shell jobs, and unknown state', () => {
+  const pane = { pid: 100, running: true, command: 'zsh' }, shell = { pid: 100, ppid: 1, command: '-zsh' };
+  const agent = { ...ordinary, provider: 'gemini' };
+  assert.equal(terminalWorkState(ordinary, pane, [shell], null), 'idle');
+  assert.equal(terminalWorkState(ordinary, pane, [shell, { pid: 101, ppid: 100, command: 'sleep 300' }], null), 'working');
+  assert.equal(terminalWorkState(ordinary, { ...pane, command: 'python' }, [shell], null), 'working');
+  assert.equal(terminalWorkState(ordinary, pane, null, null), 'unknown');
+  assert.equal(terminalWorkState(agent, pane, null, null), 'unknown');
+  assert.equal(terminalWorkState(agent, pane, null, { busy: true }), 'working');
+  assert.equal(terminalWorkState(agent, pane, null, { busy: false }), 'idle');
+  assert.equal(terminalWorkState(agent, { ...pane, programState: 'blocked' }, null, { busy: false }), 'working');
+  assert.equal(terminalWorkState(agent, { ...pane, running: false }, null, { busy: true }), 'unknown');
 });

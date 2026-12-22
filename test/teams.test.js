@@ -11,6 +11,7 @@ import { parse as parseToml } from 'smol-toml';
 import { createMonitor } from '../server/index.js';
 import { createPromptQueue } from '../server/modules/agents/prompt-queue.js';
 import { teamAccessVersion } from '../server/modules/teams/team-access.js';
+import { createSudoSession } from '../server/modules/teams/team-sudo.js';
 import { fileURLToPath } from 'node:url';
 
 const directory = mkdtempSync('/tmp/tm-teams-');
@@ -76,12 +77,18 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   thread.history+=prompt+'\\n';save();const input=thread.history;
   const roleDirectory=JSON.parse([...input.matchAll(/ROLE DIRECTORY: ([^\\n]+)/g)].at(-1)[1]);
   if(thread.roleDirectory!==roleDirectory){thread.role=fs.readFileSync(path.join(roleDirectory,'role.md'),'utf8');thread.roleDirectory=roleDirectory;save();}
-  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
+  if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
   if(thread.settings.model!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
   fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('Shared Codex'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
+  if(input.includes('BOUND_SUDO_FIXTURE')){
+   if(leader){
+    if(!process.env.HARBOR_SUDO_BIND_REQUIRED||!process.env.HARBOR_SUDO_TOKEN)process.exit(30);
+    try{if(require('node:child_process').execFileSync(process.env.HARBOR_SUDO_WRAPPER,['fixture-only'],{encoding:'utf8'})!=='fixture-password\\n')process.exit(31);}catch{process.exit(32);}
+   }else if(process.env.HARBOR_SUDO_TOKEN||process.env.HARBOR_SUDO_WRAPPER||process.env.HARBOR_SUDO_BIND_REQUIRED||thread.settings.sandbox!=='danger-full-access'||m.params.approvalPolicy!=='never')process.exit(33);
+  }
   let result='Fixture worker result';
   if(input.includes('PRIVILEGED_FLOW_FIXTURE')){
    const marker=path.join(process.cwd(),'leader-privileged-result');
@@ -1738,4 +1745,26 @@ test('a live coordination rule edit is not used mid-request and reaches Leader a
     assert.deepEqual(after.messages.slice(0,before.messages.length),before.messages);
     assert.equal((await request(endpoint+'/configuration')).body.coordinationPrompt,newRule);
   } finally {await request(endpoint,'DELETE');}
+});
+
+test('real Team runner binds sudo only to Leader while full-access Worker uses own policy', { skip: process.platform === 'win32' }, async () => {
+  const project=join(directory,'bound-sudo-flow'); mkdirSync(project);
+  const fake=join(directory,'fake-bound-sudo'); writeFileSync(fake,'#!/bin/sh\n[ "$1" = "-A" ] && [ "$2" = "-k" ] || exit 9\nexec "$SUDO_ASKPASS"\n',{mode:0o700});
+  sudoFactory=(password, opts)=>createSudoSession(password,{...opts,uid:1000,verify:async value=>value==='fixture-password',sudoCommand:fake,peerBinary:process.env.HARBOR_PEER_TEST_BINARY});
+  let id;
+  try {
+    await monitor.close(); await start();
+    folder('planner',leader.id); folder('builder',worker.id);
+    await request('/agent-library','PUT',{path:library});
+    const created=await request('/team-runs','POST',{...payload(),cwd:project,prompt:'BOUND_SUDO_FIXTURE',fullServerAccess:true,sudoPassword:'fixture-password',memberSettings:{builder:{accessMode:'full-access',timeoutSeconds:90}}});
+    assert.equal(created.status,201,JSON.stringify(created.body));id=created.body.session.id;
+    await until(async()=>['idle','failed'].includes((await request('/team-runs/'+id)).body.status));
+    const state=(await request('/team-runs/'+id)).body;
+    assert.equal(state.error,null,JSON.stringify(state.messages.map(m=>({kind:m.kind,text:m.text}))));
+    assert.match(state.result,/TEAM_FIXTURE_OK/);
+    const traces=readFileSync(join(project,'calls.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(traces.some(row=>row.leader && row.sudoConfigured));
+    assert.ok(traces.some(row=>!row.leader && row.sandbox==='danger-full-access' && row.turnApproval==='never' && !row.sudoConfigured));
+    assert.ok(!JSON.stringify(state).includes('fixture-password'));
+  } finally {if(id) await request('/team-runs/'+id,'DELETE');sudoFactory=undefined;}
 });

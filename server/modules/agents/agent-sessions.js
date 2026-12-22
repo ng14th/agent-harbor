@@ -1,3 +1,5 @@
+import { setTimeout as bindDelay } from 'node:timers/promises';
+import { createConnection } from 'node:net';
 import { cliError } from './cli-errors.js';
 import { rememberAgentTokenSessions } from './session-tokens.js';
 import { promptImages, storeGeneratedImage } from '../workspace/images.js';
@@ -44,12 +46,13 @@ const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/
 
 // A private stdio connection lives for the whole team conversation, including idle time.
 class Connection {
-  constructor(member, args, cwd, onExit) {
+  constructor(member, args, cwd, onExit, sudoAuthorized = false) {
     const env = { ...process.env, LANG: 'en_US.UTF-8', NO_COLOR: '1' };
     // Only the scope of an explicitly authorized team leader supplies session sudo.
-    for (const key of ['SUDO_ASKPASS', 'HARBOR_SUDO_WRAPPER', 'HARBOR_SUDO_SOCKET', 'HARBOR_SUDO_TOKEN']) delete env[key];
+    for (const key of ['SUDO_ASKPASS', 'HARBOR_SUDO_WRAPPER', 'HARBOR_SUDO_SOCKET', 'HARBOR_SUDO_TOKEN', 'HARBOR_SUDO_BIND_REQUIRED']) delete env[key];
     for (const key of member.scope.unset) delete env[key];
     Object.assign(env, member.scope.values);
+    if (!sudoAuthorized) for (const key of ['SUDO_ASKPASS', 'HARBOR_SUDO_WRAPPER', 'HARBOR_SUDO_SOCKET', 'HARBOR_SUDO_TOKEN', 'HARBOR_SUDO_BIND_REQUIRED']) delete env[key];
     applyApiCredential(env);
     this.secrets = Object.entries(env).filter(([key]) => /key|token|password|secret/i.test(key)).map(([, value]) => value);
     this.stderr = '';
@@ -188,6 +191,32 @@ function waitForTurn(connection, member, send, receive) {
   });
 }
 
+// Bind the newly spawned Leader to the password broker before its first turn.
+// Initial tmux registration may lag behind process startup, so retry briefly;
+// do not proceed with an unbound grant.
+async function bindLeaderSudo(environment, pid) {
+  if (environment?.HARBOR_SUDO_BIND_REQUIRED !== '1') return;
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Không xác định được PID Leader để cấp sudo.');
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const ok = await new Promise(resolve => {
+      let socket, input = '', done = false;
+      const finish = value => { if (done) return; done = true; clearTimeout(timer); socket?.destroy(); resolve(value); };
+      const timer = setTimeout(() => finish(false), 900);
+      try {
+        socket = createConnection(environment.HARBOR_SUDO_SOCKET);
+        socket.on('error', () => finish(false)); socket.on('close', () => finish(false));
+        socket.on('connect', () => socket.write(JSON.stringify({ token: environment.HARBOR_SUDO_TOKEN, action: 'bind_leader', pid }) + '\n'));
+        socket.on('data', chunk => {
+          input += chunk; if (input.length > 128) return finish(false);
+          if (input.includes('\n')) { try { finish(JSON.parse(input.split('\n')[0]).ok === true); } catch { finish(false); } }
+        });
+      } catch { finish(false); }
+    });
+    if (ok) return;
+    await bindDelay(150);
+  }
+  throw new Error('Không xác nhận được quyền sudo riêng cho Leader. Mở cấu hình phiên và cấp lại quyền.');
+}
 async function connect(member, record, job, structured, schema, changed, exited, approve, started) {
   const provider = member.provider || 'codex';
   const access = executionAccess(member, job, structured);
@@ -204,7 +233,8 @@ async function connect(member, record, job, structured, schema, changed, exited,
   else throw new Error('Loại agent không được hỗ trợ.');
   const output = job.dataDir && job.id ? join(sessionMediaDirectory(job.dataDir, job.id), 'output') : '';
   const scope = output ? { ...member.scope, values: { ...member.scope.values, HARBOR_SESSION_OUTPUT: output } } : member.scope;
-  const connection = new Connection({ ...member, scope, command: member.command || job.command }, args, job.cwd, exited);
+  const sudoAuthorized = Boolean(job.fullServerAccess && member.id === job.leaderId && job.sudoEnvironment);
+  const connection = new Connection({ ...member, scope, command: member.command || job.command }, args, job.cwd, exited, sudoAuthorized);
   connection.fullAccess = access === 'full-access';
   const readOnly = explicitApproval || restricted;
   const approvalPolicy = asksLeader ? 'on-request' : 'never';
@@ -242,6 +272,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
   };
   try {
     started(connection);
+    if (sudoAuthorized) await bindLeaderSudo(job.sudoEnvironment, connection.child.pid);
     if (provider === 'codex') {
       await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
       connection.send({ method: 'initialized' });

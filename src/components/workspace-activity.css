@@ -1,0 +1,44 @@
+.topbar-right .activity-widget-toggle{width:36px;min-width:36px;height:36px;min-height:36px;padding:0;display:grid;place-items:center;flex-shrink:0}
+.topbar-right .activity-widget-toggle[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--mint);color:var(--mint)}
+.activity-widget-toggle img{border-radius:6px;pointer-events:none}
+.activity-widget[hidden],.activity-widget-panel[hidden]{display:none}
+.activity-widget{--activity-blue:#286ee1;--activity-green:#21754e;--activity-ring:#142031;--activity-ink:#dce3ed;--activity-bg:#17212d}
+:root[data-theme="light"] .activity-widget{--activity-blue:#155ecf;--activity-green:#146d44;--activity-ring:#f1f6fb;--activity-ink:#26364a;--activity-bg:#eaf1f9}
+.activity-widget-launcher,.activity-widget-panel{position:fixed;z-index:35}
+.activity-widget-launcher{display:grid;place-items:center;width:56px;height:56px;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--activity-bg);box-shadow:0 6px 20px #09121959;color:var(--activity-ink);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.activity-widget-launcher.is-dragging{cursor:grabbing}
+.activity-widget-launcher img{width:100%;height:100%;object-fit:contain;border-radius:15px;pointer-events:none}
+.activity-widget-badge{position:absolute;display:grid;place-items:center;min-width:19px;height:19px;padding:0 2px;border:1px solid var(--activity-ring);border-radius:99px;color:#fff;font-size:10px;font-weight:750;line-height:1;pointer-events:none;font-variant-numeric:tabular-nums}
+.activity-widget-badge[data-activity-count="terminal-working"],.activity-widget-badge[data-activity-count="terminal-idle"]{left:-6px}
+.activity-widget-badge[data-activity-count="team-working"],.activity-widget-badge[data-activity-count="team-idle"]{right:-6px}
+.activity-widget-badge[data-activity-count$="-working"]{top:-6px;background:var(--activity-blue)}
+.activity-widget-badge[data-activity-count$="-idle"]{bottom:-6px;background:var(--activity-green)}
+.activity-widget-badge[data-activity-count$="-working"][data-active="true"]{animation:activity-pulse 2.35s ease-in-out infinite}
+.activity-widget-badge[data-active="false"]{opacity:.8}
+@keyframes activity-pulse{50%{box-shadow:0 0 0 3px #438ef74d;filter:brightness(1.15)}}
+@media(prefers-reduced-motion:reduce){.activity-widget-badge[data-activity-count$="-working"][data-active="true"]{animation:none}}
+.activity-widget-panel{overflow:auto;overscroll-behavior:contain;padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--panel);color:var(--activity-ink);box-shadow:0 12px 40px #0a142059}
+.activity-widget-panel>header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 0 6px 4px}
+.activity-widget-panel>header button{min-width:32px;min-height:32px}
+.activity-widget-section{padding:7px 8px;border:1px solid var(--line);border-radius:8px}
+.activity-widget-section+.activity-widget-section{margin-top:7px}
+.activity-widget-section h3{display:flex;justify-content:space-between;gap:8px;margin:0 0 4px;font-size:.86rem}
+.activity-widget-section summary{padding:4px 0;cursor:pointer;font-size:.73rem}
+.activity-widget-section summary>span{float:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.activity-widget-section details>div{padding:0 0 4px 10px}
+.activity-widget-section p{margin:3px 0 1px;font-size:.73rem;color:var(--muted)}
+.activity-widget-dot{display:inline-block;width:7px;height:7px;margin:0 4px 1px 1px;border-radius:50%;background:var(--muted)}
+.activity-widget-dot.working{background:var(--activity-blue)}
+.activity-widget-dot.idle{background:var(--activity-green)}
+.activity-widget-session{display:flex;align-items:center;text-align:left;gap:7px;width:100%;min-height:32px;border-radius:6px;padding:3px 6px;background:transparent;color:inherit}
+.activity-widget-session:is(:hover,:focus-visible){background:var(--activity-bg)}
+.activity-widget-session .agent-mark{width:20px;height:20px;flex:none}
+.activity-widget-session>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem}
+@media(max-width:760px){
+  .topbar-right .activity-widget-toggle{order:1}
+  .activity-widget-session{min-height:39px}
+}
+@media(max-width:370px){
+  .main .topbar-right .language-control{width:4.5rem}
+  .topbar-right .activity-widget-toggle{width:32px;min-width:32px}
+}

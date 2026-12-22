@@ -101,6 +101,20 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query', at: '2026-12-20T09:34:58.000Z' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
   assert.match(completed, /<strong>Agent Harbor<\/strong><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
+  const recovered = render({ ...run, status: 'idle', leaderId: 'leader', messages: [...run.messages,
+    { kind: 'leader_report', agentId: 'leader', text: 'Progress from leader' },
+    { kind: 'coordinator_validation', agentId: 'system', target: 'leader', text: 'Missing evidence' },
+    { kind: 'error', agentId: 'leader', text: 'Final attributed error' },
+  ] });
+  assert.match(recovered, /team-leader-report[^]*?Báo cáo của trưởng nhóm[^]*?Progress from leader/);
+  assert.match(recovered, /chat-agent-exchanges[^]*?Kiểm tra điều phối[^]*?Missing evidence/);
+  assert.match(recovered, /chat-error[^]*?Có lỗi trong lượt này[^]*?data-provider="codex"[^]*?Final attributed error/);
+  assert.doesNotMatch(recovered, /Kết quả của team/);
+  const denied = render({ ...run, leaderId: 'leader', messages: [
+    task('Review a deployment'), { kind: 'approval_denied', agentId: 'system', text: 'Worker deployment denied: missing release approval.' },
+  ] });
+  assert.match(denied, /team-approval-denial[^]*?Leader đã từ chối thao tác[^]*?Worker deployment denied: missing release approval/);
+  assert.doesNotMatch(denied, /chat-agent-exchanges|Kết quả của team/);
   const reply = appendTeamReply('Follow-up', createTeamReply('harbor', '<script>quoted</script>'));
   const markup = render({ ...run, status: 'idle', canContinue: true, messages: [task(reply), { kind: 'result', text: 'Response' }, { kind: 'error', text: 'internal' }] });
   assert.equal((markup.match(/data-team-reply="/g) || []).length, 2, 'only the user and final result can be replied to');
@@ -123,7 +137,7 @@ test('live updates wait for native conversation selection and resume after it is
   const code = source.slice(start, end) + "    return 'render';\n  }\nrenderRun(run);";
   const inside = {}, outside = {}, run = { sessionId: 'one', revision: 2, members: [] };
   const render = (selection, sessionId = 'one') => vm.runInNewContext(code, {
-    run, deletedRuns: new Set(), teamAgentName: value => value,
+    run, deletedRuns: new Set(), teamAgentName: value => value, onActivity() {},
     currentRun: { sessionId, revision: 1 }, allRuns: [], runVersion: '',
     root: { querySelector: () => ({ querySelector: () => ({ contains: node => node === inside }) }) },
     document: { getSelection: () => selection }, renderRunList() {},
@@ -151,4 +165,29 @@ test('session and message time render separately and missing legacy times stay b
   assert.notEqual(renderTeamTime(sent, String), renderTeamTime(received, String));
   assert.equal(renderTeamTime('invalid', String), '');
   assert.equal(renderTeamTime(null, String), '');
+});
+
+test('leader reports stay visible and non-final; validation stays in exchanges and real terminal errors stay final', () => {
+  const messages = [
+    task('Check the build'),
+    { kind: 'leader_report', agentId: 'leader', text: 'The first check passed.' },
+    { kind: 'coordinator_validation', agentId: 'system', target: 'leader', text: 'Provide evidence for the second check.' },
+    { kind: 'error', agentId: 'leader', text: 'The second check could not run.' },
+  ];
+  const timeline = teamConversationTimeline({ status: 'idle', messages });
+  assert.deepEqual(timeline.map(item => item.type), ['turn', 'leader_report', 'turn']);
+  assert.equal(timeline[1].message.agentId, 'leader');
+  assert.equal(timeline[2].exchanges[0].kind, 'coordinator_validation');
+  assert.deepEqual(timeline.flatMap(item => item.answers || []).map(message => message.kind), ['error']);
+});
+
+test('tool denial remains immediately visible and never becomes the final answer', () => {
+  const messages = [
+    task('Deploy'), { kind: 'approval_denied', agentId: 'system', text: 'The Leader denied the action.' },
+    { kind: 'reply', agentId: 'worker', text: 'Work stopped.' },
+  ];
+  const timeline = teamConversationTimeline({ status: 'running', messages });
+  assert.deepEqual(timeline.map(item => item.type), ['turn', 'approval_denied', 'turn']);
+  assert.equal(timeline[1].message.agentId, 'system');
+  assert.ok(timeline.every(item => !item.answers?.length));
 });

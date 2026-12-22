@@ -110,13 +110,13 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
 
-test('v6 replaces the v5 bootstrap once and reuses acknowledged task and policy', () => {
+test('v8 replaces the v7 bootstrap once and reuses acknowledged task and policy', () => {
   const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
   configured.members.forEach(member => {
     const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
     assert.equal(prompt.promptState.version, teamPromptVersion);
-    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 5 } });
-    assert.match(migrated, /v6 bootstrap replaces earlier Harbor team rules/);
+    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 7 } });
+    assert.match(migrated, /v8 bootstrap replaces earlier Harbor team rules/);
     assert.doesNotMatch(migrated, /USER TASK:|SESSION SUBAGENTS:/);
     const reused = prompt.build({ seeded: true, cursor: 7, promptState: prompt.promptState });
     assert.doesNotMatch(reused, /ROLE DIRECTORY from|SHARED COORDINATION|TEAM:/);
@@ -161,4 +161,21 @@ test('dispatch deduplicates long exact text and preserves attribution, unseen te
   assert.deepEqual(delta[1].text, { sharedMessageIndex: 1 });
   assert.deepEqual(delta.map(row => ({ ...row, text: resolveText(delta, row.text, 1) })), rows.slice(1));
   assert.deepEqual(delta.slice(-2).map(row => row.text), [attachment, attachment]);
+});
+
+test('worker authority instructions distinguish Full Access from Default and Ask Leader; sudo remains leader-only', () => {
+  for (const accessMode of ['full-access', 'default', 'ask-leader']) {
+    const member = { ...job.members[1], accessMode };
+    const prompt = createTeamPrompt({ ...job, fullServerAccess: true, sudoEnvironment: { HARBOR_SUDO_WRAPPER: '/fixture/leader-only' } }, member, [], 'Task', null).build({ cursor: 0 });
+    assert.match(prompt, /explicit Full Access, ordinary actions within your assigned authorized scope do not need separate Leader tool approval/);
+    assert.match(prompt, /In Default or Ask Leader mode, use the provider approval flow when required/);
+    assert.match(prompt, /Do not run sudo or elevated commands/);
+    assert.match(prompt, /never discover, request, expose or transfer credentials/);
+    assert.ok(prompt.includes('Configured access mode is ' + JSON.stringify(accessMode)));
+    assert.doesNotMatch(prompt, /fixture\/leader-only|SESSION PRIVILEGES:/);
+  }
+  const lead = createTeamPrompt({ ...job, fullServerAccess: true, sudoEnvironment: { HARBOR_SUDO_WRAPPER: '/fixture/leader-only' } }, job.members[0], [], 'Review', null).build({ cursor: 0 });
+  assert.match(lead, /No worker receives session sudo/);
+  assert.match(lead, /Never delegate sudo or elevated execution to workers/);
+  assert.doesNotMatch(lead, /Workers use workspace access/);
 });
