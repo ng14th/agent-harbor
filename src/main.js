@@ -1,3 +1,4 @@
+import { renderAccountProviderPicker, bindAccountProviderPicker } from './features/accounts/account-provider-picker.js';
 import { createWorkspaceActivity } from './components/workspace-activity.js';
 import './components/workspace-activity.css';
 import { renderModelEffort, bindModelEffort } from './components/model-effort.js';
@@ -1094,7 +1095,7 @@ function editAccountResources(id) {
 }
 function addAccountDialog(existing = null) {
   if (!existing?.id) existing = null;
-  openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><label>Agent<select name="provider">${['codex', 'claude', 'gemini'].map(provider => `<option value="${provider}">${names[provider]}</option>`).join('')}</select></label><label>Loại hồ sơ<select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label>Tên tài khoản<input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label><label for="account-path">Folder hồ sơ cá nhân</label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder hồ sơ"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.</p><section class="account-resource-section" aria-labelledby="account-resources-heading"><h3 id="account-resources-heading">${ui('Skills và thư mục chung')}</h3>${accountResourceFields(existing?.provider || 'codex', existing?.resources)}</section></fieldset><div id="shared-account-fields" hidden><label>Folder gốc trên máy chủ<input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div>`, ui('Tạo hồ sơ & lấy lệnh login'), async fields => {
+  openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><section class="session-config-section account-create-info"><h3>Thông tin agent</h3><fieldset id="personal-account-name" class="account-profile-fields"><label>Tên tài khoản<input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label></fieldset>${renderAccountProviderPicker({ badge, names, esc })}<label>Loại hồ sơ<select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label for="account-path">Folder hồ sơ cá nhân</label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder hồ sơ"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.</p></fieldset><div id="shared-account-fields" hidden><label>Folder gốc trên máy chủ<input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div></section><section class="session-config-section account-create-resources"><h3>Skills và thư mục chung</h3><fieldset id="account-create-resource-fields" class="account-profile-fields">${accountResourceFields(existing?.provider || 'codex', existing?.resources)}</fieldset><p id="account-create-shared-resource-note" class="directory-help" hidden>Hồ sơ dùng chung sử dụng cấu hình tài nguyên gốc trên máy chủ.</p></section>`, ui('Tạo hồ sơ & lấy lệnh login'), async fields => {
     if (fields.scope === 'shared') {
       const checked = await api(`/accounts/mac-${fields.provider}/check`, { method: 'POST' });
       showArchivedAccounts = false;
@@ -1123,7 +1124,7 @@ function addAccountDialog(existing = null) {
   mode.innerHTML = ui('<label>Cách kết nối<select name="connectionChoice"><option value="cli">CLI · đăng nhập tài khoản</option><option value="json">CLI · nhập file cấu hình</option><option value="install">CLI · cài bằng lệnh</option></select></label><div id="cli-install-fields" hidden><label>Lệnh cài CLI<textarea name="installCommand" rows="7" maxlength="32000" spellcheck="false" autocomplete="off" placeholder="Dán lệnh curl ... | ... bash vào đây"></textarea></label><p class="directory-help">Chạy lệnh trực tiếp trong folder hồ sơ trên máy chủ. Kết quả hiển thị trong terminal cài đặt.</p></div>');
   mode.insertAdjacentHTML('beforeend', ui('<div id="profile-json-fields" hidden><label id="profile-toml-label" hidden>Nội dung .codex/config.toml<textarea name="configToml" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán cấu hình TOML, model_provider và model_providers vào đây"></textarea></label><label id="profile-json-label">JSON cấu hình<textarea name="profileJson" rows="10" maxlength="49152" spellcheck="false" autocomplete="off" placeholder="Dán nội dung JSON vào đây"></textarea></label><p class="directory-help">Cấu hình chỉ lưu trong hồ sơ riêng, không gửi lại token về trình duyệt. Codex: nhập nội dung cấu hình hoặc đường dẫn codex-models.json; để trống để giữ nguyên.</p></div>'));
   mode.querySelector('#profile-toml-label').insertAdjacentHTML('afterend', '<div id="profile-catalog-field">' + modelCatalogField + '</div>');
-  form.elements.provider.closest('label').after(mode);
+  form.querySelector('.account-provider-picker').after(mode);
   const updateScope = () => {
     const jsonOption = form.elements.connectionChoice.querySelector('[value="json"]');
     jsonOption.disabled = form.elements.provider.value === 'gemini';
@@ -1148,7 +1149,12 @@ function addAccountDialog(existing = null) {
     const personalFields = document.querySelector('#personal-account-fields');
     personalFields.hidden = shared;
     personalFields.disabled = shared;
-    for (const fieldset of personalFields.querySelectorAll('[data-shared-account-provider]')) {
+    const nameField = form.querySelector('#personal-account-name');
+    nameField.hidden = shared; nameField.disabled = shared;
+    const resourceFields = form.querySelector('#account-create-resource-fields');
+    resourceFields.hidden = shared; resourceFields.disabled = shared;
+    form.querySelector('#account-create-shared-resource-note').hidden = !shared;
+    for (const fieldset of resourceFields.querySelectorAll('[data-shared-account-provider]')) {
       const selected = fieldset.dataset.sharedAccountProvider === form.elements.provider.value;
       fieldset.hidden = !selected;
       fieldset.disabled = !selected;
@@ -1165,6 +1171,7 @@ function addAccountDialog(existing = null) {
   form.elements.connectionChoice.onchange = updateScope;
   form.elements.scope.onchange = updateScope;
   form.elements.provider.onchange = updateScope;
+  bindAccountProviderPicker(form);
   updateScope();
   bindModelCatalogPicker();
   bindAccountResourcePickers();
@@ -1264,7 +1271,9 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
   };
   document.querySelectorAll('.language-select').forEach(select => { select.disabled = true; });
   dialog.onclose = () => document.querySelectorAll('.language-select').forEach(select => { select.disabled = false; });
-  bindSessionConfigTabs(form, { canSelect: canSelectTab ? index => canSelectTab(index, readFields()) : undefined, lockedTitle: tabLockedTitle, decorate: !agentInfoEditor });
+  const accountCreateForm = Boolean(form.querySelector('.account-create-info'));
+  if (accountCreateForm) form.classList.add('account-create-dialog-form');
+  bindSessionConfigTabs(form, { canSelect: canSelectTab ? index => canSelectTab(index, readFields()) : undefined, lockedTitle: tabLockedTitle, decorate: !agentInfoEditor && !accountCreateForm });
   dialog.showModal();
 }
 function createDialog() {

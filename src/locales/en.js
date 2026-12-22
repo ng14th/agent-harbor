@@ -940,6 +940,8 @@ export const english = {
   "Thêm thư mục skills": "Add skills directory",
   "Thêm tài khoản": "Add account",
   "Thêm tài khoản agent": "Add agent account",
+  "Hồ sơ dùng chung sử dụng cấu hình tài nguyên gốc trên máy chủ.": "Shared profiles use the original resource configuration on the server.",
+  "Quota gói đăng ký không khả dụng với hồ sơ dùng API Key hoặc cấu hình API riêng. Xem token hoặc quota nhập tay nếu có.": "Subscription quota is unavailable for API-key or custom API profiles. See tokens or manually entered quota when available.",
   "Thêm tài khoản, quản lý đăng nhập và chọn tài khoản cho từng terminal.": "Add accounts, manage authentication, and choose an account for each terminal.",
   "Thêm ít nhất hai tài khoản agent trong Tài khoản agents trước.": "First add at least two agent accounts in Agent accounts.",
   "Thêm ảnh hoặc tệp": "Add image or file",

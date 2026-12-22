@@ -274,3 +274,22 @@
 }
 
 @media(max-width:350px){#accounts-view .account-heading{grid-template-columns:34px minmax(0,1fr) 24px}#accounts-view .account-heading .account-logout{grid-column:3;grid-row:1}#accounts-view .account-status-chip{grid-column:2/-1;grid-row:2;justify-self:start;max-width:100%}}
+
+/* Account creation: separate Info and resource tabs; logo-bearing provider selection. */
+#modal:has(.account-create-dialog-form){width:min(560px,calc(100vw - 24px));height:min(690px,calc(100dvh - 26px));max-height:calc(100dvh - 26px)}
+.account-create-dialog-form .session-config-tabs{gap:6px;min-height:42px}
+.account-create-dialog-form .session-config-tabs>button{display:flex;align-items:center;justify-content:center;flex:1;gap:6px;border:1px solid transparent;white-space:normal;line-height:1.25;padding:8px 6px;text-align:center}
+.account-create-dialog-form .session-config-tabs>button[aria-selected=true]{border-color:var(--mint)}
+.account-create-dialog-form .session-config-tabs>button svg{width:16px;height:16px}
+.account-create-dialog-form .session-config-panels{padding:2px 3px 8px}
+.account-create-dialog-form .session-config-section label{margin:12px 0 8px}
+.account-create-dialog-form .session-config-section>fieldset:first-of-type>label:first-child{margin-top:0}
+.account-provider-picker{position:relative;min-width:0}
+.account-provider-trigger{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:43px;padding:8px 12px;border:1px solid var(--control-border);border-radius:var(--control-field-radius);background:var(--control-input);color:var(--control-ink);font-size:.875rem}
+.account-provider-trigger>span,.account-provider-picker [role=option]{display:flex;align-items:center;gap:9px}
+.account-provider-picker .agent-mark{width:24px;height:24px;border:0;background:none}
+.account-provider-picker .agent-mark>:is(svg,img){width:20px;height:20px}
+.account-provider-picker [role=listbox]{position:absolute;z-index:8;top:calc(100% + 4px);inset-inline:0;display:grid;padding:4px;gap:3px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 8px 20px #0004}
+.account-provider-picker [role=option]{width:100%;min-height:40px;padding:6px 9px;border-radius:6px;background:transparent;text-align:left;color:var(--control-ink)}
+.account-provider-picker [role=option]:is(:hover,:focus-visible,[aria-selected=true]){background:var(--mint-bg);color:var(--mint)}
+@media(max-width:720px){#modal:has(.account-create-dialog-form){width:calc(100vw - 16px);max-height:calc(var(--workspace-height,100dvh) - 20px);padding:14px}.account-create-dialog-form .session-config-tabs>button{font-size:.75rem;min-height:42px}.account-create-dialog-form .session-config-tabs>button svg{width:15px;height:15px}.account-provider-trigger{min-height:44px}}

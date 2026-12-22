@@ -85,3 +85,37 @@ test('Antigravity team quotas distinguish model groups sharing the same quota wi
   assert.match(html, /72,5%/); assert.match(html, />0%/); assert.match(html, /Quota trực tiếp từ Antigravity CLI/);
   assert.match(html, /Chưa có nguồn dữ liệu token/);
 });
+
+test('custom API billing modes show an unavailable subscription quota note rather than a login error, with tokens/manual quota retained', () => {
+  const quotaError = 'Không đọc được quota trực tiếp từ Codex. Kiểm tra đăng nhập và kết nối.';
+  for (const auth of [
+    { authMode: 'api-key', connectionMode: 'cli' },
+    { authMode: 'api-key', connectionMode: 'api' },
+    { authMode: 'cli', connectionMode: 'cli', loginMethod: 'TOML API · chưa xác minh' },
+    { authMode: 'cli', connectionMode: 'cli', loginMethod: 'JSON API · chưa xác minh' },
+    { authMode: 'cli', connectionMode: 'cli', loginMethod: 'API key' },
+  ]) {
+    const [resolved] = teamUsageAccounts([agent], [{ id: 'clone', rootAccountId: 'root' }, { id: 'root', ...auth }]);
+    const data = [{ accountId: 'root', provider: 'codex', windows: [], quotaError, tokens: { total_tokens: 19 }, manual: { remainingPercent: 24 } }];
+    const html = renderTeamUsage([resolved], data, new Map(), esc);
+    assert.match(html, /Quota gói đăng ký không khả dụng/);
+    assert.doesNotMatch(html, /Kiểm tra đăng nhập|Chưa có nguồn quota tự động/);
+    assert.match(html, /<strong>19<\/strong>/);
+    assert.match(html, /Quota nhập tay/);
+    const networkError = renderTeamUsage([resolved], data, new Map([['root', 'Mất kết nối máy chủ']]), esc);
+    assert.match(networkError, /Mất kết nối máy chủ/);
+  }
+});
+
+test('regular signed-in or unknown CLI keeps quota errors even for separately installed profiles; concrete quota is never discarded', () => {
+  const data = [{ accountId: 'clone', provider: 'codex', quotaError: 'Lỗi đăng nhập', windows: [] }];
+  for (const loginMethod of ['ChatGPT', 'Antigravity CLI', 'Thiếu token API trong hồ sơ riêng · cần cài lại CLI', undefined]) {
+    const [resolved] = teamUsageAccounts([agent], [{ id: 'clone', authMode: 'cli', connectionMode: 'cli', loginMethod }]);
+    const html = renderTeamUsage([resolved], data, new Map(), esc);
+    assert.match(html, /Lỗi đăng nhập/);
+    assert.doesNotMatch(html, /Quota gói đăng ký không khả dụng/);
+  }
+  const measured = renderTeamUsage([{ ...agent, authMode: 'api-key' }], [{ accountId: 'clone', windows: [{ label: '5 giờ', remainingPercent: 42 }] }], new Map(), esc);
+  assert.match(measured, /42%/);
+  assert.doesNotMatch(measured, /Quota gói đăng ký không khả dụng/);
+});
