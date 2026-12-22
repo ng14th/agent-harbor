@@ -3,6 +3,8 @@ import './team-report.css';
 import { renderTeamLiveActivity } from './team-live-activity.js';
 import './team-live-activity.css';
 import { renderAgentMarkdownImport, bindAgentMarkdownImport } from './agent-markdown-import.js';
+import { renderTeamAgentCard, openTeamAgentMarkdown } from './team-agent-cards.js';
+import './team-agent-cards.css';
 import { renderAgentAccessChoices } from '../../components/agent-access.js';
 import { getSessionMembers, renderSessionMemberRoster, readSessionMemberSettings, bindSessionMemberRoster } from './team-session-members.js';
 import { rememberMediaWorkspace } from "../workspace/media-return.js";
@@ -575,7 +577,13 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   agentFilterType.onchange = applyTeamAgentFilters;
   function renderLibrary() {
     root.querySelector('#agent-skills-form [type="submit"]').disabled = skillsBusy || library.agents.length === 0;
-    root.querySelector('#agent-folders').innerHTML = library.agents.length ? orderedTeamAgents(library.agents, library.leaderId).map(agent => ui`<article class="account-card agent-folder" data-agent-folder-id="${esc(agent.id)}"><header class="agent-folder-heading"><div class="agent-pick">${badge(agent.provider)}<strong title="${esc(agent.name)}">${esc(agent.name)}</strong></div><button type="button" class="session-leader-toggle team-leader-toggle" role="switch" data-team-leader="${esc(agent.id)}" aria-label="Leader: ${esc(agent.name)}" aria-checked="${agent.id === library.leaderId}" ${leaderSaving.has(selectedTeamId) ? 'disabled' : ''}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button></header><div class="agent-folder-info"><dl><dt>${icon('cpu',14)}<span>Loại agent</span></dt><dd>${esc(({ codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' })[agent.provider] || 'Codex')}${agent.connectionMode === 'api' ? ui(' · API trực tiếp') : ' · CLI'}</dd><dt>${icon('settings',14)}<span>Model</span></dt><dd>${esc(agent.model)}</dd><dt>${icon('activity',14)}<span>Effort</span></dt><dd>${esc(agent.effort || ui('Mặc định'))}</dd><dt>${icon('account',14)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd><dt>${icon('layers',14)}<span>Skill chung</span></dt><dd>${(library.skillsPaths || []).map(path => esc(path)).join('<br>') || ui('Chưa cấu hình')}</dd><dt>${icon('tag',14)}<span>Skills riêng</span></dt><dd>${(agent.personalSkillsPaths || []).map(path => esc(path)).join('<br>') || ui('Chưa cấu hình')}</dd><dt>${icon('folder',14)}<span>${providerNames[agent.provider]} dùng chung</span></dt><dd>${esc(agent[sharedFields[agent.provider]] || ui('Chưa chọn'))}</dd></dl><details><summary>Vai trò · agent.md</summary><pre>${esc(agent.instructions)}</pre></details><p class="directory-help">${esc(agent.path)}</p>${agent.sharedProfile ? ui`<p class="directory-help">Antigravity dùng hồ sơ gốc; model/effort đồng bộ giữa Tài khoản và Team. Hồ sơ chỉ thuộc team này đến khi được gỡ.<br><code>${esc(agent.profilePath)}</code></p>` : ''}${agent.metadataPending ? ui('<p class="directory-help">Chưa có cấu hình của web; sẽ tạo khi bạn lưu chỉnh sửa.</p>') : ''}</div><div class="agent-folder-controls"><span class="agent-info-heading">${icon('info',15)}Thông tin</span><button type="button" class="secondary agent-edit-button" data-edit-agent="${esc(agent.id)}">${icon('info',15)}Thông tin agent</button><button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${esc(agent.id)}">${icon('layers',15)}Danh sách skills</button><button type="button" class="secondary danger-text" data-remove-team-agent="${esc(agent.id)}">${icon('trash',15)}Gỡ khỏi team</button><div class="agent-access-select"><span class="agent-access-heading">${icon('shield',15)}Quyền</span>${renderAgentAccessChoices({ mode: agent.accessMode, name: 'agent-access-' + agent.id, agentId: agent.id, locked: agent.id === library.leaderId, label: ui('Quyền thực thi') + ': ' + agent.name }, esc)}</div></div></article>`).join('') : `<p class="team-empty">${library.path ? ui('Team chưa có thành viên hợp lệ. Kiểm tra các file cấu hình hoặc tạo team từ tài khoản.') : ui('Bấm Tạo team mới để bắt đầu.')}</p>`;
+    root.querySelector('#agent-folders').innerHTML = library.agents.length ? orderedTeamAgents(library.agents, library.leaderId).map(agent => renderTeamAgentCard(agent, { esc, icon, badge, leaderId: library.leaderId, leaderSaving: leaderSaving.has(selectedTeamId), skillsPaths: library.skillsPaths, providerNames, sharedFields })).join('') : `<p class="team-empty">${library.path ? ui('Team chưa có thành viên hợp lệ. Kiểm tra các file cấu hình hoặc tạo team từ tài khoản.') : ui('Bấm Tạo team mới để bắt đầu.')}</p>`;
+    for (const [selector, key, mode] of [
+      ['[data-agent-readme]', 'agentReadme', 'preview'],
+      ['[data-agent-readme-device]', 'agentReadmeDevice', 'device'],
+      ['[data-agent-readme-host]', 'agentReadmeHost', 'host'],
+    ]) root.querySelectorAll(selector).forEach(button => { button.onclick = () => editAgentMarkdown(button.dataset[key], mode); });
+
     root.querySelectorAll('[data-team-leader]').forEach(button => {
       button.onclick = async () => {
         const teamId = selectedTeamId, id = button.dataset.teamLeader;
@@ -644,6 +652,20 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     });
     applyTeamAgentFilters();
     root.querySelector('#agent-folder-errors').innerHTML = library.errors.map(error => `<p class="team-folder-error"><strong>${esc(error.folder)}</strong>: ${esc(error.error)}</p>`).join('');
+  }
+  function editAgentMarkdown(id, initialMode) {
+    const editingTeamId = selectedTeamId;
+    const agent = library.agents.find(row => row.id === id);
+    if (!agent || !editingTeamId) return;
+    openTeamAgentMarkdown(agent, { esc, icon, api, openDialog, renderMarkdown, initialMode,
+      endpoint: scoped(`/agents/${encodeURIComponent(id)}/import-markdown`, editingTeamId),
+      save: async instructions => {
+        if (editingTeamId !== selectedTeamId || !root.isConnected) throw new Error(ui('Đã đổi team. Chọn lại agent.'));
+        await api(scoped(`/agents/${encodeURIComponent(id)}`, editingTeamId), { method: 'PUT',
+          body: JSON.stringify({ revision: agent.revision, model: agent.model, effort: agent.effort, accessMode: agent.accessMode, instructions }) });
+        await refreshWorkspace(); toast(ui('Đã lưu cấu hình và agent.md.'));
+      },
+    });
   }
   async function editAgent(id) {
     const editingTeamId = selectedTeamId;

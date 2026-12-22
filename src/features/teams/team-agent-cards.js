@@ -1,0 +1,88 @@
+import { ui } from '../../app/i18n.js';
+import { renderAgentAccessChoices } from '../../components/agent-access.js';
+import { renderAgentMarkdownImport, bindAgentMarkdownImport } from './agent-markdown-import.js';
+import { agentMarkdownMaxBytes, decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
+
+export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderSaving, skillsPaths, providerNames, sharedFields }) {
+  const leader = agent.id === leaderId;
+  const provider = providerNames[agent.provider] || 'Codex';
+  const shared = (skillsPaths || []).map(path => esc(path)).join('<br>') || ui('Chưa cấu hình');
+  const personal = (agent.personalSkillsPaths || []).map(path => esc(path)).join('<br>') || ui('Chưa cấu hình');
+  const path = esc(agent.path);
+  const id = esc(agent.id);
+  return ui`<article class="account-card agent-folder team-agent-card" data-agent-folder-id="${id}">
+    <header class="agent-folder-heading"><div class="agent-pick">${badge(agent.provider)}<div class="team-agent-identity"><strong title="${esc(agent.name)}">${esc(agent.name)}</strong><span>${esc(provider)}${agent.connectionMode === 'api' ? ui(' · API trực tiếp') : ' · CLI'}</span></div></div>
+      <button type="button" class="session-leader-toggle team-leader-toggle" role="switch" data-team-leader="${id}" aria-label="Leader: ${esc(agent.name)}" aria-checked="${leader}" ${leaderSaving ? 'disabled' : ''}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button>
+    </header>
+    <div class="agent-folder-info"><p class="team-agent-path" title="${path}">${icon('folder',17)}<span>${path}</span></p>
+      <div class="team-agent-metadata"><dl><dt>${icon('activity',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd>
+        <dt>${icon('layers',15)}<span>Skill chung</span></dt><dd>${shared}</dd>
+        <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${esc(agent[sharedFields[agent.provider]] || ui('Chưa chọn'))}</dd></dl>
+        <dl><dt>${icon('settings',15)}<span>Model</span></dt><dd>${esc(agent.model)}</dd>
+        <dt>${icon('account',15)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd>
+        <dt>${icon('tag',15)}<span>Skills riêng</span></dt><dd>${personal}</dd></dl></div>
+      ${agent.sharedProfile ? ui`<p class="directory-help">Antigravity dùng hồ sơ gốc; model/effort đồng bộ giữa Tài khoản và Team. Hồ sơ chỉ thuộc team này đến khi được gỡ.<br><code>${esc(agent.profilePath)}</code></p>` : ''}
+      ${agent.metadataPending ? ui('<p class="directory-help">Chưa có cấu hình của web; sẽ tạo khi bạn lưu chỉnh sửa.</p>') : ''}
+    </div>
+    <div class="agent-folder-controls"><span class="agent-info-heading">${icon('info',16)}Thông tin</span>
+      <button type="button" class="secondary agent-edit-button" data-edit-agent="${id}">${icon('info',16)}Thông tin agent</button>
+      <button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${id}">${icon('layers',16)}Danh sách skills</button>
+      <button type="button" class="secondary danger-text" data-remove-team-agent="${id}">${icon('trash',16)}Gỡ khỏi team</button>
+      <div class="agent-access-select"><span class="agent-access-heading">${icon('shield',16)}Quyền</span>${renderAgentAccessChoices({ mode: agent.accessMode, name: 'agent-access-' + agent.id, agentId: agent.id, locked: leader, label: ui('Quyền thực thi') + ': ' + agent.name }, esc)}</div>
+    </div>
+    <footer class="team-agent-readme">
+      <button type="button" class="team-agent-readme-open" data-agent-readme="${id}" aria-label="Xem toàn màn hình Agent.md / README: ${esc(agent.name)}">${icon('message',17)}<span><strong>Agent.md / README</strong><small>Vai trò · Xem toàn màn hình</small></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="team-agent-readme-actions"><button type="button" class="secondary" data-agent-readme-device="${id}" title="Nhập .md từ thiết bị này" aria-label="Nhập .md từ thiết bị này: ${esc(agent.name)}">${icon('folder',15)}<span>Thiết bị</span></button>
+      <button type="button" class="secondary" data-agent-readme-host="${id}" title="Nhập .md từ máy chủ" aria-label="Nhập .md từ máy chủ: ${esc(agent.name)}">${icon('server',15)}<span>Máy chủ</span></button></div>
+    </footer>
+  </article>`;
+}
+
+/** Open the existing agent.md as a fullscreen draft. Imports only replace the
+ * draft; the scoped, revision-checked update occurs after explicit save. */
+export function openTeamAgentMarkdown(agent, { esc, icon, api, openDialog, endpoint, save, renderMarkdown, initialMode = 'preview' }) {
+  let importer;
+  const instructions = agent.instructions || '';
+  openDialog('Agent.md / README · ' + esc(agent.name), ui`
+    <section class="team-agent-md-editor">
+      <div class="team-agent-md-top"><p class="directory-help team-agent-md-path">${icon('folder',15)}<span>${esc(agent.path)}/agent.md</span></p>
+        <div class="team-agent-md-modes" role="group" aria-label="Agent.md"><button type="button" class="secondary" data-md-mode="preview" aria-pressed="true">Xem trước</button><button type="button" class="secondary" data-md-mode="edit" aria-pressed="false">Chỉnh sửa</button></div>
+      </div>
+      ${renderAgentMarkdownImport(icon)}
+      <div data-md-preview class="team-agent-md-preview chat-markdown" tabindex="0" aria-label="Nội dung agent.md"></div>
+      <textarea name="instructions" id="agent-instructions" class="team-agent-md-draft" aria-label="Nội dung agent.md" maxlength="${agentMarkdownMaxBytes}" spellcheck="false" hidden></textarea>
+      <p class="directory-help team-agent-md-length" data-md-length aria-live="polite"></p>
+    </section>`, ui('Lưu thay đổi'), async fields => {
+    // Validate byte length, UTF-8 and nonempty content before touching saved profile.
+    const next = decodeAgentMarkdown(new TextEncoder().encode(fields.instructions || ''));
+    await save(next);
+  }, { canSubmit: fields => !importer?.busy && typeof fields.instructions === 'string' && fields.instructions.trim() && fields.instructions !== instructions && new TextEncoder().encode(fields.instructions).byteLength <= agentMarkdownMaxBytes });
+  const form = document.querySelector('#dialog-form');
+  const editor = form.querySelector('#agent-instructions');
+  const preview = form.querySelector('[data-md-preview]');
+  const length = form.querySelector('[data-md-length]');
+  const modes = [...form.querySelectorAll('[data-md-mode]')];
+  editor.value = instructions;
+  const refresh = () => {
+    length.textContent = `${new TextEncoder().encode(editor.value).byteLength.toLocaleString()} / 65,536 B · UTF-8`;
+    if (!preview.hidden) preview.innerHTML = renderMarkdown(editor.value);
+  };
+  const mode = (value, focus = false) => {
+    const editing = value === 'edit';
+    editor.hidden = !editing; preview.hidden = editing;
+    for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.mdMode === value));
+    refresh(); if (focus) (editing ? editor : preview).focus({ preventScroll: true });
+  };
+  modes.forEach(button => { button.onclick = () => mode(button.dataset.mdMode, true); });
+  editor.addEventListener('input', refresh);
+  importer = bindAgentMarkdownImport(form, { api, endpoint, initialPath: agent.path });
+  const device = form.querySelector('[data-agent-md-device]'), host = form.querySelector('[data-agent-md-host]');
+  device.addEventListener('click', () => mode('edit'), { capture: true });
+  host.addEventListener('click', () => mode('edit'), { capture: true });
+  mode(initialMode === 'preview' ? 'preview' : 'edit');
+  form.dispatchEvent(new Event('input', { bubbles: true }));
+  // This is a synchronous continuation of the card button click, preserving
+  // the browser's user gesture for the native device file picker.
+  if (initialMode === 'device') device.click();
+  if (initialMode === 'host') host.click();
+}

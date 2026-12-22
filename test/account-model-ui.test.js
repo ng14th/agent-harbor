@@ -11,7 +11,7 @@ const editor = source.slice(source.indexOf('async function editAccountModel(id)'
 
 test('every supported account exposes its saved model/effort and an enabled settings button', () => {
   setLanguage('vi');
-  const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountQuota: () => '', accountStates: () => ({ unknown: 'Unknown' }) });
+  const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountQuota: () => '', icon: () => '', accountStates: () => ({ unknown: 'Unknown' }) });
   vm.runInContext(body, context);
   for (const provider of ['codex', 'claude', 'gemini']) {
     const html = context.accountBody({ id: provider, provider, name: provider, installed: true, busy: true, path: '/profile', modelSelection: { model: 'pro', effort: 'high' } });

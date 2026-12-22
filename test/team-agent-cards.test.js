@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { renderTeamAgentCard } from '../src/features/teams/team-agent-cards.js';
+import { setLanguage } from '../src/app/i18n.js';
+
+const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const agent = { id:'member-a', name:'<script>x</script>', path:'/tmp/team/a', provider:'codex', model:'gpt-6', effort:'high', accountName:'Account A', instructions:'<img src=x onerror=alert(1)>', accessMode:'ask-leader', sharedCodexPath:'/tmp/shared', personalSkillsPaths:['/tmp/local'] };
+const opts = {esc, icon:name=>`<i>${name}</i>`, badge:name=>`<b>${name}</b>`, leaderId:'member-a', skillsPaths:['/tmp/skills'], providerNames:{codex:'Codex'}, sharedFields:{codex:'sharedCodexPath'}};
+test('agent configuration card keeps the path beneath identity, permissions, actions, and one leader switch',()=>{
+  setLanguage('en');
+  const html=renderTeamAgentCard(agent,opts);
+  assert.match(html,/data-agent-folder-id="member-a"/);
+  assert.match(html,/&lt;script&gt;x&lt;\/script&gt;/);
+  assert.doesNotMatch(html,/<script>|onerror/);
+  assert.ok(html.indexOf('team-agent-path')>html.indexOf('team-agent-identity'));
+  assert.match(html,/data-team-leader="member-a"[^>]*aria-checked="true"/);
+  assert.match(html,/value="full-access"[^>]*checked disabled/);
+  for(const key of ['data-edit-agent','data-edit-agent-skills','data-remove-team-agent','data-agent-readme','data-agent-readme-device','data-agent-readme-host'])assert.match(html,new RegExp(key+'="member-a"'));
+  assert.match(html,/Agent\.md \/ README/);
+  assert.match(html,/View fullscreen/);
+  assert.ok(html.indexOf('team-agent-readme')>html.indexOf('agent-access-select'));
+  const worker=renderTeamAgentCard({...agent,id:'member-b'},opts);
+  assert.match(worker,/data-team-leader="member-b"[^>]*aria-checked="false"/);
+  assert.match(worker,/value="ask-leader"[^>]*checked/);
+  assert.doesNotMatch(worker,/value="ask-leader"[^>]*disabled/);
+});
+test('fullscreen readme editor uses the existing import and revision-scoped save wiring',()=>{
+  const impl=readFileSync(new URL('../src/features/teams/team-agent-cards.js',import.meta.url),'utf8');
+  const view=readFileSync(new URL('../src/features/teams/teams.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../src/features/teams/team-agent-cards.css',import.meta.url),'utf8');
+  assert.match(impl,/renderAgentMarkdownImport\(icon\)/);
+  assert.match(impl,/bindAgentMarkdownImport\(form/);
+  assert.match(impl,/await save\(next\)/);
+  assert.match(impl,/fields\.instructions !== instructions/);
+  assert.match(view,/revision: agent\.revision, model: agent\.model, effort: agent\.effort, accessMode: agent\.accessMode, instructions/);
+  assert.match(view,/import-markdown.*editingTeamId/);
+  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/@media\(max-width:980px\).*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css,/#modal:has\(\.team-agent-md-editor\).*width:100vw.*height:100dvh/);
+});

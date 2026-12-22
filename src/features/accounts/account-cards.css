@@ -1,0 +1,118 @@
+/* Agent-account cards own their layout; Team cards and Usage remain independent. */
+#accounts-view{container-type:inline-size}
+#accounts-view .account-grid{
+  grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:16px
+}
+#accounts-view .account-card{
+  display:flex;flex-direction:column;align-items:stretch;gap:12px;
+  padding:16px;min-width:0;border-radius:12px;container-type:inline-size
+}
+#accounts-view .account-heading{
+  display:grid;grid-template-columns:48px minmax(0,1fr) auto auto;
+  align-items:center;gap:8px;margin:0
+}
+#accounts-view .account-heading>.agent-mark{
+  width:48px;height:48px;border-radius:10px;display:grid;place-items:center;margin:0
+}
+#accounts-view .account-heading>.agent-mark>svg,
+#accounts-view .account-heading>.agent-mark>img{width:29px;height:29px}
+#accounts-view .account-heading-identity{min-width:0}
+#accounts-view .account-heading h2{
+  font-size:.97rem;font-weight:650;line-height:1.35;overflow-wrap:anywhere
+}
+#accounts-view .account-heading-identity>span{
+  font-size:.75rem;line-height:1.4;margin-top:3px;overflow-wrap:anywhere
+}
+#accounts-view .account-status-chip{
+  font-size:.67rem;display:inline-flex;align-items:center;gap:5px;
+  line-height:1.35;border:1px solid var(--line);border-radius:7px;
+  padding:5px 7px;margin:0;color:var(--muted);max-width:145px;
+  justify-self:end;overflow-wrap:anywhere
+}
+#accounts-view .account-status-chip.signed-in{
+  background:var(--mint-bg);color:var(--mint);
+  border-color:color-mix(in srgb,var(--mint) 30%,var(--line))
+}
+#accounts-view .account-status-dot{
+  display:block;width:6px;height:6px;border-radius:50%;background:currentColor;flex:none
+}
+#accounts-view .account-heading .account-logout{
+  align-self:center;justify-self:end;margin:0;width:28px;height:30px
+}
+#accounts-view .account-info{
+  display:grid;gap:6px;min-width:0;margin:0
+}
+#accounts-view .account-info .account-meta-row{
+  display:flex;align-items:flex-start;gap:8px;margin:0;line-height:1.5;font-size:.78rem
+}
+#accounts-view .account-meta-row>svg{color:var(--muted);margin-top:2px;flex:none}
+#accounts-view .account-meta-row>span{min-width:0;overflow-wrap:anywhere}
+#accounts-view .account-inline-quota{
+  grid-template-columns:minmax(0,1fr);gap:9px;margin:0;padding:0;border:0;min-width:0;
+  align-content:start
+}
+#accounts-view .account-quota-window{
+  min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:3px
+}
+#accounts-view .account-quota-line{font-size:.75rem}
+#accounts-view .account-quota-line>span{min-width:0;overflow-wrap:anywhere}
+#accounts-view .account-quota-progress{margin-top:0;height:4px}
+#accounts-view .account-quota-reset{font-size:.65rem;margin:0}
+#accounts-view .account-controls{
+  margin:auto 0 0;padding-top:4px;display:flex;flex-wrap:wrap;
+  align-items:stretch;justify-content:flex-start;gap:7px;container-type:normal
+}
+#accounts-view .account-controls>button{
+  min-height:35px;padding:7px 10px;gap:6px;max-width:100%;
+  white-space:normal;font-size:.75rem;line-height:1.35
+}
+#accounts-view .account-card-footer{
+  margin-top:0;padding-top:8px;border-top:1px solid var(--line);min-width:0
+}
+#accounts-view .account-card-footer .account-clones{border:0;padding:0;margin:0}
+#accounts-view .account-card-footer .account-clones summary{font-size:.75rem;overflow-wrap:anywhere}
+#accounts-view .account-card-footer .clone-count{margin:0;font-size:.75rem}
+#accounts-view .account-add-card{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;min-height:240px;padding:18px;border:1px dashed var(--line);
+  border-radius:12px;background:color-mix(in srgb,var(--panel) 70%,transparent);
+  color:var(--control-ink);text-align:center
+}
+#accounts-view .account-add-card:hover{
+  border-color:var(--mint);background:color-mix(in srgb,var(--panel) 90%,var(--mint) 10%)
+}
+#accounts-view .account-add-icon{
+  display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--control-border,var(--line));
+  border-radius:10px;background:var(--control-secondary);margin-bottom:6px
+}
+#accounts-view .account-add-card strong{font-size:.98rem}
+#accounts-view .account-add-subtitle{font-size:.8rem;color:var(--muted)}
+#accounts-view .account-add-cta{
+  display:inline-flex;align-items:center;gap:6px;padding:9px 14px;
+  font-size:.8rem;font-weight:600;background:var(--control-secondary);border:1px solid var(--control-border,var(--line));
+  border-radius:7px;margin-top:8px
+}
+#accounts-view .account-empty{grid-column:1/-1}
+@container(max-width:900px){
+  #accounts-view .account-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:610px){
+  #accounts-view .account-grid{grid-template-columns:minmax(0,1fr)}
+}
+@container(max-width:350px){
+  #accounts-view .account-heading{
+    grid-template-columns:40px minmax(0,1fr) auto;gap:6px
+  }
+  #accounts-view .account-heading>.agent-mark{width:40px;height:40px}
+  #accounts-view .account-heading>.agent-mark>svg,
+  #accounts-view .account-heading>.agent-mark>img{width:24px;height:24px}
+  #accounts-view .account-heading-identity{grid-column:2}
+  #accounts-view .account-status-chip{grid-row:2;grid-column:2/-1;justify-self:start;max-width:100%}
+  #accounts-view .account-heading .account-logout{grid-column:3;grid-row:1}
+}
+@media(max-width:720px){
+  #accounts-view .account-grid{grid-template-columns:minmax(0,1fr);gap:11px}
+  #accounts-view .account-card{padding:13px;gap:10px}
+  #accounts-view .account-controls>button{min-height:40px;flex:1 1 115px}
+  #accounts-view .account-add-card{min-height:190px}
+}
