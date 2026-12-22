@@ -16,6 +16,7 @@ import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
 import { createAccounts } from './modules/accounts/accounts.js';
 import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
+import { readAgentMarkdown } from './modules/teams/agent-markdown.js';
 import { createCompletionReader } from './modules/notifications/completions.js';
 import { createWebPush } from './modules/notifications/web-push.js';
 import { createVersionStatus } from './modules/releases/versions.js';
@@ -1185,6 +1186,13 @@ export async function createMonitor(options = {}) {
   app.put('/api/agents/:id/skills', (req, res) => {
     try { res.json(teams.setPersonalSkills(req.params.id, req.body || {}, req.query.teamId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.post('/api/agents/:id/import-markdown', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      if (!teams.library(req.query.teamId).agents.some(agent => agent.id === req.params.id)) return res.status(404).json({ error: 'Không tìm thấy agent.' });
+      res.json(await readAgentMarkdown(req.body?.path));
+    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được file Markdown trên máy chủ.' : error.message }); }
   });
   app.put('/api/agents/:id', async (req, res) => {
     try { res.json(await teams.update(req.params.id, req.body || {}, req.query.teamId)); }

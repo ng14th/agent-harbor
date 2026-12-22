@@ -429,3 +429,24 @@ test('session member policy validates seconds, stays local to the run and defers
     assert.equal((await f.request('/team-runs/'+id)).body.members.length,2);
   } finally {await f.close();}
 });
+
+test('authenticated Markdown import reads the host file only; normal agent save is still revision checked', async () => {
+  const f=await fixture();
+  try {
+    const team=(await f.request('/teams','POST',{name:'MD fixture',path:join(f.root,'mdteam'),accountIds:f.sources.slice(0,2).map(s=>s.id)})).body;
+    const catalog=(await f.request('/agents?teamId='+team.id)).body, agent=catalog.agents[0];
+    const path=join(f.root,'import.md'), original=readFileSync(join(agent.path,'agent.md'),'utf8'), content='# Imported\n\nXin chào\n';
+    writeFileSync(path,content);
+    const route='/agents/'+encodeURIComponent(agent.id)+'/import-markdown?teamId='+team.id;
+    assert.equal((await f.request(route,'POST',{path},{Cookie:''})).status,401);
+    assert.equal((await f.request(route,'POST',{path},{Origin:'https://untrusted.invalid'})).status,403);
+    assert.equal((await f.request('/agents/missing/import-markdown?teamId='+team.id,'POST',{path})).status,404);
+    const imported=await f.request(route,'POST',{path});
+    assert.equal(imported.status,200);assert.deepEqual(imported.body,{name:'import.md',instructions:content});
+    assert.equal(readFileSync(join(agent.path,'agent.md'),'utf8'),original);
+    const saved=await f.request('/agents/'+encodeURIComponent(agent.id)+'?teamId='+team.id,'PUT',{revision:agent.revision,name:agent.name,model:agent.model,effort:agent.effort,accessMode:agent.accessMode,instructions:imported.body.instructions});
+    assert.equal(saved.status,200,JSON.stringify(saved.body));
+    assert.equal(readFileSync(join(agent.path,'agent.md'),'utf8'),content);
+    assert.equal(readFileSync(path,'utf8'),content);
+  } finally {await f.close();}
+});

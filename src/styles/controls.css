@@ -289,7 +289,7 @@ button.primary{font-weight:700}
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:var(--agent-action-gap);min-width:0
 }
 #agent-folders .agent-access-select{grid-column:1/-1;gap:var(--agent-action-gap);margin:0}
-#agent-folders :is(.agent-info-heading,.agent-access-heading){display:flex;align-items:center;gap:6px;font-weight:700;color:var(--control-ink)}
+#agent-folders :is(.agent-info-heading,.agent-access-heading){display:flex;align-items:center;gap:6px;font-size:.8125rem;font-weight:700;line-height:1.35;color:var(--control-ink)}
 #agent-folders :is(.agent-info-heading,.agent-access-heading)>svg{color:var(--mint);flex:none}
 #agent-folders .agent-info-heading{grid-column:1/-1}
 #agent-folders .agent-access-select{margin-top:4px}
@@ -303,4 +303,25 @@ button.primary{font-weight:700}
 #agent-folders .agent-folder-controls>button>svg{width:15px;height:15px;flex:none}
 @media(max-width:360px){
   #agent-folders .agent-folder-controls{--agent-action-height:60px;--agent-action-gap:5px}
+}
+
+/* Markdown import uses a local file input or the authenticated host browser.
+   Both only change the draft editor, not the saved agent profile. */
+.agent-info-document>.agent-info-card{grid-template-rows:auto;align-content:start}
+.agent-md-import{display:grid;gap:7px;min-width:0}
+.agent-md-import-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.agent-md-import-actions>.secondary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;min-width:0;padding:7px 10px;font-size:.8125rem;line-height:1.35;white-space:normal}
+.agent-md-import-actions>.secondary[aria-expanded=true]{border-color:var(--mint)!important;color:var(--mint);background:var(--mint-bg)}
+.agent-md-import-actions>.secondary>svg{flex:none}
+.agent-md-import input[hidden],.agent-md-import [hidden]{display:none!important}
+.agent-md-import .folder-picker{max-width:100%;min-width:0}
+.agent-md-import .folder-toolbar{flex-wrap:wrap}
+.agent-md-import .folder-current{overflow-wrap:anywhere;white-space:normal}
+.agent-md-import .folder-list{max-height:clamp(90px,22dvh,200px);overflow-y:auto;overflow-x:hidden}
+.agent-md-import .folder-entry{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.agent-md-host-file{color:var(--mint)}
+@media(max-width:720px){
+  .agent-md-import-actions{gap:6px}
+  .agent-md-import-actions>.secondary{min-height:44px;padding:6px;font-size:.75rem}
+  .agent-md-import-actions>.secondary>svg{width:15px;height:15px}
 }
