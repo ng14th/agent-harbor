@@ -50,8 +50,8 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
     </header>
     <div class="agent-folder-info"><p class="team-agent-path" title="${path}">${icon('folder',17)}<span>${path}</span></p>
       <div class="team-agent-metadata"><dl class="team-agent-account-metadata"><dt>${icon('account',15)}<span>Tài khoản</span></dt><dd>${esc(agent.accountName)}</dd>
-        <dt>${icon('settings',15)}<span>Model</span></dt><dd><span class="team-agent-model" title="${esc(agent.model)}">${esc(agent.model)}</span></dd>
-        <dt>${icon('activity',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd></dl>
+        <dt>${icon('model',15)}<span>Model</span></dt><dd><span class="team-agent-model" title="${esc(agent.model)}">${esc(agent.model)}</span></dd>
+        <dt>${icon('effort',15)}<span>Effort</span></dt><dd><span class="team-agent-effort">${esc(agent.effort || ui('Mặc định'))}</span></dd></dl>
         <dl class="team-agent-resource-metadata"><dt>${icon('tag',15)}<span>Rules/skills riêng</span></dt><dd>${personal}</dd>
         <dt>${icon('layers',15)}<span>Rules/skills chung</span></dt><dd>${shared}</dd>
         <dt>${icon('folder',15)}<span>${esc(provider)} dùng chung</span></dt><dd>${providerPaths}</dd></dl></div>

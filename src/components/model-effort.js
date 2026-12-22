@@ -1,4 +1,5 @@
 import { ui } from '../app/i18n.js';
+import { sessionConfigIcon } from './session-config-tabs.js';
 
 function choicesFor(selection, catalog) {
   const models = catalog.models || [];
@@ -7,7 +8,7 @@ function choicesFor(selection, catalog) {
 export function renderModelEffort(selection, catalog, esc) {
   const models = catalog.models || [], choices = choicesFor(selection, catalog);
   const model = catalog.custom ? `<input name="model" id="agent-model" value="${esc(selection.model)}" maxlength="100" required>` : `<select name="model" id="agent-model" ${models.length ? '' : 'disabled'}>${choices.map(model => `<option value="${esc(model.id)}" ${model.id === selection.model ? 'selected' : ''}>${esc(ui(model.name || model.id))}</option>`).join('')}</select>`;
-  return ui`<div class="form-grid"><label>Model${model}</label><label>Effort<select name="effort" id="agent-effort" ${models.length || catalog.efforts?.length ? '' : 'disabled'}></select></label></div><p id="model-effort-status" class="directory-help" role="status">${esc(ui(catalog.warning || ''))}</p>`;
+  return ui`<div class="form-grid"><label><span class="model-effort-label">${sessionConfigIcon('model',15)}Model</span>${model}</label><label><span class="model-effort-label">${sessionConfigIcon('effort',15)}Effort</span><select name="effort" id="agent-effort" ${models.length || catalog.efforts?.length ? '' : 'disabled'}></select></label></div><p id="model-effort-status" class="directory-help" role="status">${esc(ui(catalog.warning || ''))}</p>`;
 }
 export function bindModelEffort(root, { selection, catalog, esc, api, modelsPath }) {
   const model = root.querySelector('#agent-model'), effort = root.querySelector('#agent-effort'), status = root.querySelector('#model-effort-status');

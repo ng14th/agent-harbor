@@ -28,7 +28,10 @@ test('session roster shows saved timeout, options and protected leader; running 
   assert.match(html, /data-session-member-timeout value="120"/);
   assert.match(html, /&lt;Worker&gt;/);
   assert.match(html, /name="sessionAgent" value="one" checked disabled/);
-  assert.match(html, /data-session-member-membership disabled>Remove from session/);
+  assert.match(html, /data-session-member-editing="true"/);
+  assert.match(html, /data-session-member-leader[^>]*><svg/);
+  assert.match(html, /session-member-model-field[^>]*><span class="session-member-field-caption"><svg/);
+  assert.match(html, /session-member-effort-field[^>]*><span class="session-member-field-caption"><svg/);
   assert.doesNotMatch(html, /value="three"/);
   const created = renderSessionMemberRoster({ members: catalog.agents, initial: new Set(['one', 'two']), leaderId: 'one', fixedLeader: 'one', editing: false, locked: false, esc, badge: () => '', providerNames: {} });
   assert.match(created, /role="switch" class="session-switch"/);
@@ -37,26 +40,25 @@ test('session roster shows saved timeout, options and protected leader; running 
 });
 
 function row(id, checked, seconds, mode) {
-  const input = Object.assign(new EventTarget(), { value: id, checked });
+  const input = Object.assign(new EventTarget(), { value: id, checked, dataset:{sessionMemberEditing:'true'} });
   const timeout = Object.assign(new EventTarget(), { value: String(seconds) });
   const access = Object.assign(new EventTarget(), { value: mode, dataset: { workerAccess: mode } });
-  const button = Object.assign(new EventTarget(), { disabled: false, classList: { toggle() {} } });
   const marker = { hidden: false };
-  const nodes = { '[name="sessionAgent"]': input, '[data-session-member-timeout]': timeout, '[data-session-member-access]': access, '[data-session-member-membership]': button, '[data-session-member-leader]': marker };
-  return { input, timeout, access, button, marker, querySelector: key => nodes[key] };
+  const nodes = { '[name="sessionAgent"]': input, '[data-session-member-timeout]': timeout, '[data-session-member-access]': access, '[data-session-member-leader]': marker };
+  return { input, timeout, access, marker, querySelector: key => nodes[key] };
 }
 
 test('removal respects leader and min 2, selected settings only, validates integer bounds and restores worker policy', () => {
   const leader = row('one', true, 150, 'default'), worker = row('two', true, 90, 'ask-leader'), third = row('three', true, 75, 'full-access');
   const form = Object.assign(new EventTarget(), { querySelectorAll: () => [leader, worker, third] });
   bindSessionMemberRoster(form, { getLeader: () => 'one', syncLeader() {} });
-  assert.equal(leader.button.disabled, true); assert.equal(leader.access.value, 'full-access'); assert.equal(leader.access.disabled, true);
-  assert.equal(worker.button.disabled, false); assert.equal(worker.access.value, 'ask-leader');
-  third.button.dispatchEvent(new Event('click')); assert.equal(third.timeout.disabled, true); assert.equal(worker.button.disabled, true);
+  assert.equal(leader.input.disabled, true); assert.equal(leader.access.value, 'full-access'); assert.equal(leader.access.disabled, true);
+  assert.equal(worker.input.disabled, false); assert.equal(worker.access.value, 'ask-leader');
+  third.input.checked = !third.input.checked; third.input.dispatchEvent(new Event('change')); assert.equal(third.timeout.disabled, true); assert.equal(worker.input.disabled, true);
   assert.deepEqual(readSessionMemberSettings(form, 'one'), { one: { timeoutSeconds: 150, accessMode: 'full-access' }, two: { timeoutSeconds: 90, accessMode: 'ask-leader' } });
   for (const invalid of ['', '0', '1.5', '86401', 'NaN']) { worker.timeout.value = invalid; assert.equal(readSessionMemberSettings(form, 'one'), null); }
   worker.timeout.value = '86400'; assert.equal(readSessionMemberSettings(form, 'one').two.timeoutSeconds, 86400);
-  third.button.dispatchEvent(new Event('click')); assert.equal(third.timeout.disabled, false); assert.equal(readSessionMemberSettings(form, 'one').three.accessMode, 'full-access');
+  third.input.checked = !third.input.checked; third.input.dispatchEvent(new Event('change')); assert.equal(third.timeout.disabled, false); assert.equal(readSessionMemberSettings(form, 'one').three.accessMode, 'full-access');
 });
 
 
@@ -95,12 +97,13 @@ test('create roster puts leader first and only create has editable model and eff
   assert.match(html,/data-session-member-effort disabled><option value="high"/);
   const edit=renderSessionMemberRoster({...params,editing:true});
   assert.doesNotMatch(edit,/data-session-member-model|data-session-member-effort/);
-  assert.match(edit,/<input value="leader-model" readonly>/);
+  assert.match(edit,/<input value="leader-model" readonly title="leader-model">/);
 });
 
 
 test('changing a legacy derived leader moves the existing card first without dropping settings or focus', () => {
   const before = row('one',true,180,'default'), after = row('two',true,90,'ask-leader'), third = row('three',true,75,'full-access');
+  for (const member of [before,after,third]) member.input.dataset = {}; // create roster, not edit
   const children = [before,after,third], ownerDocument = { activeElement: after.timeout };
   let refocused = false;
   after.timeout.focus = ({preventScroll}) => { refocused = preventScroll; };

@@ -94,8 +94,8 @@ test('token totals belong to the selected member and team session even when agen
   assert.doesNotMatch(text(popup()), /999,999|888,888/);
   replies.get(second)({ sessionName: 'Saved session', inputTokens: 12345, outputTokens: 0, lastCall: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 80, uncachedInputTokens: 20 }, configuration: { role: 'member', model: 'saved-model', effort: 'high', accessMode: 'ask-leader' } }); await nextTick();
   assert.match(text(popup()), /Second/); assert.match(text(popup()), /Input tokens 12,345/); assert.match(text(popup()), /Output tokens 0/);
-  assert.match(text(popup()), /Role Member/); assert.match(text(popup()), /Model saved-model/);
-  assert.match(text(popup()), /Effort high/); assert.match(text(popup()), /Permissions Ask leader/);
+  assert.match(text(popup()), /Role Member/); assert.match(text(popup()), /Model\s+saved-model/);
+  assert.match(text(popup()), /Effort\s+high/); assert.match(text(popup()), /Permissions Ask leader/);
   assert.match(text(popup()), /Session: Saved session/); assert.match(text(popup()), /Shared account quota/);
   assert.match(text(popup()).replace(/\s+/g, ' '), /Latest model call Input tokens 100 Output tokens 10 Input read from cache 80 Input outside cache 20/);
   assert.match(text(popup()), /Session tokens accumulate across calls/);

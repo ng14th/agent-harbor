@@ -1,4 +1,5 @@
 import { ui, locale } from '../../app/i18n.js';
+import { sessionConfigIcon } from '../../components/session-config-tabs.js';
 import { usageRing, createUsagePopover } from '../../components/usage-indicator.js';
 import { terminalQuota } from '../terminals/terminal-usage.js';
 import { teamUsageAccounts } from './team-usage.js';
@@ -55,7 +56,9 @@ export function createTeamMemberUsage(api, onManage, badge = () => '') {
       ['Quyền', access && ui(access)],
     ]) {
       const row = document.createElement('div'), term = document.createElement('dt'), detail = document.createElement('dd');
-      term.textContent = ui(label); detail.textContent = value || '—'; row.append(term, detail); info.append(row);
+      term.textContent = ui(label);
+      if (label === 'Model' || label === 'Effort') { const mark = document.createElement('span'); mark.className = 'team-member-metric-icon'; mark.innerHTML = sessionConfigIcon(label.toLowerCase(), 14); term.className = 'model-effort-label'; term.prepend(mark); }
+      detail.textContent = value || '—'; row.append(term, detail); info.append(row);
     }
     const role = document.createElement('details'); role.className = 'team-member-role'; role.open = Boolean(roleOpen);
     const roleTitle = document.createElement('summary'); roleTitle.dataset.usageControl = 'role'; roleTitle.textContent = ui('Vai trò · agent.md');

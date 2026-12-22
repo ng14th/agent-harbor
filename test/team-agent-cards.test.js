@@ -71,6 +71,8 @@ test('team card groups account, model and effort on the left; personal, shared a
   const left=html.match(/<dl class="team-agent-account-metadata">([\s\S]*?)<\/dl>/)[1];
   const right=html.match(/<dl class="team-agent-resource-metadata">([\s\S]*?)<\/dl>/)[1];
   assert.ok(left.indexOf('Tài khoản')<left.indexOf('Model')&&left.indexOf('Model')<left.indexOf('Effort'));
+  assert.match(left,/<i>model<\/i><span>Model<\/span>/);
+  assert.match(left,/<i>effort<\/i><span>Effort<\/span>/);
   assert.match(left,/class="team-agent-model" title="gpt-6">gpt-6/);
   assert.match(left,/class="team-agent-effort">high/);
   assert.ok(right.indexOf('Rules/skills riêng')<right.indexOf('Rules/skills chung')&&right.indexOf('Rules/skills chung')<right.indexOf('Codex dùng chung'));
