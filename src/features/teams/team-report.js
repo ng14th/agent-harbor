@@ -117,6 +117,7 @@ export function teamReport(run, turn, final) {
   const durationMs = Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
   return {
     durationMs,
+    tokenUsage: Number.isInteger(final.index) ? run.requestTokenUsage?.[final.index] || null : null,
     leader: { id: knownLeader, name: prefix?.[1] || leaderMeta?.name || knownLeader, provider: leaderMeta?.provider, model: leaderMeta?.model, quote: leaderQuote, interim: leaderQuote?.kind === 'leader_report' },
     workers, outcome, debate, resultContent, facts, system: ['failure', 'unattributed'].includes(outcome) ? source(final) : null,
   };
@@ -153,6 +154,12 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
     unattributed: 'Có kết quả đã lưu nhưng không xác định được người gửi.',
   };
   const quote = (citation, plain) => `<div class="team-report-evidence">${text(citation.text, plain)}${citation.permission ? '' : renderSource(citation)}</div>`;
+  const tokenNumber = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString(locale()) : null;
+  const tokenRows = Array.isArray(report.tokenUsage) ? report.tokenUsage.filter(row => row && typeof row.name === 'string' && Object.hasOwn(providerName,row.provider)) : [];
+  const tokenMarkup = `<section class="team-report-tokens"><h4>${ui('Token của request')}</h4>${tokenRows.length ? `<div class="team-report-token-list">${tokenRows.map(row=>{
+    const total=tokenNumber(row.totalTokens),input=tokenNumber(row.inputTokens),output=tokenNumber(row.outputTokens);
+    return `<div class="team-report-token-row"><span class="team-report-token-agent">${badge(row.provider)}<span title="${esc(row.name)}">${esc(row.name)}</span></span><div class="team-report-token-value"><strong>${total===null?ui('Chưa ghi nhận'):esc(total)+' token'}</strong>${row.partial? `<small>${ui('Dữ liệu chưa đầy đủ')}</small>` : ''}</div>${input!==null&&output!==null?`<small class="team-report-token-breakdown">${ui('Input')}: ${esc(input)} · ${ui('Output')}: ${esc(output)}</small>`:''}</div>`;
+  }).join('')}</div><p class="team-report-token-note">${ui('Token do provider ghi nhận, gồm cache input nếu có; không phải chi phí.')}</p>` : `<p class="team-report-token-note">${ui('Chưa ghi nhận token riêng của request này.')}</p>`}</section>`;
   const result = report.resultContent;
   const duration = formatTeamReportDuration(report.durationMs);
   const main = result ? text(report.outcome === 'failure' ? shortSystemDiagnostic(result.text) : result.text, report.outcome === 'failure') : '';
@@ -173,6 +180,7 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
   ${factSection('Thông tin đã ghi nhận', report.facts?.findings)}
   ${factSection('Nguyên nhân và vấn đề còn lại', report.facts?.blockers)}
   ${factSection('Phương án tiếp theo', report.facts?.options)}
+  ${tokenMarkup}
   <p class="team-report-conclusion"><strong>${ui(outcomes[report.outcome])}</strong>${report.workers.length ? ' ' + ui`Có báo cáo từ ${report.workers.length - missing}/${report.workers.length} Worker được giao việc trong lượt này.` : ''}</p>
   ${result ? renderSource(result) : ''}
   </section></div>`;

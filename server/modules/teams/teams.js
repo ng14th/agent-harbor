@@ -26,6 +26,7 @@ import { teamAgentName } from '../../../shared/agent-names.js';
 import { clearSessionReviews } from '../workspace/workspace-review.js';
 import { questionReviewVersion } from '../workspace/question-reviews.js';
 import { readPromptLog, promptLogVersion } from './team-prompt-log.js';
+import { readTeamRequestTokens } from './team-request-tokens.js';
 import { teamFirstQuestion } from '../../../shared/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { harnessVersion } from './team-harness.js';
@@ -779,6 +780,12 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       configuration: { role: leader ? 'leader' : 'member', instructions: member.instructions || '', model: member.model || 'default', effort: member.effort || null, accessMode: mode, readOnly: leader && mode !== 'full-access' },
       ...await readAgentSessionTokens({ ...job, path }, agentId) };
   }
+  async function requestTokens(sessionId) {
+    const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id);
+    const job = JSON.parse(readFileSync(join(path, 'job.json'), 'utf8'));
+    const saved = JSON.parse(readFileSync(join(path, 'state.json'), 'utf8'));
+    return readTeamRequestTokens({ ...job,path },saved.messages);
+  }
   function promptLog(sessionId, entryId) {
     const record = findRun(sessionId);
     return readPromptLog(join(dataDir, 'team-runs', record.id), entryId);
@@ -1190,5 +1197,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

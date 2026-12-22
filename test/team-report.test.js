@@ -173,3 +173,12 @@ test('legacy missing, invalid, or reversed timestamps do not invent a processing
     assert.doesNotMatch(html(result), /team-report-duration/);
   }
 });
+test('request report shows each agent logo, name and actual token totals, no guessed zero',()=>{
+ setLanguage('en');
+ const [result]=report(run([task('task'),final('done')],{requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',inputTokens:1000,outputTokens:51,totalTokens:1051,partial:false},{id:'one',name:'Claude Worker',provider:'claude',inputTokens:null,outputTokens:null,totalTokens:null},{id:'two',name:'Anti Worker',provider:'gemini',inputTokens:20,outputTokens:3,totalTokens:23,partial:true}]}}));
+ const markup=html(result);
+ assert.match(markup,/Request tokens/);
+ assert.match(markup,/data-provider="codex"[^]*Codex Lead[^]*1,051 token/);
+ assert.match(markup,/data-provider="claude"[^]*Claude Worker[^]*Recorded|data-provider="claude"[^]*Claude Worker[^]*Not recorded/i);
+ assert.match(markup,/Anti Worker[^]*23 token[^]*Incomplete data/);
+});

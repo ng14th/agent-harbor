@@ -14,8 +14,8 @@ const callUsage = (inputTokens, outputTokens, cachedInputTokens, at) => pair({ i
 });
 const key = ref => JSON.stringify([ref.agentId, ref.provider, ref.connectionMode || 'cli', ref.sessionId]);
 const historyFile = job => join(job.path, 'agent-token-sessions.json');
-function history(job) { return existsSync(historyFile(job)) ? JSON.parse(readFileSync(historyFile(job), 'utf8')) : []; }
-function references(job, records) {
+export function history(job) { return existsSync(historyFile(job)) ? JSON.parse(readFileSync(historyFile(job), 'utf8')) : []; }
+export function references(job, records) {
   return job.members.flatMap(member => {
     const record = records[member.id], provider = member.provider || 'codex';
     if (!validId(record?.sessionId) || record.provider !== provider || (record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) return [];

@@ -1246,6 +1246,11 @@ export async function createMonitor(options = {}) {
     try { res.json(teams.promptLog(req.params.id, req.params.entryId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được nhật ký prompt.' : error.message }); }
   });
+  app.get('/api/team-runs/:id/request-tokens', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await teams.requestTokens(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: 'Không đọc được token của request.' }); }
+  });
   app.get('/api/team-runs/:id/agents/:agentId/usage', async (req, res) => {
     try { res.json(await teams.memberUsage(req.params.id, req.params.agentId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được token phiên của agent.' : error.message }); }

@@ -148,7 +148,7 @@ test('live updates wait for native conversation selection and resume after it is
   const code = source.slice(start, end) + "    return 'render';\n  }\nrenderRun(run);";
   const inside = {}, outside = {}, run = { sessionId: 'one', revision: 2, members: [] };
   const render = (selection, sessionId = 'one') => vm.runInNewContext(code, {
-    run, deletedRuns: new Set(), teamAgentName: value => value, onActivity() {},
+    run, deletedRuns: new Set(), teamAgentName: value => value, requestTokenSnapshot: () => ({}), onActivity() {},
     currentRun: { sessionId, revision: 1 }, allRuns: [], runVersion: '',
     root: { querySelector: () => ({ querySelector: () => ({ contains: node => node === inside }) }) },
     document: { getSelection: () => selection }, renderRunList() {},

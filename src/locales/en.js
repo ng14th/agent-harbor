@@ -1,4 +1,8 @@
 export const english = {
+  "Token của request": "Request tokens",
+  "Token do provider ghi nhận, gồm cache input nếu có; không phải chi phí.": "Provider-reported tokens, including input cache when reported; not a cost.",
+  "Chưa ghi nhận token riêng của request này.": "No request-specific token data recorded.",
+  "Dữ liệu chưa đầy đủ": "Incomplete data",
   "Lệnh CLI": "CLI command",
   "Đã ẩn lệnh có thể chứa thông tin nhạy cảm.": "Command hidden because it may contain sensitive information.",
   "Lệnh dài đã được rút gọn.": "Long command truncated.",

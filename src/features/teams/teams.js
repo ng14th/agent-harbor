@@ -725,9 +725,33 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const exchange = panel.querySelector('.flow-exchange pre'); if (exchange) exchange.scrollTop = scroll;
     renderLiveStatus();
   }
+  const requestTokenSnapshots = new Map();
+  function requestTokenKey(run) {
+    const last = (run.messages || []).findLastIndex(message => ['result','leader_result'].includes(message.kind) || message.kind === 'error' && !message.target);
+    return last < 0 ? '' : last + ':' + (run.messages[last]?.at || '');
+  }
+  function requestTokenSnapshot(run) {
+    const id=run.sessionId, key=requestTokenKey(run);
+    if (!id || !key) return {};
+    let cached=requestTokenSnapshots.get(id);
+    if (cached?.key !== key || cached.failed && Date.now() >= cached.retryAt) {
+      const next={key,reports:cached?.reports||{}};
+      requestTokenSnapshots.set(id,next);
+      if (requestTokenSnapshots.size>32) requestTokenSnapshots.delete(requestTokenSnapshots.keys().next().value);
+      api(`/team-runs/${encodeURIComponent(id)}/request-tokens`).then(data=>{
+        if(requestTokenSnapshots.get(id)!==next)return;
+        next.reports=data?.reports&&typeof data.reports==='object'?data.reports:{};
+        if(!disposed&&activeRun===id&&currentRun?.sessionId===id&&requestTokenKey(currentRun)===key){runVersion='';renderRun(currentRun);}
+      }).catch(()=>{
+        if(requestTokenSnapshots.get(id)===next){next.failed=true;next.retryAt=Date.now()+30_000;}
+      });
+      cached=next;
+    }
+    return cached.reports;
+  }
   function renderRun(run) {
     if (deletedRuns.has(run.sessionId)) return;
-    run = { ...run, members: run.members.map(member => ({ ...member, name: teamAgentName(member) })) };
+    run = { ...run, members: run.members.map(member => ({ ...member, name: teamAgentName(member) })), requestTokenUsage: requestTokenSnapshot(run) };
     if (currentRun?.sessionId === run.sessionId && (run.revision || 0) < (currentRun.revision || 0)) return;
     allRuns = allRuns.map(row => row.sessionId === run.sessionId ? { ...row, status: run.status, pauseRequested: run.pauseRequested, hasTerminal: run.hasTerminal, leaderId: run.leaderId, members: run.members } : row);
     onActivity?.(allRuns);
