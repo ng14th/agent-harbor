@@ -1,14 +1,18 @@
 import {
   appendFileSync, closeSync, constants, copyFileSync, lstatSync, mkdirSync, openSync,
-  readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, fstatSync, writeFileSync,
+  readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, fstatSync, writeFileSync,
 } from 'node:fs';
+import { writeFile, open } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute, join } from 'node:path';
-import { attachmentBytes, attachmentChunk, attachmentCount } from '../../../shared/attachment-limits.js';
+import { attachmentBytes, attachmentChunk, attachmentCount, binaryAttachmentChunk } from '../../../shared/attachment-limits.js';
 import { ensureSessionMediaDirectory, sessionMediaDirectory } from './session-output.js';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const tokenPattern = /^harbor-(file|folder):([a-f0-9-]{36})$/;
 const stagingLifetime = 30 * 60_000;
+// Main HTTP and Team publication can instantiate separate managers for the same path.
+const stageOwners = new Map();
 const invalid = () => new Error('Đính kèm không hợp lệ.');
 const nameFor = value => {
   const name = typeof value === 'string' ? value.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_').trim().slice(0, 120) : '';
@@ -58,7 +62,9 @@ const reference = ({ source, name, path }) => ({ source, name, path });
 export function createSessionAttachments(dataDir) {
   dataDir = realpathSync(dataDir);
   const staging = join(dataDir, 'attachment-staging');
-  const cancelled = new Map();
+  let state = stageOwners.get(staging);
+  if (!state) { state = { cancelled: new Map(), rawWrites: new Set() }; stageOwners.set(staging, state); }
+  const { cancelled, rawWrites } = state;
   function reap(now = Date.now()) {
     for (const [id, expires] of cancelled) if (expires <= now) cancelled.delete(id);
     let entries;
@@ -67,6 +73,7 @@ export function createSessionAttachments(dataDir) {
       entries = readdirSync(staging, { withFileTypes: true }).filter(entry => entry.isDirectory() && uuid.test(entry.name));
     } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     for (const entry of entries) {
+      if (rawWrites.has(entry.name)) continue;
       const path = join(staging, entry.name);
       if (now - (lstatSync(join(path, 'attachment.json'), { throwIfNoEntry: false }) || lstatSync(path)).mtimeMs >= stagingLifetime) rmSync(path, { recursive: true, force: true });
     }
@@ -74,6 +81,8 @@ export function createSessionAttachments(dataDir) {
   function discard(id) {
     if (typeof id !== 'string' || !uuid.test(id)) throw invalid();
     cancelled.set(id, Date.now() + stagingLifetime);
+    // The writer owns cleanup after its outstanding write settles.
+    if (rawWrites.has(id)) return;
     try {
       if (realpathSync(staging) !== staging) throw invalid();
       rmSync(join(staging, id), { recursive: true, force: true });
@@ -84,13 +93,13 @@ export function createSessionAttachments(dataDir) {
     if (typeof id !== 'string' || !uuid.test(id) || !['client', 'host'].includes(device) || !['file', 'folder'].includes(kind)) throw invalid();
     mkdirSync(staging, { recursive: true, mode: 0o700 });
     reap();
-    if (cancelled.has(id)) throw Object.assign(invalid(), { status: 409 });
+    if (cancelled.has(id) || rawWrites.has(id)) throw Object.assign(invalid(), { status: 409 });
     const dir = join(staging, id), manifest = join(dir, 'attachment.json');
     let created = false;
     try {
       if (device === 'client' && kind === 'file' && input.offset > 0) {
         const row = descriptor(staging, id);
-        if (row.complete || row.kind !== kind || row.device !== device || row.info.size !== input.offset || row.size !== input.size) throw invalid();
+        if (row.transport === 'raw' || row.complete || row.kind !== kind || row.device !== device || row.info.size !== input.offset || row.size !== input.size) throw invalid();
         appendChunk(row.path, input);
         writeFileSync(manifest, JSON.stringify({ device, kind, name: row.name, size: row.size, complete: input.last }), { mode: 0o600 });
         return { id };
@@ -138,6 +147,82 @@ export function createSessionAttachments(dataDir) {
       throw error;
     }
   }
+  async function stageBinary({ id, name, offset, size, last, bytes }) {
+    const conflict = () => Object.assign(invalid(), { status: 409 });
+    if (typeof id !== 'string' || !uuid.test(id) || typeof name !== 'string' ||
+        !Buffer.isBuffer(bytes) || bytes.length > binaryAttachmentChunk || !Number.isSafeInteger(size) ||
+        size < 0 || size > attachmentBytes || !Number.isSafeInteger(offset) || offset < 0 ||
+        offset % binaryAttachmentChunk || (!bytes.length && size !== 0) || typeof last !== 'boolean' || offset + bytes.length > size ||
+        last !== (offset + bytes.length === size) || (!last && bytes.length !== binaryAttachmentChunk)) throw invalid();
+    if (cancelled.has(id)) throw conflict();
+    if (rawWrites.has(id)) throw Object.assign(invalid(), { status: 429 });
+    name = nameFor(name);
+    mkdirSync(staging, { recursive: true, mode: 0o700 });
+    if (realpathSync(staging) !== staging) throw invalid();
+    const dir = join(staging, id), manifest = join(dir, 'attachment.json');
+    let created = false, handle, appendStarted = false, wroteManifest = false, temporary = '';
+    rawWrites.add(id);
+    try {
+      const next = offset + bytes.length;
+      if (offset !== 0 || lstatSync(dir, { throwIfNoEntry: false })) {
+        const row = descriptor(staging, id);
+        if (row.transport !== 'raw' || row.kind !== 'file' || row.device !== 'client' ||
+            row.name !== name || row.size !== size || row.info.size !== row.received) throw conflict();
+        const repeated = next <= row.received;
+        if (!repeated && (row.complete || offset !== row.received)) throw conflict();
+        const flags = repeated ? constants.O_RDONLY : constants.O_WRONLY | constants.O_APPEND;
+        handle = await open(row.path, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const info = await handle.stat();
+        if (!info.isFile() || revision(info) !== revision(row.info) || cancelled.has(id)) throw conflict();
+        if (repeated) {
+          // A lost response can lead the client to repeat a chunk. Verify it
+          // using a bounded scratch buffer rather than appending or rewriting.
+          const part = Buffer.allocUnsafe(Math.min(64 * 1024, bytes.length));
+          for (let checked = 0; checked < bytes.length;) {
+            const requested = Math.min(part.length, bytes.length - checked);
+            const { bytesRead } = await handle.read(part, 0, requested, offset + checked);
+            if (!bytesRead || !part.subarray(0, bytesRead).equals(bytes.subarray(checked, checked + bytesRead))) throw conflict();
+            checked += bytesRead;
+          }
+          if (revision(await handle.stat()) !== revision(info) || cancelled.has(id)) throw conflict();
+          return { id };
+        }
+        appendStarted = true;
+        await handle.appendFile(bytes);
+      } else {
+        if (readdirSync(staging).length >= 32) throw Object.assign(new Error('Kho tải tệp tạm đã đầy. Hãy thử lại sau.'), { status: 429 });
+        try { mkdirSync(dir, { mode: 0o700 }); }
+        catch (error) { if (error.code === 'EEXIST') throw conflict(); throw error; }
+        created = true;
+        mkdirSync(join(dir, 'data'), { mode: 0o700 });
+        await writeFile(join(dir, 'data', filename(name)), bytes, { flag: 'wx', mode: 0o600 });
+      }
+      temporary = join(dir, '.attachment-' + randomUUID() + '.tmp');
+      await writeFile(temporary, JSON.stringify({ device: 'client', kind: 'file', name, size, complete: last, received: next, transport: 'raw' }), { flag: 'wx', mode: 0o600 });
+      if (cancelled.has(id)) throw conflict();
+      // The old manifest continues to describe the acknowledged length until the replacement is complete.
+      renameSync(temporary, manifest);
+      wroteManifest = true;
+      return { id };
+    } catch (error) {
+      if (created || cancelled.has(id)) rmSync(dir, { recursive: true, force: true });
+      else {
+        if (temporary) rmSync(temporary, { force: true });
+        if (appendStarted && !wroteManifest) {
+          try { await handle.truncate(offset); }
+          catch { rmSync(dir, { recursive: true, force: true }); }
+          if (cancelled.has(id)) rmSync(dir, { recursive: true, force: true });
+        }
+      }
+      throw error;
+    } finally {
+      try { await handle?.close(); }
+      finally {
+        try { if (cancelled.has(id)) rmSync(dir, { recursive: true, force: true }); }
+        finally { rawWrites.delete(id); }
+      }
+    }
+  }
   function appendChunk(path, { offset, size, data, last }) {
     if (!Number.isSafeInteger(offset) || offset < 0 || typeof last !== 'boolean' ||
         typeof data !== 'string' || data.length > Math.ceil(attachmentChunk / 3) * 4) throw invalid();
@@ -179,6 +264,7 @@ export function createSessionAttachments(dataDir) {
     try {
       const items = ids.map(id => {
         if (indexed.has(id)) return reference(indexed.get(id));
+        if (rawWrites.has(id) || cancelled.has(id)) throw Object.assign(invalid(), { status: 409 });
         const row = descriptor(staging, id);
         if (!row.complete || row.path && row.info.size !== row.size) throw invalid();
         size += row.size;
@@ -199,5 +285,5 @@ export function createSessionAttachments(dataDir) {
       } };
     } catch (error) { rollback(); throw error; }
   }
-  return { stage, publish, reap, forwardHost, discard };
+  return { stage, stageBinary, publish, reap, forwardHost, discard };
 }

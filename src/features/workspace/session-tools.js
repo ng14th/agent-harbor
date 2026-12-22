@@ -70,7 +70,7 @@ export function createSessionTools({ api, serverId = 'local', kind = 'terminal',
       close();
     });
     mounted = mountSessionMedia({ ...view, api, session, close, onReply, initialSource, restoreState, checkpoint, origin, trigger,
-      navigation: mediaHistory, backHref, onLegacy: initialSource ? undefined : showLegacyImages,
+      navigation: mediaHistory, backHref, streamLocal: serverId === 'local', onLegacy: initialSource ? undefined : showLegacyImages,
       onDocument: source => showDocument(session, source) });
   }
   function showLegacyImages(session) {

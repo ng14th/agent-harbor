@@ -1,5 +1,5 @@
 import { ui } from '../../app/i18n.js';
-import { attachmentBytes, attachmentChunk } from '../../../shared/attachment-limits.js';
+import { attachmentBytes, attachmentChunk, binaryAttachmentChunk } from '../../../shared/attachment-limits.js';
 
 const el = (tag, className, text = '') => {
   const node = document.createElement(tag);
@@ -7,6 +7,23 @@ const el = (tag, className, text = '') => {
   node.textContent = text;
   return node;
 };
+
+const waitToRetry = (ms, signal) => new Promise((resolve, reject) => {
+  signal.throwIfAborted();
+  const stop = () => { clearTimeout(timer); reject(signal.reason); };
+  const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
+  signal.addEventListener('abort', stop, { once: true });
+});
+async function sendBinaryChunk(api, path, body, signal) {
+  for (let retry = 0; ; retry++) {
+    signal.throwIfAborted();
+    try { return await api(path, { method: 'POST', signal, headers: { 'Content-Type': 'application/octet-stream' }, body }); }
+    catch (error) {
+      if (retry === 2 || (error.code !== 'NETWORK_ERROR' && error.status !== 429)) throw error;
+      await waitToRetry((error.status === 429 ? 1000 : 250) * (retry + 1), signal);
+    }
+  }
+}
 
 export async function stageAttachment(api, item, id, signal, onProgress) {
   const send = payload => {
@@ -23,6 +40,22 @@ export async function stageAttachment(api, item, id, signal, onProgress) {
     }
     if (file.size > attachmentBytes) throw new Error(ui('Tệp phương tiện tối đa 64 MiB.'));
     onProgress(0);
+    if (api.binaryMedia?.()) {
+      let supported = true;
+      for (let offset = 0; offset < file.size || offset === 0; offset += binaryAttachmentChunk) {
+        signal.throwIfAborted();
+        const chunk = file.slice(offset, offset + binaryAttachmentChunk);
+        const query = new URLSearchParams({ id, name: item.storageName || item.name, offset, size: file.size, last: offset + chunk.size === file.size ? 1 : 0 });
+        try {
+          await sendBinaryChunk(api, '/attachments/stage-binary?' + query, chunk, signal);
+        } catch (error) {
+          if (offset === 0 && error.code === 'API_NOT_FOUND') { supported = false; break; }
+          throw error;
+        }
+        onProgress(file.size ? Math.floor((offset + chunk.size) * 100 / file.size) : 100);
+      }
+      if (supported) return;
+    }
     for (let offset = 0; offset < file.size || offset === 0; offset += attachmentChunk) {
       signal.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, offset + attachmentChunk).arrayBuffer());

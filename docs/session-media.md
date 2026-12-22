@@ -45,3 +45,17 @@ Bấm trực tiếp link Markdown trong workspace vẫn mở được trình đ�
 Link đính kèm như `harbor-file:` mở trình xem file từ terminal, kể cả khi CLI ngắt mã đính kèm thành nhiều dòng có thụt lề trên màn hình hẹp.
 
 **Tạm dừng hoặc lưu trữ:** tệp vẫn được giữ. Trong phiên đã lưu trữ, **Tệp phương tiện** ở chế độ chỉ đọc, cho xem hoặc tải xuống nếu định dạng hỗ trợ. **Xóa phiên:** Agent Harbor xóa các tệp và bản sao do phiên quản lý. Tệp gốc trong project và bản đã tải về máy bạn không bị xóa. Hãy tải xuống tệp cần giữ trước khi xóa phiên.
+
+## Local playback and thumbnails
+
+The local Node server accepts 4 MiB binary chunks with eight upload slots. It checks repeated chunks against acknowledged bytes. A cancelled draft is discarded and abandoned drafts expire after 30 minutes. Up to twelve authenticated audio or video streams can use single HTTP byte ranges. The 64 MiB file limit still applies.
+
+The gallery requests metadata and visible thumbnails only. Each thumbnail uses a checked file descriptor, with one low-priority Node child at a time, a five-second timeout, and one decoder thread requested. The server caches up to 96 results by file revision. JPEG output fits within 256 × 256 pixels and 64 KiB. The optional sharp package handles raster images up to 16 MiB and 32 megapixels.
+
+Video posters are optional. To enable them, set `HARBOR_FFMPEG` to a trusted FFmpeg executable path. Only the first half of the clip, capped at 1 MiB, is available to the decoder. Clips that need later metadata or frames can still play in a compatible browser. Missing decoders, unsupported formats, SSH sessions and unavailable thumbnails show file icons. Set `HARBOR_MEDIA_BINARY=0` before startup to use legacy transfers and icons.
+
+## Phát nội dung và ảnh thu nhỏ trên máy chủ cục bộ
+
+Gallery chỉ lấy danh sách và ảnh thu nhỏ cho các ô đang hiển thị. Khi mở âm thanh hoặc video, trình duyệt có thể yêu cầu từng đoạn qua HTTP Range. Giới hạn mỗi tệp vẫn là 64 MiB. Tệp tạm không dùng hết hạn sau 30 phút.
+
+Ảnh thu nhỏ dùng gói sharp tùy chọn. Để có ảnh đại diện video, đặt `HARBOR_FFMPEG` trỏ tới tệp thực thi FFmpeg tin cậy. Bộ giải mã chỉ đọc tối đa nửa đầu video và không quá 1 MiB. Nếu thiếu khung hình, thiếu bộ giải mã hoặc đang dùng SSH, gallery giữ biểu tượng tệp. Đặt `HARBOR_MEDIA_BINARY=0` trước khi khởi động để dùng cơ chế truyền cũ.

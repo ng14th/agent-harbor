@@ -230,10 +230,13 @@ async function mediaData(api, endpoint, item, purpose, signal, progress) {
   throw new Error(ui('Không đọc được tệp phương tiện.'));
 }
 
-export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, onDocument, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref }) {
+export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, onDocument, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref, streamLocal = false }) {
   const direct = Boolean(initialSource);
   let pendingSource = initialSource;
   const endpoint = '/session-tools/' + encodeURIComponent(session.id) + '/media';
+  let streaming = false;
+  const streamURL = item => streaming && ['audio', 'video'].includes(item.format)
+    ? '/api' + endpoint + '/stream?' + new URLSearchParams({ key: item.key, version: item.version }) : '';
   const lifetime = new AbortController(), urls = new Set(), selected = new Map();
   const path = sessionMediaSource(initialSource) || '';
   const directTab = audioMediaMime(path) ? 'audio' : /\.(?:mp4|m4v|mov|webm)$/i.test(path) ? 'videos' : 'images';
@@ -374,9 +377,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
   }
   function queueThumb(item, tile) {
     if (!thumbs?.observer) return;
-    const image = item.tab === 'images' && !(item.size > 2 * 1024 * 1024) && (item.size || ['legacy-image','svg'].includes(item.format));
-    const video = item.tab === 'videos' && item.size > 0 && item.size <= 8 * 1024 * 1024;
-    if (!image && !video) return;
+    if (!streaming || !['image', 'video'].includes(item.format) || !item.size) return;
     thumbs.items.set(tile, item);
     thumbs.observer.observe(tile);
   }
@@ -393,15 +394,13 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         const cacheKey = JSON.stringify([item.key, item.version]);
         let blob = posters.get(cacheKey);
         if (!blob) {
-          const result = await mediaData(api, endpoint, item, 'preview', state.controller.signal, () => {});
-          if (thumbs !== state || !tile.isConnected) return;
-          blob = item.tab === 'videos'
-            ? await videoThumbnail(result.blob, state.controller.signal) : imageBlob(item, result);
-          if (thumbs !== state || !tile.isConnected || !blob || blob.size > 2 * 1024 * 1024) return;
-          if (item.tab === 'videos') {
-            if (posters.size >= 24) posters.delete(posters.keys().next().value);
-            posters.set(cacheKey, blob);
-          }
+          const query = new URLSearchParams({ key: item.key, version: item.version });
+          const response = await fetch('/api' + endpoint + '/thumbnail?' + query, { signal: state.controller.signal });
+          if (response.status !== 200 || response.headers.get('content-type') !== 'image/jpeg') return;
+          blob = await response.blob();
+          if (thumbs !== state || !tile.isConnected || blob.size > 65536) return;
+          if (posters.size >= 24) posters.delete(posters.keys().next().value);
+          posters.set(cacheKey, blob);
         }
         const src = URL.createObjectURL(blob); thumbLinks.add(src);
         const image = element('img', 'session-media-thumbnail'); image.alt = '';
@@ -567,7 +566,8 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       return;
     }
     try {
-      const result = await mediaData(api, endpoint, item, 'preview', controller.signal, (done, size) => {
+      const stream = streamURL(item);
+      const result = stream ? {} : await mediaData(api, endpoint, item, 'preview', controller.signal, (done, size) => {
         if (size) pending.textContent = ui('Đang đọc tệp…') + ' ' + Math.round(done / size * 100) + '%';
       });
       if (!current() || previewTimer !== controller) return;
@@ -586,7 +586,8 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         } else panel.append(element('pre', 'session-media-text' + (item.format === 'code' ? ' session-media-code' : ''), result.text || ui('Tệp không có văn bản để xem trước.')));
         return;
       }
-      previewURL = URL.createObjectURL(result.blob); urls.add(previewURL);
+      previewURL = stream || URL.createObjectURL(result.blob);
+      if (!stream) urls.add(previewURL);
       if (item.tab === 'images') {
         const image = element('img', 'session-media-image'); image.alt = item.name; image.src = previewURL; panel.append(image); useNativePreview();
       } else if (item.tab === 'audio') {
@@ -594,6 +595,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         const mark = element('div', 'session-file-audio-mark'); mark.append(icon('audio', 38));
         const player = element('audio', 'session-media-audio');
         player.controls = true; player.preload = 'metadata'; player.src = previewURL;
+        if (stream) controller.signal.addEventListener('abort', () => { player.removeAttribute('src'); player.load(); }, { once: true });
         player.setAttribute('aria-label', ui('Nghe âm thanh') + ': ' + item.name);
         player.onerror = () => showError(ui('Trình duyệt không phát được âm thanh này. Hãy tải xuống để mở.'));
         stage.append(mark, player); panel.append(stage); useNativePreview();
@@ -601,6 +603,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         const stage = element('div', 'session-file-video-stage');
         const video = element('video', 'session-media-video');
         video.playsInline = true; video.preload = 'metadata'; video.src = previewURL;
+        if (stream) controller.signal.addEventListener('abort', () => { video.removeAttribute('src'); video.load(); }, { once: true });
         const play = element('button', 'session-file-play');
         play.type = 'button'; play.setAttribute('aria-label', ui('Phát video')); play.title = ui('Phát video');
         play.innerHTML = '<svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M8 4.9a1 1 0 0 1 1.52-.85l10.2 7.1a1 1 0 0 1 0 1.7l-10.2 7.1A1 1 0 0 1 8 19.1Z"/></svg>';
@@ -618,7 +621,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         stage.append(video, play); panel.append(stage); useNativePreview();
         if (playOnOpen) play.onclick();
         const cacheKey = JSON.stringify([item.key, item.version]);
-        const frame = posters.get(cacheKey) || await videoThumbnail(result.blob, controller.signal);
+        const frame = posters.get(cacheKey) || (!stream && await videoThumbnail(result.blob, controller.signal));
         if (frame && current() && previewTimer === controller && video.paused) {
           const poster = URL.createObjectURL(frame);
           video.poster = poster;
@@ -791,6 +794,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     try {
       const result = await api(endpoint, { signal: lifetime.signal });
       if (!current()) return;
+      streaming = streamLocal && result.rangeStreaming === true;
       items = Array.isArray(result.items) ? result.items : [];
       mediaLoaded = true;
       for (const [key, old] of selected) if (!items.some(item => item.key === key && item.version === old.version)) selected.delete(key);
