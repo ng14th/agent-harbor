@@ -21,6 +21,7 @@
 #dialog-form.session-config-modern .session-config-panels>.session-config-section[hidden]{display:none!important}
 #dialog-form.session-config-modern .session-config-field-label{display:flex;flex-direction:row;align-items:center;gap:7px;font-weight:600;color:var(--session-config-ink);font-size:.8125rem;min-width:0}
 .session-config-modern .session-config-field-label svg{flex:none;color:var(--muted)}
+#dialog-form.session-config-modern .subagent-settings .session-config-field-label{font-weight:700}
 .session-config-modern .session-config-section>label:not(.agent-pick){font-weight:600;color:var(--session-config-ink)}
 .session-config-modern .session-config-section :is(input:not([type=checkbox]),select,textarea){border-radius:8px}
 .session-config-modern .session-config-section :is(input:not([type=checkbox]),select){min-height:42px}
@@ -139,7 +140,7 @@
 #dialog-form .session-agent-info>.session-leader-label[hidden]{display:none}
 #dialog-form .session-agent-info>.session-leader-label{display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;margin-top:4px;padding:3px 7px;border:1px solid color-mix(in srgb,var(--mint) 35%,var(--line));border-radius:999px;background:var(--mint-bg);font-size:.6875rem;font-weight:700;line-height:1.25;color:var(--mint)}
 #dialog-form .session-member-options{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr);align-items:end;gap:8px;min-width:0;padding-top:9px;border-top:1px solid var(--line);position:relative}
-#dialog-form .session-member-timeout-field,#dialog-form .session-member-options>label{display:grid;gap:5px;min-width:0;font-size:.8125rem;font-weight:400;margin:0;color:var(--muted)}
+#dialog-form .session-member-timeout-field,#dialog-form .session-member-options>label{display:grid;gap:5px;min-width:0;font-size:.8125rem;font-weight:700;margin:0;color:var(--muted)}
 #dialog-form .session-member-field-caption,#dialog-form .session-member-timeout-caption{display:flex;align-items:center;gap:4px;min-width:0;min-height:24px;white-space:nowrap}
 #dialog-form .session-member-timeout-caption>label{display:flex;flex-direction:row;align-items:center;gap:3px;margin:0;min-width:0;font:inherit;line-height:1.25;color:var(--muted)}
 #dialog-form .session-member-field-caption svg,#dialog-form .session-member-timeout-caption>label svg{flex:none;width:14px;height:14px}
@@ -149,7 +150,7 @@
 #dialog-form .session-member-timeout-help>summary:is(:hover,:focus-visible){color:var(--mint);background:var(--mint-bg)}
 #dialog-form .session-member-timeout-help:not([open])>.session-member-timeout-tooltip{display:none}
 #dialog-form .session-member-timeout-tooltip{display:block;position:absolute;z-index:5;inset:34px 0 auto auto;width:min(260px,100%);padding:9px 10px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 4px 18px color-mix(in srgb,#000 18%,transparent);border-radius:8px;font-size:.75rem;line-height:1.45;overflow-wrap:anywhere;white-space:normal}
-#dialog-form .session-member-options :is(input:not([type=hidden]),select,.provider-select-trigger){width:100%;min-width:0;min-height:42px;height:42px;font-size:.8125rem;padding:8px 9px;border:1px solid var(--control-border,var(--line));border-radius:var(--control-field-radius,8px);background:var(--control-input,var(--panel));color:var(--control-ink,var(--text));text-overflow:ellipsis}
+#dialog-form .session-member-options :is(input:not([type=hidden]),select,.provider-select-trigger){width:100%;min-width:0;min-height:42px;height:42px;font-size:.8125rem;font-weight:400;padding:8px 9px;border:1px solid var(--control-border,var(--line));border-radius:var(--control-field-radius,8px);background:var(--control-input,var(--panel));color:var(--control-ink,var(--text));text-overflow:ellipsis}
 #dialog-form .session-member-options select{padding-inline-end:26px;background-position:right 7px center}
 #dialog-form .session-member-options input[type=number]{font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 #dialog-form .session-member-options input[type=number]::-webkit-inner-spin-button,#dialog-form .session-member-options input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
