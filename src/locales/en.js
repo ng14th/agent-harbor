@@ -1,4 +1,5 @@
 export const english = {
+  "{0}/{1} agents": "{0}/{1} agents",
   "Kiểm tra phân công, lưu checkpoint và chỉ ghi nghiệm thu Worker khi đủ điều kiện.": "Validate assignments, preserve checkpoints, and record Worker acceptance only when its conditions are met.",
   "Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker. Bạn quyết định có dùng kết quả này hay tiếp tục kiểm tra.": "The Leader returned this result directly; it did not go through Worker acceptance. You decide whether to use it or continue checking.",
   "Leader trả kết quả · Chưa nghiệm thu qua Worker": "Leader result · No Worker acceptance",

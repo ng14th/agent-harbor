@@ -181,6 +181,20 @@ button.primary{font-weight:700}
 #team-panel-settings .shared-skill-row>button{min-height:32px;min-width:42px;padding:5px 9px;border-radius:7px}
 #team-panel-settings .team-library-heading{margin:18px 0 10px;gap:8px}
 #team-panel-settings .team-library-heading h2{display:flex;align-items:center;gap:8px;color:var(--mint);font-size:1.0625rem;font-weight:700}
+#team-panel-settings .team-agent-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(128px,180px) auto;align-items:center;gap:8px;margin:0 0 12px}
+#team-panel-settings .team-agent-search{display:flex;flex-direction:row;align-items:center;gap:7px;min-width:0;margin:0;border:1px solid var(--control-border);border-radius:var(--control-field-radius);background:var(--control-input);padding:0 10px;color:var(--muted)}
+#team-panel-settings .team-agent-search:focus-within{border-color:var(--mint)}
+#team-panel-settings .team-agent-search svg{flex:none}
+#team-panel-settings .team-agent-search input{min-width:0;min-height:36px;padding:7px 0;border:0;background:transparent;box-shadow:none}
+#team-panel-settings .team-agent-filters select{min-height:38px;padding-block:6px}
+#team-agent-filter-count{font-size:.75rem;color:var(--muted);white-space:nowrap;text-align:end}
+@media(max-width:720px){
+  #team-panel-settings .team-agent-filters{grid-template-columns:minmax(0,1fr) minmax(0,118px);gap:6px;margin-bottom:8px}
+  #team-panel-settings .team-agent-search{padding-inline:7px;gap:5px}
+  #team-panel-settings .team-agent-search input{min-height:36px;font-size:.8125rem}
+  #team-panel-settings .team-agent-filters select{min-width:0;font-size:.75rem!important;padding-inline-start:7px;padding-inline-end:26px;background-position:right 8px center}
+  #team-agent-filter-count{grid-column:1/-1}
+}
 #agent-folders .agent-folder{border-radius:12px;background:color-mix(in srgb,var(--panel) 96%,var(--bg))}
 #agent-folders .agent-folder-heading{padding-bottom:8px;border-bottom:1px solid var(--line)}
 #agent-folders .agent-folder-info dl{grid-template-columns:minmax(115px,.7fr) minmax(0,1.3fr) minmax(100px,.6fr) minmax(0,1.2fr);gap:7px 12px;line-height:1.5}
