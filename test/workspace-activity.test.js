@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupWorkspaceActivity } from '../src/components/workspace-activity.js';
+import { groupWorkspaceActivity, activityViewportBounds, activityPositionFraction } from '../src/components/workspace-activity.js';
 
 test('only known actionable sessions count as working/awaiting, unknown active terminals remain navigable', () => {
   const terminal = (id, workState, override = {}) => ({ id, kind: 'agent', status: 'running', workState, ...override });
@@ -22,4 +22,14 @@ test('only known actionable sessions count as working/awaiting, unknown active t
   assert.deepEqual(groups.terminal.unknown.map(row => row.id), ['unknown-shell']);
   assert.deepEqual(groups.team.working.map(row => row.sessionId), ['working-team']);
   assert.deepEqual(groups.team.idle.map(row => row.sessionId), ['idle-team']);
+});
+
+
+test('launcher drag bounds cover header, sidebar and bottom while clamping all badges inside viewport', () => {
+  const bounds = activityViewportBounds({ width:1900,height:1000,size:56 });
+  assert.deepEqual([bounds.x,bounds.y,bounds.right,bounds.bottom],[17,17,1827,927]);
+  assert.deepEqual(activityPositionFraction(-100,-200,bounds,{x:1,y:1}),{x:0,y:0});
+  assert.deepEqual(activityPositionFraction(4000,4000,bounds,{x:0,y:0}),{x:1,y:1});
+  const phone=activityViewportBounds({left:8,top:20,width:320,height:550,size:56,safe:{top:10,bottom:24}});
+  assert.deepEqual([phone.x,phone.y,phone.right,phone.bottom],[25,47,255,473]);
 });
