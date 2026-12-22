@@ -1,0 +1,9 @@
+{
+  "home": ".",
+  "guide": "AGENTS.md",
+  "skills": "skills",
+  "rules": "rules",
+  "agents": "agents",
+  "agentExtension": ".toml",
+  "extras": ["plugins/cache", ".tmp/marketplaces"]
+}

@@ -1,0 +1,9 @@
+{
+  "home": ".gemini",
+  "guide": "GEMINI.md",
+  "skills": "config/skills",
+  "rules": "config/rules",
+  "agents": "config/agents",
+  "agentExtension": ".md",
+  "extras": ["config/plugins", "commands"]
+}

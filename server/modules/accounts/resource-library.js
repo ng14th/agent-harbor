@@ -8,6 +8,8 @@ const markdown = /\.(?:md|markdown)$/i;
 const sensitive = /(?:^|[._-])(?:secret(?:s)?|credential(?:s)?|auth|oauth|token(?:s)?|password|api[_-]?key|private[_-]?key)(?:[._-]|$)/i;
 export const safeResourceEntryName = name => typeof name === 'string' && !name.startsWith('.') && !sensitive.test(name) && !/^(?:id_rsa|id_ed25519|auth\.json|oauth_creds\.json)$/i.test(name);
 const safeName = safeResourceEntryName;
+// A skill about authentication is not a credential file.
+export const safeSkillName = name => safeName(name.replace(/-auth$/i, '-authentication'));
 // Canonical paths are supplied by callers; compare path components, not
 // textual prefixes (which are incorrect on Windows and sibling roots).
 export function relativeResourcePath(root, target, paths = path) {
@@ -92,7 +94,7 @@ export function discoverResourceLibraries(paths = []) {
     if (scannedDirectories++ >= 512 || skills.length >= maxSkills || referenceChars >= 24 * 1024) { skillsLimitReached = true; return; }
     addSkill(folder, boundary);
     let candidates = [];
-    try { candidates = readdirSync(target, { withFileTypes: true }).filter(entry => safeName(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())).map(entry => entry.name).sort(); } catch {}
+    try { candidates = readdirSync(target, { withFileTypes: true }).filter(entry => safeSkillName(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())).map(entry => entry.name).sort(); } catch {}
     for (const name of candidates) addSkill(join(target,name),boundary,name);
   };
   for (const raw of Array.isArray(paths) ? paths : []) {

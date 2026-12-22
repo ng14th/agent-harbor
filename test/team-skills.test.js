@@ -26,6 +26,40 @@ function fixture() {
   return f;
 }
 
+test('each provider materializes the native layout at creation, in team folders and on refresh', () => {
+  const f = fixture();
+  try {
+    const layouts = [
+      ['codex', 'CODEX_HOME', 'AGENTS.md', '', 'review.toml'],
+      ['claude', 'CLAUDE_CONFIG_DIR', 'CLAUDE.md', '', 'review.md'],
+      ['gemini', 'HOME', '.gemini/GEMINI.md', '.gemini/config', 'review.md'],
+    ];
+    const sources = layouts.map(([provider, , , base]) => {
+      const account = f.accounts.create({ name: provider, provider });
+      for (const folder of ['skills','rules','agents']) assert.ok(statSync(join(f.accounts.configPath(account),base,folder)).isDirectory());
+      return account;
+    });
+    const team = f.teams.folders.create({ name: 'Layouts', path: join(f.root,'Layouts'), accountIds: sources.map(row => row.id) });
+    const root = join(f.root,'resources');
+    for (const folder of ['skills/demo','agents','rules']) mkdirSync(join(root,folder), { recursive: true });
+    for (const name of ['skills/demo/SKILL.md','rules/style.md','agents/review.md','agents/review.toml']) writeFileSync(join(root,name),name);
+    const { agents } = f.teams.setSkills({ paths: [root] }, team.id);
+    assert.equal(agents.length, 3);
+    writeFileSync(join(root,'skills/demo/SKILL.md'),'refresh');
+    f.accounts.refreshResources();
+    for (const [provider, env, guide, base, definition] of layouts) {
+      const agent = agents.find(row => row.provider === provider);
+      const runtime = f.accounts.environment(f.accounts.get(agent.accountId)).values[env];
+      for (const path of [agent.path, runtime]) {
+        assert.ok(readFileSync(join(path,guide),'utf8').includes(agent.instructions));
+        assert.equal(readFileSync(join(path,base,'skills/demo/SKILL.md'),'utf8'),'refresh');
+        assert.equal(readFileSync(join(path,base,'rules/style.md'),'utf8'),'rules/style.md');
+        assert.deepEqual(readdirSync(join(path,base,'agents')), [definition]);
+      }
+    }
+  } finally { f.close(); }
+});
+
 test('account Markdown imports persist the local path for all private provider homes', () => {
   const f = fixture();
   try {
@@ -59,6 +93,12 @@ test('clones refresh real native copies from team directories without replacing 
     const [agent] = f.teams.setSkills({ paths: [join(source,'skills'), join(source,'rules')] }, team.id).agents;
     await f.teams.update(agent.id, { revision: agent.revision, model: agent.model, effort: agent.effort, instructions: readFileSync(role,'utf8') }, team.id);
     const home = f.accounts.configPath(f.accounts.get(agent.accountId));
+    const visibleSkill = join(agent.path, 'skills/demo/SKILL.md');
+    assert.equal(realpathSync(visibleSkill), visibleSkill);
+    assert.equal(readFileSync(visibleSkill, 'utf8'), 'First');
+    assert.equal(readFileSync(join(agent.path, 'rules/nested/style.md'), 'utf8'), 'Style');
+    assert.equal(readFileSync(join(agent.path, 'AGENTS.md'), 'utf8'), readFileSync(join(home, 'AGENTS.md'), 'utf8'));
+    assert.equal(statSync(join(agent.path, 'auth.json'), { throwIfNoEntry: false }), undefined);
     const skill = join(home, 'skills/demo/SKILL.md');
     assert.equal(realpathSync(skill), skill);
     assert.equal(readFileSync(join(home, 'skills/demo/scripts/run.sh'), 'utf8'), 'script');
@@ -69,6 +109,8 @@ test('clones refresh real native copies from team directories without replacing 
     assert.equal(readFileSync(skill, 'utf8'), 'First');
     f.accounts.refreshResources();
     assert.equal(readFileSync(skill, 'utf8'), 'Second');
+    assert.equal(readFileSync(visibleSkill, 'utf8'), 'Second');
+    assert.equal(statSync(join(agent.path,'rules/nested/style.md'), { throwIfNoEntry:false }), undefined);
     assert.equal(readFileSync(join(home,'AGENTS.md'),'utf8'), 'Review');
     assert.equal(readFileSync(join(agent.path,'agent.md'),'utf8'), 'Review');
     assert.equal(readFileSync(join(home,'agent.md'),'utf8'), 'Review');

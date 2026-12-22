@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { apiKeyName } from '../accounts/api-credentials.js';
+import { resourceHome } from '../accounts/agent-formats/index.js';
 import { mediaReferences } from '../workspace/session-media.js';
 import { ensureSessionOutput } from '../workspace/session-output.js';
 import { imageReferences } from '../workspace/session-images.js';
@@ -184,7 +185,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     if (!launch && account?.connectionMode === 'api') {
       accounts.prepareResources(account);
-      scope.values.HARBOR_API_RESOURCE_LIBRARIES = JSON.stringify([join(accounts.configPath(account), provider === 'gemini' ? '.gemini' : '.')]);
+      scope.values.HARBOR_API_RESOURCE_LIBRARIES = JSON.stringify([resourceHome(provider, accounts.configPath(account))]);
       scope.values.HARBOR_API_SHARED_RESOURCES = '[]';
       args = [fileURLToPath(new URL('./api-terminal.js', import.meta.url)), provider, join(accounts.configPath(account), apiKeyName), account.model, accounts.configPath(account)];
     }

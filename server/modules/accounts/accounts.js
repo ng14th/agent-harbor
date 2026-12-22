@@ -11,6 +11,7 @@ import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
 import { accountResources, sharedProviderFields } from './account-resources.js';
 import { prepareSharedProvider } from './shared-provider.js';
+import { copyResources } from './resource-copy.js';
 import { decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from './codex-profile.js';
 
@@ -196,7 +197,16 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
         } finally { rmSync(temporary, { force: true }); }
       } else role = readFileSync(localRole, 'utf8');
     }
-    return prepareSharedProvider(account.provider, member?.[field] || resources?.[field], path, { skillsPaths: skillsPaths.filter(file => file !== imported), role });
+    const source = member?.[field] || resources?.[field];
+    const options = { skillsPaths: skillsPaths.filter(file => file !== imported), role };
+    const settings = prepareSharedProvider(account.provider, source, path, options);
+    // Keep CLI sessions bound to their private home. Only mirror into a registered member directory.
+    const team = member && (store.get('teamFolders') || []).find(row => row.members?.some(item => item.accountId === account.id && item.id === member.id));
+    if (team && member.path === join(team.agentsPath, member.id) && dirname(member.path) === team.agentsPath &&
+        realpathSync(member.path) === member.path && (path === join(member.path, 'auth') || account.provider === 'gemini')) {
+      copyResources(account.provider, member.path, source, { ...options, memberRoot: true });
+    }
+    return settings;
   }
   function refreshResources() {
     for (const account of list()) {

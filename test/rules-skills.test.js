@@ -38,6 +38,17 @@ test('rule-only, skill-only, mixed and overlapping legacy-selected paths resolve
   assert.deepEqual(resolved.skills,[f.p('mixed/skills/helper'),f.p('solo-skill')]);
   assert.deepEqual(resolved.rules,[f.canonical,f.nested,f.solo]);
 });
+test('authentication skills are copied without credential files', t => {
+  const f = fixture(t);
+  f.put('library/skills/claude-better-auth/SKILL.md', 'Guide');
+  f.put('library/skills/claude-better-auth/auth.json', 'Excluded');
+  f.put('library/skills/other-auth/data.txt', 'Excluded');
+  const home = f.p('profile');
+  prepareSharedProvider('codex', '', home, { skillsPaths: [f.p('library')] });
+  assert.deepEqual(discoverResourceLibraries([home]).skills, [join(home, 'skills/claude-better-auth')]);
+  assert.deepEqual(readdirSync(join(home, 'skills/claude-better-auth')), ['SKILL.md']);
+  assert.ok(!existsSync(join(home, 'skills/other-auth')));
+});
 test('resource containment rejects sibling and cross-volume paths on native Windows', () => {
   const root = 'C:/Users/Harbor/library';
   assert.equal(relativeResourcePath(root, 'C:/Users/Harbor/library/rules/style.md', win32), win32.join('rules','style.md'));

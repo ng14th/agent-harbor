@@ -1,0 +1,9 @@
+{
+  "home": ".",
+  "guide": "CLAUDE.md",
+  "skills": "skills",
+  "rules": "rules",
+  "agents": "agents",
+  "agentExtension": ".md",
+  "extras": ["commands"]
+}

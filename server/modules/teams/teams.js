@@ -14,6 +14,7 @@ import { createAccountModels } from '../accounts/account-models.js';
 import { readAgentSessionTokens, rememberAgentTokenSessions } from '../agents/session-tokens.js';
 import { createTeamFolders } from './team-folders.js';
 import { discoverResourceLibraries } from '../accounts/resource-library.js';
+import { resourceHome } from '../accounts/agent-formats/index.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { sharedProviderFields, inspectSharedProvider } from '../accounts/shared-provider.js';
@@ -841,7 +842,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     member.skillsPaths = [...new Set([...(member.skillsPaths || (member.skillsPath ? [member.skillsPath] : [])), ...skillsPaths])];
     const shared = accounts.prepareResources?.(account, account.resources, member) ?? inspectSharedProvider(member.provider, source);
     member.systemProfile = account.system;
-    if (!account.system && member.connectionMode === 'api') member.resourceHome = join(accounts.configPath(account), member.provider === 'gemini' ? '.gemini' : '.');
+    if (!account.system && member.connectionMode === 'api') member.resourceHome = resourceHome(member.provider, accounts.configPath(account));
     if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
     if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
     member.sharedInstructions = shared.instructions;
