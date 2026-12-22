@@ -338,3 +338,45 @@ test('push test requires the current worker to support test payloads and a curre
   await context.runTest();
   assert.equal(calls.length, 1); assert.match(messages.at(-1), /Subscription missing/);
 });
+
+test('notification menu uses visible icon-labelled options and preserves keyboard, dismissal and action dispatch', () => {
+  const actions=[], listeners=new Map(), globals=new Map();
+  let document;
+  class Element {
+    constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.style={};this.handlers=new Map();this.isConnected=true;}
+    setAttribute(name,value){this.attributes[name]=value;}
+    append(child){this.children.push(child);}
+    focus(){document.activeElement=this;}
+    remove(){this.isConnected=false;}
+    contains(child){return this===child||this.children.some(node=>node.contains(child));}
+    addEventListener(type,handler,options){this.handlers.set(type,{handler,signal:options.signal});}
+    getBoundingClientRect(){return {right:314,bottom:54};}
+  }
+  document={createElement:tag=>new Element(tag),body:new Element('body'),addEventListener(type,handler,options){listeners.set(type,{handler,signal:options.signal});}};
+  const anchor=new Element('button');
+  const context=vm.createContext({document,anchor,ui:value=>value,getLanguage:()=> 'en',AbortController,innerWidth:320,innerHeight:780,actions,
+    addEventListener(type,handler,options){globals.set(type,{handler,signal:options.signal});}});
+  const client=readFileSync(new URL('../src/app/completion-push.js', import.meta.url),'utf8').replace(/^import .*\n/,'').replace(/^export /gm,'');
+  vm.runInContext(client+'\nglobalThis.open=()=>openNotificationMenu(anchor,{test:()=>actions.push("test"),disable:()=>actions.push("disable")});',context);
+  const open=()=>{context.open();const menu=document.body.children.at(-1);menu.offsetWidth=224;menu.offsetHeight=110;globals.get('resize').handler();return menu;};
+  const key=(menu,value)=>{let prevented=false;menu.handlers.get('keydown').handler({key:value,preventDefault(){prevented=true;}});return prevented;};
+  let menu=open();
+  assert.equal(menu.attributes.role,'menu');assert.equal(anchor.attributes['aria-expanded'],'true');
+  const [first,second]=menu.children;
+  assert.deepEqual(menu.children.map(button=>button.attributes.role),['menuitem','menuitem']);
+  assert.deepEqual(menu.children.map(button=>button.children[0].textContent),['Test notifications','Turn off notifications']);
+  for(const button of menu.children) assert.match(button.innerHTML,/<svg[^>]+aria-hidden="true"/);
+  assert.notEqual(first.innerHTML,second.innerHTML);
+  assert.equal(document.activeElement,first);assert.equal(menu.style.left,'88px');
+  assert.ok(key(menu,'ArrowDown'));assert.equal(document.activeElement,second);
+  assert.ok(key(menu,'ArrowDown'));assert.equal(document.activeElement,first);
+  assert.ok(key(menu,'End'));assert.equal(document.activeElement,second);
+  assert.ok(key(menu,'Home'));assert.equal(document.activeElement,first);
+  assert.ok(key(menu,'Escape'));assert.equal(anchor.attributes['aria-expanded'],'false');assert.equal(document.activeElement,anchor);
+  assert.ok(menu.handlers.get('keydown').signal.aborted);
+  menu=open();listeners.get('pointerdown').handler({target:anchor});assert.equal(menu.isConnected,true);
+  listeners.get('pointerdown').handler({target:new Element('div')});assert.equal(menu.isConnected,false);
+  menu=open();menu.children[0].onclick();assert.deepEqual(actions,['test']);assert.equal(anchor.attributes['aria-expanded'],'false');
+  menu=open();menu.children[1].onclick();assert.deepEqual(actions,['test','disable']);assert.equal(document.activeElement,anchor);
+  menu=open();assert.equal(key(menu,'Tab'),false);assert.equal(menu.isConnected,false);
+});

@@ -1,0 +1,99 @@
+/* Search controls have exactly one field surface. A focused inner input must
+   not pick up the global standalone-input shadow (or Safari's native frame). */
+:is(.search,.team-agent-search,.session-media-search){
+  min-width:0;box-sizing:border-box;
+}
+:is(.search,.team-agent-search,.session-media-search)>input{
+  align-self:stretch;min-width:0;min-height:0!important;height:auto!important;
+  padding-block:0!important;border:0!important;outline:0!important;
+  box-shadow:none!important;background:transparent!important;
+  border-radius:0!important;-webkit-appearance:none;appearance:none;
+  line-height:1.35;
+}
+:is(.search,.team-agent-search,.session-media-search)>input::placeholder{
+  color:var(--muted);opacity:1;font-size:inherit!important;
+}
+:is(.search,.team-agent-search,.session-media-search)>svg,
+.session-media-search>.session-media-glyph{flex:none;color:var(--muted)}
+/* The workspace/theme rules can otherwise win over the original :focus-within. */
+:is(.search,.team-agent-search,.session-media-search):focus-within{
+  border-color:var(--mint)!important;box-shadow:none!important;
+}
+.main[data-view="terminals"] .session-panel>.search,
+.main[data-view="teams"] .team-session-search,
+#dialog-form .team-source-filters>.search{min-height:40px}
+.session-media-viewer .session-media-search{
+  gap:8px;padding:0 10px;min-height:38px;
+  border:1px solid var(--control-border,var(--line));
+  border-radius:var(--control-field-radius,8px);background:var(--panel);
+}
+.session-media-viewer .session-media-search>.session-media-glyph{
+  position:static;pointer-events:none;
+}
+.session-media-viewer .session-media-search>input[type=search]{
+  position:static!important;inset:auto!important;flex:1 1 0;width:100%!important;padding:0!important;
+}
+@media(max-width:720px){
+  /* Keep a native 16px input for iOS focus. Scale only the borderless text
+     field, compensating its dimensions so its visible hit area fills the
+     unscaled outer surface. */
+  :is(.search,.team-agent-search,.session-media-search){
+    --wrapped-search-scale:.8203125;
+    --wrapped-search-icon-space:25px;
+    --wrapped-search-height:40px;
+    height:var(--wrapped-search-height);overflow:hidden;
+  }
+  #accounts-view .account-filters .search{
+    --wrapped-search-scale:.75;--wrapped-search-height:var(--account-filter-height,38px)
+  }
+  #team-panel-settings .team-agent-search{
+    --wrapped-search-scale:.75;--wrapped-search-icon-space:21px;
+    --wrapped-search-height:var(--team-filter-height,38px)
+  }
+  .session-media-viewer .session-media-search{
+    --wrapped-search-icon-space:26px;--wrapped-search-height:44px;min-height:44px
+  }
+  :is(.search,.team-agent-search,.session-media-search)>input,
+  .session-media-viewer .session-media-search>input[type=search]{
+    position:static!important;inset:auto!important;
+    width:calc((100% - var(--wrapped-search-icon-space)) / var(--wrapped-search-scale))!important;
+    height:calc(100% / var(--wrapped-search-scale))!important;
+    flex:0 0 auto!important;align-self:center!important;font-size:16px!important;padding:0!important;
+    transform:scale(var(--wrapped-search-scale))!important;transform-origin:left center!important;
+  }
+  /* Dynamically wrapped ordinary form values own their field surface at the
+     wrapper on mobile. Desktop remains a normal, standalone input. */
+  #dialog-form :is(.mobile-compact-field,.compact-resource-field):has(>input){
+    border:1px solid var(--control-border,var(--line));
+    border-radius:var(--control-field-radius,8px);
+    background:var(--control-input,var(--panel));
+    overflow:hidden;box-sizing:border-box;
+  }
+  #dialog-form :is(.mobile-compact-field,.compact-resource-field):has(>input):focus-within{
+    border-color:var(--mint);outline:none!important;box-shadow:none!important;
+  }
+  #dialog-form :is(.mobile-compact-field,.compact-resource-field)>input{
+    --wrapped-field-scale:.8203125;
+    position:absolute!important;inset:0 auto auto 0!important;
+    transform:scale(var(--wrapped-field-scale))!important;transform-origin:top left!important;
+    width:calc(100% / var(--wrapped-field-scale))!important;
+    height:calc(100% / var(--wrapped-field-scale))!important;
+    min-width:0!important;min-height:0!important;
+    border:0!important;border-radius:0!important;box-shadow:none!important;outline:none!important;
+    background:transparent!important;font-size:16px!important;line-height:1.35;padding-block:0!important;
+  }
+  #dialog-form .account-provider-path-control>.compact-resource-field>input{
+    padding-inline-end:calc(58px / var(--wrapped-field-scale))!important;
+  }
+}
+@media(forced-colors:active){
+  :is(.search,.team-agent-search,.session-media-search):focus-within,
+  #dialog-form :is(.mobile-compact-field,.compact-resource-field):has(>input):focus-within{
+    outline:2px solid Highlight!important;outline-offset:1px;
+  }
+}
+
+/* All three Account filters have a matching label and aligned field baseline. */
+#accounts-view .account-filters>label{font-weight:700;align-self:stretch;justify-content:flex-end}
+#accounts-view .account-filters .account-search-field>.search{font-weight:400}
+@media(max-width:720px){#accounts-view .account-filters>.account-search-field{grid-column:1/-1}}

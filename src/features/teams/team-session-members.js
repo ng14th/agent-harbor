@@ -88,7 +88,7 @@ export function bindSessionMemberRoster(form, { getLeader, syncLeader, onLeaderC
     // member. Move the existing card (not its markup) to retain its draft.
     const leader = rows.find(row => row.querySelector('[name="sessionAgent"]').value === leaderId);
     const first = form.querySelector?.('[data-session-member]');
-    if (leader && first && leader !== first && leader.parentNode === first.parentNode) {
+    if (leader && first && leader !== first && leader.parentNode && leader.parentNode === first.parentNode) {
       const focused = leader.ownerDocument?.activeElement;
       leader.parentNode.insertBefore(leader, first);
       if (focused && leader.contains(focused)) focused.focus({ preventScroll: true });

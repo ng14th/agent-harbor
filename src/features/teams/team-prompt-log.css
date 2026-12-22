@@ -9,17 +9,20 @@
 .prompt-token-help ol{padding-left:22px;margin:10px 0}.prompt-token-help li+li{margin-top:6px}
 .prompt-log-filter{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:.8125rem}
 .prompt-log-agent-picker{position:relative;flex:1;min-width:0}
-.prompt-log-agent-picker summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:6px 12px;list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
+.prompt-log-agent-picker summary{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;padding:8px 12px;list-style:none;cursor:pointer;border:1px solid var(--control-border,var(--line));border-radius:var(--control-field-radius,8px);background:var(--control-input,var(--panel));color:var(--control-ink);font-size:.875rem;font-weight:400}
+.prompt-log-agent-picker summary:is(:hover,:focus-visible){border-color:var(--mint)}
+.prompt-log-agent-picker summary:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
 .prompt-log-agent-picker summary::-webkit-details-marker{display:none}
 .prompt-log-agent-picker summary::after{content:'';flex-shrink:0;width:7px;height:7px;margin:0 2px 4px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg)}
-.prompt-log-agent-value,.prompt-log-agent-options button{display:flex;align-items:center;gap:8px;min-width:0}
+.prompt-log-agent-value,.prompt-log-agent-options button{display:flex;align-items:center;gap:7px;min-width:0}
 .prompt-log-agent-value>span:last-child,.prompt-log-agent-options button>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prompt-log-agent-picker .agent-mark{width:22px;height:22px}
 .prompt-log-agent-picker .agent-mark>:is(svg,img){width:18px;height:18px}
-.prompt-log-agent-options{position:absolute;inset:calc(100% + 4px) 0 auto;z-index:4;max-height:min(248px,40dvh);overflow:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 20px #0004}
-.prompt-log-agent-options button{width:100%;min-height:38px;padding:6px 8px;border-radius:5px;background:transparent;text-align:left}
+.prompt-log-agent-options{position:absolute;inset:calc(100% + 4px) 0 auto;z-index:4;max-height:min(248px,40dvh);overflow:auto;overscroll-behavior:contain;display:grid;gap:3px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 8px 20px #0004}
+.prompt-log-agent-options button{width:100%;min-height:39px;padding:6px 8px;border-radius:6px;background:transparent;text-align:start;color:var(--control-ink);font-size:.8rem}
 .prompt-log-agent-options button:is(:hover,:focus-visible,[aria-pressed="true"]){background:var(--mint-bg);color:var(--mint)}
-.prompt-log-agent-options button[aria-pressed="true"]::after{content:'✓';margin-left:auto}
+.prompt-log-agent-options button:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.prompt-log-agent-options button[aria-pressed="true"]::after{content:'✓';margin-inline-start:auto;color:var(--mint);font-weight:700;flex:none}
 .prompt-log-status{margin-bottom:10px}
 .prompt-log-layout{display:grid;grid-template-columns:minmax(220px,32%) minmax(0,1fr);gap:12px;min-width:0}
 .prompt-log-timeline{list-style:none;padding:0;margin:0;max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:8px}

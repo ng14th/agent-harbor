@@ -401,9 +401,13 @@ dialog:has(.folder-picker)::backdrop{backdrop-filter:none}
 .topbar-right .completion-push[hidden]{display:none}
 .topbar-right .completion-push[aria-pressed="true"]{color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint)}
 @media(max-width:760px){.topbar-right .completion-push{order:1}}
-.notification-settings-menu{position:fixed;z-index:1500;width:230px;max-width:calc(100vw - 16px);padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 8px 24px #0005}
-.notification-settings-menu>button{display:block;width:100%;min-height:40px;padding:8px 10px;border:0;border-radius:6px;background:transparent;text-align:left;color:var(--text);font-size:.8rem}
-.notification-settings-menu>button:is(:hover,:focus-visible){background:var(--chat-input);outline:1px solid var(--mint)}
+.notification-settings-menu{position:fixed;z-index:1500;display:grid;gap:6px;width:224px;max-width:calc(100vw - 16px);padding:7px;border:1px solid var(--control-border,var(--line));border-radius:10px;background:var(--panel);box-shadow:0 8px 24px #0005}
+.notification-settings-menu>button{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;min-height:42px;padding:9px 11px;border:1px solid var(--control-border,var(--line));border-radius:var(--control-radius,8px);background:var(--control-secondary,var(--chat-input));text-align:left;color:var(--control-ink);font-size:.8125rem;font-weight:600;line-height:1.3;box-shadow:none}
+.notification-settings-menu>button>svg{flex:none;color:var(--muted)}
+.notification-settings-menu>button>span{min-width:0;overflow-wrap:anywhere}
+.notification-settings-menu>button:hover{background:var(--control-hover,var(--chat-input));border-color:var(--mint)}
+.notification-settings-menu>button:focus-visible{background:var(--control-hover,var(--chat-input));outline:2px solid var(--mint);outline-offset:-2px;box-shadow:none}
+@media(max-width:760px){.notification-settings-menu>button{min-height:44px}}
 
 .version-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--mint-bg);font-size:.8125rem;line-height:1.5}
 .version-banner[hidden],.version-banner [hidden]{display:none}

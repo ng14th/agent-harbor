@@ -219,19 +219,25 @@ function openNotificationMenu(anchor, { test, disable }) {
     if (restoreFocus && anchor.isConnected) anchor.focus();
   };
   closeActiveMenu = close;
-  const item = (label, id, action) => {
+  const item = (label, id, symbol, action) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.id = id;
     button.setAttribute('role', 'menuitem');
-    button.textContent = label;
+    const graphic = symbol === 'test'
+      ? '<path d="M9 17h-6c0-2 3-2 3-9a6 6 0 0 1 12 0v3M10 21h4"/><path d="m14 17 2 2 5-5"/>'
+      : '<path d="M9.3 3.7A6 6 0 0 1 18 8c0 1.4.1 2.5.4 3.4M6 8a15 15 0 0 1-.9 5.7C4.5 15.4 3 15.6 3 17h14M10 21h4M3 3l18 18"/>';
+    button.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + graphic + '</svg>';
+    const text = document.createElement('span');
+    text.textContent = label;
+    button.append(text);
     button.onclick = () => { close(true); void action(); };
     menu.append(button);
     return button;
   };
   const items = [
-    item(testCopy('Kiểm tra thông báo', 'Test notifications'), 'completion-push-test', test),
-    item(testCopy('Tắt thông báo', 'Turn off notifications'), 'completion-push-disable', disable),
+    item(testCopy('Kiểm tra thông báo', 'Test notifications'), 'completion-push-test', 'test', test),
+    item(testCopy('Tắt thông báo', 'Turn off notifications'), 'completion-push-disable', 'disable', disable),
   ];
   document.body.append(menu);
   anchor.setAttribute('aria-expanded', 'true');
