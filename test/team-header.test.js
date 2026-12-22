@@ -470,17 +470,25 @@ test('the new-team task binds the attachment composer and sends local resources 
     ui, esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
     icon: () => '', badge: () => '', library: { agents: [{ id: 'one', name: 'Leader' }, { id: 'two', name: 'Worker' }] }, selected: new Set(), selectedTeamId: 'team', providerNames: {}, defaultCwd: () => '/project',
     document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: selector => selector.includes(':checked') ? [{ value: 'one' }, { value: 'two' }] : [] },
-    openDialog: (_title, body, _button, submit, { canSubmit }) => { dialog = { body, submit, canSubmit }; }, bindFolderPicker() {},
+    openDialog: (_title, body, _button, submit, { canSubmit, canSelectTab }) => { dialog = { body, submit, canSubmit, canSelectTab }; }, bindFolderPicker() {},
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return { session: { id: 'new-session' } }; },
     voice: { stop() {} }, activeRun: 'existing-session', runVersion: '', selectTab() {}, refreshWorkspace: async () => {}, toast() {},
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + '\nsessionDialog();', context);
   assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
   assert.equal(binding.length, 3); assert.equal(binding[2].draftsFirst, true); assert.equal(calls.length, 0);
-  const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', leaderId: 'one' };
+  const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', coordinationPrompt: 'Coordinate', leaderId: 'one' };
+  const memberForm = { querySelectorAll: () => [{ value: 'one' }, { value: 'two' }] };
+  assert.equal(dialog.canSelectTab(0, {}), true);
+  assert.equal(dialog.canSelectTab(1, { ...fields, name: '  ' }), false);
+  assert.equal(dialog.canSelectTab(1, { ...fields, cwd: '' }), false);
+  assert.equal(dialog.canSelectTab(1, fields), true);
+  assert.equal(dialog.canSubmit({ ...fields, prompt: '  ' }, memberForm), false);
+  assert.equal(dialog.canSubmit({ ...fields, fullServerAccess: 'on' }, memberForm), false);
+  assert.equal(dialog.canSubmit(fields, { querySelectorAll: () => [{ value: 'one' }] }), false);
   attachments.blocked = true;
-  assert.equal(dialog.canSubmit(), false); assert.equal(calls.length, 0);
-  attachments.blocked = false; assert.equal(dialog.canSubmit(), true);
+  assert.equal(dialog.canSubmit(fields, memberForm), false); assert.equal(calls.length, 0);
+  attachments.blocked = false; assert.equal(dialog.canSubmit(fields, memberForm), true);
   await dialog.submit(fields);
   assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
   assert.deepEqual(calls[0].body.mediaAttachments, ['staged-image', 'staged-file']);

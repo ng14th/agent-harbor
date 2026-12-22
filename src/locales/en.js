@@ -708,6 +708,7 @@ export const english = {
   "Quyền thực thi": "Execution permissions",
   "Nhiệm vụ và điều phối": "Task and coordination",
   "Agent và tài khoản": "Agent and account",
+  "Nhập tên phiên và chọn folder project trước.": "Enter the session name and select a project folder first.",
   "Thiết lập cấu hình terminal và subagents": "Configure the terminal and its subagents",
   "Thiết lập phiên team và các thành viên": "Configure the team session and its members",
   "Cho phép terminal sử dụng các subagents được chỉ định.": "Allow this terminal to use the specified subagents.",

@@ -76,7 +76,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
         try {
           await onSelect?.(current);
           if (!input.isConnected) return;
-          input.value = current; close();
+          input.value = current; input.dispatchEvent?.(new Event('input', { bubbles: true })); close();
         } catch (error) { if (picker.isConnected) showError(error); }
         finally { loading = false; }
       }, 'primary'));

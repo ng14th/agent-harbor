@@ -1047,7 +1047,22 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const scope = sessionId || 'team-task-draft';
     let form;
     const attachments = taskImages = createImageInput(api, () => scope, () => form?.dispatchEvent(new Event('input')));
-    const uploadOptions = { canSubmit: () => !attachments.blocked };
+    const hasText = (fields, key) => typeof fields?.[key] === 'string' && Boolean(fields[key].trim());
+    const detailsReady = fields => hasText(fields, 'name') && hasText(fields, 'cwd');
+    const uploadOptions = {
+      canSubmit: (fields, dialogForm) => {
+        if (attachments.blocked) return false;
+        if (configuration) return true;
+        if (!detailsReady(fields) || !hasText(fields, 'prompt') || !hasText(fields, 'coordinationPrompt')) return false;
+        if (fields.fullServerAccess === 'on' && !hasText(fields, 'sudoPassword')) return false;
+        const members = dialogForm ? [...dialogForm.querySelectorAll('[name="sessionAgent"]:checked')] : [];
+        return members.length >= 2 && members.length <= 10 && members.some(member => member.value === fields.leaderId);
+      },
+      ...(!configuration && {
+        canSelectTab: (index, fields) => index === 0 || detailsReady(fields),
+        tabLockedTitle: ui('Nhập tên phiên và chọn folder project trước.'),
+      }),
+    };
     const withAttachments = submit => async fields => {
       attachments.setSending(scope, true);
       try { return await submit(fields); }
@@ -1130,6 +1145,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       input.onchange = () => {
         const previous = leader.value; syncLeader();
         if (leader.value !== previous) subagents.refreshLeader();
+        form?.dispatchEvent(new Event('input'));
       };
     });
     syncLeader();

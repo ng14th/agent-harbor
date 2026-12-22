@@ -1185,7 +1185,7 @@ async function showLoginCommand(id) {
     finally { run.disabled = false; }
   };
 }
-function openDialog(title, body, submitText, submit, { canSubmit, destructive = false, archive = false } = {}) {
+function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, tabLockedTitle, destructive = false, archive = false } = {}) {
   const dialog = document.querySelector('#modal');
   dialog.innerHTML = ui`<form id="dialog-form"${destructive ? ' class="dialog-destructive"' : ''}><div class="dialog-heading"><h2>${title}</h2><button type="button" class="icon-button" id="close-dialog" aria-label="Đóng">${icon('close')}</button></div>${body}<p class="error" id="dialog-error" role="alert"></p><div class="dialog-actions">${destructive ? '' : ui('<button type="button" class="secondary" id="cancel-dialog">Hủy</button>')}<button class="${destructive ? 'dialog-danger-submit' : archive ? 'archive-confirm-button' : 'primary'}" id="submit-dialog">${submitText}</button></div></form>`;
   const close = () => dialog.close();
@@ -1193,15 +1193,15 @@ function openDialog(title, body, submitText, submit, { canSubmit, destructive = 
   const button = form.querySelector('#submit-dialog');
   const readFields = () => Object.fromEntries(new FormData(form));
   let submitting = false;
-  const updateSubmit = () => { button.disabled = submitting || (canSubmit ? !canSubmit(readFields()) : false); };
-  if (canSubmit) { form.addEventListener('input', updateSubmit); updateSubmit(); }
+  const updateSubmit = () => { button.disabled = submitting || (canSubmit ? !canSubmit(readFields(), form) : false); };
+  if (canSubmit) { form.addEventListener('input', updateSubmit); form.addEventListener('change', updateSubmit); updateSubmit(); }
   document.querySelector('#close-dialog').onclick = close;
   const cancel = form.querySelector('#cancel-dialog');
   if (cancel) cancel.onclick = close;
   form.onsubmit = async event => {
     event.preventDefault();
     const fields = readFields();
-    if (submitting || (canSubmit && !canSubmit(fields))) return;
+    if (submitting || (canSubmit && !canSubmit(fields, form))) return;
     submitting = true; updateSubmit();
     try { const after = await submit(fields); close(); if (typeof after === 'function') await after(); }
     catch (error) { const errorField = document.querySelector('#dialog-error'); if (dialog.open && errorField) errorField.textContent = localizeError(error.message); else toast(error.message); }
@@ -1209,7 +1209,7 @@ function openDialog(title, body, submitText, submit, { canSubmit, destructive = 
   };
   document.querySelectorAll('.language-select').forEach(select => { select.disabled = true; });
   dialog.onclose = () => document.querySelectorAll('.language-select').forEach(select => { select.disabled = false; });
-  bindSessionConfigTabs(form);
+  bindSessionConfigTabs(form, { canSelect: canSelectTab ? index => canSelectTab(index, readFields()) : undefined, lockedTitle: tabLockedTitle });
   dialog.showModal();
 }
 function createDialog() {

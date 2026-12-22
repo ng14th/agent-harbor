@@ -111,3 +111,7 @@
     resize:none;padding:12px;line-height:1.55
   }
 }
+
+/* Session names are regular-weight user input; disabled tabs remain visibly locked. */
+#dialog-form.session-config-modern input[name="name"]{font-weight:400}
+#dialog-form.session-config-modern .session-config-tabs>button:disabled{opacity:.45;cursor:not-allowed;background:transparent;border-color:transparent}
