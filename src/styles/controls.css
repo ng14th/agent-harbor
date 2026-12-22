@@ -210,23 +210,23 @@ button.primary{font-weight:700}
 
 /* Agent editor: the same dialog header, card grouping and sticky actions. */
 #modal:has(.agent-info-dialog-form){
-  width:min(780px,calc(100vw - 32px));height:min(860px,calc(100dvh - 32px));
+  width:min(780px,calc(100vw - 32px));height:fit-content;
   max-height:calc(100dvh - 32px);border-radius:16px;padding:22px;overflow:hidden;
   background:linear-gradient(145deg,var(--panel),var(--bg))
 }
-#dialog-form.agent-info-dialog-form{display:flex;flex-direction:column;gap:13px;height:100%;min-height:0}
+#dialog-form.session-config-form.agent-info-dialog-form{display:flex;flex-direction:column;gap:13px;height:auto;max-height:min(782px,calc(100dvh - 78px));min-height:0}
 .agent-info-dialog-form>.dialog-heading{display:flex;justify-content:flex-start;align-items:flex-start;gap:12px;flex:none;margin:0}
 .agent-info-dialog-form .dialog-heading h2{font-size:1.125rem;font-weight:700;line-height:1.35;margin:0}
 .agent-info-dialog-form #close-dialog{flex:none;width:36px;height:36px;padding:0;border-radius:8px;background:var(--panel)}
-#dialog-form.agent-info-dialog-form>.session-config-panels{display:block;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px}
+#dialog-form.agent-info-dialog-form>.session-config-panels{display:block;flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px}
 .agent-info-dialog-content{display:grid;align-content:start;gap:12px;min-width:0}
 .agent-info-dialog-form .session-config-tabs{gap:5px;min-height:45px;align-items:stretch;padding:4px 0 7px}
 .agent-info-dialog-form .session-config-tabs>button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:7px 13px;border:1px solid transparent;background:var(--control-tab);border-radius:var(--control-radius);font-weight:600}
 .agent-info-dialog-form .session-config-tabs>button[aria-selected="true"]{background:var(--mint-bg);border-color:var(--mint);color:var(--mint);font-weight:700}
 .agent-info-dialog-form .session-config-tabs>button svg{flex:none;width:17px;height:17px}
-.agent-info-dialog-form .agent-info-document:not([hidden]){min-height:100%;grid-template-rows:minmax(0,1fr);align-content:stretch}
-.agent-info-document>.agent-info-card{grid-template-rows:auto minmax(160px,1fr) auto;align-content:stretch}
-.agent-info-document>.agent-info-card #agent-instructions{height:100%;min-height:160px;max-height:none;resize:none}
+.agent-info-dialog-form .agent-info-document:not([hidden]){min-height:0;grid-template-rows:auto;align-content:start}
+.agent-info-document>.agent-info-card{grid-template-rows:auto auto auto;align-content:start}
+.agent-info-document>.agent-info-card #agent-instructions{height:clamp(180px,44dvh,400px);min-height:160px;max-height:none;resize:vertical}
 
 .agent-info-dialog-content .agent-info-card{
   display:grid;gap:9px;min-width:0;padding:13px;border:1px solid var(--line);
@@ -248,11 +248,41 @@ button.primary{font-weight:700}
 .agent-info-dialog-form>.dialog-actions{flex:none;border-top:1px solid var(--line);padding-top:12px;margin:0;display:flex;justify-content:flex-end;gap:8px}
 .agent-info-dialog-form>.dialog-actions>button{min-height:44px}
 @media(max-width:720px),(max-height:520px){
-  :root:not([data-keyboard-workspace]) #modal:has(.agent-info-dialog-form){width:min(540px,calc(100vw - 16px));height:min(740px,calc(var(--workspace-height,100dvh) - 30px));max-height:calc(var(--workspace-height,100dvh) - 30px);padding:14px}
-  #dialog-form.agent-info-dialog-form{gap:10px}
+  :root:not([data-keyboard-workspace]) #modal:has(.agent-info-dialog-form){width:min(540px,calc(100vw - 16px));height:fit-content;max-height:calc(var(--workspace-height,100dvh) - 30px);padding:14px}
+  #dialog-form.session-config-form.agent-info-dialog-form{gap:10px;max-height:calc(var(--workspace-height,100dvh) - 60px)}
+  :root[data-keyboard-workspace] #modal[open]:has(.agent-info-dialog-form){height:fit-content;max-height:calc(var(--workspace-height,100dvh) - 16px);padding-block:10px}
+  :root[data-keyboard-workspace] #dialog-form.session-config-form.agent-info-dialog-form{max-height:calc(var(--workspace-height,100dvh) - 38px)}
+  .agent-info-dialog-form .agent-info-document>.agent-info-card #agent-instructions{height:clamp(160px,38dvh,320px);resize:none}
   .agent-info-dialog-form .dialog-heading h2{font-size:1rem}
   .agent-info-dialog-content .agent-info-card{padding:10px;gap:8px}
   .agent-info-card .form-grid{gap:7px}
   .agent-info-card #agent-instructions{min-height:150px;max-height:210px}
   .agent-info-dialog-form>.dialog-actions{display:grid;grid-template-columns:auto minmax(0,1fr);padding-top:9px}
+}
+
+/* Permission modes are exclusive choices, not independent switches. */
+.agent-access-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-width:0;width:100%}
+.agent-access-choices>label{position:relative;display:block;min-width:0;margin:0;padding:0;cursor:pointer}
+.agent-access-choices>label>input[type=radio]{
+  position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer
+}
+.agent-access-choices>label>span{
+  display:flex;align-items:center;justify-content:center;min-width:0;text-align:center;min-height:36px;
+  padding:6px 4px;border:1px solid var(--control-border);border-radius:var(--control-field-radius);
+  background:var(--control-secondary);color:var(--control-ink);font-size:.75rem;font-weight:600;line-height:1.25;
+  pointer-events:none;overflow-wrap:normal
+}
+.agent-access-choices>label>input:checked+span{
+  color:var(--mint);border-color:var(--mint);background:var(--mint-bg);font-weight:700
+}
+.agent-access-choices>label>input:focus-visible+span{outline:2px solid var(--mint);outline-offset:2px}
+.agent-access-choices>label>input:not(:disabled):hover+span{border-color:var(--mint)}
+.agent-access-choices>label>input:disabled+span{opacity:.5;cursor:not-allowed}
+.agent-access-choices>label>input:disabled:checked+span{opacity:.9}
+#agent-folders .agent-access-select{display:grid;gap:6px;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;align-items:start}
+#agent-folders .agent-access-select>.agent-access-choices{width:100%}
+#dialog-form.agent-info-dialog-form .agent-access-choices>label{margin:0}
+#dialog-form.agent-info-dialog-form .agent-access-choices>label>span{min-height:42px;font-size:.8125rem}
+@media(max-width:720px){
+  #agent-folders .agent-access-choices>label>span{min-height:40px}
 }

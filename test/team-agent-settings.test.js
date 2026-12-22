@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { ui, setLanguage } from '../src/app/i18n.js';
 import { renderModelEffort, bindModelEffort } from '../src/components/model-effort.js';
+import { renderAgentAccessChoices } from '../src/components/agent-access.js';
 
 const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
 const editor = source.slice(source.indexOf('  async function editAgent(id)'), source.indexOf('  async function showRun(id)'));
@@ -20,7 +21,7 @@ function fixture(api, { model = 'pro', provider = 'codex', effort = 'high', shar
   nodes['#dialog-form'] = { querySelector: selector => nodes[selector] };
   let save, html = '';
   const context = vm.createContext({ selectedTeamId: 'team', library: { agents: [agent] }, root: { isConnected: true },
-    api, ui, renderModelEffort, bindModelEffort, icon: () => '', esc: String, scoped: path => path + '?teamId=team', accessOptions: () => '',
+    api, ui, renderModelEffort, bindModelEffort, icon: () => '', esc: String, scoped: path => path + '?teamId=team', renderAgentAccessChoices,
     document: { querySelector: selector => nodes[selector] }, openDialog(_title, markup, _label, callback) { save = callback; html = markup; modelInput.disabled = /id="agent-model" disabled/.test(markup); effortInput.disabled = /id="agent-effort" disabled/.test(markup); },
     refreshWorkspace: async () => {}, toast() {},
   });
