@@ -31,7 +31,7 @@
 .session-config-modern>.dialog-actions>button svg{flex:none}
 .session-config-modern>#dialog-error:empty{display:none}
 #dialog-form.session-config-modern .subagent-settings{gap:16px}
-#dialog-form.session-config-modern .subagent-settings>.subagent-enable-card{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 90%,var(--line));min-height:76px}
+#dialog-form.session-config-modern .subagent-settings>.subagent-enable-card{padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 90%,var(--line));min-height:76px}
 .subagent-enable-copy,.sudo-enable-copy{display:grid;gap:4px;flex:1;min-width:0}
 .subagent-enable-copy strong,.sudo-enable-copy strong{font-size:.875rem;font-weight:650;line-height:1.35;color:var(--session-config-ink)}
 .subagent-enable-copy small,.sudo-enable-copy small{font-size:.75rem;font-weight:400;line-height:1.45;color:var(--muted)}
@@ -54,8 +54,11 @@
 .subagent-default-help{display:flex;align-items:flex-start;gap:8px;padding-inline-start:12px;border-inline-start:1px solid var(--line);min-width:0}
 .subagent-default-help>svg,.sudo-info>svg{flex:none;color:var(--muted)}
 .session-config-modern :is(.terminal-sudo-settings,.team-sudo-settings){display:grid;gap:0;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 85%,var(--line));overflow:hidden}
-.session-config-modern .sudo-enable-card{padding:12px;gap:12px;min-height:64px}
-.session-config-modern .sudo-enable-card .session-switch{flex:none}
+#dialog-form.session-config-modern :is(.sudo-enable-card,.subagent-settings>.subagent-enable-card){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:12px;gap:5px 12px;min-height:64px}
+.session-config-modern :is(.sudo-enable-copy,.subagent-enable-copy){display:contents}
+.session-config-modern :is(.sudo-enable-card,.subagent-enable-card) strong{grid-column:1;grid-row:1}
+.session-config-modern :is(.sudo-enable-card,.subagent-enable-card) .session-switch{grid-column:2;grid-row:1;justify-self:end}
+.session-config-modern :is(.sudo-enable-card,.subagent-enable-card) small{grid-column:1/-1;grid-row:2;margin:0}
 .session-config-modern :is([data-terminal-sudo-password],#team-sudo-fields){padding:12px;border-top:1px solid var(--line)}
 .session-config-modern .sudo-info{display:flex;align-items:flex-start;gap:8px}
 .session-config-modern .terminal-sudo-settings[hidden]{display:none}
@@ -102,6 +105,8 @@
 #dialog-form.session-config-modern .team-task-composer>label,#dialog-form.session-config-modern .team-session-agents>legend{font-weight:600;color:var(--session-config-ink)}
 .session-config-prompt-shell{display:block;min-width:0}
 @media(max-width:720px){
+  /* Shrink the placeholder only; keep the input's native 16px font to prevent iOS focus zoom. */
+  #dialog-form.session-config-modern input::placeholder{font-size:.8125rem;font-weight:400}
   .session-config-prompt-shell{--prompt-scale:.82;position:relative;height:clamp(156px,25dvh,210px)}
   .session-config-prompt-shell.coordination-prompt-shell{height:clamp(100px,17dvh,135px)}
   #dialog-form.session-config-modern .session-config-prompt-shell>textarea{

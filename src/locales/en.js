@@ -1,4 +1,11 @@
 export const english = {
+  "Dùng mật khẩu tài khoản chạy agent trên máy chủ đang chọn. Chỉ Leader có sudo; mật khẩu lưu trong bộ nhớ đến khi kết thúc hoặc restart.": "Use the agent account password on the selected server. Leader only; password stays in memory until session end or restart.",
+  "Dùng mật khẩu tài khoản chạy agent trên máy chủ đang chọn. Chỉ lưu trong bộ nhớ; thu hồi sudo khi tắt, tạm dừng, kết thúc hoặc restart.": "Use the agent account password on the selected server. In memory only; sudo ends when disabled, paused, ended or restarted.",
+  "Để trống để giữ quyền sudo": "Blank to keep sudo access",
+  "Nhập mật khẩu sudo": "Enter sudo password",
+  "Mật khẩu sudo của máy chủ đang kết nối": "Connected server sudo password",
+  "Subagents cho Terminal": "Terminal Subagents",
+  "Subagents cho Leader": "Leader Subagents",
   "Đính kèm": "Attachments",
   "Thêm ảnh từ thiết bị": "Add photos from device",
   "Ảnh và video từ thiết bị này": "Photos and videos from this device",

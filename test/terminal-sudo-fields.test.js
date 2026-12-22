@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setLanguage } from '../src/app/i18n.js';
 import { bindTerminalSudo, terminalSudoFields } from '../src/features/terminals/terminal-subagents.js';
 
 function fixture(configuration = {}) {
@@ -36,4 +37,19 @@ test('existing sudo authorization keeps the password optional; unsupported agent
   app.controls.setSupported(true);
   assert.equal(app.section.hidden, false); assert.equal(app.fields.hidden, false);
   assert.equal(app.fields['aria-disabled'], 'true'); assert.equal(app.password.disabled, true);
+});
+
+test('sudo copy identifies the connected server and uses a compact placeholder', () => {
+  try {
+    setLanguage('en');
+    const english = terminalSudoFields({}, String);
+    assert.match(english, /Terminal agent: sudo/);
+    assert.match(english, /Connected server sudo password/);
+    assert.match(english, /placeholder="Enter sudo password"/);
+    const authorized = terminalSudoFields({ sudoAuthorized: true }, String);
+    assert.match(authorized, /placeholder="Blank to keep sudo access"/);
+    setLanguage('vi');
+    assert.match(terminalSudoFields({}, String), /Mật khẩu sudo của máy chủ đang kết nối/);
+    assert.match(terminalSudoFields({}, String), /placeholder="Nhập mật khẩu sudo"/);
+  } finally { setLanguage('en'); }
 });

@@ -5,6 +5,7 @@ import { bindSubagentSettings, renderSubagentSettings } from '../src/features/te
 test('subagent form uses the same accessible stepper for Terminal and Team', () => {
   for (const terminal of [false, true]) {
     const markup = renderSubagentSettings({}, String, { terminal });
+    assert.match(markup, terminal ? /<strong>Terminal Subagents<\/strong>/ : /<strong>Leader Subagents<\/strong>/);
     assert.match(markup, /for="subagent-limit"/);
     assert.match(markup, /data-subagent-step="-1"[^>]*aria-label=/);
     assert.match(markup, /data-subagent-limit min="1" max="10" step="1"/);
