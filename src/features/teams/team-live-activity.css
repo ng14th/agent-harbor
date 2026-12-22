@@ -30,5 +30,7 @@
 
 .team-live-history:not([open])+.team-live-recent>li:not([data-live-compact]){display:none}
 
-.team-live-entry>dl>.team-live-timing{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-block:5px;border-block:1px solid var(--line)}.team-live-timing>div{display:flex;align-items:baseline;gap:5px;min-width:0;flex-wrap:wrap}.team-live-timing dt{white-space:nowrap}.team-live-timing dd{min-width:0;overflow-wrap:anywhere}.team-live-timing time{white-space:normal}
+.team-live-entry>dl>.team-live-timing{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.team-live-timing>div{display:flex;align-items:baseline;gap:5px;min-width:0;flex-wrap:wrap}.team-live-timing dt{white-space:nowrap}.team-live-timing dd{min-width:0;overflow-wrap:anywhere}.team-live-timing time{white-space:normal}
 @media(max-width:720px){.team-live-timing>div{display:grid;gap:2px}.team-live-timing time{font-size:.69rem}}
+
+.team-live-resource-evidence{font-size:.72rem;color:var(--muted)}

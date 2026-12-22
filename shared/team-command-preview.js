@@ -104,12 +104,42 @@ export function activitySkillFromPath(path) {
   const match=path.replaceAll('\\','/').match(/(?:^|\/)skills\/([^/]+)\/SKILL\.md$/i);
   return match?safeActivitySkillName(match[1]):undefined;
 }
-function readSkillFromTokens(tokens){
+// Match the documented Markdown rule layouts, not provider executable
+// policies, arbitrary markdown, directory listings or configured references.
+const conventionalRule = /^(?:AGENTS(?:\.override)?|CLAUDE|GEMINI|RTK|RULES?|INSTRUCTIONS|GUIDELINES)\.md$/i;
+const markedRule = /(?:^|[._-])rules?\.md$/i;
+export function safeActivityRuleName(value) {
+  if(typeof value!=='string'||value.length>56)return undefined;
+  const parts=value.split('/');
+  if(parts.length===1&&safeIdentifier(value)&&(conventionalRule.test(value)||markedRule.test(value)))return value;
+  if(parts.length===2&&parts[0]==='rules'&&safeIdentifier(parts[1])&&/\.(?:md|markdown)$/i.test(parts[1])&&!/^SKILL\.md$/i.test(parts[1]))return value;
+  return undefined;
+}
+export function activityRuleFromPath(path) {
+  if(typeof path!=='string'||path.length>1024||unsafeControl.test(path))return undefined;
+  const parts=path.replaceAll('\\','/').split('/');
+  if(parts.includes('..'))return undefined;
+  const file=parts.at(-1);
+  if(conventionalRule.test(file)||markedRule.test(file))return safeActivityRuleName(file);
+  if(parts.slice(0,-1).some(part=>/^rules$/i.test(part)))return safeActivityRuleName('rules/'+file);
+  return undefined;
+}
+function readResourceFromTokens(tokens, extract) {
   let base=plainBase(tokens[0]),args=tokens.slice(1);
-  if(base==='rtk'){if(args[0]==='proxy')args=args.slice(1);base=plainBase(args[0]);args=args.slice(1);}
-  if(!['cat','read','head','tail','sed'].includes(base))return undefined;
-  if(base==='sed'&&!(args[0]==='-n'&&/^\d{1,6}(?:,\d{1,6})?p$/.test(args[1]||'')))return undefined;
-  return args.map(activitySkillFromPath).find(Boolean);
+  const wrapped=base==='rtk';
+  if(wrapped){if(args[0]==='proxy')args=args.slice(1);base=plainBase(args[0]);args=args.slice(1);}
+  if(!['cat','read','head','tail','sed'].includes(base)||base==='read'&&!wrapped)return undefined;
+  // Require a known read form; never interpret shell literals or write targets
+  // as reads. The raw command can still be hidden for an external path.
+  if(base==='sed'){
+    if(!(args[0]==='-n'&&/^\d{1,6}(?:,\d{1,6})?p$/.test(args[1]||'')))return undefined;
+    args=args.slice(2);
+  }else{
+    if(['head','tail'].includes(base)&&args[0]==='-n'&&/^\d{1,6}$/.test(args[1]||''))args=args.slice(2);
+    while(typeof args[0]==='string'&&(/^-\d{1,6}$/.test(args[0])||['--','-n','-b','-s'].includes(args[0])))args=args.slice(1);
+  }
+  if(!args.length||args.some(arg=>typeof arg!=='string'||arg.startsWith('-')||/[\x00-\x1f$*`?<>|;&]/.test(arg)))return undefined;
+  return args.map(extract).find(Boolean);
 }
 const binaryPath = word => !word.includes('/')&&!word.includes('\\') || /^(?:\/bin\/|\/usr\/bin\/|\/usr\/local\/bin\/|\/opt\/homebrew\/bin\/)[A-Za-z0-9+_.-]+$/.test(word);
 const flags=(args,allowed,path,cwd)=>args.every(arg=>allowed.includes(arg)||path&&safePath(arg,cwd));
@@ -176,8 +206,9 @@ export function teamCommandPreview(value,{cwd}={}) {
   const rows=segments(parsed.tokens);
   const labels=rows.slice(0,4).map(commandLabel).filter(Boolean);
   const commandName=safeActivityCommandName(labels.join(' + '));
-  const skillName=rows.map(readSkillFromTokens).find(Boolean);
-  const info={...(commandName?{commandName}:{}),...(skillName?{skillName}:{})};
+  const skillName=!parsed.unsafe&&rows.length===1&&rows.map(row=>readResourceFromTokens(row,activitySkillFromPath)).find(Boolean);
+  const ruleName=!parsed.unsafe&&rows.length===1&&rows.map(row=>readResourceFromTokens(row,activityRuleFromPath)).find(Boolean);
+  const info={...(commandName?{commandName}:{}),...(skillName?{skillName,skillEvidence:'read'}:{}),...(ruleName?{ruleName,ruleEvidence:'read'}:{})};
   if(parsed.unsafe||sensitive.test(value)||longOpaque.test(value)||!rows.length||rows.length>4||rows.some(row=>!safeCommand(row,cwd)))return {...info,commandHidden:true};
   // No raw strings from tools other than actual safe native commands.
   const limited=value.slice(0,2048);

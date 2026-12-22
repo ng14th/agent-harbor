@@ -1,6 +1,6 @@
 import { ui, locale } from '../../app/i18n.js';
 import { renderTeamTime } from './team-time.js';
-import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName } from '../../../shared/team-command-preview.js';
+import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName, safeActivityRuleName } from '../../../shared/team-command-preview.js';
 
 const activityLabels = {
   read: 'Đọc tệp', explore: 'Khám phá tệp', command: 'Chạy lệnh', edit: 'Chỉnh sửa tệp',
@@ -23,14 +23,24 @@ export function currentTeamActivity(run, limit = 100) {
     if (typeof item?.id !== 'string' || typeof item.agentId !== 'string' ||
       !Object.hasOwn(activityLabels, item.kind) || !Object.hasOwn(statusLabels, item.status) || !validTime(item.at)) continue;
     const d = item.detail || {};
-    const toolName = safeActivityToolName(d.toolName), skillName = safeActivitySkillName(d.skillName), commandName = safeActivityCommandName(d.commandName);
+    const toolName = safeActivityToolName(d.toolName), commandName = safeActivityCommandName(d.commandName);
     const preview = d.commandHidden === true ? {commandHidden:true} : teamCommandPreview(d.command, {cwd:run.cwd});
+    const {skillName: _previewSkillName, skillEvidence: _previewSkillEvidence, ruleName: _previewRuleName, ruleEvidence: _previewRuleEvidence, ...commandPreview} = preview;
+    // Accept provider evidence only for the corresponding validated name.
+    // Older snapshots may have a name without proof of invocation or reading.
+    const skillName = safeActivitySkillName(d.skillName) || safeActivitySkillName(preview.skillName);
+    const ruleName = safeActivityRuleName(d.ruleName) || safeActivityRuleName(preview.ruleName);
+    const skillEvidence = skillName === safeActivitySkillName(d.skillName) && ['read','invoked'].includes(d.skillEvidence) ? d.skillEvidence
+      : skillName === safeActivitySkillName(preview.skillName) && preview.skillEvidence === 'read' ? 'read' : undefined;
+    const ruleEvidence = ruleName === safeActivityRuleName(d.ruleName) && d.ruleEvidence === 'read' ? 'read'
+      : ruleName === safeActivityRuleName(preview.ruleName) && preview.ruleEvidence === 'read' ? 'read' : undefined;
     const detail = {
       ...(item.kind !== 'processing' && knownTools.has(d.tool) ? {tool:d.tool} : {}),
       ...(item.kind !== 'processing' && toolName ? {toolName} : {}),
-      ...(item.kind !== 'processing' && skillName ? {skillName} : {}),
       ...(item.kind !== 'processing' && commandName ? {commandName} : {}),
-      ...(item.kind !== 'processing' ? preview : {}),
+      ...(item.kind !== 'processing' ? commandPreview : {}),
+      ...(item.kind !== 'processing' && skillName ? {skillName, ...(skillEvidence ? {skillEvidence} : {})} : {}),
+      ...(item.kind !== 'processing' && ruleName ? {ruleName, ...(ruleEvidence ? {ruleEvidence} : {})} : {}),
       ...(d.commandTruncated === true ? {commandTruncated:true} : {}),
       ...(Array.isArray(d.paths) ? {paths:d.paths.filter(safePath).slice(0,5)} : {}),
       ...(Array.isArray(d.actions) ? {actions:d.actions.filter(action => Object.hasOwn(actionLabels, action)).slice(0,20)} : {}),
@@ -48,23 +58,48 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
   const key = 'live:' + (run.requestId || run.harness?.currentRequestId);
   const formatDuration = ms => new Intl.NumberFormat(locale(), { style:'unit', unit:'second', maximumFractionDigits:2 }).format(ms / 1000);
   const name = id => run.members?.find(member => member.id === id);
+  // Request-scoped fallback: completed observations only, for the same
+  // agent. This never claims the resource was used by the selected command.
+  const observed = new Map();
+  for (const event of events) {
+    if (event.status !== 'completed') continue;
+    const agent = observed.get(event.agentId) || {skills:new Map(),rules:new Map()};
+    if (event.detail.skillName && ['read','invoked'].includes(event.detail.skillEvidence)) {
+      const previous = agent.skills.get(event.detail.skillName);
+      if (previous !== 'invoked') agent.skills.set(event.detail.skillName, event.detail.skillEvidence);
+    }
+    if (event.detail.ruleName && event.detail.ruleEvidence === 'read') agent.rules.set(event.detail.ruleName, 'read');
+    observed.set(event.agentId, agent);
+  }
   const row = (event, compact = true) => {
     const member = name(event.agentId), d = event.detail;
     const runtime = run.agentSessions?.find(session => session.id === event.agentId);
     const status = event.status === 'started' && runtime && runtime.status !== 'running' ? 'Đã bắt đầu' : statusLabels[event.status];
     const eventKey = key + ':' + event.id, duration = d.durationMs ?? (event.startedAt && event.endedAt ? Date.parse(event.endedAt) - Date.parse(event.startedAt) : null);
     const field = (label, value) => value == null || value === '' ? '' : '<div><dt>' + ui(label) + '</dt><dd>' + value + '</dd></div>';
-    const preview = d.command || d.commandName || d.skillName || d.toolName || d.paths?.[0] || d.tool;
+    const preview = d.command || d.commandName || d.skillName || d.ruleName || d.toolName || d.paths?.[0] || d.tool;
     const previewMarkup = preview && event.kind !== 'processing'
       ? '<code class="team-live-preview">' + esc(preview.split(/\r?\n/,1)[0]) + '</code>'
       : '';
     const actionDetail = [
       d.actions?.length ? [...new Set(d.actions)].map(a => ui(actionLabels[a])).join(', ') : ui(activityLabels[event.kind]),
-      d.skillName ? 'Skill: <code>' + esc(d.skillName) + '</code>' : '',
       d.paths?.length ? d.paths.map(path => '<code>' + esc(path) + '</code>').join('<br>') : '',
     ].filter(Boolean).join('<br>');
     const commandDetail = d.command ? '<pre class="team-live-command"><code>' + esc(d.command) + '</code></pre>' + (d.commandTruncated ? '<span class="team-live-command-note">' + ui('Lệnh dài đã được rút gọn.') + '</span>' : '')
       : (d.commandName ? '<code>' + esc(d.commandName) + '</code><br>' : '') + (d.commandHidden ? '<span class="team-live-command-note">' + ui('Đã ẩn lệnh có thể chứa thông tin nhạy cảm.') + '</span>' : event.kind === 'command' ? '<span class="team-live-command-note">' + ui('Provider chưa cung cấp câu lệnh.') + '</span>' : '');
+    const resource = (name, evidence, category) => {
+      if (!name) {
+        const observations = observed.get(event.agentId)?.[category];
+        const entries = observations ? [...observations].slice(-5) : [];
+        return entries.length ? entries.map(([resourceName, proof]) =>
+          '<code>' + esc(resourceName) + '</code> <span class="team-live-resource-evidence">(' + ui(proof === 'invoked' ? 'Đã gọi trong yêu cầu' : 'Đã đọc trong yêu cầu') + ')</span>'
+        ).join('<br>') : '—';
+      }
+      const label = evidence === 'read' ? (event.status === 'completed' ? 'Đã đọc' : event.status === 'failed' ? 'Đọc không thành công' : 'Đang đọc')
+        : evidence === 'invoked' ? (event.status === 'completed' ? 'Đã gọi' : event.status === 'failed' ? 'Gọi không thành công' : 'Đang gọi')
+        : 'Được ghi nhận';
+      return '<code>' + esc(name) + '</code> <span class="team-live-resource-evidence">(' + ui(label) + ')</span>';
+    };
     const timing = '<div class="team-live-timing">' +
       field('Bắt đầu', event.startedAt ? renderTeamTime(event.startedAt, esc) : '—') +
       field('Kết thúc', event.endedAt ? renderTeamTime(event.endedAt, esc) : '—') +
@@ -75,6 +110,8 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
       field('Công cụ', d.toolName || d.tool ? '<code>' + esc(d.toolName || d.tool) + '</code>' : '—'),
       field('Thao tác', actionDetail),
       field('Lệnh CLI', commandDetail || '—'),
+      field('Skill áp dụng', resource(d.skillName, d.skillEvidence, 'skills')),
+      field('Rule áp dụng', resource(d.ruleName, d.ruleEvidence, 'rules')),
       timing,
       field('Mã thoát', Number.isSafeInteger(d.exitCode) ? esc(String(d.exitCode)) : '—'),
       field('Trạng thái', ui(status)),
@@ -93,7 +130,7 @@ export function renderTeamLiveActivity(run, { esc, badge, expanded = new Set() }
     // and each subset retains its actual chronological order.
     const meaningful = rows.filter(event => event.kind !== 'processing' && (
       event.detail.command || event.detail.commandName || event.detail.commandHidden ||
-      event.detail.skillName || event.detail.toolName || event.detail.paths?.length ||
+      event.detail.skillName || event.detail.ruleName || event.detail.toolName || event.detail.paths?.length ||
       event.detail.actions?.length || ['Read','Glob','Grep','Edit','Write','Bash','read_file','list_directory','write_file'].includes(event.detail.tool)
     ));
     const visibleIds = new Set(meaningful.slice(-2).map(event => event.id));

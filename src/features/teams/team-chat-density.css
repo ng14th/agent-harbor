@@ -1,0 +1,58 @@
+/* Match the existing Harbor response typography throughout Team chat, without
+   changing composer, terminal output, Markdown heading/code hierarchy, or
+   timestamps. Keep message surfaces compact around the content. */
+.main[data-view="teams"] .team-conversation{
+  --team-chat-body-size:.9375rem;
+  --team-chat-body-line:1.85;
+  --team-chat-sender-size:.8125rem;
+}
+.main[data-view="teams"] .team-conversation :is(.chat-markdown,.chat-user-message>div){
+  font-size:var(--team-chat-body-size);
+  line-height:var(--team-chat-body-line);
+}
+.main[data-view="teams"] .team-conversation .chat-user-message{margin-bottom:16px}
+.main[data-view="teams"] .team-conversation .chat-user-message>.chat-user-meta{
+  margin-bottom:5px;
+}
+.main[data-view="teams"] .team-conversation .chat-user-meta>span:first-child,
+.main[data-view="teams"] .team-conversation .chat-assistant-message>header>strong{
+  font-size:var(--team-chat-sender-size);
+  font-weight:650;
+}
+.main[data-view="teams"] .team-conversation .chat-user-message>div{
+  padding:8px 12px;border-radius:13px 13px 4px 13px;
+}
+.main[data-view="teams"] .team-conversation .chat-agent-exchanges{
+  margin:8px 0 14px;max-width:100%;min-width:0;
+}
+.main[data-view="teams"] .team-conversation .chat-agent-exchanges:not([open]){width:fit-content}
+.main[data-view="teams"] .team-conversation .chat-agent-exchanges>summary{
+  min-height:36px;padding:6px 10px;
+  font-size:var(--team-chat-body-size);line-height:1.5;overflow-wrap:anywhere;
+}
+.main[data-view="teams"] .team-conversation .chat-agent-exchanges>summary:focus-visible{
+  outline:2px solid var(--mint);outline-offset:2px;border-radius:8px;
+}
+.main[data-view="teams"] .team-conversation .chat-agent-exchanges section{padding:12px}
+.main[data-view="teams"] .team-conversation .chat-agent-exchanges section>header{margin-bottom:9px}
+.main[data-view="teams"] .team-conversation .chat-assistant-message:not(.team-progress-reply){margin-top:18px}
+.main[data-view="teams"] .team-conversation .chat-assistant-message:not(.team-progress-reply)>header{margin-bottom:12px}
+.main[data-view="teams"] .team-conversation .chat-turn{margin-bottom:26px}
+@media(max-width:720px){
+  .main[data-view="teams"] .team-conversation{
+    --team-chat-body-size:var(--mobile-control-text,.875rem);
+    --team-chat-body-line:1.6;
+    --team-chat-sender-size:.75rem;
+  }
+  .main[data-view="teams"] .team-conversation .chat-user-message{margin-bottom:10px}
+  .main[data-view="teams"] .team-conversation .chat-user-message>.chat-user-meta{margin-bottom:3px}
+  .main[data-view="teams"] .team-conversation .chat-user-message>div{
+    padding:5px 8px;border-radius:11px 11px 4px 11px;
+  }
+  .main[data-view="teams"] .team-conversation .chat-agent-exchanges{margin:6px 0 10px}
+  .main[data-view="teams"] .team-conversation .chat-agent-exchanges>summary{padding:5px 8px}
+  .main[data-view="teams"] .team-conversation .chat-agent-exchanges section{padding:9px}
+  .main[data-view="teams"] .team-conversation .chat-assistant-message:not(.team-progress-reply){margin-top:12px}
+  .main[data-view="teams"] .team-conversation .chat-assistant-message:not(.team-progress-reply)>header{margin-bottom:8px}
+  .main[data-view="teams"] .team-conversation .chat-turn{margin-bottom:18px}
+}

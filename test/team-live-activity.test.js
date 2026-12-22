@@ -253,3 +253,74 @@ test('legacy activity snapshot is sanitized at read time, without accepting othe
   assert.doesNotMatch(JSON.stringify(result),/PRIVATE|123456|outside|\.env/);
   assert.equal(sanitizeLiveActivity(activity,{cwd:'/project',requestId:'different',agentIds:['agent']}),undefined);
 });
+
+test('rule/skill evidence is attributed only to actual native read or explicit invocation, not configuration, writes, listings, or reasoning',()=>{
+  const events=[],tracker=createTurnActivity('worker',event=>events.push(event),'/project');
+  const codex=(method,item)=>tracker.codex({method,params:{item}});
+  const claude=(content,type='assistant')=>tracker.claude({type,message:{content}});
+  const acp=update=>tracker.acp({method:'session/update',params:{update}});
+  codex('item/started',{id:'rule',type:'commandExecution',command:"/bin/zsh -lc 'rtk read /private/home/rules/build.md'",commandActions:[{type:'read',path:'/private/home/rules/build.md'}]});
+  assert.equal(events.at(-1).detail.ruleName,'rules/build.md');
+  assert.equal(events.at(-1).detail.ruleEvidence,'read');
+  assert.equal(events.at(-1).detail.commandHidden,true);
+  assert.equal(events.at(-1).detail.paths,undefined);
+  codex('item/completed',{id:'rule',type:'commandExecution',exitCode:0});
+  assert.equal(events.at(-1).detail.ruleEvidence,'read');
+  assert.equal(events.at(-1).status,'completed');
+  codex('item/started',{id:'configured',type:'agentMessage',text:'rules/build.md is configured'});
+  assert.equal(events.at(-1).detail.ruleName,undefined);
+  codex('item/started',{id:'list',type:'commandExecution',command:'ls /private/home/rules',commandActions:[{type:'listFiles',path:'/private/home/rules/build.md'}]});
+  assert.equal(events.at(-1).detail.ruleName,undefined);
+  codex('item/completed',{id:'edit',type:'fileChange',changes:[{path:'AGENTS.md'}]});
+  assert.equal(events.at(-1).detail.ruleName,undefined);
+  claude([{type:'tool_use',name:'Skill',id:'cl-skill',input:{skill:'video-tools',args:'PRIVATE_ARGS'}}]);
+  assert.equal(events.at(-1).detail.skillName,'video-tools');
+  assert.equal(events.at(-1).detail.skillEvidence,'invoked');
+  claude([{type:'tool_result',tool_use_id:'cl-skill',is_error:true,content:'PRIVATE_ERROR'}],'user');
+  assert.equal(events.at(-1).status,'failed');
+  assert.equal(events.at(-1).detail.skillEvidence,'invoked');
+  claude([{type:'tool_use',name:'Read',id:'cl-rule',input:{file_path:'/private/home/CLAUDE.md'}}]);
+  assert.equal(events.at(-1).detail.ruleName,'CLAUDE.md');
+  claude([{type:'tool_use',name:'Read',id:'cl-skill-read',input:{file_path:'/private/home/skills/video-tools/SKILL.md'}}]);
+  assert.equal(events.at(-1).detail.skillEvidence,'read');
+  acp({sessionUpdate:'tool_call',toolCallId:'acp-rule',kind:'read',status:'in_progress',locations:[{path:'/private/home/GEMINI.md'}],title:'PRIVATE_TITLE'});
+  assert.equal(events.at(-1).detail.ruleName,'GEMINI.md');
+  acp({sessionUpdate:'tool_call_update',toolCallId:'acp-rule',status:'completed',rawOutput:'PRIVATE_RESULT'});
+  assert.equal(events.at(-1).detail.ruleEvidence,'read');
+  tracker.api('api-rule','read_file','completed',{path:'C:\\private\\rules\\quality.markdown',content:'PRIVATE_CONTENT'});
+  assert.equal(events.at(-1).detail.ruleName,'rules/quality.markdown');
+  tracker.api('api-not-rule','read_file','completed',{path:'/project/README.md'});
+  assert.equal(events.at(-1).detail.ruleName,undefined);
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE_|private\/home|private\\\\rules/);
+  const projected=sanitizeLiveActivity({requestId:'req',events},{cwd:'/project',requestId:'req',agentIds:['worker']});
+  assert.equal(projected.events.find(e=>e.detail.ruleName==='rules/build.md').detail.ruleEvidence,'read');
+  assert.equal(projected.events.find(e=>e.detail.skillName==='video-tools'&&e.status==='failed').detail.skillEvidence,'invoked');
+  const invalid={...events[0],detail:{ruleName:'../../private/AGENTS.md',ruleEvidence:'read',skillName:'video-tools',skillEvidence:'applied'}};
+  const sanitized=sanitizeLiveActivity({requestId:'req',events:[invalid]},{cwd:'/project',requestId:'req',agentIds:['worker']}).events[0].detail;
+  assert.equal(sanitized.ruleName,undefined);
+  assert.equal(sanitized.skillName,'video-tools');
+  assert.equal(sanitized.skillEvidence,undefined);
+});
+
+test('recognized read commands report only safe rule labels, never arbitrary arguments or credential-like names',()=>{
+  for(const name of ['AGENTS.md','AGENTS.override.md','CLAUDE.md','GEMINI.md','RTK.md','RULES.md','INSTRUCTIONS.md','GUIDELINES.md','build-rule.md']){
+    const result=teamCommandPreview('cat /private/path/'+name,{cwd:'/project'});
+    assert.equal(result.ruleName,name);
+    assert.equal(result.ruleEvidence,'read');
+    assert.equal(result.command,undefined);
+  }
+  const nested=teamCommandPreview("sed -n '1,20p' /private/rules/project/build.md",{cwd:'/project'});
+  assert.equal(nested.ruleName,'rules/build.md');
+  const skill=teamCommandPreview('rtk read /home/.agents/skills/caveman/SKILL.md',{cwd:'/project'});
+  assert.equal(skill.skillEvidence,'read');
+  for(const command of ['ls /private/rules/build.md','echo /private/rules/build.md','cat /private/rules/.hidden.md','cat /private/rules/password.md','cat /private/rules/secret.md','cat /private/rules/SKILL.md','cat /private/rules/../notes.md','cat /private/rules/config.rules','cat /private/role.md','cat --invalid /private/rules/build.md','cat /private/rules/*.md','cat /private/rules/build.md > /tmp/file','sed -i p /private/rules/build.md','cat $(echo /private/rules/build.md)']){
+    assert.equal(teamCommandPreview(command,{cwd:'/project'}).ruleName,undefined,command);
+  }
+});
+
+test('shell built-in read and conditional command segments are not proof of reading a rule',()=>{
+ for(const command of ['read AGENTS.md','false && cat AGENTS.md','true || cat AGENTS.md','cat AGENTS.md || true','cat skills/demo/SKILL.md || true']){
+  const d=teamCommandPreview(command,{cwd:'/project'});
+  assert.equal(d.ruleEvidence,undefined,command);assert.equal(d.skillEvidence,undefined,command);
+ }
+});

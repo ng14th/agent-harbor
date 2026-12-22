@@ -136,6 +136,9 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
 
   for (const [agentId, provider] of [['leader', 'codex'], ['worker', 'gemini']]) {
     const active = render({ ...run, activity: { agentId, phase: 'working' } });
+    assert.match(active, /chat-working chat-working-active/);
+    const paused = render({ ...run, status: 'paused', activity: { agentId, phase: 'working' } });
+    assert.doesNotMatch(paused, /chat-working-active/);
     assert.match(active, new RegExp('chat-working[^]*?data-provider="' + provider + '"[^]*?đang xử lý'));
     const approving = render({ ...run, activity: { agentId, phase: 'approving' } });
     assert.match(approving, new RegExp('chat-working[^]*?data-provider="' + provider + '"[^]*?đang duyệt quyền thao tác'));

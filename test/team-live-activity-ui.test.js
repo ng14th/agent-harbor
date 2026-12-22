@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setLanguage } from '../src/app/i18n.js';
 import { currentTeamActivity, renderTeamLiveActivity } from '../src/features/teams/team-live-activity.js';
 const at='2026-12-22T06:00:00Z';
 const event=(id,agentId,kind,status)=>({id,agentId,kind,status,at,raw:'SECRET',command:'SECRET'});
@@ -56,4 +57,62 @@ test('collapsed agents retain actual execution instead of later generic processi
  assert.doesNotMatch(html,/agentMessage|not-real-command|fakecred|SECRET_KEY|credential|Cập nhật|Updated/);
  assert.match(html,/class="team-live-preview">curl/);
  assert.match(html,/live:r1:message/);assert.match(html,/live:r1:tool/);
+});
+
+
+test('skill and rule evidence rows are distinct; only validated observed evidence is labeled read or invoked',()=>{
+ setLanguage('vi');
+ const events=[
+  {...event('read-rule','a','read','completed'),detail:{ruleName:'AGENTS.md',ruleEvidence:'read',paths:['AGENTS.md']}},
+  {...event('read-skill','a','read','started'),detail:{skillName:'video-creator',skillEvidence:'read'}},
+  {...event('invoked','a','tool','completed'),detail:{skillName:'video-creator',skillEvidence:'invoked'}},
+  {...event('failed','a','tool','failed'),detail:{skillName:'video-creator',skillEvidence:'invoked'}},
+  {...event('recorded','b','read','completed'),detail:{skillName:'legacy-skill'}},
+  {...event('unsafe','b','tool','completed'),detail:{ruleName:'/outside/.env',ruleEvidence:'read',skillName:'SECRET_TOKEN',skillEvidence:'invoked'}},
+ ];
+ const current={...run,liveActivity:{requestId:'r1',events}};
+ const html=renderTeamLiveActivity(current,{esc:String,badge:()=>''});
+ const statuses=currentTeamActivity(current).map(e=>e.detail);
+ assert.equal(statuses[0].ruleName,'AGENTS.md');assert.equal(statuses[0].ruleEvidence,'read');
+ assert.equal(statuses[4].skillEvidence,undefined);assert.equal(statuses[5].ruleName,undefined);assert.equal(statuses[5].skillName,undefined);
+ assert.match(html,/Skill áp dụng/);assert.match(html,/Rule áp dụng/);
+ assert.match(html,/AGENTS\.md<\/code> <span class="team-live-resource-evidence">\(Đã đọc\)/);
+ assert.match(html,/video-creator<\/code> <span class="team-live-resource-evidence">\(Đang đọc\)/);
+ assert.match(html,/video-creator<\/code> <span class="team-live-resource-evidence">\(Đã gọi\)/);
+ assert.match(html,/video-creator<\/code> <span class="team-live-resource-evidence">\(Gọi không thành công\)/);
+ assert.match(html,/legacy-skill<\/code> <span class="team-live-resource-evidence">\(Được ghi nhận\)/);
+ assert.doesNotMatch(html,/SECRET_TOKEN|outside\/.env|Skill: <code>/);
+ assert.ok(html.indexOf('Lệnh CLI')<html.indexOf('Skill áp dụng')&&html.indexOf('Skill áp dụng')<html.indexOf('Rule áp dụng')&&html.indexOf('Rule áp dụng')<html.indexOf('team-live-timing'));
+});
+
+
+test('processing fallback lists only same-agent completed evidence from the current request, dedupes and ignores pending or legacy',()=>{
+ setLanguage('vi');
+ const events=[
+  {...event('read','a','read','completed'),detail:{skillName:'video-creator',skillEvidence:'read',ruleName:'AGENTS.md',ruleEvidence:'read'}},
+  {...event('repeat','a','tool','completed'),detail:{skillName:'video-creator',skillEvidence:'invoked'}},
+  {...event('pending','a','read','started'),detail:{ruleName:'CLAUDE.md',ruleEvidence:'read'}},
+  {...event('legacy','a','read','completed'),detail:{skillName:'legacy-skill'}},
+  {...event('other','b','read','completed'),detail:{ruleName:'GEMINI.md',ruleEvidence:'read'}},
+  event('processing','a','processing','started'),
+ ];
+ const value={...run,liveActivity:{requestId:'r1',events}};
+ const html=renderTeamLiveActivity(value,{esc:String,badge:()=>''});
+ const processing=html.split('data-exchanges="live:r1:processing"')[1].split('</li>')[0];
+ assert.match(processing,/video-creator<\/code> <span class="team-live-resource-evidence">\(Đã gọi trong yêu cầu\)/);
+ assert.match(processing,/AGENTS\.md<\/code> <span class="team-live-resource-evidence">\(Đã đọc trong yêu cầu\)/);
+ assert.equal((processing.match(/video-creator/g)||[]).length,1);
+ assert.doesNotMatch(processing,/CLAUDE\.md|GEMINI\.md|legacy-skill/);
+ assert.equal(renderTeamLiveActivity({...value,requestId:'another'},{esc:String,badge:()=>''}),'');
+});
+
+test('command-derived evidence cannot be attributed to a different legacy resource label',()=>{
+ const item={...event('legacy','a','command','completed'),detail:{command:'cat skills/actual/SKILL.md',skillName:'legacy-name'}};
+ const [row]=currentTeamActivity({...run,liveActivity:{requestId:'r1',events:[item]}});
+ assert.equal(row.detail.skillName,'legacy-name');
+ assert.equal(row.detail.skillEvidence,undefined);
+ const other={...item,detail:{command:'cat rules/build.md',ruleName:'rules/legacy.md'}};
+ const [rule]=currentTeamActivity({...run,liveActivity:{requestId:'r1',events:[other]}});
+ assert.equal(rule.detail.ruleName,'rules/legacy.md');
+ assert.equal(rule.detail.ruleEvidence,undefined);
 });

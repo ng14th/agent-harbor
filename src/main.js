@@ -79,6 +79,7 @@ import './styles/session-config.css';
 import './styles/controls.css';
 import './styles/workspace-polish.css';
 import './styles/wrapped-inputs.css';
+import './features/teams/team-chat-density.css';
 
 const root = document.querySelector('#app');
 const mobileTabFeedback = window.matchMedia('(max-width:720px) and (any-pointer:coarse)');
