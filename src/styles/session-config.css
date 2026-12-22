@@ -120,3 +120,28 @@
 /* Session names are regular-weight user input; disabled tabs remain visibly locked. */
 #dialog-form.session-config-modern input[name="name"]{font-weight:400}
 #dialog-form.session-config-modern .session-config-tabs>button:disabled{opacity:.45;cursor:not-allowed;background:transparent;border-color:transparent}
+
+/* Session member policy cards share the modern dialog flow and never nest a scroll pane. */
+#dialog-form .team-session-member-roster{display:grid;gap:10px;padding:10px 12px 12px;max-height:none;overflow:visible;min-width:0}
+#dialog-form .team-session-member-roster>p.directory-help{margin:0}
+#dialog-form .session-member-card{display:grid;gap:9px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0;background:var(--panel)}
+#dialog-form .session-member-header{display:flex;align-items:center;gap:8px;min-width:0}
+#dialog-form .session-member-header>.agent-pick{display:flex;flex:1;align-items:center;gap:8px;margin:0;padding:0;min-width:0}
+#dialog-form .session-member-header .session-agent-info{flex:1;min-width:0;overflow-wrap:anywhere}
+#dialog-form .session-member-header .session-agent-info>.session-leader-label[hidden]{display:none}
+#dialog-form .session-member-header .session-agent-info>.session-leader-label{color:var(--mint)}
+#dialog-form .session-member-header [name="sessionAgent"][hidden]{display:none!important}
+#dialog-form .session-member-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-width:0}
+#dialog-form .session-member-options>label{display:grid;gap:4px;min-width:0;font-size:.8125rem;font-weight:400;margin:0;color:var(--muted)}
+#dialog-form .session-member-options :is(input[type=number],select){width:100%;min-width:0;font-size:.875rem}
+#dialog-form .session-member-options :is(input[type=number],select):disabled{opacity:.55}
+#dialog-form .session-member-membership{flex:none;font-size:.75rem;white-space:normal;min-height:38px;text-align:center}
+#dialog-form .session-member-remove:not(:disabled){color:var(--danger,#f17d87)}
+:root[data-theme="light"] #dialog-form .session-member-remove:not(:disabled){color:#b42338}
+#dialog-form .session-member-card:has([name="sessionAgent"]:not(:checked)) .session-agent-info{opacity:.55}
+@media(max-width:720px){
+  #dialog-form .team-session-member-roster{padding:8px}
+  #dialog-form .session-member-card{padding:9px}
+  #dialog-form .session-member-membership{max-width:110px;min-height:44px;padding:5px 8px}
+  #dialog-form .session-member-options{gap:8px}
+}

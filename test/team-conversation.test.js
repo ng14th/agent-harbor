@@ -3,7 +3,7 @@ import { appendTeamReply, createTeamReply, readTeamReply } from '../src/features
 import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
+import { teamConversationTimeline, localizeSteerStatus } from '../src/features/teams/team-conversation.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { conversationTurns } from '../src/components/chat-content.js';
@@ -20,6 +20,29 @@ test('status / text / working / status stays in submission order and keeps both 
   assert.equal(timeline[0].progress.at, 'first'); assert.equal(timeline[1].question, 'test');
   assert.equal(timeline[1].working, true); assert.equal(timeline[2].progress.at, 'second');
   assert.equal(timeline[1].exchanges[0].index, 1);
+});
+
+test('steer and status are visible standalone entries in exact order, not final results', () => {
+  const run = { status: 'running', messages: [task('original'), { kind: 'assignment', text: 'Work' }, { kind: 'steer', agentId: 'user', text: 'Check' }, { kind: 'steer_status', agentId: 'system', text: 'Deferred' }, { kind: 'reply', text: 'Finding' }] };
+  const timeline = teamConversationTimeline(run, [], true);
+  assert.deepEqual(timeline.map(item => item.type), ['turn', 'steer', 'steer_status', 'turn']);
+  assert.equal(timeline[1].message.text, 'Check');
+  assert.equal(timeline[2].message.text, 'Deferred');
+  assert.deepEqual(timeline.filter(item => item.type === 'turn').flatMap(turn => turn.exchanges.map(message => message.kind)), ['assignment', 'reply']);
+  assert.ok(timeline.filter(item => item.type === 'turn').every(turn => turn.answers.length === 0));
+});
+
+test('steer status localizes known system phrases but preserves the agent names', () => {
+  const status = 'Đã lưu yêu cầu steer. Antigravity không hỗ trợ steer trực tiếp ở lượt hiện tại. Đợi lượt hiện tại kết thúc; Leader sẽ nhận khi điều phối tiếp. Không ngắt tác vụ đang chạy. Agent đang xử lý: Mặc định (Antigravity, 90 giây).';
+  try {
+    setLanguage('en');
+    assert.match(localizeSteerStatus(status), /Antigravity does not support direct steering/);
+    assert.match(localizeSteerStatus(status), /Mặc định \(Antigravity, 90 seconds\)/);
+    const delivered = 'Đã chuyển steer trực tiếp đến Mặc định. Agent đã nhận yêu cầu; Leader vẫn sẽ nhận ngữ cảnh khi điều phối tiếp.';
+    assert.match(localizeSteerStatus(delivered), /Steering delivered directly to Mặc định/);
+    setLanguage('vi');
+    assert.equal(localizeSteerStatus(status), status);
+  } finally { setLanguage('en'); }
 });
 
 test('future replies stay after an earlier status even when they belong to the same running request', () => {
@@ -62,7 +85,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
     composerPaused: teamSessionPaused(value.status), ui, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
-    renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), renderTeamProgress: value => `<pre>${value.at}</pre>`,
+    renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
   const html = render(run);
   assert.match(html, /team-exchange-participants[^]*data-provider="codex"[^]*data-provider="gemini"/);
@@ -71,6 +94,10 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.doesNotMatch(html, /chat-user-message[^]*?\/status/);
   assert.equal((html.match(/chat-user-message/g) || []).length, 1);
   assert.doesNotMatch(html, /chat-copy-message|data-copy-message|Sao chép/);
+  const steered = render({ ...run, messages: [...run.messages, { kind: 'steer', agentId: 'user', text: 'Urgent check' }, { kind: 'steer_status', agentId: 'system', text: 'Deferred to next turn' }] });
+  assert.match(steered, /team-steer-message[^]*Urgent check/);
+  assert.match(steered, /team-steer-status" role="status"[^]*Deferred to next turn/);
+  assert.equal((steered.match(/team-response-kind/g) || []).length, 0);
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query', at: '2026-12-20T09:34:58.000Z' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
   assert.match(completed, /<strong>Agent Harbor<\/strong><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);

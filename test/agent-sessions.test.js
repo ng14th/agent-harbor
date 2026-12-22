@@ -149,3 +149,81 @@ test('prompt acknowledgements persist with native metadata and failed sends do n
     await runtime.request(member, record => { assert.deepEqual(record.promptState, first); assert.equal(record.cursor, 1); return 'Resend changed context'; }, 2, false, {}, next);
   } finally { runtime?.close(); rmSync(path, { recursive: true, force: true }); }
 });
+
+test('per-agent timeout interrupts Codex, Claude and ACP, including detached owned command descendants', async t => {
+  const root = mkdtempSync('/tmp/tm-agent-timeout-');
+  const { mkdirSync, readFileSync, existsSync } = await import('node:fs');
+  const { spawn } = await import('node:child_process');
+  const standalone = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { detached: true, stdio: 'ignore' });
+  t.after(() => { try { process.kill(-standalone.pid, 'SIGKILL'); } catch {} rmSync(root, { recursive: true, force: true }); });
+  for (const provider of ['codex','claude','gemini']) {
+    const path = join(root, provider); mkdirSync(path);
+    const script = join(path, 'fake.cjs'), childFile = join(path, 'child.pid');
+    writeFileSync(script, `#!${process.execPath}
+const {spawn}=require('node:child_process'), fs=require('node:fs');
+let child;
+const hang=()=>{if(child)return;child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});fs.writeFileSync(${JSON.stringify(childFile)},String(child.pid));};
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const m=JSON.parse(line), send=result=>console.log(JSON.stringify({id:m.id,result}));
+ if(m.method==='initialize')return send({protocolVersion:1,agentCapabilities:{loadSession:true}});
+ if(m.method==='thread/start'||m.method==='thread/resume')return send({thread:{id:'fixture-thread'}});
+ if(m.method==='session/new'||m.method==='session/load')return send({sessionId:'fixture-acp',modes:{currentModeId:'accept-edits'}});
+ if(m.method==='session/set_mode')return send({});
+ if(m.method==='turn/start'){send({turn:{id:'fixture-turn'}});hang();}
+ if(m.type==='user'||m.method==='session/prompt')hang();
+});`, {mode:0o700});
+    const member = { id:'agent', name:provider, provider, command:provider==='codex'?process.execPath:script, args:provider==='codex'?[script]:[], scope:{unset:[],values:{}},timeoutSeconds:1 };
+    const runtime = createAgentSessions({id:'job',path,cwd:path,leaderId:member.id,members:[member]});
+    let child;
+    try {
+      const started=Date.now();
+      await assert.rejects(runtime.request(member,()=> 'hang',0,false,{}),error=>error.code==='AGENT_TIMEOUT'&&error.message.includes('1 giây'));
+      assert.ok(Date.now()-started<5000);
+      assert.equal(runtime.snapshot()[0].status,'stopped');
+      assert.ok(existsSync(childFile));child=Number(readFileSync(childFile,'utf8'));
+      for(let i=0;i<25;i++){try{process.kill(child,0);}catch{break;}await new Promise(r=>setTimeout(r,40));}
+      assert.throws(()=>process.kill(child,0), {code:'ESRCH'});
+      assert.doesNotThrow(()=>process.kill(standalone.pid,0),'unrelated process remains running');
+    } finally {runtime.close();if(child)try{process.kill(-child,'SIGKILL')}catch{}}
+  }
+});
+
+test('per-agent timeout also aborts an in-flight direct API request without acknowledging its context', async () => {
+  const path=mkdtempSync('/tmp/tm-agent-api-timeout-'), key=join(path,'key.json');
+  writeFileSync(key,JSON.stringify({provider:'codex',apiKey:'PRIVATE_FIXTURE_KEY'}));
+  const member={id:'worker',name:'API worker',provider:'codex',connectionMode:'api',model:'fixture',scope:{values:{HARBOR_API_KEY_FILE:key}},timeoutSeconds:1};
+  let aborted=false;
+  const runtime=createAgentSessions({id:'fixture',path,cwd:path,members:[member]}, {apiFetch:(_url,{signal})=>new Promise((_,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(new Error('aborted'));},{once:true}))});
+  try {
+    await assert.rejects(runtime.request(member,()=> 'hang',1,false,{}),{code:'AGENT_TIMEOUT'});
+    assert.equal(aborted,true);
+    assert.equal(runtime.snapshot()[0].status,'stopped');
+  } finally {runtime.close();rmSync(path,{recursive:true,force:true});}
+});
+
+test('a missing native steer acknowledgement does not close the underlying agent turn', async () => {
+  const path=mkdtempSync('/tmp/tm-steer-nonfatal-'), script=join(path,'fixture.cjs');
+  writeFileSync(script,`
+const send=v=>console.log(JSON.stringify(v));
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const m=JSON.parse(line);
+ if(m.method==='initialize')return send({id:m.id,result:{}});
+ if(m.method==='thread/start')return send({id:m.id,result:{thread:{id:'fixture-thread'}}});
+ if(m.method==='turn/start'){
+  send({id:m.id,result:{turn:{id:'fixture-turn'}}});
+  setTimeout(()=>{send({method:'item/completed',params:{threadId:'fixture-thread',item:{type:'agentMessage',text:'Recovered'}}});send({method:'turn/completed',params:{threadId:'fixture-thread',turn:{id:'fixture-turn',status:'completed'}}});},6000);
+ }
+ // Intentionally omit the turn/steer acknowledgement.
+});`);
+  const member={id:'agent',name:'Fixture',provider:'codex',command:process.execPath,args:[script],scope:{unset:[],values:{}},timeoutSeconds:12};
+  const runtime=createAgentSessions({id:'job',path,cwd:path,leaderId:member.id,members:[member]});
+  try {
+    const turn=runtime.request(member,()=> 'long work',0,false,{});
+    await new Promise(r=>setTimeout(r,300));
+    assert.equal(runtime.snapshot()[0].status,'running');
+    await assert.rejects(runtime.steer(member.id,'progress?'),/turn\/steer/);
+    assert.equal(runtime.snapshot()[0].status,'running');
+    assert.equal(await turn,'Recovered');
+    assert.equal(runtime.snapshot()[0].status,'ready');
+  } finally {runtime.close();rmSync(path,{recursive:true,force:true});}
+});

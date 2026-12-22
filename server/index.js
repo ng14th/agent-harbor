@@ -1265,9 +1265,10 @@ export async function createMonitor(options = {}) {
       const leaderUsesDefaultAccess = !configuredLeader || run.members.some(member => member.id === configuredLeader && member.accessMode === 'full-access');
       const onlyLiveSettings = leaderUsesDefaultAccess && typeof input.leaderSubagentsEnabled === 'boolean' &&
         ['name', 'cwd', 'coordinationPrompt', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
-        Array.isArray(input.agentIds) && JSON.stringify([...input.agentIds].sort()) === JSON.stringify([...configuration.agentIds].sort());
+        Array.isArray(input.agentIds) && new Set(input.agentIds).size === input.agentIds.length && input.agentIds.length >= 2 &&
+        input.agentIds.every(id => configuration.agentIds.includes(id)) && input.agentIds.includes(configuration.leaderId);
       if (onlyLiveSettings && !sudoPassword && (!fullAccess || previousGrant && running)) {
-        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
+        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.memberSettings !== undefined || JSON.stringify([...input.agentIds].sort()) !== JSON.stringify([...configuration.agentIds].sort()) ? { agentIds: input.agentIds, memberSettings: input.memberSettings, memberRevision: input.revision } : {}), ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
       if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });

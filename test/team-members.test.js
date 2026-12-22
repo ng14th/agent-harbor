@@ -389,3 +389,43 @@ test('team leader preference is scoped, persisted and grants full access only fo
     assert.deepEqual((await set(one, null)).body, { leaderId: null });
   } finally { await f.close(); }
 });
+
+test('session member policy validates seconds, stays local to the run and defers live removal until a task boundary', async () => {
+  const f = await fixture();
+  try {
+    const team = (await f.request('/teams','POST',{ name:'Session policies',path:join(f.root,'policies'),accountIds:f.sources.map(source=>source.id) })).body;
+    const [leader,worker,removed] = team.members.map(member=>member.id);
+    await f.request('/teams/'+team.id+'/leader','PUT',{leaderId:leader});
+    f.monitor.accounts.cliCommand=()=>process.execPath;
+    f.monitor.terminals.create=()=>({id:'policy-session',status:'running',createdAt:new Date().toISOString()});
+    f.monitor.terminals.list=()=>[{id:'policy-session',status:'running'}];
+    const make={teamId:team.id,name:'Session policy',cwd:f.root,prompt:'Fixture',coordinationPrompt:'Coordinate',agentIds:[leader,worker,removed],leaderId:leader};
+    for(const timeoutSeconds of [0,-1,1.25,86401,'30',null]){
+      const invalid=await f.request('/team-runs','POST',{...make,memberSettings:{[worker]:{timeoutSeconds}}});
+      assert.equal(invalid.status,400,JSON.stringify(invalid.body));
+    }
+    const created=await f.request('/team-runs','POST',{...make,memberSettings:{[leader]:{timeoutSeconds:12,accessMode:'ask-leader'},[worker]:{timeoutSeconds:42,accessMode:'ask-leader'}}});
+    assert.equal(created.status,201,JSON.stringify(created.body));
+    const id=created.body.session.id, dir=join(f.root,'team-runs',created.body.run.id), endpoint='/team-runs/'+id+'/configuration', live='/team-runs/'+id+'/leader-subagents';
+    const base=(await f.request(endpoint)).body;
+    assert.equal(base.members.find(m=>m.id===leader).accessMode,'full-access');
+    assert.equal(base.members.find(m=>m.id===worker).timeoutSeconds,42);
+    assert.equal(base.members.find(m=>m.id===removed).timeoutSeconds,1800);
+    writeFileSync(join(dir,'state.json'),JSON.stringify({status:'running',messages:[],activity:{agentId:removed,phase:'working'}}));
+    const update={enabled:false,revision:base.leaderSubagentsRevision,memberRevision:base.revision,agentIds:[leader,worker],memberSettings:{[worker]:{timeoutSeconds:9,accessMode:'default'},[leader]:{timeoutSeconds:12,accessMode:'full-access'}}};
+    assert.equal((await f.request(live,'PUT',{...update,agentIds:[worker,removed],memberSettings:{}})).status,400);
+    assert.equal((await f.request(live,'PUT',{...update,agentIds:[leader],memberSettings:{}})).status,400);
+    assert.equal((await f.request(live,'PUT',{...update,memberRevision:'stale'})).status,409);
+    assert.equal((await f.request(live,'PUT',update)).status,200);
+    const config=(await f.request(endpoint)).body;
+    assert.deepEqual(config.agentIds,[leader,worker]);
+    assert.equal(config.members.find(m=>m.id===worker).timeoutSeconds,9);
+    assert.notEqual(config.revision,base.revision);
+    assert.equal((await f.request('/team-runs/'+id)).body.members.length,3,'running roster remains visible');
+    const library=(await f.request('/agents?teamId='+team.id)).body;
+    assert.equal(library.agents.length,3,'removal only affects this session');
+    assert.equal(library.agents.find(m=>m.id===worker).accessMode,'default','library permission unchanged');
+    writeFileSync(join(dir,'state.json'),JSON.stringify({status:'running',configurationRevision:config.revision,messages:[]}));
+    assert.equal((await f.request('/team-runs/'+id)).body.members.length,2);
+  } finally {await f.close();}
+});

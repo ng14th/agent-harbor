@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync, rmSync, statSync }
 import { join, dirname, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
 import { coordinatorDecision, workerPrivilegeRequest, workerConsultation } from '../agents/provider-runs.js';
 import { createAgentSessions } from '../agents/agent-sessions.js';
 import { waitForTeamResume } from './team-pause.js';
@@ -15,6 +16,21 @@ import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '.
 import { ensureSessionOutput } from '../workspace/session-output.js';
 import { promptLogVersion } from './team-prompt-log.js';
 
+// A marker may outlive the runner between persisting the steering update and
+// unlinking the file. Its identity distinguishes a retry from a new steer.
+function readSteerMarker(file) {
+  const raw = readFileSync(file, 'utf8'), item = JSON.parse(raw);
+  const stat = statSync(file);
+  const id = item.id || item.steerId || createHash('sha256').update(raw + '\0' + stat.ino + '\0' + stat.mtimeMs).digest('hex');
+  return { item, id };
+}
+function lateSteerQueueId(id) {
+  const hash = createHash('sha256').update('late-steer:' + id).digest('hex');
+  return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
+}
+const alreadySteered = (messages, id) => messages.some(message => message.kind === 'steer' && message.steerId === id);
+const providerName = member => ({ codex: 'Codex', gemini: 'Antigravity', claude: 'Claude' })[member.provider || 'codex'] || member.provider;
+
 // Runs inside tmux, independently of the web service and browser connection.
 export async function runTeam(job, history = [], runtime, revision = 0, checkpoint = null) {
   const ownsRuntime = !runtime;
@@ -27,7 +43,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.harness = harness.snapshot; state.taskPrompt = harness.request.prompt;
     if (harness.request.prompt !== job.prompt) job = { ...job, prompt: harness.request.prompt + '\n\nCONTINUATION REQUEST:\n' + job.prompt };
   }
-  let stopped = false, interrupted = false, resuming = null;
+  let stopped = false, interrupted = false, resuming = null, steerInFlight = null;
   const activities = new Map();
   function activity(member, phase) {
     if (phase) activities.set(member.id, { agentId: member.id, phase, startedAt: new Date().toISOString() });
@@ -42,7 +58,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.configurationSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
     state.accessPolicyVersion = teamAccessVersion; state.promptLogVersion = promptLogVersion;
-    state.promptControlsVersion = 1;
+    state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
     state.runnerPid = process.pid;
     state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
@@ -86,16 +102,66 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       interrupted = true; rmSync(interruptFile, { force: true }); state.status = 'pausing'; save();
       approvals.close(); Promise.resolve(runtime.interrupt?.()).catch(error => { console.error(error.message); });
     }
-    if (existsSync(steerFile) && !interrupted) {
+    if (existsSync(steerFile) && !interrupted && !steerInFlight) {
       try {
-        const item = JSON.parse(readFileSync(steerFile, 'utf8'));
+        const { item, id } = readSteerMarker(steerFile);
         if (item.taskRequestId && item.taskRequestId !== (job.requestId || job.id)) return;
-        rmSync(steerFile);
-        message('user', 'steer', item.prompt);
+        if (alreadySteered(state.messages, id)) { rmSync(steerFile, { force: true }); return; }
+        const current = new Map(runtime.snapshot().map(entry => [entry.id, entry]));
+        const active = job.members.filter(member => current.has(member.id)
+          ? current.get(member.id).status === 'running' : activities.has(member.id));
+        const activeLeader = active.find(member => member.id === job.leaderId);
+        const activeWorkers = active.filter(member => member.id !== job.leaderId);
+        // A general team request must not be broadcast to multiple workers with
+        // unrelated assignments. Only steer a live, unambiguous, supported turn.
+        const candidate = activeLeader || (activeWorkers.length === 1 ? activeWorkers[0] : null);
+        const target = candidate && (candidate.provider || 'codex') === 'codex' && candidate.connectionMode !== 'api' && runtime.steer ? candidate : null;
+        const working = job.members.filter(member => activities.has(member.id)).map(member => {
+          const started = activities.get(member.id).startedAt;
+          return member.name + ' (' + providerName(member) + ', ' + Math.max(0, Math.floor((Date.now() - Date.parse(started)) / 1000)) + ' giây)';
+        });
+        const summary = working.length ? ' Agent đang xử lý: ' + working.join(', ') + '.' : '';
+        const reason = candidate
+          ? providerName(candidate) + (candidate.connectionMode === 'api' ? ' API' : '') + ' không hỗ trợ steer trực tiếp ở lượt hiện tại.'
+          : activeWorkers.length > 1 ? 'Nhiều Worker đang xử lý; không gửi steer đồng loạt vào các nhiệm vụ khác nhau.'
+            : 'Chưa có lượt CLI hỗ trợ steer trực tiếp.';
+        const notice = target
+          ? 'Đã lưu yêu cầu steer. Đang chuyển đến ' + target.name + '; Leader sẽ nhận khi điều phối tiếp.' + summary
+          : 'Đã lưu yêu cầu steer. ' + reason + ' Đợi lượt hiện tại kết thúc; Leader sẽ nhận khi điều phối tiếp. Không ngắt tác vụ đang chạy.' + summary;
+        // Persist the new user task, conversation event and acknowledgement in
+        // one state write before deleting the marker or attempting RPC delivery.
+        const previousJob = job, previousTask = state.taskPrompt, previousHarnessPrompt = harness?.request.prompt;
+        const previousLength = state.messages.length;
         job = { ...job, prompt: item.replaceTask ? item.prompt : job.prompt + '\n\nUSER STEERING UPDATE:\n' + item.prompt };
         state.taskPrompt = job.prompt;
-        if (harness) { harness.request.prompt = job.prompt; save(); }
-        Promise.resolve(runtime.steer?.(job.leaderId, (item.replaceTask ? 'User changed the team task. Preserve existing evidence but reassess what is required; add or revise work to satisfy this updated task.\n' : 'User steering update:\n') + item.prompt)).catch(error => { console.error(error.message); });
+        if (harness) harness.request.prompt = job.prompt;
+        const at = new Date().toISOString();
+        state.messages.push({ agentId: 'user', kind: 'steer', text: item.prompt, target: null, at, steerId: id });
+        state.messages.push({ agentId: 'system', kind: 'steer_status', text: notice, target: null, at, steerId: id });
+        try { save(); }
+        catch (error) {
+          job = previousJob; state.taskPrompt = previousTask; state.messages.length = previousLength;
+          if (harness) harness.request.prompt = previousHarnessPrompt;
+          throw error;
+        }
+        try { rmSync(steerFile, { force: true }); }
+        catch (error) {
+          if (target) message('system', 'steer_status', 'Không xác nhận được steer trực tiếp tới ' + target.name + '. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp.');
+          throw error;
+        }
+        console.log('\n[system · steer_status]\n' + notice);
+        if (target) {
+          const content = (item.replaceTask ? 'User changed the team task. Preserve existing evidence but reassess what is required; add or revise work to satisfy this updated task.\n' : 'User steering update:\n') + item.prompt
+            + (target.id !== job.leaderId ? '\nApply this update only within your current assignment, then report any needed coordination to the leader.' : '');
+          steerInFlight = Promise.resolve().then(() => runtime.steer(target.id, content)).then(accepted => {
+            message('system', 'steer_status', accepted === true
+              ? 'Đã chuyển steer trực tiếp đến ' + target.name + '. Agent đã nhận yêu cầu; Leader vẫn sẽ nhận ngữ cảnh khi điều phối tiếp.'
+              : 'Không chuyển trực tiếp được tới ' + target.name + '. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp.');
+          }, error => {
+            console.error('Steer RPC failed:', error.message);
+            message('system', 'steer_status', 'Không xác nhận được steer trực tiếp tới ' + target.name + '. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp.');
+          }).catch(error => console.error('Không lưu được trạng thái steer:', error.message)).finally(() => { steerInFlight = null; });
+        }
       } catch (error) { console.error('Không đọc được yêu cầu steer:', error.message); }
     }
   }, 100);
@@ -120,7 +186,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     catch (error) {
       error.message = `Agent: ${member.name} (${member.id}) · ${member.provider || 'codex'} · ${member.model || 'Mặc định'}\n${error.message}`;
       error.agentId = member.id; throw error;
-    } finally { activity(member, null); save(); }
+    } finally { if (steerInFlight) await steerInFlight; activity(member, null); save(); }
     if (interrupted) throw new Error('Lượt xử lý đã tạm dừng.');
     await wait();
     if (stopped) throw new Error('Phiên team đã bị dừng.');
@@ -209,7 +275,7 @@ export async function runConversation(job) {
   });
   function save() {
     state.revision = (state.revision || 0) + 1;
-    state.configurationSupported = true; state.promptControlsVersion = 1; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
+    state.configurationSupported = true; state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
     state.promptLogVersion = promptLogVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
@@ -239,8 +305,15 @@ export async function runConversation(job) {
           if (existsSync(join(job.path, 'interrupt.json'))) rmSync(join(job.path, 'interrupt.json'), { force: true });
           const steerFile = join(job.path, 'steer.json');
           if (existsSync(steerFile)) {
-            const item = JSON.parse(readFileSync(steerFile, 'utf8'));
-            queue.add({ ...item, id: undefined }, { limit: 6000 }); rmSync(steerFile);
+            try {
+              const { item, id } = readSteerMarker(steerFile);
+              if (!alreadySteered(state.messages, id)) queue.add({ ...item, id: lateSteerQueueId(id) }, { limit: 6000 });
+              rmSync(steerFile, { force: true });
+            } catch (error) {
+              // The queue may be full or the inbox temporarily unavailable.
+              // Keep the marker until a future pass can recover it.
+              console.error('Chưa đưa được steer vào hàng đợi:', error.message);
+            }
           }
           const pending = queue.read();
           if (pending.paused && state.status !== 'paused') { state.status = 'paused'; save(); }

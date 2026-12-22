@@ -1,4 +1,5 @@
 import { conversationTurns } from '../../components/chat-content.js';
+import { ui, getLanguage } from '../../app/i18n.js';
 
 // A status snapshot is anchored between observed server messages, never to the bottom of a turn.
 export function teamConversationTimeline(run, progress = [], busy = false) {
@@ -7,7 +8,7 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
     events.push({ position: turn.index * 2 + 1, kind: 'question', turn });
     for (const message of [...turn.exchanges, ...turn.answers]) events.push({
       position: Number.isInteger(message.index) ? message.index * 2 + 1 : count * 2 - 0.75,
-      kind: ['result', 'error'].includes(message.kind) ? 'answer' : 'exchange', turn, message,
+      kind: ['steer', 'steer_status'].includes(message.kind) ? message.kind : ['result', 'error'].includes(message.kind) ? 'answer' : 'exchange', turn, message,
     });
   }
   if (busy && turns.length) events.push({ position: count * 2 - 0.5, kind: 'working', turn: turns.at(-1) });
@@ -18,6 +19,9 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
   for (const event of events) {
     if (event.kind === 'progress') {
       timeline.push({ type: 'progress', progress: event.progress }); fragment = null; continue;
+    }
+    if (event.kind === 'steer' || event.kind === 'steer_status') {
+      timeline.push({ type: event.kind, message: event.message }); fragment = null; continue;
     }
     if (!fragment || fragment.index !== event.turn.index) {
       fragment = { type: 'turn', index: event.turn.index, key: `${event.turn.index}:${event.position}`, question: null, questionAt: null, exchanges: [], answers: [], working: false };
@@ -31,4 +35,34 @@ export function teamConversationTimeline(run, progress = [], busy = false) {
     else fragment[event.kind === 'answer' ? 'answers' : 'exchanges'].push(event.message);
   }
   return timeline;
+}
+
+// Only localize the system-authored phrases. Keep any dynamic agent names literal.
+export function localizeSteerStatus(value) {
+  const full = String(value ?? '');
+  const marker = ' Agent đang xử lý: ';
+  const splitAt = full.lastIndexOf(marker);
+  const text = splitAt >= 0 ? full.slice(0, splitAt) : full;
+  const active = splitAt >= 0 ? full.slice(splitAt + marker.length) : '';
+  const summary = active ? ' ' + ui('Agent đang xử lý: ') + (getLanguage() === 'en' ? active.replace(/(\d+) giây(?=\))/g, '$1 seconds') : active) : '';
+  const messages = [
+    [/^Đã lưu yêu cầu steer\. Đang chuyển đến ([\s\S]+); Leader sẽ nhận khi điều phối tiếp\.$/, name => ui`Đã lưu yêu cầu steer. Đang chuyển đến ${name}; Leader sẽ nhận khi điều phối tiếp.`],
+    [/^Đã chuyển steer trực tiếp đến ([\s\S]+)\. Agent đã nhận yêu cầu; Leader vẫn sẽ nhận ngữ cảnh khi điều phối tiếp\.$/, name => ui`Đã chuyển steer trực tiếp đến ${name}. Agent đã nhận yêu cầu; Leader vẫn sẽ nhận ngữ cảnh khi điều phối tiếp.`],
+    [/^Không chuyển trực tiếp được tới ([\s\S]+)\. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp\.$/, name => ui`Không chuyển trực tiếp được tới ${name}. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp.`],
+    [/^Không xác nhận được steer trực tiếp tới ([\s\S]+)\. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp\.$/, name => ui`Không xác nhận được steer trực tiếp tới ${name}. Yêu cầu đã lưu và Leader sẽ nhận khi điều phối tiếp.`],
+  ];
+  for (const [pattern, format] of messages) {
+    const match = text.match(pattern);
+    if (match) return format(match[1]) + summary;
+  }
+  const oldDeferred = 'Đã lưu yêu cầu steer. Chuyển trực tiếp không khả dụng ở lượt hiện tại; Leader sẽ nhận khi điều phối tiếp. Không ngắt tác vụ đang chạy.';
+  if (text === oldDeferred) return ui(oldDeferred) + summary;
+  const deferred = text.match(/^Đã lưu yêu cầu steer\. ([\s\S]+) Đợi lượt hiện tại kết thúc; Leader sẽ nhận khi điều phối tiếp\. Không ngắt tác vụ đang chạy\.$/);
+  if (deferred) {
+    const reason = deferred[1];
+    const unsupported = reason.match(/^(Codex|Claude|Antigravity)( API)? không hỗ trợ steer trực tiếp ở lượt hiện tại\.$/);
+    const localized = unsupported ? ui`${unsupported[1] + (unsupported[2] || '')} không hỗ trợ steer trực tiếp ở lượt hiện tại.` : ui(reason);
+    return ui`Đã lưu yêu cầu steer. ${localized} Đợi lượt hiện tại kết thúc; Leader sẽ nhận khi điều phối tiếp. Không ngắt tác vụ đang chạy.` + summary;
+  }
+  return full;
 }

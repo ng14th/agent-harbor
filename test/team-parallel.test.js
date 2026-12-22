@@ -15,11 +15,11 @@ function fixture() {
   return { path, prompt: 'Build app', coordinationPrompt: 'Use specialists', leaderId: 'leader', members };
 }
 
-test('a running harness replaces its task and steers the same leader while retaining worker evidence', { timeout: 5000 }, async () => {
+test('a running harness replaces its task and steers the busy Codex worker while retaining evidence', { timeout: 5000 }, async () => {
   const job = { ...fixture(), id: 'session', requestId: 'request', harnessVersion: 1 };
   const started = Promise.withResolvers(), release = Promise.withResolvers(), steered = Promise.withResolvers();
   let leaderCalls = 0, workerCalls = 0;
-  const runtime = { snapshot: () => [], steer(id, prompt) { assert.equal(id, 'leader'); assert.match(prompt, /Updated task/); steered.resolve(); }, async request(member, build) {
+  const runtime = { snapshot: () => [], steer(id, prompt) { assert.equal(id, 'frontend'); assert.match(prompt, /Updated task/); steered.resolve(); return true; }, async request(member, build) {
     if (member.id === 'leader') {
       if (++leaderCalls === 1) return JSON.stringify({ action: 'delegate', assignments: [{ taskId: 'task', memberId: 'frontend', task: 'Build UI', acceptance: 'UI works' }], reviews: [], result: '' });
       assert.match(build({ seeded: false, cursor: 0 }), /Updated task/);

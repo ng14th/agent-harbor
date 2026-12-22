@@ -1,3 +1,4 @@
+import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
 import { attachmentCount } from '../../../shared/attachment-limits.js';
 import { execFileSync } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -374,10 +375,31 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   const failure = (message, status = 409) => Object.assign(new Error(message), { status });
   const runPath = record => join(dataDir, 'team-runs', record.id);
   const archivePath = record => join(runPath(record), 'archive.json.gz');
-  const exportMember = ({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode });
+  const exportMember = ({ id, name, provider, connectionMode, model, effort, accountId, accessMode, timeoutSeconds }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode, timeoutSeconds: agentTimeoutSeconds(timeoutSeconds) });
+  const publicMember = member => ({ ...exportMember(member), id: member.archiveSourceId || member.id });
+  function memberPolicies(members, leaderId, settings, { forceLeader = false } = {}) {
+    const ids = new Set(members.map(member => member.archiveSourceId || member.id));
+    if (settings !== undefined && (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
+      Object.keys(settings).some(id => !ids.has(id)))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
+    return members.map(member => {
+      const key = member.archiveSourceId || member.id, value = settings && Object.hasOwn(settings, key) ? settings[key] : undefined;
+      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['accessMode','timeoutSeconds'].includes(k)))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
+      const mode = accessMode(value && Object.hasOwn(value,'accessMode') ? value.accessMode : member.accessMode);
+      const timeoutSeconds = agentTimeoutSeconds(value && Object.hasOwn(value,'timeoutSeconds') ? value.timeoutSeconds : member.timeoutSeconds);
+      return { ...member, accessMode: member.id === leaderId && forceLeader ? 'full-access' : mode, timeoutSeconds };
+    });
+  }
+  function nextSessionMembers(job, input) {
+    const keys = job.members.map(member => member.archiveSourceId || member.id);
+    const ids = input.agentIds === undefined ? keys : input.agentIds;
+    if (!Array.isArray(ids) || ids.length < 2 || ids.length > 10 || new Set(ids).size !== ids.length || ids.some(id => !keys.includes(id))) throw new Error('Chọn từ 2 đến 10 thành viên đang thuộc phiên.');
+    const leader = job.members.find(member => member.id === job.leaderId);
+    if (!leader || !ids.includes(leader.archiveSourceId || leader.id)) throw new Error('Không được gỡ Leader khỏi phiên.');
+    return memberPolicies(job.members.filter(member => ids.includes(member.archiveSourceId || member.id)), job.leaderId, input.memberSettings, { forceLeader: leader.accessMode === 'full-access' });
+  }
   const archiveFingerprint = member => createHash('sha256').update(JSON.stringify([
     member.path, member.name, member.provider, member.connectionMode || 'cli', member.authMode,
-    member.accountId, member.model, member.effort, member.accessMode, member.instructions,
+    member.accountId, member.model, member.effort, member.libraryAccessMode ?? member.accessMode, member.instructions,
     member.skillsRevision, member[sharedProviderFields[member.provider]] || '',
   ])).digest('hex');
   const publicArchive = ({ sessionId, name, cwd, teamId, createdAt, archivedAt, members, leaderId }) => ({ sessionId, name, cwd, teamId, createdAt, archivedAt, members, leaderId });
@@ -482,7 +504,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!row) throw failure('Không tìm thấy phiên lưu trữ.', 404);
     const { payload } = readArchive(sessionId);
     const { messages: savedMessages, result, error, taskPrompt } = payload.state;
-    const display = new Set(['task', 'steer', 'assignment', 'reply', 'error', 'result', 'interrupted',
+    const display = new Set(['task', 'steer', 'steer_status', 'assignment', 'reply', 'error', 'result', 'interrupted',
       'approval_request', 'approval_decision', 'consultation_request', 'privileged_request', 'subagent_review']);
     const saved = savedMessages.filter(message => display.has(message?.kind) && typeof message.text === 'string');
     if (typeof taskPrompt === 'string' && taskPrompt && !saved.some(message => message.kind === 'task')) saved.unshift({ kind: 'task', agentId: 'user', text: taskPrompt });
@@ -551,7 +573,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt,
     }, accountLocks, true);
     for (const member of members) prepareMemberResources(member);
-    const rebound = members.map((member, index) => ({ ...member, id: payload.job.members[index].id, archiveSourceId: member.id }));
+    const rebound = members.map((member, index) => ({ ...member, timeoutSeconds: agentTimeoutSeconds(payload.job.members[index].timeoutSeconds), ...(original.has(payload.job.members[index].id) ? { accessMode: accessMode(payload.job.members[index].accessMode) } : {}), id: payload.job.members[index].id, archiveSourceId: member.id }));
     const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, members: rebound, command,
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
@@ -561,7 +583,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const sessions = Object.fromEntries(Object.entries(payload.sessions).filter(([id]) => original.has(id)));
     const restoredState = { ...payload.state, agentSessions: payload.state.agentSessions.filter(agent => original.has(agent.id)) };
     const queueKey = 'prompt-queue:team:' + record.id;
-    const updated = { ...record, archivedAt: undefined, phase: 'stopped', fullServerAccess: false,
+    const updated = { ...record, archivedAt: undefined, pendingMemberPolicy: undefined, phase: 'stopped', fullServerAccess: false,
       members: rebound.map(exportMember), accountIds: [...new Set(rebound.map(member => member.accountId))],
       archiveReinitializations: options.map(slot => ({ id: slot.id, previousName: slot.name, replacementId: replacements[slot.id] })) };
     const files = new Map([['state.json', restoredState], ['agent-sessions.json', sessions], ['job.json', job]]);
@@ -625,7 +647,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const awaitingInput = status === 'paused' && !createPromptQueue(store, 'team:' + record.id).read().active;
     const configurationLocked = !['stopped', 'hibernated'].includes(status) && !awaitingInput && (['running', 'paused', 'pausing'].includes(status) || pending || pauseRequested);
     const lastActiveAt = Math.max(record.lastActiveAt || Date.parse(record.createdAt) || 0, statSync(join(path, 'state.json'), { throwIfNoEntry: false })?.mtimeMs || 0, statSync(jobFile, { throwIfNoEntry: false })?.mtimeMs || 0);
-    return { ...record, terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
+    const pendingPolicy = record.pendingMemberPolicy && saved.configurationRevision !== record.pendingMemberPolicy.revision && session?.status === 'running';
+    return { ...record, ...(pendingPolicy && ['running', 'pausing'].includes(status) ? { members: record.pendingMemberPolicy.previousMembers } : {}), pendingMemberPolicy: undefined, memberPolicyPending: Boolean(pendingPolicy), terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
   function completions(since) {
     return records().flatMap(record => {
@@ -645,7 +668,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const account = accounts.get(accountId);
     const active = new Set(terminals.list().filter(session => session.status === 'running' || account?.provider === 'gemini' && session.statusKnown === false).map(session => session.id));
     const matches = id => id === accountId || account?.provider === 'gemini' && accounts.get(id)?.provider === 'gemini' && antigravityProfileKey(accounts, accounts.get(id)) === antigravityProfileKey(accounts, account);
-    return records().some(record => record.accountIds.some(matches) && (
+    return records().some(record => [...record.accountIds, ...(record.pendingMemberPolicy && state(record).memberPolicyPending ?
+      record.pendingMemberPolicy.previousAccountIds : [])].some(matches) && (
       archiving.has(record.id) || restoring.has(record.id) ||
       !record.archivedAt && active.has(record.terminalId || record.sessionId) &&
       (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json')))
@@ -661,15 +685,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const catalog = library(input.teamId);
     if (catalog.leaderId && input.leaderId !== catalog.leaderId)
       throw Object.assign(new Error('Leader của team đã thay đổi. Mở lại cấu hình phiên.'), { status: 409 });
-    const members = input.agentIds.map(id => {
+    let members = input.agentIds.map(id => {
       const agent = catalog.agents.find(row => row.id === id);
       if (!agent) throw new Error(`Folder agent không hợp lệ: ${String(id).slice(0, 80)}. Tải lại thư viện để kiểm tra.`);
       const account = accounts.get(agent.accountId);
       if (account.archivedAt) throw new Error(`Khôi phục hồ sơ ${account.name} trong Tài khoản agents trước khi mở phiên.`);
       const command = account.connectionMode === 'api' ? process.execPath : accounts.cliCommand(account);
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
-      return { ...agent, ...(id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
+      return { ...agent, libraryAccessMode: agent.accessMode, ...(id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
     });
+    members = memberPolicies(members, input.leaderId, input.memberSettings, { forceLeader: catalog.leaderId === input.leaderId });
     folders.assertAvailable(members.map(member => accounts.get(member.accountId)), input.teamId || 'legacy', catalog.path);
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
@@ -724,7 +749,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
       const leader = members.find(member => member.id === input.leaderId);
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-      const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(members.map(member => member.accountId))] };
+      const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
       store.set('teamRuns', [run, ...records()]);
       if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
       published.release();
@@ -876,14 +901,14 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const marker = join(dataDir, 'team-runs', record.id, 'steer.json');
     if (existsSync(marker)) throw Object.assign(new Error('Trưởng nhóm đang nhận yêu cầu steer trước.'), { status: 409 });
     return { job: { ...job, taskOverride: { requestId: current.taskRequestId, prompt, revision: randomUUID() } },
-      updates: [{ file: marker, exclusive: true, original: null, content: JSON.stringify({ text: prompt, prompt, replaceTask: true, taskRequestId: current.taskRequestId }) }] };
+      updates: [{ file: marker, exclusive: true, original: null, content: JSON.stringify({ steerId: randomUUID(), text: prompt, prompt, replaceTask: true, taskRequestId: current.taskRequestId }) }] };
   }
   function configuration(sessionId) {
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), revision: job.configurationRevision || 'initial' };
+    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(publicMember), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -916,12 +941,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return models;
   }
   async function setLeaderSubagents(sessionId, input) {
-    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'mediaAttachments'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'mediaAttachments', 'agentIds', 'memberSettings', 'memberRevision'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
     const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
     if (input.revision !== (job.leaderSubagentsRevision || 'initial')) { const error = new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
     const leader = job.members.find(member => member.id === job.leaderId);
+    const editsMembers = input.agentIds !== undefined || input.memberSettings !== undefined;
+    if (editsMembers && input.memberRevision !== (job.configurationRevision || 'initial')) throw failure('Cấu hình thành viên đã thay đổi. Mở lại hộp cấu hình.');
+    const members = editsMembers ? nextSessionMembers(job, input) : job.members;
+    const membersChanged = editsMembers && JSON.stringify(members.map(publicMember)) !== JSON.stringify(job.members.map(publicMember));
     const settings = subagentSettings(input.settings, subagentSettings(job.leaderSubagentSettings));
     const policyChanged = input.enabled !== (job.leaderSubagentsEnabled === true) || JSON.stringify(settings) !== JSON.stringify(subagentSettings(job.leaderSubagentSettings));
     const models = policyChanged && input.enabled ? (await resolveSubagentOptions(leader, settings.model)).models : job.leaderSubagentModels || [];
@@ -929,16 +958,19 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const { task, next } = withTaskAttachments(record, input, fields => {
       const task = prepareTaskUpdate(record, job, fields);
       if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
-      const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID() };
+      const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID(),
+        ...(membersChanged ? { members, configurationRevision: randomUUID() } : {}) };
       const content = JSON.stringify(next);
       replaceFiles([{ file, original, content }, ...task.updates]);
-      try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings } : row)); }
+      try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings,
+        ...(membersChanged ? { members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))],
+          pendingMemberPolicy: { revision: next.configurationRevision, previousMembers: state(record, true).members || job.members.map(exportMember), previousAccountIds: [...new Set([...(state(record).memberPolicyPending ? record.pendingMemberPolicy.previousAccountIds : []), ...record.accountIds])] } } : {}) } : row)); }
       catch (error) { replaceFiles([{ file, original: content, content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
       return { task, next };
     });
     const current = state(findRun(sessionId), true);
     const { taskPrompt, taskRevision } = taskConfiguration(record, next);
-    return { taskChanged: task.updates.length > 0, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
+    return { taskChanged: task.updates.length > 0, membersChanged, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, memberRevision: next.configurationRevision || 'initial', deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
   }
   function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);
@@ -951,14 +983,15 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const fullServerAccess = input.fullServerAccess ?? previous.fullServerAccess;
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
     if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
-    const prepared = prepareRun({ ...input, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks);
+    const existingSettings = Object.fromEntries(previous.members.filter(member => input.agentIds?.includes(member.id)).map(member => [member.id, { timeoutSeconds: member.timeoutSeconds, ...(member.id !== previous.leaderId || input.leaderId === previous.leaderId ? { accessMode: member.accessMode } : {}) }]));
+    const prepared = prepareRun({ ...input, memberSettings: input.memberSettings ?? existingSettings, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks);
     for (const member of prepared.members) prepareMemberResources(member);
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
     withTaskAttachments(record, input, fields => {
       const task = prepareTaskUpdate(record, JSON.parse(original), fields);
       const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: randomUUID() };
-      const updated = { ...record, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(({ id, name, provider, connectionMode, model, effort, accountId, accessMode }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode })), accountIds: [...new Set(job.members.map(member => member.accountId))] };
+      const updated = { ...record, pendingMemberPolicy: undefined, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(exportMember), accountIds: [...new Set(job.members.map(member => member.accountId))] };
       if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
       const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
       if (existsSync(sessionsFile)) rememberAgentTokenSessions({ ...JSON.parse(original), path: join(dataDir, 'team-runs', record.id) }, JSON.parse(readFileSync(sessionsFile, 'utf8')));
@@ -987,7 +1020,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -1071,7 +1104,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function promptQueue(sessionId) { const record = findRun(sessionId); return createPromptQueue(store, 'team:' + record.id); }
   function promptState(sessionId) {
     const current = state(findRun(sessionId), true), saved = promptQueue(sessionId).read();
-    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: 'Trưởng nhóm nhận hướng mới ở lượt điều phối kế tiếp.' };
+    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: current.steerStatusSupported ? 'Steer gửi tới agent đang hỗ trợ trực tiếp; nếu không hỗ trợ thì lưu cho lượt điều phối kế tiếp.' : 'Runner cũ: steer được lưu cho lượt điều phối kế tiếp. Tạm dừng rồi tiếp tục để dùng trạng thái steer và timeout mới.' };
   }
   function ensurePromptRunner(sessionId) {
     const record = findRun(sessionId), current = state(record, true);
@@ -1079,8 +1112,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
     if (current.promptControlsVersion !== 1 && !['idle', 'stopped', 'hibernated'].includes(current.status)) throw Object.assign(new Error('Đợi lượt hiện tại hoàn tất hoặc tạo phiên team mới để dùng hàng đợi.'), { status: 409 });
+    const noActiveTurn = !promptQueue(sessionId).read().active;
+    const outdatedMemberPolicy = noActiveTurn && ['idle', 'paused'].includes(current.status) && (!current.memberPolicySupported || !current.steerStatusSupported);
     const outdatedAccess = ['idle', 'paused'].includes(current.status) && current.accessPolicyVersion !== teamAccessVersion;
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || current.status === 'idle' && (current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || current.status === 'idle' && (current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     ensurePromptRunner(sessionId);
@@ -1128,7 +1163,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (pending?.editing || pending?.error) throw Object.assign(new Error('Lưu chỉnh sửa trước khi steer.'), { status: 409 });
     const item = queue.remove(itemId, revision), temporary = marker + '.' + randomUUID();
     try {
-      writeFileSync(temporary, JSON.stringify(item), { mode: 0o600, flag: 'wx' }); linkSync(temporary, marker); queue.delivered(item);
+      writeFileSync(temporary, JSON.stringify({ ...item, steerId: item.id }), { mode: 0o600, flag: 'wx' }); linkSync(temporary, marker); queue.delivered(item);
     } catch (error) { queue.add(item, { limit: 6000 }); throw error; }
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);

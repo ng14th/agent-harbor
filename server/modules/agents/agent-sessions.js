@@ -14,7 +14,32 @@ import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/
 import { startPromptLog, promptLogPayload } from '../teams/team-prompt-log.js';
 import { memberSkillDirectories, prepareTeamRoleResources, roleResourceRoot, sharedResourceDirectories } from '../teams/team-resources.js';
 
-const turnTimeout = 30 * 60_000;
+import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
+import { processTree } from '../terminals/terminal-lifecycle.js';
+
+const timeoutError = (member, seconds) => Object.assign(new Error(`${member.name || member.provider}: lượt xử lý vượt timeout ${seconds} giây.`), { code: 'AGENT_TIMEOUT' });
+function stopOwnedDescendants(pid) {
+  // A provider tool may spawn its own session/process group. Snapshot only
+  // descendants of this still-live CLI and stop leaves before its group.
+  const rows = processTree();
+  if (!rows?.some(row => row.pid === pid && row.ppid === process.pid)) return;
+  const children = new Map();
+  for (const row of rows) {
+    const list = children.get(row.ppid) || []; list.push(row.pid); children.set(row.ppid, list);
+  }
+  const seen = new Set([pid]), descendants = [];
+  const visit = parent => { for (const child of children.get(parent) || []) if (!seen.has(child)) { seen.add(child); visit(child); descendants.push(child); } };
+  visit(pid);
+  for (const child of descendants) try { process.kill(child, 'SIGKILL'); } catch {}
+}
+async function apiTurnWithDeadline(connection, member, prompt, seconds) {
+  let timer;
+  try {
+    return await Promise.race([connection.api.request(prompt), new Promise((_, reject) => {
+      timer = setTimeout(() => { const error = timeoutError(member, seconds); connection.close(); reject(error); }, seconds * 1000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 const sessionId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value);
 
 // A private stdio connection lives for the whole team conversation, including idle time.
@@ -67,14 +92,23 @@ class Connection {
     if (this.closed) throw new Error(`${this.provider}: CLI đã dừng.`);
     this.child.stdin.write(JSON.stringify(message) + '\n');
   }
-  request(method, params, timeout = 20_000) {
+  request(method, params, timeout = 20_000, turnError = null, nonfatalTimeout = false) {
     if (this.closed) return Promise.reject(new Error(`${this.provider}: CLI đã dừng.`));
     return new Promise((resolve, reject) => {
       const id = this.provider === 'claude' ? String(++this.nextId) : ++this.nextId;
-      const timer = setTimeout(() => this.close(new Error(`${this.provider}: quá thời gian ${method}. Gửi tiếp để khôi phục phiên.`)), timeout);
+      const timer = setTimeout(() => {
+        if (turnError) return this.timeout(turnError);
+        const error = new Error(`${this.provider}: quá thời gian ${method}.`);
+        if (nonfatalTimeout) { this.pending.delete(id); reject(error); }
+        else this.close(error);
+      }, timeout);
       this.pending.set(id, { resolve, reject, timer, method });
       this.send(this.provider === 'claude' ? { type: 'control_request', request_id: id, request: { subtype: method, ...params } } : { ...(this.provider === 'gemini' ? { jsonrpc: '2.0' } : {}), id, method, params });
     });
+  }
+  timeout(error) {
+    if (!this.closed && this.child.pid) stopOwnedDescendants(this.child.pid);
+    this.close(error);
   }
   close(error = new Error('Phiên agent đã dừng.')) {
     if (this.closed) return;
@@ -137,10 +171,11 @@ export async function inspectAgentModelOptions(member, cwd, selectedModel) {
   }
 }
 
-function waitForTurn(connection, send, receive) {
+function waitForTurn(connection, member, send, receive) {
+  const seconds = agentTimeoutSeconds(member.timeoutSeconds);
   return new Promise((resolve, reject) => {
     let finished = false;
-    const timer = setTimeout(() => connection.close(new Error(`${connection.provider}: lượt xử lý vượt 30 phút.`)), turnTimeout);
+    const timer = setTimeout(() => connection.timeout(timeoutError(member, seconds)), seconds * 1000);
     const finish = (error, answer) => {
       if (finished) return;
       finished = true;
@@ -240,10 +275,11 @@ async function connect(member, record, job, structured, schema, changed, exited,
 
 async function turn(connection, member, record, prompt, structured, schema, images = [], saveImage = () => null, dispatch = () => {}) {
   const provider = member.provider || 'codex';
+  const seconds = agentTimeoutSeconds(member.timeoutSeconds);
   if (provider === 'codex') {
     let answer = '', turnId, turnError; const generated = [];
     connection.stderr = '';
-    return waitForTurn(connection, async () => {
+    return waitForTurn(connection, member, async () => {
       dispatch(images);
       const result = await connection.request('turn/start', { threadId: record.sessionId, ...connection.turnPolicy, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id; connection.turnId = turnId; connection.threadId = record.sessionId;
@@ -266,7 +302,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
       }
     });
   }
-  if (provider === 'claude') return waitForTurn(connection, () => {
+  if (provider === 'claude') return waitForTurn(connection, member, () => {
     dispatch(images);
     connection.send({ type: 'user', session_id: record.sessionId, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data.toString('base64') } }))] : prompt } });
   }, (message, finish) => {
@@ -292,7 +328,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
   };
   try {
     dispatch(images);
-    const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, turnTimeout);
+    const result = await connection.request('session/prompt', { sessionId: record.sessionId, prompt: [{ type: 'text', text: prompt }, ...images.map(image => ({ type: 'image', mimeType: image.mime, data: image.data.toString('base64') }))] }, seconds * 1000, timeoutError(member, seconds));
     if (result?.stopReason !== 'end_turn') throw connection.failure(`Antigravity: lượt xử lý dừng với lý do ${result?.stopReason || 'không được CLI cung cấp'}.`, result?.error);
     const text = answer.trim();
     if (!text) throw new Error(permissionDenied ? 'Antigravity: thao tác không được phê duyệt và CLI kết thúc lượt mà không trả lời.' : 'Antigravity: CLI kết thúc lượt mà không trả lời.');
@@ -363,7 +399,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       const dispatch = images => { audit = startPromptLog(job.promptLogPath || job.path, { ...metadata, attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt, structured ? { outputSchema: schema } : null); };
       try {
         if (connection.api) { dispatch([]); connection.auditParent = audit.id; }
-        answer = connection.api ? await connection.api.request(prompt) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
+        answer = connection.api ? await apiTurnWithDeadline(connection, member, prompt, agentTimeoutSeconds(member.timeoutSeconds)) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
           if (!item.savedPath && !item.result) return null;
           if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
           const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');
@@ -397,7 +433,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       const images = promptImages(prompt, imageRoot, job.id);
       const audit = startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'steer', attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt);
       try {
-        await connection.request('turn/steer', { threadId: record.sessionId, expectedTurnId: connection.turnId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))] });
+        await connection.request('turn/steer', { threadId: record.sessionId, expectedTurnId: connection.turnId, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))] }, 5000, null, true);
         audit.finish('accepted');
       } catch (error) { audit.finish('failed'); throw error; }
       return true;

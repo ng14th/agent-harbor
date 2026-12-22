@@ -1,0 +1,87 @@
+import { ui } from '../../app/i18n.js';
+import { defaultAgentTimeoutSeconds, maxAgentTimeoutSeconds } from '../../../shared/team-member-settings.js';
+const accessModes = ['default', 'full-access', 'ask-leader'];
+const accessLabel = mode => mode === 'full-access' ? 'Full Access' : mode === 'ask-leader' ? 'Ask Leader' : ui('Mặc định');
+const validTimeout = value => Number.isSafeInteger(value) && value >= 1 && value <= maxAgentTimeoutSeconds;
+const memberTimeout = member => validTimeout(member.timeoutSeconds) ? member.timeoutSeconds : defaultAgentTimeoutSeconds;
+const memberAccess = member => accessModes.includes(member.accessMode) ? member.accessMode : 'default';
+
+export function getSessionMembers(configuration, library = {}) {
+  const catalog = library.agents || [], snapshot = configuration?.members || [];
+  if (!configuration) return catalog;
+  const selectedIds = configuration.agentIds || snapshot.map(member => member.id);
+  const byId = new Map(catalog.map(member => [member.id, member]));
+  for (const member of snapshot) {
+    const previousCatalog = byId.get(member.id);
+    const formerLeader = !configuration.configurationLocked && library.leaderId && library.leaderId !== configuration.leaderId && member.id === configuration.leaderId;
+    byId.set(member.id, { ...previousCatalog, ...member, ...(formerLeader ? { accessMode: memberAccess(previousCatalog || {}) } : {}) });
+  }
+  // Current session membership first; available agents follow only when configuration is unlocked.
+  const ids = [...new Set([...selectedIds, ...(!configuration.configurationLocked ? catalog.map(member => member.id) : [])])];
+  return ids.map(id => byId.get(id)).filter(Boolean);
+}
+
+export function renderSessionMemberRoster({ members, initial, leaderId, fixedLeader, editing, locked, esc, badge, providerNames }) {
+  if (!members.length) return '';
+  const count = initial.size;
+  const label = editing ? ui('Thành viên trong phiên') : ui('Agents tham gia phiên · chọn 2–10');
+  const description = locked ? ui('Quyền, timeout và thành viên áp dụng từ yêu cầu tiếp theo; không ngắt lượt đang chạy.') : editing ? ui('Chọn 2–10 agents. Không thể gỡ Leader; thay đổi áp dụng từ yêu cầu tiếp theo.') : fixedLeader ? ui('Leader luôn tham gia. Đổi Leader trong Cấu hình team & agent.') : ui('Chưa chọn Leader cho team. Phiên mới dùng thành viên đầu tiên được chọn.');
+  return ui`<fieldset class="team-session-agents team-session-member-roster"><legend>${label}</legend><p class="directory-help">${description}</p><p class="directory-help">Timeout tính theo giây cho mỗi lượt xử lý (1–86400). Mặc định: 1800 giây.</p>${members.map(member => {
+    const joined = initial.has(member.id), isLeader = member.id === leaderId, access = memberAccess(member);
+    const title = esc(member.name || member.id), info = `${badge(member.provider)}<span class="session-agent-info"><strong>${title}</strong><small>${esc(providerNames[member.provider] || member.provider || '')} · ${esc(member.model || ui('Mặc định'))}</small><span class="session-leader-label" data-session-member-leader ${isLeader ? '' : 'hidden'}>Leader</span></span>`;
+    const checkbox = `<input type="checkbox" ${editing ? 'hidden' : 'role="switch" class="session-switch"'} name="sessionAgent" value="${esc(member.id)}" ${joined ? 'checked' : ''} ${member.id === fixedLeader ? 'disabled' : ''}>`;
+    const button = editing ? ui`<button type="button" class="session-member-membership secondary ${joined ? 'session-member-remove' : ''}" data-session-member-membership ${isLeader || joined && count <= 2 ? 'disabled' : ''}>${joined ? ui('Gỡ khỏi phiên') : ui('Thêm vào phiên')}</button>` : '';
+    return ui`<div class="session-agent-row session-member-card" data-session-member="${esc(member.id)}"><div class="session-member-header">${editing ? `<div class="agent-pick">${info}${checkbox}</div>${button}` : `<label class="agent-pick">${info}${checkbox}</label>`}</div><div class="session-member-options"><label>Timeout (giây)<input type="number" min="1" max="86400" step="1" inputmode="numeric" required data-session-member-timeout value="${memberTimeout(member)}" ${joined ? '' : 'disabled'}></label>${editing ? ui`<label>Quyền thực thi<select data-session-member-access data-worker-access="${access}" ${joined && !isLeader ? '' : 'disabled'}>${accessModes.map(mode => `<option value="${mode}" ${mode === (isLeader ? 'full-access' : access) ? 'selected' : ''}>${accessLabel(mode)}</option>`).join('')}</select></label>` : `<input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}">`}</div></div>`;
+  }).join('')}</fieldset>`;
+}
+
+export function readSessionMemberSettings(form, leaderId) {
+  const entries = [];
+  for (const row of form?.querySelectorAll?.('[data-session-member]') || []) {
+    const checkbox = row.querySelector('[name="sessionAgent"]');
+    if (!checkbox?.checked) continue;
+    const timeout = Number(row.querySelector('[data-session-member-timeout]').value);
+    if (!validTimeout(timeout)) return null;
+    const access = row.querySelector('[data-session-member-access]').value;
+    if (!accessModes.includes(access)) return null;
+    entries.push([checkbox.value, { timeoutSeconds: timeout, accessMode: checkbox.value === leaderId ? 'full-access' : access }]);
+  }
+  return Object.fromEntries(entries);
+}
+
+export function bindSessionMemberRoster(form, { getLeader, syncLeader, onLeaderChange }) {
+  const rows = [...(form?.querySelectorAll?.('[data-session-member]') || [])];
+  const checkedCount = () => rows.filter(row => row.querySelector('[name="sessionAgent"]').checked).length;
+  function update() {
+    const leaderId = getLeader(), count = checkedCount();
+    for (const row of rows) {
+      const checkbox = row.querySelector('[name="sessionAgent"]'), joined = checkbox.checked, isLeader = checkbox.value === leaderId;
+      const access = row.querySelector('[data-session-member-access]');
+      row.querySelector('[data-session-member-timeout]').disabled = !joined;
+      const marker = row.querySelector('[data-session-member-leader]');
+      if (marker) marker.hidden = !isLeader;
+      if (isLeader) access.value = 'full-access';
+      else access.value = access.dataset.workerAccess;
+      access.disabled = !joined || isLeader;
+      const button = row.querySelector('[data-session-member-membership]');
+      if (button) {
+        button.disabled = isLeader || (joined ? count <= 2 : count >= 10);
+        button.textContent = joined ? ui('Gỡ khỏi phiên') : ui('Thêm vào phiên');
+        button.classList.toggle('session-member-remove', joined);
+      }
+    }
+  }
+  const changed = () => {
+    const previous = getLeader(); syncLeader(); update();
+    if (getLeader() !== previous) onLeaderChange?.();
+    form?.dispatchEvent?.(new Event('input'));
+  };
+  for (const row of rows) {
+    const checkbox = row.querySelector('[name="sessionAgent"]'), access = row.querySelector('[data-session-member-access]');
+    checkbox.addEventListener('change', changed);
+    access.addEventListener('change', () => { if (checkbox.value !== getLeader()) access.dataset.workerAccess = access.value; });
+    const button = row.querySelector('[data-session-member-membership]');
+    button?.addEventListener('click', () => { if (!button.disabled) { checkbox.checked = !checkbox.checked; changed(); } });
+  }
+  update();
+}

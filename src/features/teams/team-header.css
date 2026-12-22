@@ -222,3 +222,7 @@
 
 .team-leader-toggle{justify-self:start;padding-inline:0}
 .session-leader-label{color:var(--mint);font-size:.75rem;font-weight:600}
+
+.team-conversation .team-steer-status{padding:10px 12px;border:1px solid var(--line);border-inline-start:3px solid var(--mint);border-radius:8px;background:var(--panel);font-size:.8125rem;line-height:1.55;overflow-wrap:anywhere}
+.team-steer-status>header{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:.75rem;color:var(--mint)}
+.team-steer-status>p{margin:5px 0 0;white-space:pre-wrap}

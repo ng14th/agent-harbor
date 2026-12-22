@@ -3,6 +3,7 @@ import { mobileSessionTitle, rowActionsTrigger } from '../src/components/session
 import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
 import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
+import * as sessionMembers from '../src/features/teams/team-session-members.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -403,7 +404,7 @@ test('an expired sudo grant exposes an enabled required password field when sess
     const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
     let body;
     const context = vm.createContext({
-      ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
+      ...sessionMembers, ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
       taskImages: null, createImageInput: () => ({ bind() {} }),
       openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
       document: { querySelector: selector => nodes[selector] || { querySelector: () => ({}), addEventListener() {} }, querySelectorAll: () => [] },
@@ -440,7 +441,7 @@ test('running configuration exposes task and subagent sections and submits only 
   let dialog;
   const calls = [];
   const settings = { maxConcurrent: 5, model: 'selected', effort: 'high' };
-  const context = vm.createContext({ ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
+  const context = vm.createContext({ ...sessionMembers, ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
     taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: () => ({ querySelector: () => ({}), addEventListener() {} }) },
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return {}; }, refreshWorkspace: async () => {}, toast() {},
   });
@@ -457,19 +458,51 @@ test('running configuration exposes task and subagent sections and submits only 
   assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', taskPrompt: 'Updated task', taskRevision: 'task-one' });
 });
 
+test('locked Team roster saves selected runtime policies without sending removed agents', async () => {
+  setLanguage('vi');
+  const createRow = (id, timeoutSeconds, mode) => {
+    const checkbox = Object.assign(new EventTarget(), { value: id, checked: true });
+    const timeout = { value: String(timeoutSeconds) }, access = Object.assign(new EventTarget(), { value: mode, dataset: { workerAccess: mode } });
+    return { checkbox, querySelector: selector => ({ '[name="sessionAgent"]': checkbox, '[data-session-member-timeout]': timeout, '[data-session-member-access]': access })[selector] || null };
+  };
+  const rows = [createRow('lead', 120, 'full-access'), createRow('worker', 90, 'ask-leader'), createRow('remove', 60, 'default')];
+  const queryMembers = selector => selector.includes(':checked') ? rows.filter(row => row.checkbox.checked).map(row => row.checkbox) : selector === '[data-session-member]' ? rows : [];
+  const form = { querySelector: () => ({}), querySelectorAll: queryMembers };
+  const calls = [];
+  let dialog;
+  const context = vm.createContext({ ...sessionMembers, ui, esc, icon: () => '', badge: () => '', providerNames: {}, library: { agents: [] }, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }), taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: selector => selector === '#dialog-form' ? form : { addEventListener() {} }, querySelectorAll: queryMembers }, openDialog: (_title, body, _button, submit, options) => { dialog = { body, submit, options }; }, api: async (path, request) => { calls.push([path, JSON.parse(request.body)]); return {}; }, refreshWorkspace: async () => {}, toast() {} });
+  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, name: 'test', cwd: '/project', leaderId: 'lead', agentIds: ['lead','worker','remove'], members: [{ id:'lead', name:'Lead', timeoutSeconds:120 }, { id:'worker', name:'Worker', timeoutSeconds:90 }, { id:'remove', name:'Remove', timeoutSeconds:60 }], memberRevision: 'test', revision:'member-r1', taskPrompt:'Task', taskRevision:'task-r1', leaderSubagentsRevision:'sub-r1' }, 'running-team');`, context);
+  assert.ok(dialog.body.indexOf('data-session-member-timeout') < dialog.body.indexOf('<h3>Nhiệm vụ</h3>'));
+  assert.equal(dialog.options.canSubmit({}, form), true);
+  rows[2].checkbox.checked = false;
+  assert.equal(dialog.options.canSubmit({}, form), true);
+  await dialog.submit({});
+  assert.equal(calls[0][0], '/team-runs/running-team/leader-subagents');
+  assert.equal(calls[0][1].memberRevision, 'member-r1');
+  assert.deepEqual(calls[0][1].agentIds, ['lead', 'worker']);
+  assert.deepEqual(calls[0][1].memberSettings, { lead: { timeoutSeconds: 120, accessMode: 'full-access' }, worker: { timeoutSeconds: 90, accessMode: 'ask-leader' } });
+});
+
 test('the new-team task binds the attachment composer and sends local resources with the initial start request', async () => {
   let dialog, binding, onClose, disposed = false;
   const calls = [], drafts = [{ source: 'draft:local', name: 'screen.png', dataUrl: 'data:image/png;base64,fixture' }, { source: 'draft:file', file: true, name: 'notes.txt', dataUrl: 'data:text/plain;base64,notes' }];
   const attachments = { blocked: false, snapshot: () => drafts, stage(items) { assert.equal(items, drafts); return ['staged-image', 'staged-file']; }, setSending() {}, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
-  const leader = { value: 'one' }, nodes = {
+  const makeRow = (value, seconds) => {
+    const checkbox = Object.assign(new EventTarget(), { value, checked: true });
+    const timeout = { value: String(seconds) }, access = Object.assign(new EventTarget(), { value: 'default', dataset: { workerAccess: 'default' } });
+    return { checkbox, querySelector: selector => ({ '[name="sessionAgent"]': checkbox, '[data-session-member-timeout]': timeout, '[data-session-member-access]': access })[selector] || null };
+  };
+  const rows = [makeRow('one', 120), makeRow('two', 300)];
+  const queryMembers = selector => selector.includes(':checked') ? rows.filter(row => row.checkbox.checked).map(row => row.checkbox) : selector === '[data-session-member]' ? rows : [];
+  const leader = { value: 'one' }, dialogForm = { querySelector: () => ({}), querySelectorAll: queryMembers }, nodes = {
     '#modal': { addEventListener: (_name, handler) => { onClose = handler; } },
-    '#dialog-form': { querySelector: () => ({}) }, '#team-session-leader': leader,
+    '#dialog-form': dialogForm, '#team-session-leader': leader,
     '#team-full-server-access': { checked: false }, '#team-sudo-fields': { setAttribute() {} }, '#dialog-form [name="sudoPassword"]': {},
   };
   const context = vm.createContext({
-    ui, esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
+    ...sessionMembers, ui, esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
     icon: () => '', badge: () => '', library: { agents: [{ id: 'one', name: 'Leader' }, { id: 'two', name: 'Worker' }] }, selected: new Set(), selectedTeamId: 'team', providerNames: {}, defaultCwd: () => '/project',
-    document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: selector => selector.includes(':checked') ? [{ value: 'one' }, { value: 'two' }] : [] },
+    document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: queryMembers },
     openDialog: (_title, body, _button, submit, { canSubmit, canSelectTab }) => { dialog = { body, submit, canSubmit, canSelectTab }; }, bindFolderPicker() {},
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return { session: { id: 'new-session' } }; },
     voice: { stop() {} }, activeRun: 'existing-session', runVersion: '', selectTab() {}, refreshWorkspace: async () => {}, toast() {},
@@ -478,20 +511,21 @@ test('the new-team task binds the attachment composer and sends local resources 
   assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
   assert.equal(binding.length, 3); assert.equal(binding[2].draftsFirst, true); assert.equal(calls.length, 0);
   const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', coordinationPrompt: 'Coordinate', leaderId: 'one' };
-  const memberForm = { querySelectorAll: () => [{ value: 'one' }, { value: 'two' }] };
+  const memberForm = { querySelectorAll: queryMembers };
   assert.equal(dialog.canSelectTab(0, {}), true);
   assert.equal(dialog.canSelectTab(1, { ...fields, name: '  ' }), false);
   assert.equal(dialog.canSelectTab(1, { ...fields, cwd: '' }), false);
   assert.equal(dialog.canSelectTab(1, fields), true);
   assert.equal(dialog.canSubmit({ ...fields, prompt: '  ' }, memberForm), false);
   assert.equal(dialog.canSubmit({ ...fields, fullServerAccess: 'on' }, memberForm), false);
-  assert.equal(dialog.canSubmit(fields, { querySelectorAll: () => [{ value: 'one' }] }), false);
+  assert.equal(dialog.canSubmit(fields, { querySelectorAll: selector => selector.includes(':checked') ? [rows[0].checkbox] : [rows[0]] }), false);
   attachments.blocked = true;
   assert.equal(dialog.canSubmit(fields, memberForm), false); assert.equal(calls.length, 0);
   attachments.blocked = false; assert.equal(dialog.canSubmit(fields, memberForm), true);
   await dialog.submit(fields);
   assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
   assert.deepEqual(calls[0].body.mediaAttachments, ['staged-image', 'staged-file']);
+  assert.deepEqual(calls[0].body.memberSettings, { one: { timeoutSeconds: 120, accessMode: 'full-access' }, two: { timeoutSeconds: 300, accessMode: 'default' } });
   assert.equal(context.activeRun, 'new-session'); onClose(); assert.equal(disposed, true);
 });
 

@@ -94,6 +94,7 @@ export function createApiConversation({ provider, model, credentialFile, file, s
       else messages.push({ role: 'user', content: prompt });
       controller = new AbortController();
       for (let turn = 0; turn < 24; turn++) {
+        if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
         let path, body;
         let imageBudget = 4;
         const outgoing = [...messages].reverse().map(message => {
@@ -121,7 +122,7 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         try {
           const response = await fetcher(endpoints[provider] + path, { method: 'POST', headers: apiHeaders(provider, key), body: payload, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]), redirect: 'error' });
           if (!response.ok) throw new Error('HTTP ' + response.status);
-          const raw = await response.text(); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
+          const raw = await response.text(); if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.'); if (raw.length > (imageRoot ? 12 : 2) * 1024 * 1024) throw new Error(); data = JSON.parse(raw);
         } catch (error) { audit?.finish(controller.signal.aborted ? 'interrupted' : 'failed'); throw new Error(controller.signal.aborted ? 'Lượt API đã bị dừng.' : `API ${provider} chưa hoàn tất yêu cầu${/^HTTP \d{3}$/.test(error.message) ? ' (' + error.message + ')' : ''}. Kiểm tra key, model, quota hoặc thử lại.`); }
         if (useClaudeCache) lastClaudeRequestStartedAt = startedAt;
         const usage = provider === 'gemini' ? data.usageMetadata : data.usage;
