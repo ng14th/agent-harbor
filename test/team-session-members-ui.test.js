@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { sessionModelOverride } from '../src/features/teams/team-session-models.js';
 import { setLanguage } from '../src/app/i18n.js';
 import { getSessionMembers, renderSessionMemberRoster, readSessionMemberSettings, bindSessionMemberRoster } from '../src/features/teams/team-session-members.js';
 
@@ -56,4 +57,64 @@ test('removal respects leader and min 2, selected settings only, validates integ
   for (const invalid of ['', '0', '1.5', '86401', 'NaN']) { worker.timeout.value = invalid; assert.equal(readSessionMemberSettings(form, 'one'), null); }
   worker.timeout.value = '86400'; assert.equal(readSessionMemberSettings(form, 'one').two.timeoutSeconds, 86400);
   third.button.dispatchEvent(new Event('click')); assert.equal(third.timeout.disabled, false); assert.equal(readSessionMemberSettings(form, 'one').three.accessMode, 'full-access');
+});
+
+
+test('session model overrides use exact agent revision and fail closed during invalid or pending changes', () => {
+  const model = { value:'default', options:[{value:'default',disabled:false},{value:'new-model',disabled:false}], matches:()=>false };
+  const effort = { value:'high', options:[{value:'high',disabled:false},{value:'',disabled:false},{value:'medium',disabled:false}] };
+  const row = { dataset:{initialModel:'default',initialEffort:'high',modelRevision:'agent-rev',modelState:'loading'}, querySelector:key=>key==='[data-session-member-model]'?model:effort };
+  assert.deepEqual(sessionModelOverride(row), {}, 'unchanged snapshot never requires catalog');
+  model.value='new-model';
+  assert.equal(sessionModelOverride(row),null,'pending model change cannot submit');
+  row.dataset.modelState='ready';effort.value='medium';
+  assert.deepEqual(sessionModelOverride(row),{model:'new-model',effort:'medium',modelRevision:'agent-rev'});
+  row.dataset.modelConnection='api';
+  assert.equal(sessionModelOverride(row),null,'direct API cannot override effort');
+  effort.value='';
+  assert.deepEqual(sessionModelOverride(row),{model:'new-model',effort:null,modelRevision:'agent-rev'});
+  for (const invalid of ['-bad', '.bad', '/bad', ':bad', 'bad model', 'a'.repeat(101)]) {
+    model.value=invalid; model.matches=()=>true;
+    assert.equal(sessionModelOverride(row),null, `invalid model name: ${invalid}`);
+  }
+  model.value='a/model-v1:beta.2';
+  assert.deepEqual(sessionModelOverride(row),{model:'a/model-v1:beta.2',effort:null,modelRevision:'agent-rev'});
+  row.dataset.modelRevision='';
+  assert.equal(sessionModelOverride(row),null);
+  assert.deepEqual(sessionModelOverride({querySelector:()=>null}),{},'edit roster has no model overrides');
+});
+
+test('create roster puts leader first and only create has editable model and effort data attributes',()=>{
+  setLanguage('vi');
+  const members=[{...catalog.agents[1],model:'worker-model',effort:'low',revision:'worker-rev'}, {...catalog.agents[0],model:'leader-model',effort:'high',revision:'leader-rev'}];
+  const params={members,initial:new Set(['one','two']),leaderId:'one',fixedLeader:'one',esc,badge:()=>'',providerNames:{}};
+  const html=renderSessionMemberRoster({...params,editing:false});
+  assert.ok(html.indexOf('data-session-member="one"')<html.indexOf('data-session-member="two"'));
+  assert.match(html,/data-model-revision="leader-rev"/);
+  assert.match(html,/data-session-member-model disabled><option value="leader-model"/);
+  assert.match(html,/data-session-member-effort disabled><option value="high"/);
+  const edit=renderSessionMemberRoster({...params,editing:true});
+  assert.doesNotMatch(edit,/data-session-member-model|data-session-member-effort/);
+  assert.match(edit,/<input value="leader-model" readonly>/);
+});
+
+
+test('changing a legacy derived leader moves the existing card first without dropping settings or focus', () => {
+  const before = row('one',true,180,'default'), after = row('two',true,90,'ask-leader'), third = row('three',true,75,'full-access');
+  const children = [before,after,third], ownerDocument = { activeElement: after.timeout };
+  let refocused = false;
+  after.timeout.focus = ({preventScroll}) => { refocused = preventScroll; };
+  const parentNode = { insertBefore(node,reference) { children.splice(children.indexOf(node),1); children.splice(children.indexOf(reference),0,node); } };
+  for (const child of children) Object.assign(child,{parentNode,ownerDocument,contains: node=>node===child.timeout});
+  const form = Object.assign(new EventTarget(),{querySelectorAll:()=>children,querySelector:()=>children[0]});
+  let id='one';
+  bindSessionMemberRoster(form,{getLeader:()=>id,syncLeader:()=>{if(!before.input.checked) id='two';}});
+  assert.equal(children[0],before);
+  before.input.checked=false; before.input.dispatchEvent(new Event('change'));
+  assert.equal(children[0],after);
+  assert.equal(after.timeout.value,'90');
+  assert.equal(after.marker.hidden,false);
+  assert.equal(before.marker.hidden,true);
+  assert.equal(after.access.value,'full-access');
+  assert.equal(refocused,true);
 });

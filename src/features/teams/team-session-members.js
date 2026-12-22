@@ -1,3 +1,4 @@
+import { sessionModelOverride, bindSessionMemberModels } from './team-session-models.js';
 import { ui } from '../../app/i18n.js';
 import { defaultAgentTimeoutSeconds, maxAgentTimeoutSeconds } from '../../../shared/team-member-settings.js';
 const accessModes = ['default', 'full-access', 'ask-leader'];
@@ -26,17 +27,22 @@ export function getSessionMembers(configuration, library = {}) {
 export function renderSessionMemberRoster({ members, initial, leaderId, fixedLeader, editing, locked, esc, badge, providerNames }) {
   if (!members.length) return '';
   const count = initial.size;
+  const ordered = [...members].sort((a, b) => Number(b.id === leaderId) - Number(a.id === leaderId));
   const label = editing ? ui('Thành viên trong phiên') : ui('Agents tham gia phiên · chọn 2–10');
   const description = locked ? ui('Quyền, timeout và thành viên áp dụng từ yêu cầu tiếp theo; không ngắt lượt đang chạy.') : editing ? ui('Chọn 2–10 agents. Không thể gỡ Leader; thay đổi áp dụng từ yêu cầu tiếp theo.') : fixedLeader ? ui('Leader luôn tham gia. Đổi Leader trong Cấu hình team & agent.') : ui('Chưa chọn Leader cho team. Phiên mới dùng thành viên đầu tiên được chọn.');
   const hint = ui('Timeout tính theo giây cho mỗi lượt xử lý (1–86400). Mặc định: 1800 giây.');
-  return ui`<fieldset class="team-session-agents team-session-member-roster"><legend>${label}</legend><p class="directory-help">${description}</p>${members.map((member, index) => {
+  return ui`<fieldset class="team-session-agents team-session-member-roster"><legend>${label}</legend><p class="directory-help">${description}</p>${ordered.map((member, index) => {
     const joined = initial.has(member.id), isLeader = member.id === leaderId, access = memberAccess(member);
     const title = esc(member.name || member.id), info = `<span class="session-member-provider-tile" aria-hidden="true">${badge(member.provider)}</span><span class="session-agent-info"><strong>${title}</strong><small>${esc(providerNames[member.provider] || member.provider || '')} · ${esc(member.model || ui('Mặc định'))}</small><span class="session-leader-label" data-session-member-leader ${isLeader ? '' : 'hidden'}>Leader</span></span>`;
     const checkbox = `<input type="checkbox" ${editing ? 'hidden' : 'role="switch" class="session-switch"'} name="sessionAgent" value="${esc(member.id)}" ${joined ? 'checked' : ''} ${member.id === fixedLeader ? 'disabled' : ''}>`;
     const button = editing ? ui`<button type="button" class="session-member-membership secondary ${joined ? 'session-member-remove' : ''}" data-session-member-membership ${isLeader || joined && count <= 2 ? 'disabled' : ''}>${joined ? ui('Gỡ khỏi phiên') : ui('Thêm vào phiên')}</button>` : '';
     const fieldId = 'session-member-timeout-' + index, hintId = fieldId + '-hint';
     const timeoutField = ui`<div class="session-member-timeout-field"><div class="session-member-timeout-caption"><label for="${fieldId}">${clockIcon}<span>Timeout (giây)</span></label><details class="session-member-timeout-help"><summary aria-label="${esc(hint)}" aria-describedby="${hintId}" title="${esc(hint)}">${infoIcon}</summary><span id="${hintId}" class="session-member-timeout-tooltip" role="tooltip">${esc(hint)}</span></details></div><input id="${fieldId}" type="number" min="1" max="${maxAgentTimeoutSeconds}" step="1" inputmode="numeric" required aria-describedby="${hintId}" data-session-member-timeout value="${memberTimeout(member)}" ${joined ? '' : 'disabled'}></div>`;
-    return ui`<div class="session-agent-row session-member-card" data-session-member="${esc(member.id)}"><div class="session-member-header">${editing ? `<div class="agent-pick">${info}${checkbox}</div>${button}` : `<label class="agent-pick">${info}${checkbox}</label>`}</div><div class="session-member-options">${timeoutField}${editing ? ui`<label>Quyền thực thi<select data-session-member-access data-worker-access="${access}" ${joined && !isLeader ? '' : 'disabled'}>${accessModes.map(mode => `<option value="${mode}" ${mode === (isLeader ? 'full-access' : access) ? 'selected' : ''}>${accessLabel(mode)}</option>`).join('')}</select></label>` : `<input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}">`}</div></div>`;
+    const model = member.model || 'default', effort = member.effort || '';
+    const modelFields = editing
+      ? ui`<label>Model<input value="${esc(model)}" readonly></label><label>Effort<input value="${esc(effort || ui('Mặc định'))}" readonly></label>`
+      : ui`<label>Model<select data-session-member-model disabled><option value="${esc(model)}">${esc(model)}</option></select></label><label>Effort<select data-session-member-effort disabled><option value="${esc(effort)}">${esc(effort || ui('Mặc định'))}</option></select></label><p class="directory-help session-member-model-status" data-session-model-status role="status"></p>`;
+    return ui`<div class="session-agent-row session-member-card" data-session-member="${esc(member.id)}" data-initial-model="${esc(model)}" data-initial-effort="${esc(effort)}" data-model-revision="${esc(member.revision || '')}" data-model-connection="${esc(member.connectionMode || 'cli')}"><div class="session-member-header">${editing ? `<div class="agent-pick">${info}${checkbox}</div>${button}` : `<label class="agent-pick">${info}${checkbox}</label>`}</div><div class="session-member-options">${modelFields}${timeoutField}${editing ? ui`<label>Quyền thực thi<select data-session-member-access data-worker-access="${access}" ${joined && !isLeader ? '' : 'disabled'}>${accessModes.map(mode => `<option value="${mode}" ${mode === (isLeader ? 'full-access' : access) ? 'selected' : ''}>${accessLabel(mode)}</option>`).join('')}</select></label>` : `<input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}">`}</div></div>`;
   }).join('')}</fieldset>`;
 }
 
@@ -49,13 +55,16 @@ export function readSessionMemberSettings(form, leaderId) {
     if (!validTimeout(timeout)) return null;
     const access = row.querySelector('[data-session-member-access]').value;
     if (!accessModes.includes(access)) return null;
-    entries.push([checkbox.value, { timeoutSeconds: timeout, accessMode: checkbox.value === leaderId ? 'full-access' : access }]);
+    const override = sessionModelOverride(row);
+    if (override === null) return null;
+    entries.push([checkbox.value, { timeoutSeconds: timeout, accessMode: checkbox.value === leaderId ? 'full-access' : access, ...override }]);
   }
   return Object.fromEntries(entries);
 }
 
-export function bindSessionMemberRoster(form, { getLeader, syncLeader, onLeaderChange }) {
+export function bindSessionMemberRoster(form, { getLeader, syncLeader, onLeaderChange, modelCatalog }) {
   const rows = [...(form?.querySelectorAll?.('[data-session-member]') || [])];
+  const modelControls = modelCatalog ? bindSessionMemberModels(form, modelCatalog) : null;
   const checkedCount = () => rows.filter(row => row.querySelector('[name="sessionAgent"]').checked).length;
   function update() {
     const leaderId = getLeader(), count = checkedCount();
@@ -75,6 +84,16 @@ export function bindSessionMemberRoster(form, { getLeader, syncLeader, onLeaderC
         button.classList.toggle('session-member-remove', joined);
       }
     }
+    // A legacy team without a configured leader can promote another selected
+    // member. Move the existing card (not its markup) to retain its draft.
+    const leader = rows.find(row => row.querySelector('[name="sessionAgent"]').value === leaderId);
+    const first = form.querySelector?.('[data-session-member]');
+    if (leader && first && leader !== first && leader.parentNode === first.parentNode) {
+      const focused = leader.ownerDocument?.activeElement;
+      leader.parentNode.insertBefore(leader, first);
+      if (focused && leader.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    modelControls?.update();
   }
   const changed = () => {
     const previous = getLeader(); syncLeader(); update();

@@ -1319,12 +1319,13 @@ export async function createMonitor(options = {}) {
     let grant, sessionId;
     try {
       teams.validateLeader(input, input.teamId || 'legacy');
+      const modelOverrides = await teams.validateSessionModelOverrides(input);
       if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
       if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running'), teamRunnerPid: () => terminals.list().find(session => session.id === sessionId && session.kind === 'team' && session.status === 'running')?.pid });
       if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings);
       input.leaderSubagentModels = input.leaderSubagentsEnabled ? await teams.leaderSubagentModels(input.leaderId, input.teamId, input.leaderSubagentSettings) : [];
-      const result = teams.start(input, operationLocks(), grant?.environment);
+      const result = teams.start(input, operationLocks(), grant?.environment, modelOverrides);
       sessionId = result.session.id;
       if (grant) sudoSessions.set(sessionId, grant);
       res.status(201).json(result);

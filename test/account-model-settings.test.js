@@ -155,3 +155,52 @@ test('model routes require login and a valid Origin and keep preferences across 
   await monitor.close(); await open();
   assert.deepEqual(selection('gemini'), before); assert.equal((await member()).model, before.model); assert.equal((await member()).effort, before.effort);
 });
+
+test('session-only model/effort overrides validate provider catalogs and preserve Team/account defaults', async () => {
+  const added=await request('/teams/'+team.id+'/members','POST',{accountIds:[sources.codex.id]});
+  assert.equal(added.status,200,JSON.stringify(added.body));
+  const apiSources=['codex','claude','gemini'].map(provider=>monitor.accounts.create({name:'Session API '+provider,provider,authMode:'api-key',connectionMode:'api',apiKey:'fixture-session-private-key',model:'old-model'}));
+  const apiTeam=await request('/teams','POST',{name:'Session API',path:join(root,'Session API'),accountIds:apiSources.map(row=>row.id)});
+  assert.equal(apiTeam.status,201,JSON.stringify(apiTeam.body));
+  const roster=async id=>(await request('/agents?teamId='+id)).body.agents;
+  const cli=await roster(team.id), api=await roster(apiTeam.body.id), all=[...cli,...api];
+  const saved=new Map(all.map(a=>[a.accountId,{config:readFileSync(join(a.path,'config.json')),selection:monitor.accounts.modelSelection(monitor.accounts.get(a.accountId))}]));
+  const by=(rows,provider)=>rows.find(a=>a.provider===provider), pick=(a,model,effort)=>({model,effort,modelRevision:a.revision});
+  const input=(id,rows)=>({teamId:id,name:'Session model fixture',cwd:root,prompt:'Fixture',coordinationPrompt:'Coordinate',agentIds:rows.map(a=>a.id),leaderId:by(rows,'codex').id});
+  const cliInput=input(team.id,cli),apiInput=input(apiTeam.body.id,api);
+  const custom=Object.fromEntries([['codex','codex-fast','low'],['claude','sonnet','high'],['gemini','fast','medium']].map(([provider,model,effort])=>{const a=by(cli,provider);return [a.id,pick(a,model,effort)];}));
+  const apiCustom=Object.fromEntries(api.map(a=>[a.id,pick(a,'vendor/custom-'+a.provider,null)]));
+  const create=monitor.terminals.create; let launches=0;
+  monitor.terminals.create=()=>({id:'model-session-'+(++launches),status:'running',createdAt:new Date().toISOString()});
+  try{
+    for(const [rows,payload,provider,model,effort] of [[cli,cliInput,'codex','codex-fast','high'],[cli,cliInput,'codex','unknown','low'],[cli,cliInput,'codex','--help',null],[cli,cliInput,'claude','haiku','high'],[cli,cliInput,'gemini','fast','high'],[api,apiInput,'codex','default',null],[api,apiInput,'claude','new-model','high']]){
+      const a=by(rows,provider), result=await request('/team-runs','POST',{...payload,memberSettings:{[a.id]:pick(a,model,effort)}});
+      assert.equal(result.status,400,JSON.stringify(result.body));
+    }
+    const c=by(cli,'codex');
+    for(const invalid of [{...pick(c,'codex-fast','low'),modelRevision:'stale'},{model:'codex-fast',effort:'low'}]){
+      const result=await request('/team-runs','POST',{...cliInput,memberSettings:{[c.id]:invalid}});
+      assert.ok([400,409].includes(result.status),JSON.stringify(result.body));
+    }
+    assert.equal(launches,0);
+    for(const [rows,payload,settings] of [[cli,cliInput,custom],[api,apiInput,apiCustom]]){
+      const result=await request('/team-runs','POST',{...payload,memberSettings:settings});
+      assert.equal(result.status,201,JSON.stringify(result.body));
+      const file=join(root,'team-runs',result.body.run.id,'job.json'),job=JSON.parse(readFileSync(file,'utf8'));
+      const endpoint='/team-runs/'+result.body.session.id+'/configuration',config=(await request(endpoint)).body;
+      for(const a of rows){
+        const expected=settings[a.id], member=job.members.find(row=>row.id===a.id);
+        assert.equal(member.model,expected.model);assert.equal(member.effort,expected.effort);assert.equal(member.sessionModelOverride,true);
+        assert.equal(member.accountId,a.accountId);assert.deepEqual(member.scope,monitor.accounts.environment(monitor.accounts.get(a.accountId)));
+        assert.equal(config.members.find(row=>row.id===a.id).model,member.model);
+      }
+      assert.equal((await request(endpoint,'PUT',{...config,memberSettings:settings})).status,400);
+      const edited=await request(endpoint,'PUT',{...config,name:config.name+' edited'});
+      assert.equal(edited.status,200,JSON.stringify(edited.body));assert.deepEqual(edited.body.members,config.members);
+    }
+    const implicit=await request('/team-runs','POST',{...cliInput,name:'Default fallback',memberSettings:{[c.id]:{timeoutSeconds:1200}}});
+    assert.equal(implicit.status,201,JSON.stringify(implicit.body));
+    for(const a of cli){const m=implicit.body.run.members.find(row=>row.id===a.id);assert.equal(m.model,a.model);assert.equal(m.effort,a.effort);assert.equal(m.sessionModelOverride,undefined);}
+    for(const a of all){const old=saved.get(a.accountId);assert.deepEqual(readFileSync(join(a.path,'config.json')),old.config);assert.deepEqual(monitor.accounts.modelSelection(monitor.accounts.get(a.accountId)),old.selection);}
+  }finally{monitor.terminals.create=create;}
+});

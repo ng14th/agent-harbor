@@ -383,18 +383,51 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   const failure = (message, status = 409) => Object.assign(new Error(message), { status });
   const runPath = record => join(dataDir, 'team-runs', record.id);
   const archivePath = record => join(runPath(record), 'archive.json.gz');
-  const exportMember = ({ id, name, provider, connectionMode, model, effort, accountId, accessMode, timeoutSeconds }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode, timeoutSeconds: agentTimeoutSeconds(timeoutSeconds) });
+  const exportMember = ({ id, name, provider, connectionMode, model, effort, accountId, accessMode, timeoutSeconds, sessionModelOverride }) => ({ id, name, provider, connectionMode, model, effort, accountId, accessMode, timeoutSeconds: agentTimeoutSeconds(timeoutSeconds), ...(sessionModelOverride === true ? { sessionModelOverride: true } : {}) });
   const publicMember = member => ({ ...exportMember(member), id: member.archiveSourceId || member.id });
-  function memberPolicies(members, leaderId, settings, { forceLeader = false } = {}) {
+  const modelChangeFields = ['model', 'effort', 'modelRevision'];
+  const hasModelChange = value => value && modelChangeFields.some(field => Object.hasOwn(value, field));
+  // Only session creation can accept model/effort changes. Validate against
+  // the provider's account catalog before creating any runtime, attachments,
+  // or sudo grant; recheck the team agent revision immediately before start.
+  async function validateSessionModelOverrides(input) {
+    const settings = input.memberSettings;
+    if (settings === undefined) return new Map();
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings) || !Array.isArray(input.agentIds) ||
+      Object.keys(settings).some(id => !input.agentIds.includes(id))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
+    const selections = Object.entries(settings).filter(([, value]) => hasModelChange(value));
+    if (!selections.length) return new Map();
+    if (input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
+    const agents = library(input.teamId).agents;
+    const validated = new Map();
+    for (const [id, value] of selections) {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !modelChangeFields.every(field => Object.hasOwn(value, field)) ||
+        typeof value.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(value.model) ||
+        value.effort !== null && (typeof value.effort !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(value.effort))) throw new Error('Model hoặc effort của thành viên không hợp lệ.');
+      const agent = agents.find(row => row.id === id);
+      if (!agent || value.modelRevision !== agent.revision) throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+      const account = accounts.get(agent.accountId);
+      const next = await accountModels.validate(account, { model: value.model, effort: value.effort });
+      // Revisions bind catalog validation to the selected profile and agent.
+      validated.set(id, { ...next, revision: agent.revision, accountId: agent.accountId });
+    }
+    return validated;
+  }
+  function memberPolicies(members, leaderId, settings, { forceLeader = false, modelOverrides = null } = {}) {
     const ids = new Set(members.map(member => member.archiveSourceId || member.id));
     if (settings !== undefined && (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
       Object.keys(settings).some(id => !ids.has(id)))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
     return members.map(member => {
       const key = member.archiveSourceId || member.id, value = settings && Object.hasOwn(settings, key) ? settings[key] : undefined;
-      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['accessMode','timeoutSeconds'].includes(k)))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
+      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['accessMode','timeoutSeconds', ...(modelOverrides ? modelChangeFields : [])].includes(k)))) throw new Error('Cấu hình thành viên phiên không hợp lệ.');
       const mode = accessMode(value && Object.hasOwn(value,'accessMode') ? value.accessMode : member.accessMode);
       const timeoutSeconds = agentTimeoutSeconds(value && Object.hasOwn(value,'timeoutSeconds') ? value.timeoutSeconds : member.timeoutSeconds);
-      return { ...member, accessMode: member.id === leaderId && forceLeader ? 'full-access' : mode, timeoutSeconds };
+      const override = hasModelChange(value) ? modelOverrides?.get(key) : null;
+      if (hasModelChange(value) && (!override || override.revision !== member.revision || override.revision !== value.modelRevision ||
+        override.accountId !== member.accountId || override.model !== value.model || override.effort !== value.effort))
+        throw failure('Model/effort của thành viên đã thay đổi. Mở lại cấu hình phiên.');
+      return { ...member, accessMode: member.id === leaderId && forceLeader ? 'full-access' : mode, timeoutSeconds,
+        ...(override ? { model: override.model, effort: override.effort, sessionModelOverride: true } : {}) };
     });
   }
   function nextSessionMembers(job, input) {
@@ -584,7 +617,12 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt,
     }, accountLocks, true);
     for (const member of members) prepareMemberResources(member);
-    const rebound = members.map((member, index) => ({ ...member, timeoutSeconds: agentTimeoutSeconds(payload.job.members[index].timeoutSeconds), ...(original.has(payload.job.members[index].id) ? { accessMode: accessMode(payload.job.members[index].accessMode) } : {}), id: payload.job.members[index].id, archiveSourceId: member.id }));
+    const rebound = members.map((member, index) => {
+      const saved = payload.job.members[index], same = original.has(saved.id);
+      return { ...member, timeoutSeconds: agentTimeoutSeconds(saved.timeoutSeconds),
+        ...(same ? { accessMode: accessMode(saved.accessMode), ...(saved.sessionModelOverride === true ? { model: saved.model, effort: saved.effort, sessionModelOverride: true } : {}) } : {}),
+        id: saved.id, archiveSourceId: member.id };
+    });
     const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, members: rebound, command,
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
@@ -686,7 +724,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json')))
     ));
   }
-  function prepareRun(input, accountLocks, creating = false) {
+  function prepareRun(input, accountLocks, creating = false, modelOverrides = null) {
     if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
     subagentSettings(input.leaderSubagentSettings);
     const name = text(input.name, 'Tên phiên', 80);
@@ -705,7 +743,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
       return { ...agent, libraryAccessMode: agent.accessMode, ...(id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
     });
-    members = memberPolicies(members, input.leaderId, input.memberSettings, { forceLeader: catalog.leaderId === input.leaderId });
+    members = memberPolicies(members, input.leaderId, input.memberSettings, { forceLeader: catalog.leaderId === input.leaderId, modelOverrides });
     folders.assertAvailable(members.map(member => accounts.get(member.accountId)), input.teamId || 'legacy', catalog.path);
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
@@ -733,12 +771,12 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     member.sharedInstructions = shared.instructions;
     member.sharedResourcePath = source || '';
   }
-  function start(input, accountLocks, sudoEnvironment = null) {
+  function start(input, accountLocks, sudoEnvironment = null, modelOverrides = null) {
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     const missionPrompt = text(input.prompt, 'Nhiệm vụ', 6000);
     let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
-    const { name, cwd, coordinationPrompt, members, command } = prepareRun(input, accountLocks, true);
+    const { name, cwd, coordinationPrompt, members, command } = prepareRun(input, accountLocks, true, modelOverrides);
     for (const member of members) prepareMemberResources(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
@@ -1018,7 +1056,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (fullServerAccess && !previous.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo để cấp quyền cho phiên.');
     const existingSettings = Object.fromEntries(previous.members.filter(member => input.agentIds?.includes(member.id)).map(member => [member.id, { timeoutSeconds: member.timeoutSeconds, ...(member.id !== previous.leaderId || input.leaderId === previous.leaderId ? { accessMode: member.accessMode } : {}) }]));
     const prepared = prepareRun({ ...input, memberSettings: input.memberSettings ?? existingSettings, fullServerAccess, leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, teamId: record.teamId }, accountLocks);
-    for (const member of prepared.members) prepareMemberResources(member);
+    // A session-specific choice must survive later settings edits. Replacing
+    // a member is a new identity and uses that member's own defaults.
+    for (const member of prepared.members) {
+      const saved = previous.members.find(row => row.id === member.id && row.accountId === member.accountId && row.provider === member.provider && row.connectionMode === member.connectionMode);
+      if (saved?.sessionModelOverride === true) Object.assign(member, { model: saved.model, effort: saved.effort, sessionModelOverride: true });
+      prepareMemberResources(member);
+    }
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file, 'utf8');
     const { catalog, ...snapshot } = prepared;
     withTaskAttachments(record, input, fields => {
@@ -1201,5 +1245,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, setLeaderSubagents, validateSessionModelOverrides, start, followup, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

@@ -1,4 +1,6 @@
 export const english = {
+  "Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và effort mặc định lấy từ cấu hình từng agent; thay đổi trong lúc tạo chỉ áp dụng cho phiên này.": "Each member uses its own CLI and profile in the same working directory. Default model and effort come from each agent; changes at creation apply to this session only.",
+  "Chưa đọc được effort cho model này.": "Could not read supported effort for this model.",
   "Chưa phân loại": "Unclassified",
   "mục": "items",
   "Thống kê": "Statistics",

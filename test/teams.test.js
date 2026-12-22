@@ -79,7 +79,8 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
   if(thread.roleDirectory!==roleDirectory){thread.role=fs.readFileSync(path.join(roleDirectory,'role.md'),'utf8');thread.roleDirectory=roleDirectory;save();}
   if(!thread.role.includes('ROLE_'+(leader?'planner':'builder'))||!input.includes('shared skills')||!['read-only','workspace-write',...(input.includes('SESSION PRIVILEGES')||input.includes('BOUND_SUDO_FIXTURE')?['danger-full-access']:[])].includes(thread.settings.sandbox))process.exit(7);
   if(!process.env.CODEX_HOME||process.env.OPENAI_API_KEY)process.exit(8);
-  if(thread.settings.model!==('fixture-'+(leader?'planner':'builder')))process.exit(9);
+  if(thread.settings.model!==(input.includes('SESSION_MODEL_FIXTURE')&&!leader?'fixture-alt':('fixture-'+(leader?'planner':'builder'))))process.exit(9);
+  if(input.includes('SESSION_MODEL_FIXTURE')&&!leader&&m.params.effort!=='high')process.exit(10);
   fs.appendFileSync(path.join(process.cwd(),'calls.jsonl'),JSON.stringify({leader,sudoConfigured:!!process.env.HARBOR_SUDO_TOKEN,home:process.env.CODEX_HOME,sandbox:thread.settings.sandbox,turnSandbox:m.params.sandboxPolicy?.type,turnApproval:m.params.approvalPolicy,effort:m.params.effort?'model_reasoning_effort='+JSON.stringify(m.params.effort):null,shared:input.includes('Shared Codex'),extraSkills:input.includes('SECOND_SKILLS_FIXTURE'),pid:process.pid,sessionId:m.params.threadId,prompt})+'\\n');
   const turnId=require('node:crypto').randomUUID();send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   if(input.includes('HOLD_FIXTURE')) {fs.writeFileSync(path.join(process.cwd(),'held-pid'),String(process.pid));continue;}
@@ -220,6 +221,35 @@ test('team archive checkpoints native history without replay and requires a comp
     writeFileSync(config, originalConfig);
     await request(run, 'DELETE');
   }
+});
+
+test('session model overrides reach the Codex thread and survive resume and archive restore without changing profile defaults', async () => {
+  const configured=await request('/agent-library','PUT',{path:library});assert.equal(configured.status,200);
+  const cwd=join(directory,'session-model-override');mkdirSync(cwd);
+  const builder=configured.body.agents.find(row=>row.id==='builder');
+  const file=join(builder.path,'config.json'), original=readFileSync(file);
+  const profile=join(monitor.accounts.configPath(monitor.accounts.get(builder.accountId)),'config.toml'), originalProfile=readFileSync(profile);
+  const created=await request('/team-runs','POST',{...payload(),cwd,name:'Session model override',prompt:'SESSION_MODEL_FIXTURE',memberSettings:{builder:{model:'fixture-alt',effort:'high',modelRevision:builder.revision}}});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const endpoint='/team-runs/'+created.body.session.id, jobFile=join(directory,'team-runs',created.body.run.id,'job.json');
+  const verify=()=>{const saved=JSON.parse(readFileSync(jobFile,'utf8')).members.find(row=>row.id==='builder');assert.equal(saved.model,'fixture-alt');assert.equal(saved.effort,'high');assert.equal(saved.sessionModelOverride,true);};
+  try{
+    await until(async()=>(await request(endpoint)).body.status==='idle');
+    assert.match((await request(endpoint)).body.result,/TEAM_FIXTURE_OK/);verify();
+    const calls=readFileSync(join(cwd,'calls.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(calls.filter(row=>!row.leader).length>0);assert.ok(calls.filter(row=>!row.leader).every(row=>row.effort==='model_reasoning_effort="high"'));
+    assert.deepEqual(readFileSync(file),original);assert.deepEqual(readFileSync(profile),originalProfile);
+    assert.equal((await request(endpoint+'/stop','POST')).status,200);
+    assert.equal((await request(endpoint+'/resume','POST')).status,200);
+    await until(async()=>(await request(endpoint)).body.status==='idle');verify();
+    assert.equal((await request(endpoint+'/archive','POST')).status,200);
+    writeFileSync(file,JSON.stringify({...JSON.parse(original),model:'fixture-builder',effort:'low'}));
+    assert.deepEqual((await request(endpoint+'/restore-archive')).body.replacementsRequired,[]);
+    assert.equal((await request(endpoint+'/restore-archive','POST',{})).status,200);verify();
+    const config=(await request(endpoint+'/configuration')).body.members.find(row=>row.id==='builder');
+    assert.equal(config.model,'fixture-alt');assert.equal(config.effort,'high');
+    assert.deepEqual(readFileSync(profile),originalProfile);
+  } finally{writeFileSync(file,original);await request(endpoint,'DELETE');}
 });
 
 test('direct Leader result remains distinct and unverified through archive and restore', async () => {
