@@ -74,6 +74,13 @@ export function enhanceProviderSelects(root, badge) {
       const providers = select.matches(providerSelector) && providerSelectOptions(select).length;
       if (providers && providerTypes.has(option?.value)) target.insertAdjacentHTML('beforeend', badge(option.value));
       else if (providers && option?.value === 'all') target.insertAdjacentHTML('beforeend', '<span class="provider-select-all" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>');
+      else if (select.dataset.optionIcon === 'request') {
+        // Only the raw prompt request picker opts into these decorative icons.
+        const path = option?.value
+          ? '<path d="M4 4h16v12H8l-4 4V4Z"/><path d="M8 8h8M8 12h5"/>'
+          : '<path d="M5 3h14v12H8l-3 3V3Z"/><path d="M9 7h6M9 11h4M9 21h12V9"/>';
+        target.insertAdjacentHTML('beforeend', '<svg class="prompt-request-option-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + path + '</svg>');
+      }
       const text = doc.createElement('span'); text.className = 'select-option-text';
       if (target === current && select.id === 'team-selector') {
         const prefix = doc.createElement('strong'); prefix.className = 'team-select-prefix'; prefix.textContent = 'Team:'; target.append(prefix);

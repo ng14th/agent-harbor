@@ -339,3 +339,10 @@ button.primary{font-weight:700}
   .agent-md-import-actions>.secondary{min-height:44px;padding:6px;font-size:.75rem}
   .agent-md-import-actions>.secondary>svg{width:15px;height:15px}
 }
+
+/* Model/Effort values share a visible neutral pill in dark workspaces.
+   The inset edge preserves the existing pill size, wrapping and light theme. */
+:root:not([data-theme="light"]) :is(#accounts-view .account-model-value,#agent-folders .team-agent-model,#agent-folders .team-agent-effort){
+  background:var(--control-hover);color:var(--control-ink);
+  box-shadow:inset 0 0 0 1px var(--control-border)
+}

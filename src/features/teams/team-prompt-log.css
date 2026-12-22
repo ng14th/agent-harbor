@@ -76,3 +76,6 @@
   .prompt-log-request-label{grid-column:1/-1;display:grid;grid-template-columns:4.2rem minmax(0,1fr);align-items:center}
   .prompt-log-request{min-height:var(--mobile-control-height,44px)}
 }
+
+/* Decorative message icons are rendered only for the raw request picker. */
+.prompt-request-option-icon{width:18px;height:18px;flex:none;align-self:flex-start}
