@@ -31,7 +31,7 @@ test('request tokens separate native sessions, cumulative duplicates, streamed c
  const {reports,statistics}=await readTeamRequestTokens({path,members},[msg('task',10,'user'),msg('assignment',11,'c','a'),msg('result',20),msg('task',30,'user'),msg('result',36)]);
  const one=Object.fromEntries(reports[2].map(row=>[row.id,row]));
  assert.deepEqual([one.c.inputTokens,one.c.outputTokens,one.c.totalTokens],[200,15,215]);
- assert.equal(one.c.category,'harness');assert.equal(one.a.category,'agent');
+ assert.equal(one.c.category,'agent');assert.equal(one.c.leader,true);assert.equal(one.a.category,'agent');
  assert.equal(statistics[2].totalMs,10000);assert.equal(statistics[2].harborMs,2000);
  assert.equal(statistics[2].agentTimes.find(row=>row.id==='api').durationMs,8000);
  assert.equal(statistics[2].agentTimes.find(row=>row.id==='a').durationMs,4000);
@@ -56,7 +56,19 @@ test('harness API calls and helper calls group under Leader with no double-count
  e('helper','review','leader-helper',4,7),e('child2','review','leader-helper',5,6,{purpose:'api-call',parentId:'helper',status:'responded',usage:{prompt_tokens:40,completion_tokens:5}}),
  e('worker','worker','worker',5,9),e('child3','worker','worker',6,8,{purpose:'api-call',parentId:'worker',status:'responded',usage:{prompt_tokens:200,completion_tokens:20}})]);
  const {reports,statistics}=await readTeamRequestTokens({path:root,members},[{kind:'task',at:at(0)},{kind:'assignment',agentId:'lead',target:'worker',at:at(1)},{kind:'result',agentId:'lead',at:at(10)}]);
- assert.deepEqual(reports[2].map(row=>[row.id,row.category,row.totalTokens]),[['lead','harness',155],['worker','agent',220]]);
+ assert.deepEqual(reports[2].map(row=>[row.id,row.category,row.totalTokens]),[['lead','agent',110],['lead','harness',45],['worker','agent',220]]);
  assert.deepEqual(statistics[2].agentTimes.map(row=>[row.id,row.durationMs]),[['lead',6000],['worker',4000]]);
  assert.equal(statistics[2].harborMs,2000);
+ assert.equal(statistics[2].harnessSeparateCallsKnownAbsent,false);
+});
+
+test('audit with only a Leader and a Worker allows explicit zero independent harness usage',async t=>{
+ const root=mkdtempSync('/tmp/harbor-no-harness-');t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const members=[{id:'lead',name:'Leader',provider:'codex'},{id:'worker',name:'Worker',provider:'codex'}];
+ const calls=members.map((m,i)=>({id:m.id,agentId:m.id,role:i?'worker':'leader',agentName:m.name,ownerId:m.id,provider:'codex',connectionMode:'api',purpose:'turn',status:'completed',at:at(1+i*3),endedAt:at(3+i*3)}));
+ const entries=calls.flatMap(e=>[e,{...e,id:e.id+'-api',purpose:'api-call',parentId:e.id,status:'responded',usage:{prompt_tokens:399,completion_tokens:1}}]);
+ jsonl(join(root,'prompt-log','timeline.jsonl'),entries);
+ const {reports,statistics}=await readTeamRequestTokens({path:root,members},[{kind:'task',at:at(0)},{kind:'assignment',agentId:'lead',target:'worker',at:at(1)},{kind:'result',agentId:'lead',at:at(9)}]);
+ assert.deepEqual(reports[2].map(r=>[r.id,r.category,r.leader,r.totalTokens]),[['lead','agent',true,400],['worker','agent',false,400]]);
+ assert.equal(statistics[2].harnessSeparateCallsKnownAbsent,true);
 });

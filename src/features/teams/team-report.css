@@ -63,3 +63,14 @@
 .team-report-time-row>strong{text-align:right;flex:none;color:var(--control-ink)}
 .team-report-time-row small{font-size:.65rem;font-weight:400;color:var(--muted)}
 @media(max-width:720px){.team-report-statistics{margin-left:0}.team-report-statistics[open]>summary{justify-content:flex-start}.team-report-time-row>strong{max-width:45%;overflow-wrap:anywhere}}
+
+/* Token statistics use the same aligned full-width rows as time. */
+.team-report-statistics-body .team-report-token-list{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+.team-report-statistics-body .team-report-token-row{display:flex;justify-content:space-between;align-items:center;border:0;background:none;border-radius:0;padding:3px 0;font-size:inherit;gap:8px}
+.team-report-token-row>span>span{min-width:0;overflow-wrap:anywhere}
+.team-report-token-row>strong{white-space:normal;font-size:inherit}
+.team-report-token-row>strong>small{display:block}
+.team-report-leader-tag{display:inline-flex;align-items:center;flex:none;color:var(--mint);background:var(--mint-bg);border:1px solid color-mix(in srgb,var(--mint) 30%,var(--line));border-radius:999px;font-size:.64rem;font-weight:650;padding:1px 5px;line-height:1.4}
+.team-report-statistics-body .team-report-harness-row{border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
+.team-report-harness-row>span{font-size:.76rem;font-weight:650}
+@media(max-width:720px){.team-report-token-row>strong{max-width:42%}.team-report-harness-row>span{font-size:.69rem}}

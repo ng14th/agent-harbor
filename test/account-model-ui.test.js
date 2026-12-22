@@ -15,7 +15,8 @@ test('every supported account exposes its saved model/effort and an enabled sett
   vm.runInContext(body, context);
   for (const provider of ['codex', 'claude', 'gemini']) {
     const html = context.accountBody({ id: provider, provider, name: provider, installed: true, busy: true, path: '/profile', modelSelection: { model: 'pro', effort: 'high' } });
-    assert.match(html, /Model: pro · Effort: high/);
+    assert.match(html, /Model: pro<\/span><\/p><p[^>]*><span>Effort: high/);
+    assert.ok(html.indexOf('>/profile<') < html.indexOf('Model: pro'));
     assert.match(html, new RegExp(`data-account-models="${provider}" >Model và effort`));
   }
 });

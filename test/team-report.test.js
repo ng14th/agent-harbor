@@ -177,7 +177,7 @@ test('request report shows each agent logo, name and actual token totals, no gue
  setLanguage('en');
  const [result]=report(run([task('task'),final('done')],{requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',category:'agent',inputTokens:1000,outputTokens:51,totalTokens:1051,partial:false},{id:'one',name:'Claude Worker',provider:'claude',category:'agent',inputTokens:null,outputTokens:null,totalTokens:null},{id:'two',name:'Anti Worker',provider:'gemini',category:'agent',inputTokens:20,outputTokens:3,totalTokens:23,partial:true}]}}));
  const markup=html(result);
- assert.match(markup,/Agent tokens \(excluding Harness\)/);
+ assert.match(markup,/<h4>Token<\/h4>/);
  assert.match(markup,/data-provider="codex"[^]*Codex Lead[^]*1,051 token/);
  assert.match(markup,/data-provider="claude"[^]*Claude Worker[^]*Recorded|data-provider="claude"[^]*Claude Worker[^]*Not recorded/i);
  assert.match(markup,/Anti Worker[^]*23 token[^]*Incomplete data/);
@@ -186,18 +186,27 @@ test('request report shows each agent logo, name and actual token totals, no gue
 test('statistics collapsed shows total, opens times and separates leader harness from worker tokens',()=>{
  setLanguage('en');
  const value=run([{...task('request'),at:'2026-12-22T06:00:00Z'},{...final('done'),at:'2026-12-22T06:03:49Z'}],{
- requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',category:'harness',inputTokens:400,outputTokens:30,totalTokens:430},{id:'one',name:'Claude Worker',provider:'claude',category:'agent',inputTokens:600,outputTokens:20,totalTokens:620}]},
+ requestTokenUsage:{1:[{id:'lead',name:'Codex Lead',provider:'codex',category:'agent',leader:true,inputTokens:399,outputTokens:0,totalTokens:399},{id:'lead',name:'Codex Lead',provider:'codex',category:'harness',inputTokens:1,outputTokens:0,totalTokens:1},{id:'one',name:'Claude Worker',provider:'claude',category:'agent',inputTokens:600,outputTokens:20,totalTokens:620}]},
  requestStatistics:{1:{agentTimes:[{id:'lead',name:'Codex Lead',provider:'codex',durationMs:87000},{id:'one',name:'Claude Worker',provider:'claude',durationMs:140000}],harborMs:2000,totalMs:229000}}});
  const [result]=report(value);
  const markup=html(result);
  assert.match(markup,/class="team-report-statistics" data-exchanges="statistics:1"\s*>/);
  assert.match(markup,/Statistics: <strong>3 minutes 49 seconds/);
- const sections=markup.split('SESSION HARNESS · TEAM RUNNER');
- assert.match(sections[0],/Agent tokens \(excluding Harness\)[^]*620 token/);
- assert.doesNotMatch(sections[0],/430 token/);
- assert.match(sections[1],/Codex Lead[^]*430 token/);
- assert.doesNotMatch(sections[1],/620 token/);
+ const boundary=markup.indexOf('class="team-report-time-row team-report-token-row team-report-harness-row"');
+ const sections=[markup.slice(0,boundary),markup.slice(boundary)];
+ assert.match(sections[0],/<h4>Token<\/h4>[^]*Codex Lead[^]*team-report-leader-tag[^]*399 token[^]*Claude Worker[^]*620 token/);
+ assert.doesNotMatch(sections[0],/>1 token</);
+ assert.match(sections[1],/>1 token</);
+ assert.doesNotMatch(sections[1],/399 token|620 token/);
  assert.match(markup,/Harbor \(non-agent time\)[^]*2 seconds/);
  const opened=renderTeamReport(result,{esc:String,text:String,badge:()=>'',expanded:new Set(['statistics:1'])});
  assert.match(opened,/data-exchanges="statistics:1" open/);
+});
+
+test('no separate harness call is zero only when the audit proves absence, not an estimate',()=>{
+ setLanguage('en');
+ const [known]=report(run([task('x'),final('ok')],{requestStatistics:{1:{harnessSeparateCallsKnownAbsent:true}},requestTokenUsage:{1:[{id:'lead',provider:'codex',name:'Leader',category:'agent',leader:true,totalTokens:400}]}}));
+ assert.match(html(known),/SESSION HARNESS · TEAM RUNNER[^]*>0 token</);
+ const [unknown]=report(run([task('x'),final('ok')]));
+ assert.match(html(unknown),/SESSION HARNESS · TEAM RUNNER[^]*Not recorded/);
 });

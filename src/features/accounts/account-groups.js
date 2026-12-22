@@ -8,3 +8,12 @@ export function groupAccounts(accounts) {
   }
   return [...groups.values()].map(group => ({ ...group, active: [group.root, ...group.clones].some(account => !account.archivedAt) }));
 }
+
+// The dashboard counts original, active profiles rather than provider kinds or Team clones.
+export function managedAccountStats(accounts) {
+  const originals = [...new Map(accounts.map(account => [account.id, account])).values()].filter(account =>
+    !account.archivedAt && !account.sourceAccountId && (!account.rootAccountId || account.rootAccountId === account.id));
+  const available = originals.filter(account => account.installed === true && account.status === 'logged-in'
+    && !account.needsApiSetup && (account.authMode !== 'api-key' || account.apiKeyConfigured === true));
+  return { total: originals.length, available: available.length };
+}

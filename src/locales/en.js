@@ -1,4 +1,6 @@
 export const english = {
+  "Chưa phân loại": "Unclassified",
+  "Harness chỉ tính lượt gọi riêng. Token chung trong lời gọi Leader thuộc Leader; provider không tách riêng phần hướng dẫn Harness. Input gồm cache nếu provider báo.": "Harness only includes separate calls. Tokens in a combined Leader call belong to Leader; providers do not itemize Harness instructions. Input includes cache when reported.",
   "mục": "items",
   "Thống kê": "Statistics",
   "Tổng thời gian": "Total time",
@@ -365,6 +367,8 @@ export const english = {
   "Agent mới dùng bản sao xác thực riêng trong folder team. Tài khoản gốc và các thành viên hiện có được giữ nguyên.": "The new agent receives a separate authentication copy in the team folder. The source account and existing members are preserved.",
   "Agent và lệnh đang chạy trong phiên sẽ bị dừng. Đóng hộp thoại này nếu bạn chỉ muốn rời terminal.": "The agent and commands running in this session will stop. Close this dialog if you only want to leave the terminal.",
   "Agents khả dụng": "Available agents",
+  "Tài khoản agent khả dụng": "Available agent accounts",
+  "Đã thiết lập / Đang quản lý": "Configured / Managed",
   "Agents tham gia phiên · chọn 2–10": "Session agents · select 2–10",
   "Bạn": "You",
   "Bạn vẫn có thể chỉnh agent.md và giữ model/effort hiện tại.": "You can still edit agent.md and keep the current model/effort.",
