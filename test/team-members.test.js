@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { createMonitor } from '../server/index.js';
+import { apiKeyName } from '../server/modules/accounts/api-credentials.js';
 
 async function fixture() {
   const root = realpathSync(mkdtempSync('/tmp/tm-team-members-'));
@@ -21,6 +22,39 @@ async function fixture() {
   f.close = async () => { await f.monitor.close(); rmSync(root, { recursive: true, force: true }); };
   return f;
 }
+
+for (const provider of ['codex', 'claude']) for (const connectionMode of ['cli', 'api']) test(`${provider} ${connectionMode} clones keep their entire profile directly in the member folder`, async () => {
+  const f = await fixture();
+  try {
+    const credential = connectionMode === 'api' ? apiKeyName : provider === 'codex' ? 'auth.json' : '.credentials.json';
+    const sources = [0, 1].map(index => {
+      const account = f.monitor.accounts.create({ name: `${provider} ${connectionMode} ${index}`, provider, ...(connectionMode === 'api' ? { authMode: 'api-key', connectionMode, apiKey: 'fixture-key-' + index, model: 'fixture-model' } : {}) });
+      if (connectionMode === 'cli') writeFileSync(join(f.monitor.accounts.configPath(account), credential), JSON.stringify({ fixture: index }));
+      return account;
+    });
+    const created = await f.request('/teams', 'POST', { name: 'Flat profiles', path: join(f.root, 'Flat profiles'), accountIds: [sources[0].id, f.sources[0].id] });
+    assert.equal(created.status, 201);
+    const added = await f.request(`/teams/${created.body.id}/members`, 'POST', { accountIds: [sources[1].id] });
+    assert.equal(added.status, 200);
+    const team = added.body;
+    const verify = () => {
+      for (const source of sources) {
+        const member = team.members.find(row => row.sourceAccountId === source.id), folder = join(team.agentsPath, member.id);
+        const account = f.monitor.accounts.get(member.accountId), env = f.monitor.accounts.environment(account).values;
+        assert.equal(f.monitor.accounts.configPath(account), folder);
+        assert.equal(env[provider === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], folder);
+        assert.deepEqual(readFileSync(join(folder, credential)), readFileSync(join(f.monitor.accounts.configPath(source), credential)));
+        for (const name of ['agent.md', 'config.json', 'skills', 'rules', 'agents']) assert.ok(existsSync(join(folder, name)), name);
+        assert.equal(existsSync(join(folder, 'auth')), false);
+        if (connectionMode === 'api') assert.equal(env.HARBOR_API_KEY_FILE, join(folder, credential));
+      }
+    };
+    verify();
+    await f.monitor.close(); await f.open();
+    assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 200);
+    verify();
+  } finally { await f.close(); }
+});
 
 test('ten-member teams can be created, imported and selected for a session; eleven are rejected without mutation', async () => {
   const f = await fixture();
