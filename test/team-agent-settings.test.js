@@ -20,7 +20,7 @@ function fixture(api, { model = 'pro', provider = 'codex', effort = 'high', shar
   nodes['#dialog-form'] = { querySelector: selector => nodes[selector] };
   let save, html = '';
   const context = vm.createContext({ selectedTeamId: 'team', library: { agents: [agent] }, root: { isConnected: true },
-    api, ui, renderModelEffort, bindModelEffort, esc: String, scoped: path => path + '?teamId=team', accessOptions: () => '',
+    api, ui, renderModelEffort, bindModelEffort, icon: () => '', esc: String, scoped: path => path + '?teamId=team', accessOptions: () => '',
     document: { querySelector: selector => nodes[selector] }, openDialog(_title, markup, _label, callback) { save = callback; html = markup; modelInput.disabled = /id="agent-model" disabled/.test(markup); effortInput.disabled = /id="agent-effort" disabled/.test(markup); },
     refreshWorkspace: async () => {}, toast() {},
   });
@@ -38,6 +38,8 @@ test('Antigravity keeps model and effort selectable and explains account synchro
   assert.equal(f.modelInput.disabled, false); assert.equal(f.effortInput.disabled, false);
   assert.match(f.html, /hai nơi luôn đồng bộ/); assert.match(f.html, /hồ sơ gốc/); assert.match(f.html, /Mỗi hồ sơ chỉ thuộc một team/);
   assert.match(f.html, /\/host\/original/);
+  assert.match(f.html, /agent-info-dialog-content/);
+  assert.equal((f.html.match(/class="agent-info-card"/g)||[]).length,4);
   await f.save({ instructions: 'Updated role' });
   assert.equal(saved.model, 'pro'); assert.equal(saved.effort, 'high'); assert.equal(saved.instructions, 'Updated role');
 });
