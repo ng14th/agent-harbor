@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runTeam } from '../server/modules/teams/team-runner.js';
 import { createLeaderApprover } from '../server/modules/teams/team-approval.js';
 import { readPromptLog } from '../server/modules/teams/team-prompt-log.js';
@@ -12,6 +13,7 @@ function fixture(t) {
   const script = join(path, 'codex.cjs');
   writeFileSync(script, `
 const fs=require('node:fs'),crypto=require('node:crypto');const session=crypto.randomUUID();let model,turns=0,pendingTurn;
+const readPrompt=require(${JSON.stringify(fileURLToPath(new URL('./fixtures/team-harness.cjs', import.meta.url)))}).readPrompt;
 const trace=value=>fs.appendFileSync(process.env.SUBAGENT_TRACE,JSON.stringify(value)+'\\n');
 const send=value=>console.log(JSON.stringify(value));
 function finish(text){send({method:'item/completed',params:{threadId:session,item:{type:'agentMessage',text}}});send({method:'turn/completed',params:{threadId:session,turn:{id:'turn',status:'completed'}}});}
@@ -19,7 +21,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  if(m.method==='initialize')send({id:m.id,result:{}});
  if(m.method==='thread/start'){model=m.params.model;trace({event:'start',session,model,sandbox:m.params.sandbox,sudo:!!process.env.HARBOR_SUDO_TOKEN});send({id:m.id,result:{thread:{id:session}}});}
  if(m.method==='turn/start'){
-  send({id:m.id,result:{turn:{id:'turn'}}});const prompt=m.params.input[0].text,schema=m.params.outputSchema;
+  send({id:m.id,result:{turn:{id:'turn'}}});const prompt=readPrompt(m.params.input[0].text),schema=m.params.outputSchema;
   trace({event:'turn',session,model,effort:m.params.effort,kind:schema?.properties.assignments&&!schema?.properties.action?'planner':schema?.properties.approved?'approval':schema?.properties.passed?'report':schema?'leader':'worker'});
   if(schema?.properties.action){
    if(turns++){

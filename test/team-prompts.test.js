@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createTeamPrompt, defaultCoordinationPrompt, teamPromptVersion } from '../server/modules/teams/team-prompts.js';
 
 const fixtureRoot=mkdtempSync('/tmp/harbor-prompt-manifest-');
@@ -10,7 +10,28 @@ const job = { path: fixtureRoot, id: 'session', requestId: 'request', prompt: 'K
   members: [{ id: 'leader', name: 'Lead', instructions: 'Review evidence carefully.' }, { id: 'worker', name: 'Builder', instructions: 'Implement and verify.' }] };
 const make = (configured = job, history = [], harness = null) => createTeamPrompt(configured, configured.members[0], history, 'Review this round.', harness);
 const parse = (text, label) => JSON.parse(text.match(new RegExp(label + '[^\\n]*\\n([^\\n]+)'))[1]);
+const sharedMessages = text => {
+  const reference = parse(text, 'SHARED CONVERSATION');
+  return Array.isArray(reference) ? reference : JSON.parse(readFileSync(reference.path, 'utf8')).slice(reference.firstMessageIndex);
+};
 const resolveText = (messages, text, offset = 0) => typeof text === 'string' ? text : resolveText(messages, messages[text.sharedMessageIndex - offset].text, offset);
+
+test('follow-up shared conversation is an immutable file reference rather than repeated plaintext', () => {
+  const report = 'EXACT WORKER EVIDENCE\n'.repeat(10000);
+  const first = make(), saved = { seeded: true, cursor: 1, promptState: first.promptState };
+  const history = [{ agentId: 'user', kind: 'task', text: job.prompt }, { agentId: 'worker', kind: 'reply', text: report }];
+  const prompt = make(job, history).build(saved), reference = parse(prompt, 'SHARED CONVERSATION');
+  assert.equal(typeof reference.path, 'string');
+  assert.equal(reference.firstMessageIndex, 1); assert.equal(reference.messageCount, 1);
+  assert.equal(reference.start_line, 3); assert.equal(reference.end_line, 3);
+  const snapshot = readFileSync(reference.path, 'utf8');
+  assert.equal(JSON.parse(snapshot)[1].text, report);
+  assert.equal(statSync(reference.path).mode & 0o777, 0o600);
+  assert.doesNotMatch(prompt, /EXACT WORKER EVIDENCE/); assert.ok(prompt.length < 2000);
+  make(job, [...history, { agentId: 'leader', kind: 'review', text: 'Next result' }]).build(saved);
+  assert.equal(readFileSync(reference.path, 'utf8'), snapshot);
+  assert.equal(parse(make(job, history).build(saved), 'SHARED CONVERSATION').path, reference.path);
+});
 
 test('acknowledged native context is reused, while new tasks, changed rules and helper settings are sent', () => {
   const initial = make({ ...job, dataDir: '/fixture-data' }), first = initial.build({ cursor: 0, seeded: false });
@@ -20,7 +41,7 @@ test('acknowledged native context is reused, while new tasks, changed rules and 
   const saved = { cursor: 0, seeded: true, promptState: initial.promptState };
   const next = make(job, [{ agentId: 'worker', kind: 'reply', text: 'Evidence stays complete.' }]).build(saved);
   assert.doesNotMatch(next, /ROLE DIRECTORY|TEAM:|USER TASK:|SESSION SUBAGENTS/);
-  assert.match(next, /Evidence stays complete/); assert.ok(next.length < first.length / 3);
+  assert.doesNotMatch(next, /Evidence stays complete/); assert.equal(sharedMessages(next)[0].text, 'Evidence stays complete.'); assert.ok(next.length < first.length / 3);
   const task = make({ ...job, requestId: 'next', prompt: 'New exact user request' }).build(saved);
   assert.match(task, /USER TASK:\nNew exact user request/); assert.doesNotMatch(task, /ROLE DIRECTORY/);
   const changed = make({ ...job, coordinationPrompt: 'Updated user coordination rules' }).build(saved);
@@ -36,10 +57,10 @@ test('checkpoint aliases preserve the complete report exactly once and never ali
   const harness = { request: { id: 'request', rounds: 1, tasks: [{ id: 'task', memberId: 'worker', task: 'Implement', acceptance: 'Tests pass with evidence', status: 'reported', attempts: [{ status: 'reported', report }] }] } };
   const original = structuredClone(harness);
   const payload = make(job, messages, harness), text = payload.build({ cursor: 1, seeded: false });
-  const delta = parse(text, 'SHARED CONVERSATION'), checkpoint = parse(text, 'SESSION TASK CHECKPOINT');
+  const delta = sharedMessages(text), checkpoint = parse(text, 'SESSION TASK CHECKPOINT');
   assert.equal(delta[0].text, report);
   assert.deepEqual(checkpoint.tasks[0].latest.report, { sharedMessageIndex: 1 });
-  assert.equal(text.split(report).length - 1, 1); assert.deepEqual(harness, original);
+  assert.equal(text.split(report).length - 1, 0); assert.deepEqual(harness, original);
   const resumed = parse(payload.build({ cursor: 2, seeded: true, promptState: payload.promptState }), 'SESSION TASK CHECKPOINT');
   assert.equal(resumed.mode, 'update'); assert.deepEqual(resumed.tasks, [], 'acknowledged evidence is retained in the native thread');
   const unacknowledged = parse(payload.build({ cursor: 2, seeded: true }), 'SESSION TASK CHECKPOINT');
@@ -76,7 +97,7 @@ test('leader and every worker receive lossless checkpoint updates, while retries
     const roster = JSON.parse(input.match(/TEAM: ([^\n]+)/)[1]);
     assert.ok(!roster.some(row => row.id === member.id));
     assert.doesNotMatch(input, /ROLE DIRECTORY|RESOURCE MANIFEST/); assert.ok(!input.includes(member.instructions), 'role contents stay outside the prompt');
-    const messages = parse(input, 'SHARED CONVERSATION');
+    const messages = sharedMessages(input);
     for (const row of parse(input, 'SESSION TASK CHECKPOINT').tasks) {
       const original = harness.request.tasks.find(task => task.id === row.id);
       assert.equal(messages[row.task.sharedMessageIndex].text, original.task);
@@ -158,11 +179,13 @@ test('dispatch deduplicates long exact text and preserves attribution, unseen te
   const body = 'Exact evidence with details and quoted "values".\n'.repeat(20);
   const attachment = `${body}![Screenshot](harbor-image:08f59e6f-6943-4e70-97ad-f15954236cf1)`;
   const rows = [body, body, body, body + ' corrected', attachment, attachment].map((text, index) => ({ agentId: 'worker-' + index, kind: 'reply', target: 'leader', text, at: `2026-12-20T06:00:0${index}Z` }));
-  const delta = parse(make(job, rows).build({ cursor: 1 }), 'SHARED CONVERSATION');
+  const payload = make(job, rows).build({ cursor: 1 }), delta = sharedMessages(payload);
   assert.equal(delta[0].text, body, 'a new delta has a literal even when the same text is in prior history');
   assert.deepEqual(delta[1].text, { sharedMessageIndex: 1 });
   assert.deepEqual(delta.map(row => ({ ...row, text: resolveText(delta, row.text, 1) })), rows.slice(1));
   assert.deepEqual(delta.slice(-2).map(row => row.text), [attachment, attachment]);
+  assert.match(payload, /SHARED ATTACHMENTS:/); assert.ok(payload.includes('harbor-image:08f59e6f-6943-4e70-97ad-f15954236cf1'));
+  assert.ok(!payload.includes(body));
 });
 
 test('worker authority instructions distinguish Full Access from Default and Ask Leader; sudo remains leader-only', () => {

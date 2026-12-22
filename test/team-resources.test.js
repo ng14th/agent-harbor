@@ -4,9 +4,50 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSy
 import { join } from 'node:path';
 import { memberSkillDirectories, sharedResourceDirectories } from '../server/modules/teams/team-resources.js';
 import { createTeamPrompt } from '../server/modules/teams/team-prompts.js';
+import { sharedConversationReference, sharedConversationScope } from '../server/modules/teams/team-conversation.js';
 import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
 import { workspaceTool } from '../server/modules/agents/api-agent.js';
 import { createImageStore } from '../server/modules/workspace/images.js';
+
+test('shared conversation snapshots allow bounded API reads outside the workspace without granting writes or sibling file access', t => {
+  const root = realpathSync(mkdtempSync('/tmp/harbor-conversation-scope-')), cwd = join(root, 'workspace');
+  mkdirSync(cwd); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const job = { path: join(root, 'run') };
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ agentId: 'worker', text: i + ': ' + 'evidence '.repeat(80) }));
+  rows[999].text = 'Long evidence\n'.repeat(15000);
+  const reference = sharedConversationReference(job, rows, 999), scope = sharedConversationScope(job);
+  assert.ok(statSync(reference.path).size > 128 * 1024);
+  const call = (name, args, workspace = cwd) => workspaceTool(name, args, workspace, [], false, [], {}, undefined, scope);
+  assert.match(call('read_file', { path: reference.path }), /denied/);
+  const last = call('read_file', { path: reference.path, start_line: reference.start_line, end_line: reference.end_line });
+  assert.equal(JSON.parse(last).text, rows[999].text);
+  assert.match(call('read_file', { path: reference.path, start_line: 1, end_line: 1002 }), /denied/);
+  assert.match(call('write_file', { path: reference.path, content: 'Changed' }, root), /denied/);
+  const sibling = join(scope.directory, 'private.json'); writeFileSync(sibling, 'PRIVATE');
+  assert.match(call('read_file', { path: sibling }, root), /denied/);
+  assert.match(call('list_directory', { path: scope.directory }, root), /denied/);
+});
+
+test('team API can read shared conversation references through its actual read_file tool', async t => {
+  const root = realpathSync(mkdtempSync('/tmp/harbor-conversation-api-')), cwd = join(root, 'workspace'), path = join(root, 'run');
+  mkdirSync(cwd); mkdirSync(path); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const key = join(root, 'key.json'); writeFileSync(key, JSON.stringify({ provider: 'codex', apiKey: 'fixture-key' }));
+  const member = { id: 'leader', provider: 'codex', model: 'fixture', connectionMode: 'api', scope: { values: { HARBOR_API_KEY_FILE: key } } };
+  const job = { id: 'job', path, cwd, leaderId: member.id, members: [member], prompt: 'Review worker evidence' };
+  const history = [{ agentId: 'worker', kind: 'reply', text: 'EXACT SHARED EVIDENCE' }], bodies = [];
+  const runtime = createAgentSessions(job, { apiFetch: async (_url, options) => {
+    const body = JSON.parse(options.body); bodies.push(body);
+    const reference = JSON.parse(body.messages.find(message => message.role === 'user').content.match(/SHARED CONVERSATION[^\n]*\n([^\n]+)/)[1]);
+    const message = bodies.length === 1 ? { content: null, tool_calls: [{ id: 'read-context', type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: reference.path, start_line: reference.start_line, end_line: reference.end_line }) } }] } : { content: 'Verified' };
+    return { ok: true, text: async () => JSON.stringify({ choices: [{ message }] }) };
+  } });
+  t.after(() => runtime.close());
+  const prompt = createTeamPrompt(job, member, history, 'Review', null);
+  assert.equal(await runtime.request(member, prompt.build, history.length, false, null, prompt.promptState), 'Verified');
+  assert.equal(bodies.length, 2);
+  assert.ok(!JSON.stringify(bodies[0]).includes('EXACT SHARED EVIDENCE'));
+  assert.ok(bodies[1].messages.some(message => message.role === 'tool' && message.content.includes('EXACT SHARED EVIDENCE')));
+});
 
 test('native team prompts omit role, skill and rule paths', t => {
   const root = mkdtempSync('/tmp/harbor-resource-context-');

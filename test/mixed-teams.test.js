@@ -46,7 +46,7 @@ const save=()=>fs.writeFileSync(file,JSON.stringify(sessions));
 const send=message=>console.log(JSON.stringify(message));
 let claudeId=args[args.indexOf(args.includes('--resume')?'--resume':'--session-id')+1];
 function respond(id,text,leader,done){
- const thread=sessions[id];thread.history+=text+'\\n';save();const input=thread.history;
+ const thread=sessions[id];thread.history+=text+'\\n';save();const input=harnessDecision.readPrompt(thread.history);
  const expected=leader?'plan':provider==='claude'?'acceptEdits':'accept-edits';
  if(!home||!fs.existsSync(path.join(home,provider==='codex'?'auth.json':provider==='claude'?'.credentials.json':'.gemini/antigravity-cli/antigravity-oauth-token'))||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
  if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);

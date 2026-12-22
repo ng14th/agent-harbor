@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import harnessFixture from './fixtures/team-harness.cjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -209,14 +210,14 @@ test('a worker consultation reaches the leader, stays blocked, and resumes under
       leaders++;
       if (leaders === 1) return JSON.stringify(decision([assignment()]));
       if (leaders === 2) {
-        const prompt = build({ cursor: 0 });
+        const prompt = harnessFixture.readPrompt(build({ cursor: 0 }));
         assert.match(prompt, /consultation_request/); assert.match(prompt, /Rollback is complex/);
         return JSON.stringify(decision([assignment('backend', { task: 'Leader guidance: inspect dependencies, then report evidence.' })]));
       }
       return JSON.stringify(decision([], [review('backend')], 'finish'));
     }
     if (++workers === 1) return JSON.stringify(request);
-    const prompt = build({ cursor: 0 });
+    const prompt = harnessFixture.readPrompt(build({ cursor: 0 }));
     assert.match(prompt, /Leader guidance: inspect dependencies/); assert.match(prompt, /ACCEPTANCE CRITERIA: Report findings with file references/);
     return 'Verified dependencies in schema.js:10; no migration was executed.';
   }));

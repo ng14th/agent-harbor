@@ -7,7 +7,7 @@ import { sessionMediaDirectory } from '../workspace/session-output.js';
 import { createApiConversation } from './api-agent.js';
 import { applyApiCredential } from '../accounts/api-credentials.js';
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, renameSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createTurnActivity } from './live-activity.js';
@@ -16,6 +16,7 @@ import { executionAccess, authorizeAccess, permissionReply } from '../teams/team
 import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/codex-profile.js';
 import { startPromptLog, promptLogPayload } from '../teams/team-prompt-log.js';
 import { memberSkillDirectories, sharedResourceDirectories } from '../teams/team-resources.js';
+import { sharedConversationScope } from '../teams/team-conversation.js';
 
 import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
 import { processTree } from '../terminals/terminal-lifecycle.js';
@@ -416,7 +417,9 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const restoring = Boolean(record.sessionId); record.sessionId ||= randomUUID();
           const apiFile = join(job.path, 'api-' + record.sessionId + '.json');
           if (restoring && !existsSync(apiFile)) throw new Error('Thiếu lịch sử phiên API. Khôi phục file trước khi gửi tiếp.');
-          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, role: member.instructions, resourceLibraries: member.resourceHome ? [member.resourceHome] : memberSkillDirectories(member), resources: member.resourceHome ? [] : sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onResponse: (...args) => connection.onRawResponse?.(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
+          const manifestScope = sharedConversationScope(job);
+          mkdirSync(manifestScope.directory, { recursive: true, mode: 0o700 });
+          const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, role: member.instructions, resourceLibraries: member.resourceHome ? [member.resourceHome] : memberSkillDirectories(member), resources: member.resourceHome ? [] : sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, manifestScope, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onResponse: (...args) => connection.onRawResponse?.(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
         } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
           // A CLI owns a process group as soon as it is spawned, not after the

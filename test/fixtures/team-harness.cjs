@@ -1,5 +1,10 @@
+const { readFileSync } = require('node:fs');
+const readMessages = value => Array.isArray(value) ? value : JSON.parse(readFileSync(value.path, 'utf8')).slice(value.firstMessageIndex);
+const readPrompt = prompt => prompt.replace(/(SHARED CONVERSATION[^\n]*\n)([^\n]+)/g, (_match, header, value) => header + JSON.stringify(readMessages(JSON.parse(value))));
+
 // Upgrade legacy fixture decisions when the real runner requests the harness protocol.
 module.exports = function harnessDecision(decision, prompt) {
+  prompt = readPrompt(prompt);
   const checkpoint = [...prompt.matchAll(/SESSION TASK CHECKPOINT[^\n]*\n([^\n]+)/g)].at(-1);
   if (!checkpoint) return decision;
   const messages = [];
@@ -42,3 +47,5 @@ module.exports = function harnessDecision(decision, prompt) {
     }),
   };
 };
+module.exports.readPrompt = readPrompt;
+module.exports.messages = prompt => [...prompt.matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => readMessages(JSON.parse(match[1])));

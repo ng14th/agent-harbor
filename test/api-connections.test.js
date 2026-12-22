@@ -42,7 +42,7 @@ const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, pr
       answer = JSON.stringify({ approved: true, reason: 'Approved the exact fixture file write' });
     } else if (leader) {
       const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]), ownId = JSON.parse(text.match(/You are agent ("[^"]+")/)[1]);
-      const conversation = [...text.matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => JSON.parse(match[1]));
+      const conversation = harnessDecision.messages(text);
       const latest = conversation.slice(conversation.findLastIndex(message => message.kind === 'task'));
       const next = roster.find(member => member.id !== ownId && !latest.some(message => message.kind === 'reply' && message.agentId === member.id));
       answer = JSON.stringify(harnessDecision(next ? { action: 'delegate', memberId: next.id, task: 'Write the fixture file', result: '' } : { action: 'finish', memberId: '', task: '', result: provider + '_API_TEAM_OK' }, text));

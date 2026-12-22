@@ -74,7 +74,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method==='thread/resume'){if(sessions[m.params.threadId]){Object.assign(sessions[m.params.threadId].settings,m.params);save();send({id:m.id,result:{thread:{id:m.params.threadId}}});}else send({id:m.id,error:{code:404,message:'Missing fixture thread'}});}
  if(m.method==='turn/start'){
   const thread=sessions[m.params.threadId],prompt=m.params.input[0].text,leader=!!m.params.outputSchema;
-  thread.history+=prompt+'\\n';save();const input=thread.history;
+  thread.history+=prompt+'\\n';save();const input=harnessDecision.readPrompt(thread.history);
   if(/ROLE DIRECTORY:|RESOURCE MANIFEST:|roleDirectory/.test(prompt))process.exit(6);
   thread.role=fs.readFileSync(path.join(process.env.CODEX_HOME,'AGENTS.md'),'utf8');
   const resourceReferences=thread.role;

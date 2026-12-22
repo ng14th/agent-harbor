@@ -40,15 +40,16 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
     if (!requested) throw new Error();
     const target = write ? join(realpathSync(dirname(requested)), basename(requested)) : realpathSync(requested);
     if ([apiKeyName, 'auth.json', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_ed25519'].includes(basename(target)) || target.split(sep).includes('ssh-secrets')) throw new Error();
-    // Team manifest directories are private to the dispatching member, even
-    // if the user workspace happens to surround Harbor's state directory.
-    // This does not grant access to any of the referenced resource paths.
+    // Only generated snapshots are readable in a scoped context directory,
+    // even if the user workspace surrounds Harbor's state directory.
+    let manifestFile = false;
     if(manifestScope){
       const manifestRoot=realpathSync(manifestScope.root);
       if(relativeResourcePath(manifestRoot,target)!==null){
         const own=realpathSync(manifestScope.directory);
         const rel=relativeResourcePath(own,target);
         if(name!=='read_file'||!rel||!/^[a-f0-9]{64}\.json$/.test(rel))throw new Error();
+        manifestFile = true;
       }
     }
     const roots = write ? [root] : [root, ...liveRoots(skills), ...liveRoots(manifestScope?[manifestScope.directory]:[])];
@@ -90,12 +91,13 @@ export function workspaceTool(name, args, cwd, skills = [], readOnly = false, re
       if (inside) return true;
       try { if (entry.isSymbolicLink()) return false; const child = realpathSync(join(target, entry.name)); return resourcePath(child, entry.isDirectory()) || selected(child, entry.isDirectory()); } catch { return false; }
     }).slice(0, 500).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n');
-    if (!statSync(target).isFile() || statSync(target).size > 128 * 1024) throw new Error();
+    if (!statSync(target).isFile() || statSync(target).size > 128 * 1024 && !(manifestFile && (args.start_line !== undefined || args.end_line !== undefined))) throw new Error();
     const { start_line: start = 1, end_line: end = Number.MAX_SAFE_INTEGER } = args;
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) throw new Error();
     const text = readFileSync(target, 'utf8');
-    if (args.start_line === undefined && args.end_line === undefined) return text;
-    return text.split(/(?<=\n)|(?<=\r)(?!\n)/).slice(start - 1, end).join('');
+    const output = args.start_line === undefined && args.end_line === undefined ? text : text.split(/(?<=\n)|(?<=\r)(?!\n)/).slice(start - 1, end).join('');
+    if (Buffer.byteLength(output) > (manifestFile ? 512 : 128) * 1024) throw new Error();
+    return output;
   } catch { return 'Tool denied or unavailable: choose a permitted workspace path, a supported operation and a smaller file.'; }
 }
 

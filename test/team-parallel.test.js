@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runTeam } from '../server/modules/teams/team-runner.js';
+import harnessFixture from './fixtures/team-harness.cjs';
 
 const assignments = [{ memberId: 'frontend', task: 'Build UI' }, { memberId: 'backend', task: 'Build storage' }];
 const delegate = (items = assignments) => JSON.stringify({ action: 'delegate', assignments: items, result: '' });
@@ -70,7 +71,8 @@ test('a ten-agent team delegates to all nine workers in parallel and collects ev
   const runtime = { snapshot: () => [], async request(member, build) {
     if (member.id === job.leaderId) {
       if (++leaderCalls === 1) return delegate(job.members.slice(1).map(worker => ({ memberId: worker.id, task: 'Fixture task' })));
-      for (const worker of job.members.slice(1)) assert.ok(build({ seeded: false, cursor: 0 }).includes(worker.id + ' done'));
+      const messages = harnessFixture.messages(build({ seeded: false, cursor: 0 }));
+      for (const worker of job.members.slice(1)) assert.ok(messages.some(message => message.text === worker.id + ' done'));
       return finish;
     }
     started.add(member.id); if (started.size === 9) all.resolve();
@@ -87,7 +89,7 @@ test('leader receives role references and starts both workers before either fini
   const job = fixture(), started = new Map(), both = Promise.withResolvers();
   let leaderCalls = 0;
   const runtime = { snapshot: () => [], async request(member, build, cursor, structured, schema) {
-    const prompt = build({ seeded: false, cursor: 0 });
+    const prompt = harnessFixture.readPrompt(build({ seeded: false, cursor: 0 }));
     if (member.id === 'leader') {
       assert.deepEqual(JSON.parse(prompt.match(/TEAM: ([^\n]+)/)[1]).map(({ id, name }) => ({ id, name })), job.members.filter(member => member.id !== job.leaderId).map(member => ({ id: member.id, name: member.name })));
       assert.doesNotMatch(prompt, /Frontend specialist|Database specialist/);
@@ -101,7 +103,7 @@ test('leader receives role references and starts both workers before either fini
     if (started.size === 2) both.resolve();
     await gate.promise;
     // Simulate a provider building its prompt only after its connection is ready.
-    assert.equal(JSON.parse(build({ seeded: true, cursor: 0 }).match(/SHARED CONVERSATION[^\n]*\n([^\n]+)/)[1]).length, cursor);
+    assert.equal(harnessFixture.messages(build({ seeded: true, cursor: 0 })).length, cursor);
     return member.id + ' done';
   } };
   const running = runTeam(job, [], runtime);
