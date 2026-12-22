@@ -122,7 +122,7 @@ button.primary{font-weight:700}
 #dialog-form .agent-pick>.session-switch{margin-inline-start:auto;order:2}
 /* The card identity and Leader preference share a single header row. */
 #agent-folders .agent-folder:has(>.agent-folder-heading){
-  grid-template-columns:minmax(0,1fr) minmax(150px,.32fr);
+  grid-template-columns:minmax(0,1fr) minmax(300px,.42fr);
   gap:12px 18px
 }
 #agent-folders .agent-folder-heading{
@@ -283,6 +283,22 @@ button.primary{font-weight:700}
 #agent-folders .agent-access-select>.agent-access-choices{width:100%}
 #dialog-form.agent-info-dialog-form .agent-access-choices>label{margin:0}
 #dialog-form.agent-info-dialog-form .agent-access-choices>label>span{min-height:42px;font-size:.8125rem}
-@media(max-width:720px){
-  #agent-folders .agent-access-choices>label>span{min-height:40px}
+/* Keep every permission and agent action on the same 3-column grid. */
+#agent-folders .agent-folder-controls{
+  --agent-action-height:56px;--agent-action-gap:6px;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:var(--agent-action-gap);min-width:0
+}
+#agent-folders .agent-access-select{grid-column:1/-1;gap:var(--agent-action-gap);margin:0}
+#agent-folders .agent-access-heading{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--control-ink)}
+#agent-folders .agent-access-heading>svg{color:var(--mint);flex:none}
+#agent-folders .agent-access-choices{gap:var(--agent-action-gap)}
+#agent-folders :is(.agent-access-choices>label>span,.agent-folder-controls>button){
+  width:100%;min-width:0;height:var(--agent-action-height);min-height:var(--agent-action-height);margin:0;padding:5px 3px;
+  font-size:.75rem;font-weight:600;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere
+}
+#agent-folders .agent-access-choices>label>input:checked+span{font-weight:700}
+#agent-folders .agent-folder-controls>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+#agent-folders .agent-folder-controls>button>svg{width:15px;height:15px;flex:none}
+@media(max-width:360px){
+  #agent-folders .agent-folder-controls{--agent-action-height:60px;--agent-action-gap:5px}
 }
