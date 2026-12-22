@@ -255,6 +255,7 @@ export async function createMonitor(options = {}) {
   app.use(['/api/agents', '/api/accounts'], express.json({ limit: '256kb' }));
   app.use('/api/team-runs/:id/prompts', express.json({ limit: '160kb' }));
   app.post('/api/team-runs', express.json({ limit: '6mb' }));
+  app.put(['/api/team-runs/:id/configuration', '/api/team-runs/:id/leader-subagents'], express.json({ limit: '512kb' }));
   app.use(['/api/team-runs', '/api/agent-library', '/api/teams'], express.json({ limit: '64kb' }));
   app.use('/api/sessions', express.json({ limit: '320kb' }));
   app.use('/api/session-tools/:id/preview-resource', express.json({ limit: '2mb' }));
@@ -1194,6 +1195,13 @@ export async function createMonitor(options = {}) {
       res.json(await readAgentMarkdown(req.body?.path));
     } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được file Markdown trên máy chủ.' : error.message }); }
   });
+  app.post('/api/agent-library/import-markdown', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      if (!teams.library(req.query.teamId).path) return res.status(404).json({ error: 'Không tìm thấy team.' });
+      res.json(await readAgentMarkdown(req.body?.path));
+    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được file Markdown trên máy chủ.' : error.message }); }
+  });
   app.put('/api/agents/:id', async (req, res) => {
     try { res.json(await teams.update(req.params.id, req.body || {}, req.query.teamId)); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
@@ -1271,12 +1279,12 @@ export async function createMonitor(options = {}) {
       let boundSession = key;
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings, configuration.leaderSubagentSettings);
       const leaderUsesDefaultAccess = !configuredLeader || run.members.some(member => member.id === configuredLeader && member.accessMode === 'full-access');
-      const onlyLiveSettings = leaderUsesDefaultAccess && typeof input.leaderSubagentsEnabled === 'boolean' &&
-        ['name', 'cwd', 'coordinationPrompt', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
+      const onlyLiveSettings = leaderUsesDefaultAccess && typeof input.leaderSubagentsEnabled === 'boolean' && typeof input.coordinationPrompt === 'string' &&
+        ['name', 'cwd', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
         Array.isArray(input.agentIds) && new Set(input.agentIds).size === input.agentIds.length && input.agentIds.length >= 2 &&
         input.agentIds.every(id => configuration.agentIds.includes(id)) && input.agentIds.includes(configuration.leaderId);
       if (onlyLiveSettings && !sudoPassword && (!fullAccess || previousGrant && running)) {
-        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.memberSettings !== undefined || JSON.stringify([...input.agentIds].sort()) !== JSON.stringify([...configuration.agentIds].sort()) ? { agentIds: input.agentIds, memberSettings: input.memberSettings, memberRevision: input.revision } : {}), ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
+        await teams.setLeaderSubagents(req.params.id, { enabled: input.leaderSubagentsEnabled, settings: input.leaderSubagentSettings, revision: input.leaderSubagentsRevision ?? configuration.leaderSubagentsRevision, mediaAttachments: input.mediaAttachments, ...(input.coordinationPrompt !== configuration.coordinationPrompt ? { coordinationPrompt: input.coordinationPrompt, memberRevision: input.revision } : {}), ...(input.memberSettings !== undefined || JSON.stringify([...input.agentIds].sort()) !== JSON.stringify([...configuration.agentIds].sort()) ? { agentIds: input.agentIds, memberSettings: input.memberSettings, memberRevision: input.revision } : {}), ...(input.taskPrompt !== undefined ? { taskPrompt: input.taskPrompt, taskRevision: input.taskRevision } : {}) });
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
       if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running') });

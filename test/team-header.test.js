@@ -11,7 +11,9 @@ import vm from 'node:vm';
 import { teamSessionTitle } from '../shared/team-session-title.js';
 import { renderTeamPauseNotice } from '../src/components/session-pause-notice.js';
 import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
-import { ui, setLanguage } from '../src/app/i18n.js';
+import { renderAgentMarkdownImport } from '../src/features/teams/agent-markdown-import.js';
+import { agentMarkdownMaxBytes } from '../shared/agent-markdown.js';
+import { ui, getLanguage, setLanguage } from '../src/app/i18n.js';
 
 const testPins = () => createSessionPins('test', 'team', {
   getItem: () => '[]',
@@ -404,7 +406,7 @@ test('an expired sudo grant exposes an enabled required password field when sess
     const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
     let body;
     const context = vm.createContext({
-      ...sessionMembers, ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
+      ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
       taskImages: null, createImageInput: () => ({ bind() {} }),
       openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
       document: { querySelector: selector => nodes[selector] || { querySelector: () => ({}), addEventListener() {} }, querySelectorAll: () => [] },
@@ -441,14 +443,17 @@ test('running configuration exposes task and subagent sections and submits only 
   let dialog;
   const calls = [];
   const settings = { maxConcurrent: 5, model: 'selected', effort: 'high' };
-  const context = vm.createContext({ ...sessionMembers, ui, esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
+  const context = vm.createContext({ icon: () => '', ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => settings }), openDialog: (title, body, button, submit) => { dialog = { title, body, button, submit }; },
     taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: () => ({ querySelector: () => ({}), addEventListener() {} }) },
     api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return {}; }, refreshWorkspace: async () => {}, toast() {},
   });
-  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one' }, 'team/session');`, context);
+  vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one', revision: 'config-one', coordinationPrompt: 'Prior rule' }, 'team/session');`, context);
   assert.match(dialog.body, /name="leaderSubagentsEnabled" checked/);
   assert.ok(dialog.body.indexOf('<h3>Thông tin phiên</h3>') < dialog.body.indexOf('<h3>Nhiệm vụ</h3>'));
-  assert.match(dialog.body, /name="coordinationPrompt"[^>]*disabled/);
+  assert.match(dialog.body, /name="coordinationPrompt"[^>]*required/);
+  assert.match(dialog.body, /Rule điều phối chung/);
+  assert.match(dialog.body, /data-agent-md-device/);
+  assert.match(dialog.body, /data-agent-md-host/);
   assert.match(dialog.body, /<h3>Nhiệm vụ<\/h3>.*name="taskPrompt".*>Existing task<\/textarea>/);
   assert.doesNotMatch(dialog.body, /name="name"|name="cwd"|name="sudoPassword"|name="leaderId"/);
   await dialog.submit({ leaderSubagentsEnabled: 'on' });
@@ -456,6 +461,8 @@ test('running configuration exposes task and subagent sections and submits only 
   assert.deepEqual(calls, [true, false].map(enabled => ({ path: '/team-runs/team%2Fsession/leader-subagents', body: { enabled, settings, revision: 'revision-one' } })));
   await dialog.submit({ leaderSubagentsEnabled: 'on', taskPrompt: 'Updated task' });
   assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', taskPrompt: 'Updated task', taskRevision: 'task-one' });
+  await dialog.submit({ leaderSubagentsEnabled: 'on', coordinationPrompt: '# New rule\n' });
+  assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', coordinationPrompt: '# New rule\n', memberRevision: 'config-one' });
 });
 
 test('locked Team roster saves selected runtime policies without sending removed agents', async () => {
@@ -470,7 +477,7 @@ test('locked Team roster saves selected runtime policies without sending removed
   const form = { querySelector: () => ({}), querySelectorAll: queryMembers };
   const calls = [];
   let dialog;
-  const context = vm.createContext({ ...sessionMembers, ui, esc, icon: () => '', badge: () => '', providerNames: {}, library: { agents: [] }, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }), taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: selector => selector === '#dialog-form' ? form : { addEventListener() {} }, querySelectorAll: queryMembers }, openDialog: (_title, body, _button, submit, options) => { dialog = { body, submit, options }; }, api: async (path, request) => { calls.push([path, JSON.parse(request.body)]); return {}; }, refreshWorkspace: async () => {}, toast() {} });
+  const context = vm.createContext({ icon: () => '', ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, icon: () => '', badge: () => '', providerNames: {}, library: { agents: [] }, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }), taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: selector => selector === '#dialog-form' ? form : { addEventListener() {} }, querySelectorAll: queryMembers }, openDialog: (_title, body, _button, submit, options) => { dialog = { body, submit, options }; }, api: async (path, request) => { calls.push([path, JSON.parse(request.body)]); return {}; }, refreshWorkspace: async () => {}, toast() {} });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, name: 'test', cwd: '/project', leaderId: 'lead', agentIds: ['lead','worker','remove'], members: [{ id:'lead', name:'Lead', timeoutSeconds:120 }, { id:'worker', name:'Worker', timeoutSeconds:90 }, { id:'remove', name:'Remove', timeoutSeconds:60 }], memberRevision: 'test', revision:'member-r1', taskPrompt:'Task', taskRevision:'task-r1', leaderSubagentsRevision:'sub-r1' }, 'running-team');`, context);
   assert.ok(dialog.body.indexOf('data-session-member-timeout') < dialog.body.indexOf('<h3>Nhiệm vụ</h3>'));
   assert.equal(dialog.options.canSubmit({}, form), true);
@@ -500,7 +507,7 @@ test('the new-team task binds the attachment composer and sends local resources 
     '#team-full-server-access': { checked: false }, '#team-sudo-fields': { setAttribute() {} }, '#dialog-form [name="sudoPassword"]': {},
   };
   const context = vm.createContext({
-    ...sessionMembers, ui, esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
+    ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
     icon: () => '', badge: () => '', library: { agents: [{ id: 'one', name: 'Leader' }, { id: 'two', name: 'Worker' }] }, selected: new Set(), selectedTeamId: 'team', providerNames: {}, defaultCwd: () => '/project',
     document: { querySelector: selector => nodes[selector] || {}, querySelectorAll: queryMembers },
     openDialog: (_title, body, _button, submit, { canSubmit, canSelectTab }) => { dialog = { body, submit, canSubmit, canSelectTab }; }, bindFolderPicker() {},

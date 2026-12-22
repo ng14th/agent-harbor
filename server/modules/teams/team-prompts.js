@@ -1,12 +1,24 @@
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { relative } from 'node:path';
 import { harnessRoundLimit } from './team-harness.js';
 import { roleDirectory, roleResourceRoot, teamResourceReferences } from './team-resources.js';
 
-export const teamPromptVersion = 5;
+export const teamPromptVersion = 6;
 export const teamPromptFormatVersion = 5;
 export const legacyCoordinationPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
-export const defaultCoordinationPrompt = legacyCoordinationPrompt + '\n\nWorker có thể tham khảo leader khi nhiệm vụ rủi ro cao, khó kiểm soát hoặc phức tạp. Trước khi thực hiện phần chưa chắc chắn, worker nêu vấn đề, rủi ro và phương án đề xuất để leader hướng dẫn, chia nhỏ hoặc điều chỉnh kế hoạch. Tham khảo không đồng nghĩa đã hoàn thành nhiệm vụ hay được cấp thêm quyền; worker tiếp tục theo hướng dẫn và leader vẫn kiểm tra, nghiệm thu kết quả.';
+const previousDefaultCoordinationPrompt = legacyCoordinationPrompt + '\n\nWorker có thể tham khảo leader khi nhiệm vụ rủi ro cao, khó kiểm soát hoặc phức tạp. Trước khi thực hiện phần chưa chắc chắn, worker nêu vấn đề, rủi ro và phương án đề xuất để leader hướng dẫn, chia nhỏ hoặc điều chỉnh kế hoạch. Tham khảo không đồng nghĩa đã hoàn thành nhiệm vụ hay được cấp thêm quyền; worker tiếp tục theo hướng dẫn và leader vẫn kiểm tra, nghiệm thu kết quả.';
+
+// The bundled Markdown is the source of truth; preserve custom session content
+// exactly. Legacy built-in prompts migrate, not user-authored custom rules.
+export const coordinationRules = Object.freeze(Object.fromEntries(['en', 'vi'].map(language => [
+  language, readFileSync(new URL('./rules/agent-Team-coordination-guidelines-' + language + '.md', import.meta.url), 'utf8'),
+])));
+export const defaultCoordinationPrompt = coordinationRules.vi;
+export function effectiveCoordinationRule(value) {
+  if (typeof value !== 'string' || !value.trim() || [legacyCoordinationPrompt, previousDefaultCoordinationPrompt].includes(value.trim())) return defaultCoordinationPrompt;
+  return value;
+}
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const consultation = 'For high-risk, hard-to-control, or complex work that needs coordinator guidance, pause the uncertain part and return JSON {"action":"consult_leader","question":"specific question","reason":"risk or complexity","recommendation":"proposed approach"}. This is a request for advice, not a completion report or permission grant. Resume only after the coordinator gives guidance; preserve acceptance criteria.';
@@ -22,12 +34,11 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
   const leader = member.id === job.leaderId;
   const roles = roleResourceRoot(job);
   const roster = job.members.filter(other => other.id !== member.id).map(other => ({ id: other.id, name: other.name, roleDirectory: relative(roles, roleDirectory(job, other)), provider: other.provider || 'codex', model: other.model }));
-  const coordination = job.coordinationPrompt || '';
-  const customCoordination = ![defaultCoordinationPrompt, legacyCoordinationPrompt].includes(coordination.trim());
+  const coordination = effectiveCoordinationRule(job.coordinationPrompt);
   const context = [
-    `You are agent ${JSON.stringify(member.id)} in a managed team. This v5 bootstrap replaces earlier Harbor team rules, preserving user constraints and native history. TEAM lists other agents; coordinator ID: ${JSON.stringify(job.leaderId)}.`,
+    `You are agent ${JSON.stringify(member.id)} in a managed team. This v6 bootstrap replaces earlier Harbor team rules, preserving user constraints and native history. The shared coordination rule below governs this session; it supersedes previous coordination rules without changing permissions or the required protocol. TEAM lists other agents; coordinator ID: ${JSON.stringify(job.leaderId)}.`,
     teamResourceReferences(job, member),
-    customCoordination && coordination ? `COMMON COORDINATION INSTRUCTIONS:\n${coordination}` : '',
+    `SHARED COORDINATION RULE:\n${coordination}`,
     `TEAM roleDirectory paths are relative to ${JSON.stringify(roles)}.`,
     `TEAM: ${JSON.stringify(roster)}`,
     leader ? coordinatorPolicy : workerPolicy,
@@ -45,7 +56,7 @@ export function createTeamPrompt(job, member, conversation, assignment, harness)
     promptState,
     build(record) {
       // Earlier compatible task/checkpoint references survive a bootstrap update.
-      const previous = record.seeded && [2, 3, 4, teamPromptVersion].includes(record.promptState?.version) ? record.promptState : {};
+      const previous = record.seeded && [2, 3, 4, 5, teamPromptVersion].includes(record.promptState?.version) ? record.promptState : {};
       const cursor = record.cursor || 0;
       const seen = new Map();
       const delta = conversation.slice(cursor).map((message, offset) => {

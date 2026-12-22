@@ -28,7 +28,7 @@ function fixture(coordinationPrompt) {
 test('the previous default coordination prompt upgrades to worker consultation while custom guidance is preserved', () => {
   const f = fixture(legacyCoordinationPrompt);
   try {
-    assert.match(f.teams.library().coordinationPrompt, /rủi ro cao, khó kiểm soát hoặc phức tạp/);
+    assert.match(f.teams.library().coordinationPrompt, /Quy tắc điều phối nhóm agent/);
     f.store.set('agentLibrary', { path: f.library, coordinationPrompt: 'Custom exact coordination rules' });
     assert.equal(f.teams.library().coordinationPrompt, 'Custom exact coordination rules');
   } finally { rmSync(f.root, { recursive: true, force: true }); }

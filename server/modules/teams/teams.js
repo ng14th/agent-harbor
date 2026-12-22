@@ -1,4 +1,5 @@
 import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
+import { decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
 import { attachmentCount } from '../../../shared/attachment-limits.js';
 import { execFileSync } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -28,7 +29,7 @@ import { readPromptLog, promptLogVersion } from './team-prompt-log.js';
 import { teamFirstQuestion } from '../../../shared/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { harnessVersion } from './team-harness.js';
-import { defaultCoordinationPrompt, legacyCoordinationPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
+import { defaultCoordinationPrompt, effectiveCoordinationRule, coordinationRules, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { subagentModelChoices } from './team-subagents.js';
 import { subagentSettings, subagentChoices } from '../../../shared/leader-subagent-settings.js';
 import { inspectAgentModelOptions } from '../agents/agent-sessions.js';
@@ -42,6 +43,10 @@ const defaultPrompt = defaultCoordinationPrompt;
 function text(value, label, max) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`${label} cần từ 1 đến ${max} ký tự.`);
   return value.trim();
+}
+function validateCoordinationRule(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('Rule điều phối chung không được trống.');
+  return decodeAgentMarkdown(Buffer.from(value, 'utf8'));
 }
 function directory(value) {
   if (typeof value !== 'string' || !isAbsolute(value) || !statSync(value, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Cần đường dẫn tuyệt đối đến thư mục đang tồn tại trên Mac.');
@@ -92,7 +97,7 @@ function replaceFiles(updates) {
       chmodSync(temp, (statSync(update.file, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o777);
     }
     for (const update of updates) {
-      if ((existsSync(update.file) ? readSmall(update.file) : null) !== update.original) {
+      if ((existsSync(update.file) ? (update.original !== null && statSync(update.file).size === Buffer.byteLength(update.original) ? readFileSync(update.file, 'utf8') : undefined) : null) !== update.original) {
         const error = new Error('Agent đã thay đổi. Đóng và mở lại phần chỉnh sửa để tải cấu hình mới.');
         error.status = 409; throw error;
       }
@@ -131,7 +136,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       saved = { path: team.agentsPath, coordinationPrompt: manifest.coordinationPrompt };
       excludedMemberIds = manifest.excludedMemberIds || [];
     }
-    const result = { path: saved.path || '', leaderId: null, skillsPath: '', skillsPaths: [], ...Object.fromEntries(Object.values(sharedProviderFields).map(field => [field, ''])), defaultSharedCodexPath: join(homedir(), '.codex'), defaultSharedClaudePath: join(homedir(), '.claude'), defaultSharedGeminiPath: join(homedir(), '.gemini'), coordinationPrompt: !saved.coordinationPrompt || saved.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : saved.coordinationPrompt, agents: [], errors: [] };
+    const result = { path: saved.path || '', leaderId: null, skillsPath: '', skillsPaths: [], ...Object.fromEntries(Object.values(sharedProviderFields).map(field => [field, ''])), defaultSharedCodexPath: join(homedir(), '.codex'), defaultSharedClaudePath: join(homedir(), '.claude'), defaultSharedGeminiPath: join(homedir(), '.gemini'), coordinationPrompt: effectiveCoordinationRule(saved.coordinationPrompt), coordinationRules, agents: [], errors: [] };
     if (!result.path) return result;
     const sharedSkills = store.get('teamSkills:' + result.path);
     const legacySkills = new Map();
@@ -680,7 +685,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     subagentSettings(input.leaderSubagentSettings);
     const name = text(input.name, 'Tên phiên', 80);
     const cwd = directory(input.cwd);
-    const coordinationPrompt = text(input.coordinationPrompt, 'Prompt điều phối', 6000);
+    const coordinationPrompt = validateCoordinationRule(input.coordinationPrompt);
     if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
     const catalog = library(input.teamId);
     if (catalog.leaderId && input.leaderId !== catalog.leaderId)
@@ -722,12 +727,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     let prompt = text(input.prompt, 'Nhiệm vụ', 6000);
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
-    const { name, cwd, coordinationPrompt, members, command, catalog } = prepareRun(input, accountLocks, true);
-    if (input.teamId && input.teamId !== 'legacy' && !folders.get(input.teamId).profileLibrary) {
-      const manifestFile = join(folders.get(input.teamId).path, 'team.json');
-      const original = readSmall(manifestFile);
-      replaceFiles([{ file: manifestFile, original, content: JSON.stringify({ ...JSON.parse(original), coordinationPrompt }, null, 2) + '\n' }]);
-    }
+    const { name, cwd, coordinationPrompt, members, command } = prepareRun(input, accountLocks, true);
     for (const member of members) prepareMemberResources(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
@@ -751,7 +751,6 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
       const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
       store.set('teamRuns', [run, ...records()]);
-      if (!input.teamId || input.teamId === 'legacy') store.set('agentLibrary', { ...store.get('agentLibrary'), path: catalog.path, coordinationPrompt });
       published.release();
       return { session, run: { ...run, status: 'running' } };
     } catch (error) { published.rollback(); imageStore.clear(id); rmSync(path, { recursive: true, force: true }); throw error; }
@@ -908,7 +907,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: job.coordinationPrompt === legacyCoordinationPrompt ? defaultPrompt : job.coordinationPrompt, leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(publicMember), revision: job.configurationRevision || 'initial' };
+    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(publicMember), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -941,14 +940,17 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return models;
   }
   async function setLeaderSubagents(sessionId, input) {
-    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'mediaAttachments', 'agentIds', 'memberSettings', 'memberRevision'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'mediaAttachments', 'agentIds', 'memberSettings', 'memberRevision', 'coordinationPrompt'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
     const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
     if (input.revision !== (job.leaderSubagentsRevision || 'initial')) { const error = new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
     const leader = job.members.find(member => member.id === job.leaderId);
     const editsMembers = input.agentIds !== undefined || input.memberSettings !== undefined;
-    if (editsMembers && input.memberRevision !== (job.configurationRevision || 'initial')) throw failure('Cấu hình thành viên đã thay đổi. Mở lại hộp cấu hình.');
+    const editsRule = input.coordinationPrompt !== undefined;
+    if ((editsMembers || editsRule) && input.memberRevision !== (job.configurationRevision || 'initial')) throw failure('Cấu hình thành viên đã thay đổi. Mở lại hộp cấu hình.');
+    const coordinationPrompt = editsRule ? validateCoordinationRule(input.coordinationPrompt) : job.coordinationPrompt;
+    const ruleChanged = editsRule && coordinationPrompt !== effectiveCoordinationRule(job.coordinationPrompt);
     const members = editsMembers ? nextSessionMembers(job, input) : job.members;
     const membersChanged = editsMembers && JSON.stringify(members.map(publicMember)) !== JSON.stringify(job.members.map(publicMember));
     const settings = subagentSettings(input.settings, subagentSettings(job.leaderSubagentSettings));
@@ -959,18 +961,18 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const task = prepareTaskUpdate(record, job, fields);
       if (readFileSync(file, 'utf8') !== original) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
       const next = { ...task.job, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings, leaderSubagentModels: models, leaderSubagentsRevision: randomUUID(),
-        ...(membersChanged ? { members, configurationRevision: randomUUID() } : {}) };
+        coordinationPrompt, ...(membersChanged || ruleChanged ? { members, configurationRevision: randomUUID() } : {}) };
       const content = JSON.stringify(next);
       replaceFiles([{ file, original, content }, ...task.updates]);
       try { store.set('teamRuns', records().map(row => row.id === record.id ? { ...row, leaderSubagentsEnabled: input.enabled, leaderSubagentSettings: settings,
         ...(membersChanged ? { members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))],
-          pendingMemberPolicy: { revision: next.configurationRevision, previousMembers: state(record, true).members || job.members.map(exportMember), previousAccountIds: [...new Set([...(state(record).memberPolicyPending ? record.pendingMemberPolicy.previousAccountIds : []), ...record.accountIds])] } } : {}) } : row)); }
+          pendingMemberPolicy: { revision: next.configurationRevision, previousMembers: state(record, true).members || job.members.map(exportMember), previousAccountIds: [...new Set([...(state(record).memberPolicyPending ? record.pendingMemberPolicy.previousAccountIds : []), ...record.accountIds])] } } : ruleChanged && record.pendingMemberPolicy ? { pendingMemberPolicy: state(record, true).memberPolicyPending ? { ...record.pendingMemberPolicy, revision: next.configurationRevision } : undefined } : {}) } : row)); }
       catch (error) { replaceFiles([{ file, original: content, content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
       return { task, next };
     });
     const current = state(findRun(sessionId), true);
     const { taskPrompt, taskRevision } = taskConfiguration(record, next);
-    return { taskChanged: task.updates.length > 0, membersChanged, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, memberRevision: next.configurationRevision || 'initial', deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
+    return { taskChanged: task.updates.length > 0, membersChanged, ruleChanged, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, memberRevision: next.configurationRevision || 'initial', deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
   }
   function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);
@@ -1025,8 +1027,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     const originalJob = readFileSync(jobFile, 'utf8'), job = JSON.parse(originalJob);
-    if (job.coordinationPrompt === legacyCoordinationPrompt) {
-      job.coordinationPrompt = defaultPrompt;
+    if (job.coordinationPrompt !== effectiveCoordinationRule(job.coordinationPrompt)) {
+      job.coordinationPrompt = effectiveCoordinationRule(job.coordinationPrompt);
       replaceFiles([{ file: jobFile, original: originalJob, content: JSON.stringify(job) }]);
     }
     if (job.members.some(member => member.provider === 'gemini' && member.connectionMode !== 'api' && basename(member.command || job.command || '') === 'gemini')) {

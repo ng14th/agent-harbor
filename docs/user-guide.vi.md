@@ -381,16 +381,18 @@ Chọn model mà tài khoản hỗ trợ. Codex đọc catalog theo hồ sơ; Cl
 1. Chọn team, mở tab **Phiên làm việc** và bấm **Tạo phiên / +**.
 2. Đặt tên phiên và chọn folder project cần làm việc.
 3. Chọn 2–10 thành viên và **Trưởng nhóm**.
-4. Điền **Prompt điều phối chung** và **Nhiệm vụ của team**.
+4. Điền **Rule điều phối chung** và **Nhiệm vụ của team**.
 5. Bấm **Bắt đầu team**.
+
+Rule mặc định lấy từ hai file Markdown tiếng Việt/tiếng Anh trong `server/modules/teams/rules/`, theo ngôn ngữ giao diện. Chọn **Nhập .md từ thiết bị này** hoặc **Nhập .md từ máy chủ** để điền nội dung vào editor (tối đa 64 KiB UTF-8). Nội dung chỉ được lưu riêng cho phiên khi bấm Bắt đầu team hoặc Lưu cấu hình. Tab Agent.md dùng thao tác tương tự nhưng chỉ lưu cho agent đang chỉnh.
 
 ![Đặt tên phiên, project và thành viên tham gia](screenshots/vi/17a-team-participants.jpg)
 
 ![Ô nhập nhiệm vụ cho phiên team mới](screenshots/vi/17-create-team-session.jpg)
 
-![Tên phiên, thư mục dự án và prompt điều phối chung](screenshots/vi/17b-team-coordination.jpg)
+![Tên phiên, thư mục dự án và rule điều phối chung](screenshots/vi/17b-team-coordination.jpg)
 
-Ví dụ prompt điều phối: “Trưởng nhóm phân tích yêu cầu, chia việc theo vai trò, chờ phản hồi, yêu cầu sửa nếu cần và tổng hợp kết quả kèm các kiểm tra đã chạy.” Ví dụ nhiệm vụ: “Đọc app.js, đề xuất kiểm thử cho greeting và báo cáo; chưa thay đổi mã nguồn.”
+Ví dụ rule điều phối: “Trưởng nhóm phân tích yêu cầu, chia việc theo vai trò, chờ phản hồi, yêu cầu sửa nếu cần và tổng hợp kết quả kèm các kiểm tra đã chạy.” Ví dụ nhiệm vụ: “Đọc app.js, đề xuất kiểm thử cho greeting và báo cáo; chưa thay đổi mã nguồn.”
 
 Trưởng nhóm có thể giao việc cho nhiều thành viên chạy song song, nhận phản hồi rồi điều phối vòng tiếp theo. Mỗi thành viên giữ phiên CLI riêng trong phiên team. Một yêu cầu có tối đa 12 vòng phân công và lượt tổng hợp cuối; không đồng nghĩa có thể chạy vô hạn.
 
@@ -400,7 +402,7 @@ Trưởng nhóm có thể giao việc cho nhiều thành viên chạy song song,
 
 ![Menu robot và danh sách agent thuộc phiên đang chọn](screenshots/vi/23-team-agents-roster.jpg)
 
-Menu **robot** chứa **Danh sách agent** và **Luồng agent**. Icon **danh sách** mở Công cụ phiên; menu **···** có **Thông tin phiên**, **Tạm dừng / Tiếp tục phiên** và **Kết thúc phiên**. Thông tin phiên mở cấu hình project, thành viên, trưởng nhóm và prompt điều phối khi phiên cho phép chỉnh. Tạm dừng giữ hội thoại và hàng đợi; tiếp tục không chạy lại phần đã hoàn tất. Team tự tạm dừng sau một giờ rảnh. **Kết thúc phiên** hoặc nút **×** ở danh sách sẽ xóa vĩnh viễn phiên cùng lịch sử, bộ nhớ, hàng đợi và đính kèm do app quản lý sau khi nhập đúng tên; không xóa hồ sơ agent hay tệp project.
+Menu **robot** chứa **Danh sách agent** và **Luồng agent**. Icon **danh sách** mở Công cụ phiên; menu **···** có **Thông tin phiên**, **Tạm dừng / Tiếp tục phiên** và **Kết thúc phiên**. Thông tin phiên mở cấu hình project, thành viên, trưởng nhóm và rule điều phối. Rule, quyền và timeout chỉnh trong lúc đang chạy sẽ áp dụng từ yêu cầu tiếp theo. Tạm dừng giữ hội thoại và hàng đợi; tiếp tục không chạy lại phần đã hoàn tất. Team tự tạm dừng sau một giờ rảnh. **Kết thúc phiên** hoặc nút **×** ở danh sách sẽ xóa vĩnh viễn phiên cùng lịch sử, bộ nhớ, hàng đợi và đính kèm do app quản lý sau khi nhập đúng tên; không xóa hồ sơ agent hay tệp project.
 
 Khi team đang xử lý, Enter đưa yêu cầu tiếp theo vào hàng đợi. Dùng **Steer**, **Sửa** hoặc **Hủy** ở trên ô nhập. Trưởng nhóm nhận Steer ở lượt điều phối kế tiếp; Codex đang chạy cũng có thể nhận trực tiếp. **Sửa yêu cầu** với lượt tạm dừng sẽ điền lại nội dung và đính kèm để chạy bản sửa trước hàng đợi. **Hủy lệnh** bỏ phần tiếp tục hiện tại và giữ các yêu cầu còn lại. Runtime cũ có thể chưa có đủ điều khiển hàng đợi. Các thao tác này không hoàn tác tệp đã sửa.
 
@@ -425,7 +427,7 @@ Khôi phục trở về checkpoint cuối đã lưu, không tự chạy lại y�
 
 <a id="vi-usage"></a>
 
-Worker có thể tham khảo leader khi gặp phần việc rủi ro cao, khó kiểm soát hoặc phức tạp cần thêm hướng dẫn. Worker nêu câu hỏi, lý do và phương án đề xuất; runner chuyển thành trao đổi **Tham khảo leader**. Nhiệm vụ ở trạng thái chờ cho đến khi leader giao hướng dẫn tiếp tục; tiêu chí nghiệm thu và quyền thực thi vẫn được kiểm tra. Prompt điều phối mặc định có thêm hướng dẫn này; các prompt tùy chỉnh được giữ nguyên.
+Worker có thể tham khảo leader khi gặp phần việc rủi ro cao, khó kiểm soát hoặc phức tạp cần thêm hướng dẫn. Worker nêu câu hỏi, lý do và phương án đề xuất; runner chuyển thành trao đổi **Tham khảo leader**. Nhiệm vụ ở trạng thái chờ cho đến khi leader giao hướng dẫn tiếp tục; tiêu chí nghiệm thu và quyền thực thi vẫn được kiểm tra. Rule điều phối mặc định có hướng dẫn này; nội dung tùy chỉnh của mỗi phiên được giữ riêng. Cả Leader và Worker nhận nội dung rule, nhưng rule không mở rộng quyền thực thi.
 
 Runner giảm ngữ cảnh trùng bằng cách chỉ gửi lại hướng dẫn, roster và nhiệm vụ khi có thay đổi đã xác nhận theo từng phiên native. Cả leader và worker dùng tham chiếu tới nội dung trùng chính xác giữa vai trò, phân công, hội thoại và checkpoint. Checkpoint chỉ gửi các nhiệm vụ thay đổi sau lượt nhận thành công trong đúng phiên native; lỗi gửi không đánh dấu đã nhận. Nội dung, bằng chứng và tiêu chí nghiệm thu được giữ nguyên, không tóm tắt hoặc cắt bớt. Dòng đang xử lý/duyệt quyền hiển thị logo đúng agent. Phiên cũ đang chờ tự nâng cấp ở lần gửi tiếp theo và giữ lịch sử native. Hướng dẫn/catalog do CLI tự tạo vẫn có thể chiếm nhiều token input.
 

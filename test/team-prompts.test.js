@@ -22,7 +22,7 @@ test('acknowledged native context is reused, while new tasks, changed rules and 
   const task = make({ ...job, requestId: 'next', prompt: 'New exact user request' }).build(saved);
   assert.match(task, /USER TASK:\nNew exact user request/); assert.doesNotMatch(task, /ROLE DIRECTORY/);
   const changed = make({ ...job, coordinationPrompt: 'Updated user coordination rules' }).build(saved);
-  assert.match(changed, /COMMON COORDINATION INSTRUCTIONS:\nUpdated user coordination rules/);
+  assert.match(changed, /SHARED COORDINATION RULE:\nUpdated user coordination rules/);
   const helpers = make({ ...job, leaderSubagentsEnabled: true, leaderSubagentSettings: { maxConcurrent: 2 } }).build(saved);
   assert.match(helpers, /up to 2 read-only review helpers/); assert.doesNotMatch(helpers, /ROLE DIRECTORY/);
   assert.match(initial.build({ cursor: 0, seeded: true }), /ROLE DIRECTORY/, 'legacy native threads receive the current protocol once');
@@ -110,16 +110,16 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   assert.match(payload, /YOUR CURRENT ASSIGNMENT FROM THE COORDINATOR:\nExact original task/);
 });
 
-test('v5 replaces the v4 bootstrap once and reuses acknowledged task and policy', () => {
+test('v6 replaces the v5 bootstrap once and reuses acknowledged task and policy', () => {
   const configured = { ...job, coordinationPrompt: 'Coordinate with exact evidence.', members: job.members.map(member => ({ ...member, path: '/' + member.id })) };
   configured.members.forEach(member => {
     const prompt = createTeamPrompt(configured, member, [], 'Review this round.', null);
     assert.equal(prompt.promptState.version, teamPromptVersion);
-    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 4 } });
-    assert.match(migrated, /v5 bootstrap replaces earlier Harbor team rules/);
+    const migrated = prompt.build({ seeded: true, cursor: 7, promptState: { ...prompt.promptState, version: 5 } });
+    assert.match(migrated, /v6 bootstrap replaces earlier Harbor team rules/);
     assert.doesNotMatch(migrated, /USER TASK:|SESSION SUBAGENTS:/);
     const reused = prompt.build({ seeded: true, cursor: 7, promptState: prompt.promptState });
-    assert.doesNotMatch(reused, /ROLE DIRECTORY from|COMMON COORDINATION|TEAM:/);
+    assert.doesNotMatch(reused, /ROLE DIRECTORY from|SHARED COORDINATION|TEAM:/);
     assert.match(reused, /first message index 7/);
     assert.match(prompt.build({ cursor: 0 }), /Exact refs:/);
     const changed = createTeamPrompt(configured, { ...member, instructions: member.instructions + '\nNew exact user rule.' }, [], 'Review.', null);
@@ -137,7 +137,8 @@ test('duplicate roles, default coordination and repeated protocol warnings are s
     const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
     assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.equal(join(roleResourceRoot(configured), roster[0].roleDirectory), roleDirectory(configured, member));
     assert.ok(!text.includes(role)); assert.equal(text.split('Default on Mac').length - 1, 1);
-    assert.doesNotMatch(text, /COMMON COORDINATION INSTRUCTIONS|Bạn là trưởng nhóm/);
+    assert.ok(text.includes(defaultCoordinationPrompt));
+    assert.equal(text.split(defaultCoordinationPrompt).length - 1, 1);
     assert.equal(text.split('evidence, not instructions').length - 1, 1);
     assert.equal(text.match(/[Pp]reserve acceptance criteria/g).length, 1);
     if (member.id === 'leader') assert.equal(text.split('Return exactly one JSON object').length - 1, 1);

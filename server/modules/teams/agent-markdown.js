@@ -13,11 +13,11 @@ export async function readAgentMarkdown(path) {
   try {
     const before = await lstat(path);
     if (!before.isFile() || before.isSymbolicLink()) throw failure('Chỉ hỗ trợ file Markdown thông thường.');
-    if (before.size > agentMarkdownMaxBytes) throw failure('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
+    if (before.size > agentMarkdownMaxBytes) throw failure('File Markdown phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
     const stat = await handle.stat();
     if (!stat.isFile() || before.dev !== stat.dev || before.ino !== stat.ino) throw failure('File đã thay đổi. Chọn lại file Markdown.');
-    if (stat.size > agentMarkdownMaxBytes) throw failure('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
+    if (stat.size > agentMarkdownMaxBytes) throw failure('File Markdown phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
     const bytes = Buffer.alloc(agentMarkdownMaxBytes + 1);
     let length = 0;
     while (length < bytes.length) {
@@ -25,7 +25,7 @@ export async function readAgentMarkdown(path) {
       if (!bytesRead) break;
       length += bytesRead;
     }
-    if (length > agentMarkdownMaxBytes) throw failure('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
+    if (length > agentMarkdownMaxBytes) throw failure('File Markdown phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
     return { name: basename(path), instructions: decodeAgentMarkdown(bytes.subarray(0, length)) };
   } catch (error) {
     if (error.status) throw error;

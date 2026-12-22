@@ -3,7 +3,7 @@ export function isAgentMarkdownName(name) {
   return typeof name === 'string' && /\.(?:md|markdown)$/i.test(name) && !name.includes('\0');
 }
 export function decodeAgentMarkdown(bytes) {
-  if (bytes.byteLength > agentMarkdownMaxBytes) throw new Error('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
+  if (bytes.byteLength > agentMarkdownMaxBytes) throw new Error('File Markdown phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
   catch { throw new Error('File Markdown phải dùng mã hóa UTF-8 hợp lệ.'); }

@@ -1709,3 +1709,33 @@ test('leader subagents are opt-in, persist on creation, and can change while a n
     assert.equal((await request(endpoint + '/configuration')).body.leaderSubagentsEnabled, false);
   } finally { await request(endpoint, 'DELETE'); }
 });
+
+
+test('a live coordination rule edit is not used mid-request and reaches Leader and Worker on the next request', async () => {
+  folder('planner', leader.id); folder('builder', worker.id);
+  await request('/agent-library', 'PUT', { path: library });
+  const cwd=join(directory,'rule-flow'); mkdirSync(cwd);
+  const oldRule='# First rule\nFollow original rule precisely.\n', newRule='# Next rule\nVerify new criteria before accepting.\n';
+  const created=await request('/team-runs','POST',{...payload(),cwd,prompt:'PAUSE_FIXTURE coordination rule',coordinationPrompt:oldRule});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const id=created.body.session.id, endpoint='/team-runs/'+id;
+  const calls=()=>readFileSync(join(cwd,'calls.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  try {
+    await until(async()=>existsSync(join(cwd,'calls.jsonl')) && calls().length>0);
+    const config=(await request(endpoint+'/configuration')).body;
+    const saved=await request(endpoint+'/leader-subagents','PUT',{enabled:false,revision:config.leaderSubagentsRevision,memberRevision:config.revision,coordinationPrompt:newRule});
+    assert.equal(saved.status,200,JSON.stringify(saved.body));
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    const original=calls(), before=(await request(endpoint)).body;
+    for(const leader of [true,false]) assert.ok(original.some(call=>call.leader===leader && call.prompt.includes(oldRule)));
+    assert.ok(!original.some(call=>call.prompt.includes(newRule)), 'active request uses its original rule snapshot');
+    assert.equal((await request(endpoint+'/messages','POST',{prompt:'Next request with new rule'})).status,202);
+    await until(async()=> {const run=(await request(endpoint)).body;return run.status==='idle'&&run.messages.filter(m=>m.kind==='task').length===2;});
+    const subsequent=calls().slice(original.length);
+    for(const leader of [true,false]) assert.ok(subsequent.some(call=>call.leader===leader && call.prompt.includes(newRule)));
+    assert.ok(!subsequent.some(call=>call.prompt.includes(oldRule)), 'new rule replaces old coordination text');
+    const after=(await request(endpoint)).body;
+    assert.deepEqual(after.messages.slice(0,before.messages.length),before.messages);
+    assert.equal((await request(endpoint+'/configuration')).body.coordinationPrompt,newRule);
+  } finally {await request(endpoint,'DELETE');}
+});

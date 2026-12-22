@@ -1,12 +1,12 @@
 import { ui } from '../../app/i18n.js';
 import { agentMarkdownMaxBytes, isAgentMarkdownName, decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
 
-export function renderAgentMarkdownImport(icon) {
-  return ui`<div class="agent-md-import"><div class="agent-md-import-actions"><button type="button" class="secondary" data-agent-md-device><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/></svg><span>Nhập .md từ thiết bị này</span></button><button type="button" class="secondary" data-agent-md-host aria-expanded="false" aria-controls="agent-md-host-picker">${icon('server',16)}<span>Nhập .md từ máy chủ</span></button></div><input type="file" data-agent-md-file accept=".md,.markdown,text/markdown" hidden><p class="directory-help">Nạp vào ô soạn thảo để xem lại; chỉ ghi file agent.md khi bấm Lưu thay đổi.</p><section id="agent-md-host-picker" class="folder-picker" aria-label="Chọn file Markdown trên máy chủ" hidden></section><p data-agent-md-status class="directory-help" role="status" aria-live="polite" hidden></p></div>`;
+export function renderAgentMarkdownImport(icon, { teamRule = false } = {}) {
+  return ui`<div class="agent-md-import"><div class="agent-md-import-actions"><button type="button" class="secondary" data-agent-md-device><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/></svg><span>Nhập .md từ thiết bị này</span></button><button type="button" class="secondary" data-agent-md-host aria-expanded="false" aria-controls="agent-md-host-picker">${icon('server',16)}<span>Nhập .md từ máy chủ</span></button></div><input type="file" data-agent-md-file accept=".md,.markdown,text/markdown" hidden><p class="directory-help">${teamRule ? ui('Nạp vào ô soạn thảo để xem lại; chỉ lưu rule cho phiên Team này khi bắt đầu hoặc lưu cấu hình.') : ui('Nạp vào ô soạn thảo để xem lại; chỉ ghi file agent.md khi bấm Lưu thay đổi.')}</p><section id="agent-md-host-picker" class="folder-picker" aria-label="Chọn file Markdown trên máy chủ" hidden></section><p data-agent-md-status class="directory-help" role="status" aria-live="polite" hidden></p></div>`;
 }
 
-export function bindAgentMarkdownImport(form, { api, endpoint, initialPath }) {
-  const editor = form?.querySelector('#agent-instructions'), device = form?.querySelector('[data-agent-md-device]'), file = form?.querySelector('[data-agent-md-file]'),
+export function bindAgentMarkdownImport(form, { api, endpoint, initialPath, editorSelector = '#agent-instructions' }) {
+  const editor = form?.querySelector(editorSelector), device = form?.querySelector('[data-agent-md-device]'), file = form?.querySelector('[data-agent-md-file]'),
     host = form?.querySelector('[data-agent-md-host]'), picker = form?.querySelector('#agent-md-host-picker'), status = form?.querySelector('[data-agent-md-status]');
   if (!editor || !device || !file || !host || !picker || !status) return { busy: false };
   let current, loading = false, generation = 0;
@@ -76,7 +76,7 @@ export function bindAgentMarkdownImport(form, { api, endpoint, initialPath }) {
     const prior = editor.value, token = ++generation; setBusy(true); report('');
     try {
       if (!isAgentMarkdownName(selected.name)) throw new Error(ui('Chọn file Markdown (.md hoặc .markdown) trên thiết bị.'));
-      if (selected.size > agentMarkdownMaxBytes) throw new Error(ui('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.'));
+      if (selected.size > agentMarkdownMaxBytes) throw new Error(ui('File Markdown phải nhỏ hơn hoặc bằng 64 KiB UTF-8.'));
       const instructions = decodeAgentMarkdown(new Uint8Array(await selected.arrayBuffer()));
       if (token === generation && living()) apply(selected.name, instructions, prior);
     } catch (error) { if (token === generation) report(ui(error.message), true); }

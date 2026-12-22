@@ -382,16 +382,18 @@ Read removal confirmations carefully: **Remove from team** currently permanently
 1. Select a team, open **Working sessions**, and click **Create session / +**.
 2. Name the session and select the project directory.
 3. Select 2–10 participants and a **Leader**.
-4. Provide a shared coordination prompt and the team's task.
+4. Provide the shared coordination rule and the team's task.
 5. Click **Start team**.
+
+The default rule is loaded from the supplied English or Vietnamese Markdown in `server/modules/teams/rules/`, matching the UI language. Choose **Import .md from this device** or **Import .md from server** to fill the editor (up to 64 KiB UTF-8). The content is saved only for this session when starting or saving configuration. The Agent.md tab works the same way but saves only to the agent being edited.
 
 ![Team session name, project, and participants](screenshots/en/17a-team-participants.jpg)
 
 ![The task composer for a new team session](screenshots/en/17-create-team-session.jpg)
 
-![Session name, project folder, and shared coordination prompt](screenshots/en/17b-team-coordination.jpg)
+![Session name, project folder, and shared coordination rule](screenshots/en/17b-team-coordination.jpg)
 
-Example coordination prompt: “Analyze the request, delegate by specialty, wait for replies, request revisions if needed, and summarize results with the checks performed.” Example task: “Review app.js and propose a focused test for greeting. Report findings without changing the code.”
+Example coordination rule: “Analyze the request, delegate by specialty, wait for replies, request revisions if needed, and summarize results with the checks performed.” Example task: “Review app.js and propose a focused test for greeting. Report findings without changing the code.”
 
 The leader can delegate to several members in parallel, collect replies, and coordinate another round. Each member maintains its own CLI conversation within the team session. A request is bounded to 12 delegation rounds and a final synthesis turn; it is not an unlimited execution loop.
 
@@ -401,7 +403,7 @@ The leader can delegate to several members in parallel, collect replies, and coo
 
 ![The robot menu and the agents in the selected session](screenshots/en/23-team-agents-roster.jpg)
 
-The header’s **robot** menu contains **Agent list** and **Agent flow**. The **checklist** opens session tools; **···** contains **Session details**, **Pause / Resume session**, and **End session**. Session details opens the configuration editor for the project, participants, leader, and coordination prompt when edits are allowed. Pausing saves the conversation and queue; the team resumes without replaying completed work. Teams pause automatically after one idle hour. **End session** or **×** in a session row permanently removes that session’s app-managed history, memory, queue, and attachments after you type its exact name. Agent profiles and project files stay in place.
+The header’s **robot** menu contains **Agent list** and **Agent flow**. The **checklist** opens session tools; **···** contains **Session details**, **Pause / Resume session**, and **End session**. Session details opens the configuration editor for the project, participants, leader, and coordination rule. Changes to rules, permissions and timeouts during a running request take effect for the next request. Pausing saves the conversation and queue; the team resumes without replaying completed work. Teams pause automatically after one idle hour. **End session** or **×** in a session row permanently removes that session’s app-managed history, memory, queue, and attachments after you type its exact name. Agent profiles and project files stay in place.
 
 While a request is running, Enter queues another request. Use **Steer**, **Edit**, or **Cancel** above the composer. Team steering is included in the leader’s next coordination turn; a running Codex leader can also receive it directly. **Edit request** for paused work restores its text and attachments so the revision runs before queued requests. **Cancel request** discards the current continuation and holds the rest of the queue. Older runtimes may not have all queue controls. None of these actions rolls back files already changed.
 
@@ -426,7 +428,7 @@ Restoration returns to the last saved checkpoint. Interrupted tasks are not repl
 
 <a id="en-usage"></a>
 
-Workers can consult the leader before uncertain high-risk, hard-to-control, or complex work. The worker returns a question, reason, and proposed approach; the runner records a **Consult leader** exchange. The task stays blocked until the leader delegates follow-up guidance, and acceptance criteria and execution permissions remain enforced. The default coordination prompt includes this guidance; custom prompts are preserved.
+Workers can consult the leader before uncertain high-risk, hard-to-control, or complex work. The worker returns a question, reason, and proposed approach; the runner records a **Consult leader** exchange. The task stays blocked until the leader delegates follow-up guidance, and acceptance criteria and execution permissions remain enforced. The default coordination rule includes this guidance; custom rules remain specific to each session. Both Leader and Workers receive the rule, without changing their execution permissions.
 
 The runner reuses acknowledged native context and sends instructions, roster, and user task again when they change. Both leaders and workers reference exact duplicate text across roles, assignments, conversation messages and checkpoints. Checkpoints send changed tasks after successful acknowledgement in the same native thread; failed sends do not advance acknowledgements. Full content, evidence and acceptance criteria are preserved without summarization or truncation. Processing and approval indicators show the active agent’s logo. Older idle runners upgrade on the next submission while preserving native history. CLI-generated instructions and skill catalogs can still account for substantial input tokens.
 

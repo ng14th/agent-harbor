@@ -425,7 +425,10 @@ test('session member policy validates seconds, stays local to the run and defers
     const library=(await f.request('/agents?teamId='+team.id)).body;
     assert.equal(library.agents.length,3,'removal only affects this session');
     assert.equal(library.agents.find(m=>m.id===worker).accessMode,'default','library permission unchanged');
-    writeFileSync(join(dir,'state.json'),JSON.stringify({status:'running',configurationRevision:config.revision,messages:[]}));
+    const changedRule=await f.request(live,'PUT',{enabled:false,revision:config.leaderSubagentsRevision,memberRevision:config.revision,coordinationPrompt:'# Pending roster update rule'});
+    assert.equal(changedRule.status,200,JSON.stringify(changedRule.body));
+    assert.equal((await f.request('/team-runs/'+id)).body.members.length,3,'rule-only change must retain the pending roster until the new revision applies');
+    writeFileSync(join(dir,'state.json'),JSON.stringify({status:'running',configurationRevision:changedRule.body.memberRevision,messages:[]}));
     assert.equal((await f.request('/team-runs/'+id)).body.members.length,2);
   } finally {await f.close();}
 });
@@ -448,5 +451,55 @@ test('authenticated Markdown import reads the host file only; normal agent save 
     assert.equal(saved.status,200,JSON.stringify(saved.body));
     assert.equal(readFileSync(join(agent.path,'agent.md'),'utf8'),content);
     assert.equal(readFileSync(path,'utf8'),content);
+  } finally {await f.close();}
+});
+
+
+test('Team coordination Markdown imports are read-only; each run stores its own exact rule and live updates are revisioned', async () => {
+  const f=await fixture();
+  try {
+    const team=(await f.request('/teams','POST',{name:'Rules fixture',path:join(f.root,'rules-team'),accountIds:f.sources.slice(0,2).map(s=>s.id)})).body;
+    const catalog=(await f.request('/agents?teamId='+team.id)).body;
+    for (const lang of ['en','vi']) assert.equal(catalog.coordinationRules[lang],readFileSync(new URL('../server/modules/teams/rules/agent-Team-coordination-guidelines-'+lang+'.md',import.meta.url),'utf8'));
+    const manifest=readFileSync(join(team.path,'team.json'),'utf8');
+    const source=join(f.root,'coordination.md'), rule='# Coordination\n\nVerify result before handoff.\n';
+    writeFileSync(source,rule);
+    const route='/agent-library/import-markdown?teamId='+team.id;
+    assert.equal((await f.request(route,'POST',{path:source},{Cookie:''})).status,401);
+    assert.equal((await f.request(route,'POST',{path:source},{Origin:'https://untrusted.invalid'})).status,403);
+    assert.equal((await f.request(route,'POST',{path:source})).body.instructions,rule);
+    assert.equal((await f.request(route,'POST',{path:'relative.md'})).status,400);
+    f.monitor.accounts.cliCommand=()=>process.execPath;
+    let serial=0;
+    f.monitor.terminals.create=()=>({id:'rule-session-'+(++serial),status:'running',createdAt:new Date().toISOString()});
+    const payload={teamId:team.id,name:'Rule test',cwd:f.root,prompt:'Fixture',agentIds:catalog.agents.map(agent=>agent.id),leaderId:catalog.agents[0].id};
+    const first=await f.request('/team-runs','POST',{...payload,coordinationPrompt:rule});
+    const second=await f.request('/team-runs','POST',{...payload,coordinationPrompt:catalog.coordinationRules.en});
+    assert.equal(first.status,201);assert.equal(second.status,201);
+    const id=first.body.session.id, endpoint='/team-runs/'+id+'/configuration', live='/team-runs/'+id+'/leader-subagents';
+    const base=(await f.request(endpoint)).body;
+    assert.equal(base.coordinationPrompt,rule);
+    const firstDir=join(f.root,'team-runs',first.body.run.id);
+    assert.equal(JSON.parse(readFileSync(join(firstDir,'job.json'),'utf8')).coordinationPrompt,rule);
+    f.monitor.terminals.list=()=>[{id,status:'running'}];
+    writeFileSync(join(firstDir,'state.json'),JSON.stringify({status:'running',messages:[],configurationRevision:base.revision}));
+    const update={enabled:false,revision:base.leaderSubagentsRevision,memberRevision:base.revision,coordinationPrompt:'# Updated live rule\n'};
+    assert.equal((await f.request(live,'PUT',{...update,memberRevision:'stale'})).status,409);
+    for(const invalid of ['', '   ', 'a'.repeat(65537), 'é'.repeat(32769), 'bad\0rule']) {
+      assert.equal((await f.request(live,'PUT',{...update,coordinationPrompt:invalid})).status,400);
+    }
+    const saved=await f.request(live,'PUT',update);
+    assert.equal(saved.status,200,JSON.stringify(saved.body));assert.equal(saved.body.ruleChanged,true);
+    const next=(await f.request(endpoint)).body;
+    assert.equal(next.coordinationPrompt,update.coordinationPrompt);assert.notEqual(next.revision,base.revision);
+    assert.equal((await f.request('/team-runs/'+second.body.session.id+'/configuration')).body.coordinationPrompt,catalog.coordinationRules.en);
+    assert.equal(readFileSync(join(team.path,'team.json'),'utf8'),manifest);
+    assert.equal(readFileSync(source,'utf8'),rule);
+    // A valid maximum-byte rule survives JSON request envelopes and job-file replacement.
+    const max='é'.repeat(32768), result=await f.request(live,'PUT',{...update,revision:next.leaderSubagentsRevision,memberRevision:next.revision,coordinationPrompt:max});
+    assert.equal(result.status,200,JSON.stringify(result.body));assert.equal((await f.request(endpoint)).body.coordinationPrompt,max);
+    const maxConfig=(await f.request(endpoint)).body;
+    const reduced=await f.request(live,'PUT',{...update,revision:maxConfig.leaderSubagentsRevision,memberRevision:maxConfig.revision,coordinationPrompt:rule});
+    assert.equal(reduced.status,200,JSON.stringify(reduced.body));assert.equal((await f.request(endpoint)).body.coordinationPrompt,rule);
   } finally {await f.close();}
 });
