@@ -49,6 +49,33 @@ test('authentication skills are copied without credential files', t => {
   assert.deepEqual(readdirSync(join(home, 'skills/claude-better-auth')), ['SKILL.md']);
   assert.ok(!existsSync(join(home, 'skills/other-auth')));
 });
+for (const provider of ['codex', 'claude', 'gemini']) test(`${provider} merges skill folders with stable prefixes for shared, personal and private collisions`, t => {
+  const f = fixture(t), profile = f.p('merge-' + provider);
+  const base = provider === 'gemini' ? join(profile, '.gemini/config') : profile;
+  const common = f.p('common'), personal = f.p('personal'), source = f.p('provider');
+  for (const [root, content] of [[common, 'COMMON'], [personal, 'PERSONAL'], [source, 'PROVIDER']]) {
+    f.put(root.slice(f.root.length + 1) + '/skills/demo/SKILL.md', content);
+    f.put(root.slice(f.root.length + 1) + '/skills/demo/reference.txt', content + ' REFERENCE');
+  }
+  const sync = paths => prepareSharedProvider(provider, source, profile, { skillsPaths: paths });
+  sync([common]);
+  const snapshot = () => Object.fromEntries(readdirSync(join(base, 'skills')).map(name => [name, readFileSync(join(base, 'skills', name, 'SKILL.md'), 'utf8')]));
+  assert.deepEqual(snapshot(), { demo: 'COMMON', 'agent-harbor-demo': 'PROVIDER' });
+  f.put(base.slice(f.root.length + 1) + '/skills/agent-harbor-2-demo/SKILL.md', 'PRIVATE');
+  sync([common, personal]);
+  const expected = { demo: 'COMMON', 'agent-harbor-demo': 'PROVIDER', 'agent-harbor-2-demo': 'PRIVATE', 'agent-harbor-3-demo': 'PERSONAL' };
+  assert.deepEqual(snapshot(), expected);
+  for (const [name, content] of Object.entries(expected)) if (content !== 'PRIVATE') assert.equal(readFileSync(join(base, 'skills', name, 'reference.txt'), 'utf8'), content + ' REFERENCE');
+  sync([personal, common]);
+  assert.deepEqual(snapshot(), expected);
+  sync([personal]);
+  assert.deepEqual(snapshot(), { 'agent-harbor-demo': 'PROVIDER', 'agent-harbor-2-demo': 'PRIVATE', 'agent-harbor-3-demo': 'PERSONAL' });
+  prepareSharedProvider(provider, '', profile);
+  assert.deepEqual(snapshot(), { 'agent-harbor-2-demo': 'PRIVATE' });
+  f.put(base.slice(f.root.length + 1) + '/skills/demo/SKILL.md', 'LOCAL');
+  sync([common]);
+  assert.deepEqual(snapshot(), { demo: 'LOCAL', 'agent-harbor-demo': 'COMMON', 'agent-harbor-2-demo': 'PRIVATE', 'agent-harbor-3-demo': 'PROVIDER' });
+});
 test('resource containment rejects sibling and cross-volume paths on native Windows', () => {
   const root = 'C:/Users/Harbor/library';
   assert.equal(relativeResourcePath(root, 'C:/Users/Harbor/library/rules/style.md', win32), win32.join('rules','style.md'));

@@ -29,6 +29,11 @@ export function inspectSharedCodex(path) {
 
 export function prepareSharedCodex(source, home, options) {
   const settings = inspectSharedCodex(source);
-  copyResources('codex', home, source, options);
+  copyResources('codex', home, source, { ...options, args: settings.args });
   return settings;
+}
+
+export function preparedCodexArgs(home) {
+  const ledger = join(home, '.agent-harbor-shared.json');
+  return existsSync(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')).args || [] : [];
 }

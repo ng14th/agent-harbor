@@ -1331,7 +1331,8 @@ test('multiple skills and shared Codex settings persist and reach real runner pr
     assert.ok(calls.some(call => call.shared && call.extraSkills));
     const jobFile = join(directory, 'team-runs', run.run.id, 'job.json'), job = readFileSync(jobFile);
     for (const member of JSON.parse(job).members) {
-      assert.equal(member.skillsPaths.length, 2); assert.equal(member.sharedInstructions, ''); assert.doesNotMatch(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
+      assert.deepEqual(member.skillsPaths, [join(monitor.accounts.configPath(monitor.accounts.get(member.accountId)), 'skills')]);
+      assert.equal(member.sharedInstructions, ''); assert.doesNotMatch(member.sharedInstructions, /RTK_SHARED_FIXTURE/);
       assert.ok(member.args.some(arg => arg.startsWith('plugins=')));
       assert.ok(!JSON.stringify(member).includes('COMMON_AUTH_MUST_NOT_COPY'));
     }
@@ -1376,8 +1377,7 @@ test('personal skills API and immediate shared removal only affect new team sess
     assert.ok(newRun.session);
     await until(async () => (await request('/team-runs/' + newRun.session.id)).body.status === 'idle');
     const members = JSON.parse(readFileSync(job(newRun), 'utf8')).members;
-    assert.deepEqual(members.find(row => row.id === 'planner').skillsPaths, abs([skills]));
-    assert.deepEqual(members.find(row => row.id === 'builder').skillsPaths, abs([skills, own, own2, extra]));
+    for (const member of members) assert.deepEqual(member.skillsPaths, [join(monitor.accounts.configPath(monitor.accounts.get(member.accountId)), 'skills')]);
   } finally {
     for (const run of [oldRun, newRun]) if (run?.session) await request('/sessions/' + run.session.id, 'DELETE');
     const agent = (await request('/agents')).body.agents.find(row => row.id === 'builder');

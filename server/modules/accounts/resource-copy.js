@@ -17,7 +17,7 @@ function replace(file, data, mode = 0o600) {
   } finally { rmSync(temp, { force: true }); }
 }
 
-export function copyResources(provider, profile, source, { skillsPaths = [], role = '', memberRoot = false } = {}) {
+export function copyResources(provider, profile, source, { skillsPaths = [], role = '', memberRoot = false, args = [] } = {}) {
   const gemini = provider === 'gemini', codex = provider === 'codex';
   const layout = formats[provider];
   const { guide: guideName, skills, rules, agents, extras } = layout;
@@ -29,6 +29,7 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
   if (info(ledger) && !info(ledger).isFile()) throw new Error('Ledger không hợp lệ.');
   const previous = info(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')) : {};
   const files = new Map(), dirs = new Set(), documents = new Set(), oldDirs = new Set(previous.dirs);
+  const skillFolders = new Map(), skillOwners = new Map(Object.entries(previous.skills || {}).map(([path, name]) => [name, path]));
   const roots = [skills, rules, agents, ...extras];
   if (gemini) roots.push('skills', 'antigravity-cli/skills'); // Old managed links.
   const allowed = key => typeof key === 'string' && roots.some(root => key === root || key.startsWith(root + '/')) && !key.includes('\\') && !key.split('/').some(part => !part || part === '.' || part === '..');
@@ -58,6 +59,23 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
     const stat = info(from);
     if (!stat || !allowed(key)) return;
     if (stat.isDirectory()) {
+      if (dirname(key) === skills) {
+        const path = realpathSync(from), saved = previous.skills?.[path];
+        if (!skillFolders.has(path)) {
+          const original = basename(key);
+          let name = typeof saved === 'string' && basename(saved) === saved && allowed(skills + '/' + saved) ? saved : original;
+          const occupied = name => {
+            const owner = skillOwners.get(name), dest = skills + '/' + name, local = info(join(home, dest));
+            if (owner && owner !== path) return true;
+            if (!local) return false;
+            if (!local.isDirectory()) return true;
+            return saved !== name && !(!previous.skills && oldDirs.has(dest));
+          };
+          for (let suffix = 1; occupied(name); suffix++) name = `agent-harbor-${suffix === 1 ? '' : suffix + '-'}${original}`;
+          skillFolders.set(path, name); skillOwners.set(name, path);
+        }
+        key = skills + '/' + skillFolders.get(path);
+      }
       if (directory(key)) for (const name of readdirSync(from)) {
         const child = join(from, name);
         if (safeResourceEntryName(name) || name === '.claude-plugin' || name === '.codex-plugin' ||
@@ -129,5 +147,5 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
     const dir = join(home, key);
     if (hasLocalParents(home, dir) && info(dir)?.isDirectory() && !readdirSync(dir).length) rmdirSync(dir);
   }
-  replace(ledger, JSON.stringify({ guide, files: Object.fromEntries(files), dirs: [...dirs] }));
+  replace(ledger, JSON.stringify({ guide, files: Object.fromEntries(files), dirs: [...dirs], skills: Object.fromEntries(skillFolders), args }));
 }

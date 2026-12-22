@@ -12,7 +12,7 @@ function fixture() {
   const f = { root, library, skills };
   f.open = () => {
     f.store = openStore(root); f.accounts = createAccounts(f.store, root, root);
-    f.teams = createTeams(f.store, root, f.accounts, { list: () => [] });
+    f.teams = createTeams(f.store, root, f.accounts, { list: () => [], create: () => ({ id: 'fixture-session', createdAt: new Date().toISOString() }) });
   };
   f.open();
   f.sources = [0, 1, 2, 3].map(i => f.accounts.create({ name: 'Agent ' + i, provider: 'codex' }));
@@ -25,6 +25,45 @@ function fixture() {
   f.close = () => { f.store.db.close(); rmSync(root, { recursive: true, force: true }); };
   return f;
 }
+
+test('team configuration copies shared and personal skills; starting a session uses only the prepared local resources', () => {
+  const f = fixture();
+  try {
+    const claude = f.accounts.create({ name: 'Claude', provider: 'claude' });
+    const api = f.accounts.create({ name: 'Codex API', provider: 'codex', connectionMode: 'api', authMode: 'api-key', apiKey: 'fixture-key', model: 'fixture' });
+    const team = f.teams.folders.create({ name: 'Local', path: join(f.root, 'Local'), accountIds: [f.sources[0].id, claude.id, api.id] });
+    const source = join(f.root, 'shared-codex'); mkdirSync(source);
+    writeFileSync(join(source, 'config.toml'), '[plugins."demo@local"]\nenabled=true\n');
+    for (const [path, content] of [[f.skills[0], 'COMMON'], [f.skills[2], 'PERSONAL']]) {
+      mkdirSync(join(path, 'demo'));
+      writeFileSync(join(path, 'demo/SKILL.md'), content);
+    }
+    f.teams.setSkills({ paths: [f.skills[0]], sharedCodexPath: source }, team.id);
+    let catalog = f.teams.library(team.id);
+    for (const agent of catalog.agents) {
+      f.teams.setPersonalSkills(agent.id, { paths: [f.skills[2]], revision: agent.skillsRevision }, team.id);
+      assert.equal(readFileSync(join(agent.path, 'skills/demo/SKILL.md'), 'utf8'), 'COMMON');
+      assert.equal(readFileSync(join(agent.path, 'skills/agent-harbor-demo/SKILL.md'), 'utf8'), 'PERSONAL');
+    }
+    catalog = f.teams.library(team.id);
+    writeFileSync(join(f.skills[0], 'demo/SKILL.md'), 'EXTERNAL EDIT');
+    rmSync(source, { recursive: true });
+    rmSync(f.skills[0], { recursive: true });
+    rmSync(f.skills[2], { recursive: true });
+    f.accounts.prepareResources = () => { throw new Error('Session must not synchronize shared resources'); };
+    f.accounts.cliCommand = () => process.execPath;
+    const { run } = f.teams.start({ teamId: team.id, name: 'Local', cwd: f.root, prompt: 'Work', coordinationPrompt: 'Coordinate', agentIds: catalog.agents.map(row => row.id), leaderId: catalog.agents[0].id }, new Set());
+    const job = JSON.parse(readFileSync(join(f.root, 'team-runs', run.id, 'job.json'), 'utf8'));
+    for (const member of job.members) {
+      assert.deepEqual(member.skillsPaths, [join(member.path, 'skills')]);
+      assert.equal(member.sharedResourcePath, '');
+      assert.equal(member.sharedInstructions, '');
+      assert.equal(member.resourceHome, member.path);
+      assert.equal(readFileSync(join(member.path, 'skills/demo/SKILL.md'), 'utf8'), 'COMMON');
+    }
+    assert.ok(job.members.find(row => row.provider === 'codex').args.some(arg => arg.startsWith('plugins=')));
+  } finally { f.close(); }
+});
 
 test('each provider materializes the native layout at creation, in team folders and on refresh', () => {
   const f = fixture();

@@ -14,7 +14,8 @@ import { createAccountModels } from '../accounts/account-models.js';
 import { readAgentSessionTokens, rememberAgentTokenSessions } from '../agents/session-tokens.js';
 import { createTeamFolders } from './team-folders.js';
 import { discoverResourceLibraries } from '../accounts/resource-library.js';
-import { resourceHome } from '../accounts/agent-formats/index.js';
+import { formats, resourceHome } from '../accounts/agent-formats/index.js';
+import { preparedCodexArgs } from '../accounts/shared-codex.js';
 import { queueTeamPrompt } from './team-inbox.js';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { sharedProviderFields, inspectSharedProvider } from '../accounts/shared-provider.js';
@@ -144,7 +145,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     accounts.prepareResources?.(account, account.resources, agent, saveRole);
     return agent;
   }
-  function library(teamId, includeArchived = false) {
+  function library(teamId, includeArchived = false, { resources = true } = {}) {
     const team = teamId && teamId !== 'legacy' ? folders.get(teamId) : null;
     let saved = store.get('agentLibrary') || {}, excludedMemberIds = [];
     if (team?.profileLibrary) saved = { path: team.path, coordinationPrompt: team.coordinationPrompt };
@@ -197,9 +198,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         const selection = sharedProfile ? sharedSelection : profile ? codexSelection(profile, config) : config;
         const model = text(selection.model, 'Model', 100);
         if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Tên model không hợp lệ.');
-        const { rawSkills, appliedSkills } = configuredSkills(config);
+        const { rawSkills, appliedSkills } = resources ? configuredSkills(config) : { rawSkills: [], appliedSkills: [] };
         const sharedField = sharedProviderFields[account.provider];
-        const sharedSource = { [sharedField]: config[sharedField] ? directory(config[sharedField]) : '' };
+        const sharedSource = { [sharedField]: config[sharedField] ? (resources ? directory(config[sharedField]) : config[sharedField]) : '' };
         const effort = parseEffort(selection.effort, account.provider);
         if (account.provider === 'claude' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
         result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, ...(account.id !== config.accountId ? { metadataAccountId: config.accountId } : {}), ...(sharedProfile ? { sharedProfile: true, profilePath: accounts.configPath(account), modelRevision: sharedSelection.revision } : {}), model, effort, accessMode: accessMode(config.accessMode), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || '') + '\0' + (sharedSelection?.revision || ''), instructions) });
@@ -214,20 +215,22 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     });
     const implicit = infer.length && new Set(infer.map(paths => JSON.stringify(paths))).size === 1 ? infer[0] : [];
     // Saved team selections are authoritative; [] explicitly disables legacy inference.
-    result.skillsPaths = savedSkillDirectories(sharedSkills ?? implicit);
+    result.skillsPaths = resources ? savedSkillDirectories(sharedSkills ?? implicit) : [];
     result.skillsPath = result.skillsPaths[0] || '';
-    const sharedLibrary = discoverResourceLibraries(result.skillsPaths);
-    result.resourceDiagnostics = {
-      skills: sharedLibrary.skills.length, rules: sharedLibrary.rules.length,
-      skippedExternalSkillAliases: sharedLibrary.skippedExternalSkillAliases, skillsLimitReached: sharedLibrary.skillsLimitReached,
-    };
+    if (resources) {
+      const sharedLibrary = discoverResourceLibraries(result.skillsPaths);
+      result.resourceDiagnostics = {
+        skills: sharedLibrary.skills.length, rules: sharedLibrary.rules.length,
+        skippedExternalSkillAliases: sharedLibrary.skippedExternalSkillAliases, skillsLimitReached: sharedLibrary.skillsLimitReached,
+      };
+    }
     for (const agent of result.agents) {
       const { rawSkills, appliedSkills } = legacySkills.get(agent.id);
       const legacyPersonal = rawSkills.filter(path => !(appliedSkills ?? result.skillsPaths).includes(path));
       const personal = store.get(personalSkillsKey(result.path, agent));
-      agent.personalSkillsPaths = savedSkillDirectories(personal ?? legacyPersonal);
+      agent.personalSkillsPaths = resources ? savedSkillDirectories(personal ?? legacyPersonal) : [];
       agent.skillsRevision = skillRevision(agent.personalSkillsPaths);
-      agent.skillsPaths = [...new Set([...result.skillsPaths, ...agent.personalSkillsPaths])].filter(path => { try { return !!directory(path); } catch { return false; } });
+      agent.skillsPaths = resources ? [...new Set([...result.skillsPaths, ...agent.personalSkillsPaths])].filter(path => { try { return !!directory(path); } catch { return false; } }) : [];
       agent.skillsPath = agent.skillsPaths[0] || '';
     }
     for (const [provider, field] of Object.entries(sharedProviderFields)) {
@@ -459,7 +462,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         typeof value.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(value.model) ||
         value.effort !== null && (typeof value.effort !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(value.effort))) throw new Error('Model hoặc effort của thành viên không hợp lệ.');
       const existing = saved?.job.members.find(member => memberKey(member) === id);
-      if (!existing) agents ||= library(saved?.record.teamId || input.teamId).agents;
+      if (!existing) agents ||= library(saved?.record.teamId || input.teamId, false, { resources: false }).agents;
       const agent = existing || agents.find(row => row.id === id);
       const meta = existing ? sessionModelMeta(existing) : { modelEditable: true, modelRevision: agent?.revision };
       if (!meta.modelEditable) throw failure(meta.modelEditWarning);
@@ -643,7 +646,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function archivePlan(record, payload) {
     let agents;
-    try { agents = library(record.teamId).agents; }
+    try { agents = library(record.teamId, false, { resources: false }).agents; }
     catch { throw failure('Không đọc được thư viện team. Khôi phục thư viện trước khi mở phiên.'); }
     const original = new Map();
     const compatible = (saved, agent) => agent.provider === saved.provider && (agent.connectionMode || 'cli') === (saved.connectionMode || 'cli');
@@ -691,7 +694,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       ...record, agentIds: sourceIds, leaderId: sourceIds[payload.job.members.findIndex(member => member.id === record.leaderId)],
       fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt,
     }, accountLocks, true);
-    for (const member of members) prepareMemberResources(member);
+    for (const member of members) bindMemberProfile(member);
     const rebound = members.map((member, index) => {
       const saved = payload.job.members[index], same = original.has(saved.id);
       return { ...member, timeoutSeconds: agentTimeoutSeconds(saved.timeoutSeconds),
@@ -810,7 +813,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const cwd = directory(input.cwd);
     const coordinationPrompt = validateCoordinationRule(input.coordinationPrompt);
     if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
-    const catalog = library(input.teamId);
+    const catalog = library(input.teamId, false, { resources: false });
     if (catalog.leaderId && input.leaderId !== catalog.leaderId)
       throw Object.assign(new Error('Leader của team đã thay đổi. Mở lại cấu hình phiên.'), { status: 409 });
     let members = input.agentIds.map(id => {
@@ -834,19 +837,17 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const command = members.find(member => member.id === input.leaderId).command;
     return { name, cwd, coordinationPrompt, members, command, catalog };
   }
-  function prepareMemberResources(member) {
-    ensureMetadata(member);
-    const account = accounts.get(member.accountId), field = sharedProviderFields[member.provider];
-    const source = member[field] || account.resources?.[field];
-    const skillsPaths = account.resources?.skillsPaths || [];
-    member.skillsPaths = [...new Set([...(member.skillsPaths || (member.skillsPath ? [member.skillsPath] : [])), ...skillsPaths])];
-    const shared = accounts.prepareResources?.(account, account.resources, member) ?? inspectSharedProvider(member.provider, source);
+  function bindMemberProfile(member) {
+    const account = accounts.get(member.accountId);
+    const home = resourceHome(member.provider, accounts.configPath(account));
     member.systemProfile = account.system;
-    if (!account.system && member.connectionMode === 'api') member.resourceHome = resourceHome(member.provider, accounts.configPath(account));
-    if (member.connectionMode !== 'api') member.args = [...member.args, ...shared.args];
-    if (source && (member.provider !== 'codex' || member.connectionMode === 'api') && statSync(join(source, 'skills'), { throwIfNoEntry: false })?.isDirectory()) member.skillsPaths = [...new Set([...member.skillsPaths, join(source, 'skills')])];
-    member.sharedInstructions = shared.instructions;
-    member.sharedResourcePath = source || '';
+    if (!account.system) member.resourceHome = home;
+    if (!account.system && member.provider === 'codex' && member.connectionMode !== 'api') member.args = [...member.args, ...preparedCodexArgs(home)];
+    member.skillsPaths = account.system ? [] : [join(home, formats[member.provider].skills)];
+    delete member.skillsPath;
+    for (const field of Object.values(sharedProviderFields)) delete member[field];
+    member.sharedInstructions = '';
+    member.sharedResourcePath = '';
   }
   function start(input, accountLocks, sudoEnvironment = null, modelOverrides = null) {
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
@@ -854,7 +855,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
     const { name, cwd, coordinationPrompt, members, command } = prepareRun(input, accountLocks, true, modelOverrides);
-    for (const member of members) prepareMemberResources(member);
+    for (const member of members) bindMemberProfile(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
     const imageStore = createImageStore(dataDir, scopeId => scopeId === id ? { key: id, active: true } : null);
@@ -1154,7 +1155,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const preserveContext = modelOverrides.size > 0 && JSON.stringify(shape(oldJob)) === JSON.stringify(shape({ ...snapshot, leaderId: input.leaderId, fullServerAccess }));
     if (modelOverrides.size && !preserveContext) throw failure('Lưu thay đổi thành viên, quyền hoặc rule riêng trước khi đổi model/effort để giữ lịch sử native.');
     recheckSavedModels(oldJob.members, modelOverrides);
-    for (const member of prepared.members) prepareMemberResources(member);
+    for (const member of prepared.members) bindMemberProfile(member);
     requireModelEditRunner(record, modelOverrides);
     withTaskAttachments(record, input, fields => {
       const task = prepareTaskUpdate(record, JSON.parse(original), fields);

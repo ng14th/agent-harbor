@@ -208,7 +208,12 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
         else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
         store.set(excludedKey, excluded.filter(agent => !input.accountIds.includes(agent.accountId)));
-        rememberSkills(); store.db.exec('COMMIT');
+        rememberSkills();
+        for (const agent of legacyLibrary(team.id).agents) {
+          if (agent.metadataPending || !sources.some(source => source.id === agent.accountId) || excluded.some(row => row.accountId === agent.accountId)) continue;
+          accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
+        }
+        store.db.exec('COMMIT');
         return updated;
       } catch (error) { store.db.exec('ROLLBACK'); throw error; }
     }
