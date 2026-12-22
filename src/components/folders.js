@@ -121,7 +121,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
         name.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); create(); } };
         const nameField = element('span', 'server-folder-name-field', ''); nameField.append(name);
         form.append(nameField, action(ui('Tạo folder mới'), create, 'secondary'));
-        picker.append(form);
+        toolbar.append(form);
       }
     } catch (error) { if (live(version)) showError(error); }
     finally { if (generation === version) { loading = false; picker.removeAttribute('aria-busy'); } }
