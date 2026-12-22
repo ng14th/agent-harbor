@@ -96,7 +96,7 @@ async function imageData(file, signal) {
   }
   throw new Error(ui('Không tối ưu được ảnh xuống 1 MB.'));
 }
-export function createImageInput(api, getScope, onChange = () => {}) {
+export function createImageInput(api, getScope, onChange = () => {}, { getSavedItems = () => [], onRemoveSaved, onOpenSaved } = {}) {
   const drafts = new Map(), processing = new Map(), versions = new Map(), sending = new Set(), notices = new Map();
   let mounted, disposed = false, unbindMenu, draftViewer;
   const version = scope => versions.get(scope) || 0;
@@ -109,6 +109,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
   };
   globalThis.addEventListener?.('harbor-image-scope-ended', ended);
   const items = () => drafts.get(getScope()) || [];
+  const remaining = () => Math.max(0, attachmentCount - getSavedItems().length - items().length);
   const uploadLabel = item => item.progress == null ? ui('Đang tải lên…') : ui`Đang tải lên… ${item.progress}%`;
   function closeDraftViewer() {
     const current = draftViewer;
@@ -151,8 +152,11 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     status.textContent = items().find(item => item.error)?.error || notices.get(scope) || '';
     progress.clear();
     list.replaceChildren();
-    for (const item of items()) {
+    const saved = getSavedItems();
+    for (const item of [...saved, ...items()]) {
+      const persisted = saved.includes(item);
       const card = document.createElement('span'); card.className = 'image-draft';
+      if (persisted) card.dataset.savedAttachment = '';
       card.dataset.uploadState = item.loading ? 'loading' : item.error ? 'failed' : 'ready';
       if (item.dataUrl) {
         const image = thumbnail(item.dataUrl, item.name, scope, ui('Ảnh bạn chọn · Chưa gửi'));
@@ -164,7 +168,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
         label.disabled = item.loading || Boolean(item.error);
         const name = document.createElement('span'); name.className = 'attachment-file-name'; name.textContent = item.name;
         label.append(draftFileThumbnail(item), name);
-        label.onclick = () => showDraftFile(scope,item,label);
+        label.onclick = () => persisted ? onOpenSaved?.(item, label) : showDraftFile(scope, item, label);
         card.append(label);
       }
       if (item.loading) {
@@ -185,7 +189,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
         card.append(retry);
       } else {
         const ready = document.createElement('span'); ready.className = 'attachment-ready';
-        ready.title = ui('Đã tải lên'); ready.setAttribute('aria-label', ui('Đã tải lên') + ': ' + item.name); ready.setAttribute('role', 'img');
+        ready.title = ui(persisted ? 'Đã lưu' : 'Đã tải lên'); ready.setAttribute('aria-label', ready.title + ': ' + item.name); ready.setAttribute('role', 'img');
         ready.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>';
         card.append(ready);
       }
@@ -193,8 +197,13 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       remove.disabled = sending.has(scope);
       remove.onclick = () => {
         if (sending.has(scope)) return;
-        drafts.set(scope, (drafts.get(scope) || []).filter(image => image !== item));
-        discard(scope, item); render();
+        if (persisted) onRemoveSaved?.(item);
+        else {
+          drafts.set(scope, (drafts.get(scope) || []).filter(image => image !== item));
+          discard(scope, item);
+        }
+        if (remaining() && notices.get(scope) === ui('Mỗi lượt hỗ trợ tối đa 10 đính kèm.')) notices.delete(scope);
+        render();
       };
       card.append(remove); list.append(card);
     }
@@ -256,7 +265,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
   function addDrafts(scope, additions, prepareItem, notice) {
     if (!scope || disposed || sending.has(scope)) return;
     const previous = drafts.get(scope) || [];
-    const accepted = additions.slice(0, attachmentCount - previous.length).map(item => {
+    const accepted = additions.slice(0, Math.max(0, attachmentCount - getSavedItems().length - previous.length)).map(item => {
       const uploadId = clientId();
       return { ...item, prepareItem, source: 'draft:' + uploadId, uploadId, loading: true, controller: new AbortController() };
     });
@@ -375,7 +384,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
         return button;
       };
       const chooseHost = () => {
-        const scope = getScope(), generation = version(scope), limit = attachmentCount - items().length;
+        const scope = getScope(), generation = version(scope), limit = remaining();
         if (!limit) { status.textContent = ui('Mỗi lượt hỗ trợ tối đa 10 đính kèm.'); return; }
         pickHostAttachments(api, { limit, onPick: selected => {
           if (!disposed && version(scope) === generation) addDrafts(scope, selected);

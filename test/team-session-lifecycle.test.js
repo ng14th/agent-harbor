@@ -64,7 +64,8 @@ test('live subagent settings are revisioned and persisted without resetting runn
 test('live task edits preserve history and original instructions and reject stale or competing updates', async t => {
   const f = fixture(t, 'running'), state = readFileSync(join(f.path, 'state.json'), 'utf8');
   const before = f.teams.configuration('original');
-  assert.equal(before.taskPrompt, 'Followup');
+  assert.equal(before.taskPrompt, 'First question');
+  assert.deepEqual(before.taskAttachments, []);
   const save = (taskPrompt, extra = {}) => f.teams.setLeaderSubagents('original', { enabled: false, revision: f.teams.configuration('original').leaderSubagentsRevision, taskRevision: before.taskRevision, taskPrompt, ...extra });
   for (const task of ['', ' '.repeat(2), 'x'.repeat(6001), 4]) await assert.rejects(save(task), /Nhiệm vụ của team/);
   const result = await save('Updated team task');
@@ -82,8 +83,14 @@ test('live task edits preserve history and original instructions and reject stal
   assert.equal((await save(result.taskPrompt, { taskRevision: result.taskRevision })).taskChanged, false);
   rmSync(join(f.path, 'steer.json'));
   f.write('state.json', { status: 'running', requestId: 'next-request', taskPrompt: 'Next request', messages: [] });
-  assert.equal(f.teams.configuration('original').taskPrompt, 'Next request');
-  await assert.rejects(save('Old request overwrite', { taskRevision: result.taskRevision }), { status: 409 });
+  const afterFollowup = f.teams.configuration('original');
+  assert.equal(afterFollowup.taskPrompt, 'Updated team task');
+  assert.equal(afterFollowup.taskRevision, result.taskRevision);
+  const revised = await save('Second explicit mission edit', { taskRevision: afterFollowup.taskRevision });
+  assert.equal(revised.taskPrompt, 'Second explicit mission edit');
+  assert.notEqual(revised.taskRevision, afterFollowup.taskRevision);
+  assert.equal(JSON.parse(readFileSync(join(f.path, 'steer.json'), 'utf8')).taskRequestId, 'next-request');
+  await assert.rejects(save('Stale pre-edit revision', { taskRevision: afterFollowup.taskRevision }), { status: 409 });
 });
 
 test('live task edit commits folder metadata only after validating the task revision', async t => {
@@ -97,7 +104,11 @@ test('live task edit commits folder metadata only after validating the task revi
   assert.deepEqual(listSessionAttachments(root, 'run'), []);
   const result = await f.teams.setLeaderSubagents('original', { ...update, taskRevision: before.taskRevision });
   assert.equal(result.taskChanged, true);
-  assert.match(result.taskPrompt, /\[Draft folder\]\(harbor-folder:/);
+  assert.equal(result.taskPrompt, 'Review');
+  assert.deepEqual(result.taskAttachments, [{ source: 'harbor-folder:' + id, name: 'Draft folder', folder: true, mime: 'inode/directory', size: 0 }]);
+  const marker = JSON.parse(readFileSync(join(f.path, 'steer.json'), 'utf8'));
+  assert.match(marker.prompt, /\[Draft folder\]\(harbor-folder:/);
+  assert.deepEqual(marker.attachments, [{ source: 'harbor-folder:' + id, name: 'Draft folder', path: '' }]);
   assert.equal(listSessionAttachments(root, 'run')[0].name, 'Draft folder');
 });
 

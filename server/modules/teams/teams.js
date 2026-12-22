@@ -36,6 +36,7 @@ import { inspectAgentModelOptions } from '../agents/agent-sessions.js';
 import { createSessionAttachments } from '../workspace/session-attachments.js';
 import { createImageStore } from '../workspace/images.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import { teamMission, resolvedMissionAttachment } from './team-mission.js';
 
 export const teamIdlePauseAfter = 60 * 60 * 1000;
 
@@ -470,7 +471,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         queue: { ...queued, active: null, last: queued.last || active, waiting: true, paused: false, needsContinuation: false, items: [...queued.items, ...pending] },
         // Never serialize the executable job, member scopes, arguments or sudo grants.
         job: { prompt: job.prompt, attachments: job.attachments, coordinationPrompt: job.coordinationPrompt,
-          taskOverride: job.taskOverride, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision,
+          taskOverride: job.taskOverride, taskMission: job.taskMission, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision,
           leaderSubagentModels: job.leaderSubagentModels,
           members: job.members.map(member => ({ ...exportMember(member), sourceId: member.archiveSourceId || member.id,
             fingerprint: archiveFingerprint(member) })) },
@@ -582,7 +583,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, members: rebound, command,
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
-      prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride,
+      prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission,
       harnessVersion: payload.job.harnessVersion, configurationRevision: payload.job.configurationRevision };
     // Keep transcript slots stable; changed agents start with shared context instead of another identity's native session.
     const sessions = Object.fromEntries(Object.entries(payload.sessions).filter(([id]) => original.has(id)));
@@ -725,7 +726,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function start(input, accountLocks, sudoEnvironment = null) {
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
-    let prompt = text(input.prompt, 'Nhiệm vụ', 6000);
+    const missionPrompt = text(input.prompt, 'Nhiệm vụ', 6000);
+    let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
     const { name, cwd, coordinationPrompt, members, command } = prepareRun(input, accountLocks, true);
     for (const member of members) prepareMemberResources(member);
@@ -745,7 +747,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {
       mkdirSync(path, { recursive: true, mode: 0o700 });
-      const job = { id, name, cwd, prompt, attachments, coordinationPrompt, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+      const job = { id, name, cwd, prompt, attachments, taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() }, coordinationPrompt, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
       writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
       const leader = members.find(member => member.id === input.leaderId);
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
@@ -868,25 +870,29 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }
     return events;
   }
+  function missionFor(record, job) {
+    const images = createImageStore(dataDir, scopeId => scopeId === record.id ? { key: record.id, active: true } : null);
+    return teamMission(job, source => {
+      try { return resolvedMissionAttachment(images.attachments(record.id, [{ source }])[0]); }
+      catch { return null; }
+    });
+  }
   function taskConfiguration(record, job) {
+    const mission = missionFor(record, job);
+    return { taskPrompt: mission.prompt, taskAttachments: mission.attachments, taskRevision: mission.revision };
+  }
+  function currentTaskRequestId(record, job) {
     let saved;
     try { saved = JSON.parse(readFileSync(join(dataDir, 'team-runs', record.id, 'state.json'), 'utf8')); } catch { saved = {}; }
     const active = promptQueue(record.sessionId).read().active;
     const last = saved.messages?.findLast(message => message.kind === 'task');
-    const requestId = saved.harness?.currentRequestId || saved.requestId || active?.continuationOf || active?.id || last?.at || job.id || record.id;
-    const override = job.taskOverride;
-    const lastSteer = saved.messages?.findLast(message => message.kind === 'steer');
-    const legacyApplied = override && lastSteer && !saved.requestId && lastSteer.text === override.prompt && saved.messages.indexOf(lastSteer) > saved.messages.indexOf(last);
-    const checkpoint = saved.harness?.requests?.find(request => request.id === requestId);
-    return { taskPrompt: override && (override.requestId === requestId || legacyApplied) ? override.prompt : saved.taskPrompt || checkpoint?.prompt || active?.text || last?.text || job.prompt,
-      taskRevision: requestId + ':' + (override?.revision || 'initial'), taskRequestId: requestId };
+    return saved.harness?.currentRequestId || saved.requestId || active?.continuationOf || active?.id || last?.at || job.id || record.id;
   }
   function withTaskAttachments(record, input, save) {
     const published = createSessionAttachments(dataDir).publish(record.id, input.mediaAttachments);
     try {
-      if (published.items.length && typeof input.taskPrompt !== 'string') throw new Error('Nhiệm vụ của team không hợp lệ.');
-      const task = published.items.length ? { ...input, taskPrompt: attachmentPrompt(input.taskPrompt, published.items) } : input;
-      const result = save(task);
+      if ((published.items.length || input.taskAttachmentSources !== undefined) && typeof input.taskPrompt !== 'string') throw new Error('Nhiệm vụ của team không hợp lệ.');
+      const result = save({ ...input, publishedTaskAttachments: published.items.map(resolvedMissionAttachment) });
       published.release();
       return result;
     } catch (error) { published.rollback(); throw error; }
@@ -895,19 +901,29 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (input.taskPrompt === undefined) return { job, updates: [] };
     const current = taskConfiguration(record, job);
     if (input.taskRevision !== current.taskRevision) throw Object.assign(new Error('Nhiệm vụ đã thay đổi. Mở lại cấu hình phiên để tải bản mới.'), { status: 409 });
-    const prompt = text(input.taskPrompt, 'Nhiệm vụ của team', 6000);
-    if (prompt === current.taskPrompt) return { job, updates: [] };
+    const cleanPrompt = text(input.taskPrompt, 'Nhiệm vụ của team', 6000);
+    const retained = input.taskAttachmentSources === undefined ? current.taskAttachments.map(item => item.source) : input.taskAttachmentSources;
+    if (!Array.isArray(retained) || retained.length > attachmentCount || new Set(retained).size !== retained.length || retained.some(source => !current.taskAttachments.some(item => item.source === source))) throw new Error('Đính kèm nhiệm vụ không hợp lệ.');
+    const attachments = [...new Map([...retained.map(source => current.taskAttachments.find(item => item.source === source)), ...(input.publishedTaskAttachments || [])].map(item => [item.source, item])).values()];
+    if (attachments.length > attachmentCount) throw new Error('Mỗi nhiệm vụ hỗ trợ tối đa 10 đính kèm.');
+    if (cleanPrompt === current.taskPrompt && JSON.stringify(attachments) === JSON.stringify(current.taskAttachments)) return { job, updates: [] };
+    const prompt = text(attachmentPrompt(cleanPrompt, attachments), 'Nhiệm vụ của team', 6000);
     const marker = join(dataDir, 'team-runs', record.id, 'steer.json');
     if (existsSync(marker)) throw Object.assign(new Error('Trưởng nhóm đang nhận yêu cầu steer trước.'), { status: 409 });
-    return { job: { ...job, taskOverride: { requestId: current.taskRequestId, prompt, revision: randomUUID() } },
-      updates: [{ file: marker, exclusive: true, original: null, content: JSON.stringify({ steerId: randomUUID(), text: prompt, prompt, replaceTask: true, taskRequestId: current.taskRequestId }) }] };
+    const revision = randomUUID(), taskRequestId = currentTaskRequestId(record, job);
+    let runtimeAttachments;
+    try {
+      runtimeAttachments = createImageStore(dataDir, scopeId => scopeId === record.id ? { key: record.id, active: true } : null).attachments(record.id, attachments);
+    } catch { throw new Error('Không còn tệp đính kèm nhiệm vụ. Bỏ tệp không còn tồn tại hoặc tải lại trước khi lưu.'); }
+    return { job: { ...job, taskMission: { prompt: cleanPrompt, attachments, revision }, taskOverride: { requestId: taskRequestId, prompt, revision } },
+      updates: [{ file: marker, exclusive: true, original: null, content: JSON.stringify({ steerId: randomUUID(), text: cleanPrompt, prompt, attachments: runtimeAttachments, replaceTask: true, taskRequestId }) }] };
   }
   function configuration(sessionId) {
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
-    const { taskPrompt, taskRevision } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(publicMember), revision: job.configurationRevision || 'initial' };
+    const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, job);
+    return { taskPrompt, taskRevision, taskAttachments, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(publicMember), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -940,7 +956,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return models;
   }
   async function setLeaderSubagents(sessionId, input) {
-    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'mediaAttachments', 'agentIds', 'memberSettings', 'memberRevision', 'coordinationPrompt'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
+    if (!input || typeof input.enabled !== 'boolean' || Object.keys(input).some(key => !['enabled', 'revision', 'settings', 'taskPrompt', 'taskRevision', 'taskAttachmentSources', 'mediaAttachments', 'agentIds', 'memberSettings', 'memberRevision', 'coordinationPrompt'].includes(key))) throw new Error('Tùy chọn subagents không hợp lệ.');
     const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
@@ -971,8 +987,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       return { task, next };
     });
     const current = state(findRun(sessionId), true);
-    const { taskPrompt, taskRevision } = taskConfiguration(record, next);
-    return { taskChanged: task.updates.length > 0, membersChanged, ruleChanged, taskPrompt, taskRevision, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, memberRevision: next.configurationRevision || 'initial', deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
+    const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, next);
+    return { taskChanged: task.updates.length > 0, membersChanged, ruleChanged, taskPrompt, taskRevision, taskAttachments, enabled: input.enabled, settings, revision: next.leaderSubagentsRevision, memberRevision: next.configurationRevision || 'initial', deferred: !current.leaderSubagentSettingsSupported && ['running', 'pausing'].includes(current.status) };
   }
   function updateConfiguration(sessionId, input, accountLocks, sudoEnvironment = null) {
     const record = findRun(sessionId), current = state(record, true);

@@ -1,4 +1,5 @@
 export const english = {
+  "Nhiệm vụ đã lưu tách riêng với tin nhắn trong hội thoại. Chỉ thay đổi nội dung hoặc đính kèm rồi bấm Lưu cấu hình mới cập nhật nhiệm vụ. Lịch sử và kết quả đã có không đổi.": "The saved mission is separate from chat follow-ups. It changes only when you edit its text or attachments and save the configuration. Existing history and results stay unchanged.",
   "Leader đã từ chối thao tác": "Leader denied the action",
   "Báo cáo của trưởng nhóm": "Team leader report",
   "Kiểm tra điều phối": "Coordinator validation",

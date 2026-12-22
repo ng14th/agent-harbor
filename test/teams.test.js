@@ -673,6 +673,55 @@ test('team creation scopes images and files before dispatching the first task an
     assert.ok(calls[0].prompt.includes(saved[1].source));
     assert.ok(!calls[0].prompt.includes(saved[1].path));
     assert.ok((await request(`/images?scopeId=${id}`)).body.images.some(image => image.source === saved[0].source));
+    const endpoint = `/team-runs/${id}`, jobPath = join(directory, 'team-runs', recordId, 'job.json');
+    const config = (await request(endpoint + '/configuration')).body;
+    assert.equal(config.taskPrompt, 'INITIAL_ATTACHMENTS_FIXTURE');
+    assert.deepEqual(config.taskAttachments.map(row => row.source), saved.map(row => row.source));
+    assert.equal(config.taskAttachments[0].mime, 'image/png');
+    assert.equal(config.taskAttachments[1].size, Buffer.byteLength('first-task resource'.repeat(5000)));
+    assert.equal(config.taskAttachments[2].folder, true);
+    assert.ok(config.taskAttachments.every(row => !Object.hasOwn(row, 'path')));
+    const followup = await request(endpoint + '/messages', 'POST', { prompt: 'FOLLOWUP_NOT_MISSION' });
+    assert.equal(followup.status, 202);
+    await until(async () => { const run = (await request(endpoint)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 2; });
+    const afterFollowup = (await request(endpoint + '/configuration')).body;
+    assert.equal(afterFollowup.taskRevision, config.taskRevision);
+    assert.deepEqual(afterFollowup.taskAttachments, config.taskAttachments);
+    // Simulate a pre-mission job whose current conversation has a followup.
+    const legacy = JSON.parse(readFileSync(jobPath, 'utf8'));
+    delete legacy.taskMission;
+    writeFileSync(jobPath, JSON.stringify(legacy));
+    const migrated = (await request(endpoint + '/configuration')).body;
+    assert.equal(migrated.taskPrompt, config.taskPrompt);
+    assert.deepEqual(migrated.taskAttachments, config.taskAttachments);
+    assert.equal(migrated.taskRevision, 'initial');
+    const fileId = randomUUID();
+    const staged = await request('/attachments/stage', 'POST', { id: fileId, device: 'host', kind: 'file', path: saved[1].path });
+    assert.equal(staged.status, 201);
+    const invalid = await request(endpoint + '/leader-subagents', 'PUT', { enabled: false, revision: migrated.leaderSubagentsRevision, taskRevision: migrated.taskRevision,
+      taskPrompt: 'EDIT_MISSION', taskAttachmentSources: ['harbor-file:' + randomUUID()], mediaAttachments: [staged.body.id] });
+    assert.equal(invalid.status, 400);
+    const edited = await request(endpoint + '/leader-subagents', 'PUT', { enabled: false, revision: migrated.leaderSubagentsRevision, taskRevision: migrated.taskRevision,
+      taskPrompt: 'EDIT_MISSION', taskAttachmentSources: [saved[0].source, saved[2].source], mediaAttachments: [staged.body.id] });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(edited.body.taskPrompt, 'EDIT_MISSION');
+    assert.deepEqual(edited.body.taskAttachments.map(row => row.source), [saved[0].source, saved[2].source, 'harbor-file:' + fileId]);
+    assert.notEqual(edited.body.taskRevision, migrated.taskRevision);
+    await until(async () => { const run = (await request(endpoint)).body; return run.status === 'idle' && run.messages.filter(row => row.kind === 'task').length === 3; });
+    const missionMessage = (await request(endpoint)).body.messages.filter(row => row.kind === 'task').at(-1);
+    assert.ok(missionMessage.text.includes(saved[0].source));
+    assert.ok(missionMessage.text.includes('harbor-file:' + fileId));
+    assert.ok(!missionMessage.text.includes(saved[1].source));
+    const currentMission = (await request(endpoint + '/configuration')).body;
+    assert.equal(currentMission.taskRevision, edited.body.taskRevision);
+    const reopened = await request(endpoint + '/archive', 'POST', {});
+    assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+    assert.equal((await request(endpoint + '/restore-archive', 'POST', {})).status, 200);
+    const restoredMission = (await request(endpoint + '/configuration')).body;
+    assert.equal(restoredMission.taskPrompt, edited.body.taskPrompt);
+    assert.deepEqual(restoredMission.taskAttachments, edited.body.taskAttachments);
+    assert.equal(restoredMission.taskRevision, edited.body.taskRevision);
+
   } finally { await request(`/team-runs/${id}`, 'DELETE'); }
   for (const item of saved || []) assert.equal(existsSync(item.path), false);
 });
@@ -1313,8 +1362,8 @@ test('session configuration edits preserve history, validate changes and apply o
     assert.ok(calls.some(call => call.prompt.includes('EDIT_CONFIG_PROMPT')));
     assert.ok(calls.some(call => call.prompt.includes('FOLLOWUP_CONFIG_EDIT')));
     const latest = (await request(endpoint)).body;
-    assert.equal(latest.taskPrompt, 'FOLLOWUP_CONFIG_EDIT');
-    assert.notEqual(latest.taskRevision, saved.body.taskRevision);
+    assert.equal(latest.taskPrompt, saved.body.taskPrompt);
+    assert.equal(latest.taskRevision, saved.body.taskRevision);
     await monitor.close(); await start();
     assert.deepEqual((await request(endpoint)).body, latest);
     assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, after.messages);
