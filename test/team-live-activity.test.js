@@ -34,7 +34,11 @@ test('provider activity uses only safe enums; real starts/completions have stabl
   ]);
   for (let i = 0; i < events.length; i += 2) assert.equal(events[i].id, events[i + 1].id);
   assert.doesNotMatch(JSON.stringify(events), /SECRET|secret-id|claude-id|acp-id|api-id/);
-  assert.ok(events.every(event => Object.keys(event).sort().join(',') === 'agentId,at,id,kind,status'));
+  assert.ok(events.every(event => Object.keys(event).every(key => ['agentId','at','id','kind','status','startedAt','endedAt','detail'].includes(key))));
+  assert.equal(events[0].startedAt, events[1].startedAt);
+  assert.equal(events[1].endedAt, events[1].at);
+  assert.equal(events[3].detail.exitCode, 1);
+  assert.deepEqual(events[0].detail.actions, ['read']);
 });
 
 test('concurrent provider activities persist before worker response, are bounded, and reset per request', { timeout: 5000 }, async () => {
@@ -124,4 +128,19 @@ test('actual CLI stdio adapter events arrive before final answers across Codex, 
       } finally { runtime.close(); }
     }
   } finally { rmSync(path, { recursive: true, force: true }); }
+});
+
+test('real tool detail includes safe project paths and numeric metadata but never raw command, output or credential paths', () => {
+  const events = [], tracker = createTurnActivity('worker', event => events.push(event), '/project');
+  const codex = (method, item) => tracker.codex({ method, params: { item } });
+  codex('item/started', { id:'read', type:'commandExecution', commandActions:[{type:'read',path:'/project/src/main.js'},{type:'read',path:'/project/.env'},{type:'read',path:'/outside/file.txt'}],command:'RAW_SECRET' });
+  codex('item/completed', { id:'read', type:'commandExecution', exitCode:0,durationMs:125,aggregatedOutput:'RAW_SECRET' });
+  tracker.claude({type:'assistant',message:{content:[{type:'tool_use',name:'Read',id:'claude',input:{file_path:'/project/docs/guide.md',content:'RAW_SECRET'}}]}});
+  tracker.acp({method:'session/update',params:{update:{sessionUpdate:'tool_call',toolCallId:'acp',kind:'edit',status:'pending',locations:[{path:'/project/app.py'}],rawInput:'RAW_SECRET'}}});
+  tracker.api('api','read_file','started',{path:'README.md',content:'RAW_SECRET'});
+  assert.deepEqual(events[0].detail.paths,['src/main.js']);
+  assert.equal(events[1].detail.durationMs,125);
+  assert.equal(events[1].detail.exitCode,0);
+  assert.deepEqual(events.slice(2).map(event=>event.detail.paths),[['docs/guide.md'],['app.py'],['README.md']]);
+  assert.doesNotMatch(JSON.stringify(events), /RAW_SECRET|\.env|outside/);
 });

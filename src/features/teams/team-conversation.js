@@ -20,12 +20,13 @@ export function teamConversationTimeline(run, progress = [], busy = false, { com
     const messages = [...turn.exchanges, ...turn.answers];
     const latestDenial = !final && messages.findLast(message => message.kind === 'approval_denied');
     for (const message of messages) {
-      // Keep live denial notices and user steering/progress, but put the
-      // final report alone at the end of a completed turn. Flow still has all messages.
-      if (compact && message !== final && message !== latestDenial && !['steer', 'steer_status'].includes(message.kind)) continue;
+      // Restore real dialogue as collapsed exchanges. The final answer remains
+      // the only Harbor result; interim reports and old denials stay in exchanges.
+      const displayedKind = compact && message !== final && message !== latestDenial && !['steer','steer_status'].includes(message.kind) ? 'exchange'
+        : ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : isAnswer(message) ? 'answer' : 'exchange';
       events.push({
       position: Number.isInteger(message.index) ? message.index * 2 + 1 : count * 2 - 0.75,
-      kind: ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : isAnswer(message) ? 'answer' : 'exchange', turn,
+      kind: displayedKind, turn,
       message: message === final ? { ...message, report: teamReport(run, turn, message) } : message,
     });
     }

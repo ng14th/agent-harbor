@@ -171,8 +171,8 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         const results = [];
         for (const [index, call] of calls.entries()) {
           const activityKey = `api:${turn}:${index}`;
-          onActivity?.(activityKey, call.name, 'started');
           let args; try { args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args; } catch {}
+          onActivity?.(activityKey, call.name, 'started', args);
           const approved = call.name !== 'write_file' || !authorizeWrite || await authorizeWrite({ method: 'write_file', path: args?.path, content: args?.content });
           if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
           const output = approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.';

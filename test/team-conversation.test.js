@@ -90,7 +90,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
   const html = render(run);
-  assert.doesNotMatch(html, /team-exchange-participants|Inspect source/);
+  assert.match(html, /team-exchange-participants[^]*Inspect source/);
   const order = ['first-status', '>test<', 'Team đang xử lý yêu cầu', 'second-status'].map(value => html.indexOf(value));
   assert.ok(order.every(value => value >= 0)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.doesNotMatch(html, /chat-user-message[^]*?\/status/);
@@ -108,7 +108,8 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
     { kind: 'coordinator_validation', agentId: 'system', target: 'leader', text: 'Missing evidence' },
     { kind: 'error', agentId: 'leader', text: 'Final attributed error' },
   ] });
-  assert.doesNotMatch(recovered, /team-leader-report|chat-agent-exchanges|Missing evidence/);
+  assert.doesNotMatch(recovered, /team-leader-report/);
+  assert.match(recovered, /chat-agent-exchanges[^]*Missing evidence/);
   assert.match(recovered, /chat-error[^]*?Báo cáo tổng hợp[^]*?team-report-debate[^]*?Theo Leader[^]*?Progress from leader[^]*?Final attributed error/);
   assert.doesNotMatch(recovered, /Kết quả của team/);
   const denied = render({ ...run, leaderId: 'leader', messages: [
@@ -202,7 +203,7 @@ test('tool denial remains immediately visible and never becomes the final answer
   assert.ok(timeline.every(item => !item.answers?.length));
 });
 
-test('compact timeline suppresses normal dialogue and duplicate answers, but retains the latest live denial and current progress', () => {
+test('compact timeline restores dialogue in collapsed exchanges without duplicate final answers, but retains the latest live denial and current progress', () => {
   const messages = [task('test'), {kind:'assignment',agentId:'lead',target:'worker',text:'Work'}, {kind:'approval_denied',agentId:'system',target:'worker',text:'Earlier denied'}, {kind:'approval_denied',agentId:'system',target:'worker',text:'Latest denial'}];
   const live = teamConversationTimeline({status:'running',messages}, [report(1,'snapshot')], true, {compact:true});
   assert.equal(live.filter(row=>row.type==='approval_denied').length,1);
@@ -210,6 +211,6 @@ test('compact timeline suppresses normal dialogue and duplicate answers, but ret
   assert.equal(live.find(row=>row.type==='progress').key,'status:1:snapshot');
   const closed = teamConversationTimeline({status:'idle',messages:[...messages,{kind:'reply',agentId:'worker',target:'lead',text:'Recovered'}, {kind:'result',agentId:'lead',text:'done'}]}, [], false,{compact:true});
   assert.equal(closed.flatMap(row=>row.answers||[]).length,1);
-  assert.equal(closed.flatMap(row=>row.exchanges||[]).length,0);
+  assert.equal(closed.flatMap(row=>row.exchanges||[]).length,4);
   assert.equal(closed.some(row=>row.type==='approval_denied'),false);
 });

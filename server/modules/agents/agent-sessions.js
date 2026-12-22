@@ -429,7 +429,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       if (prompt.length > 512 * 1024) throw new Error('Thông điệp vượt 512 KiB. Chia nhiệm vụ thành phần nhỏ hơn.');
       connection.interruptRequested = false; connection.busy = true; runtime.onChange?.();
       let answer, audit, successful = false;
-      const activity = createTurnActivity(member.id, event => runtime.onActivity?.(event));
+      const activity = createTurnActivity(member.id, event => runtime.onActivity?.(event), job.cwd);
       connection.activity = activity;
       const metadata = promptMetadata(member, record, structured);
       connection.auditMetadata = metadata;

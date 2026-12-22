@@ -1,9 +1,32 @@
 import { randomUUID } from 'node:crypto';
+import { relative, resolve, isAbsolute } from 'node:path';
 
-export const teamLiveActivityVersion = 1;
+export const teamLiveActivityVersion = 2;
 
-// Only fixed provider metadata is translated here. Never forward text, reasoning,
-// titles, paths, arguments, provider IDs, or tool input/output to the client.
+// Only structured activity metadata is projected. Never forward reasoning,
+// command strings, arbitrary titles, arguments, provider IDs or tool input/output.
+// Workspace-relative file labels are optional; sensitive and external paths are omitted.
+const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','read_file','list_directory','write_file']);
+const actionTypes = new Set(['read','listFiles','search','unknown']);
+const itemTypes = new Set(['commandExecution','fileChange','agentMessage','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall']);
+function projectPaths(cwd, paths) {
+  if (!cwd) return [];
+  return [...new Set(paths.flatMap(path => {
+    if (typeof path !== 'string' || path.length > 1024 || /[\x00-\x1f\x7f]/.test(path)) return [];
+    const label = relative(resolve(cwd), resolve(cwd, path)) || '.';
+    if (label.length > 180 || isAbsolute(label) || label === '..' || label.startsWith('../') || label.startsWith('..\\')
+      || label.split(/[\\/]/).some(part => part !== '.' && (part.startsWith('.') || /secret|credential|token|password|auth|api[-_]?key|id_rsa|id_ed25519|\.pem$|\.key$/i.test(part)))
+      || !/^[\p{L}\p{N} _./\\()@+-]+$/u.test(label)) return [];
+    return [label.replaceAll('\\','/')];
+  }))].slice(0,5);
+}
+function detail(cwd, fields = {}) {
+  const paths = projectPaths(cwd, fields.paths || []);
+  return { ...(fields.tool ? {tool:fields.tool} : {}), ...(paths.length ? {paths} : {}),
+    ...(fields.actions?.length ? {actions:fields.actions.slice(0,20)} : {}),
+    ...(Number.isSafeInteger(fields.exitCode) ? {exitCode:fields.exitCode} : {}),
+    ...(Number.isSafeInteger(fields.durationMs) && fields.durationMs >= 0 ? {durationMs:fields.durationMs} : {}) };
+}
 const toolKind = name => {
   switch (name) {
     case 'Read': case 'read_file': return 'read';
@@ -38,16 +61,19 @@ const acpKind = kind => {
   }
 };
 
-export function createTurnActivity(agentId, emit = () => {}) {
+export function createTurnActivity(agentId, emit = () => {}, cwd) {
   const entries = new Map();
   let closed = false;
-  const publish = (key, kind, status) => {
+  const publish = (key, kind, status, fields) => {
     if (closed || typeof key !== 'string' || !key || key.length > 512) return;
     let previous = entries.get(key);
     if (previous && previous.status !== 'started') return;
     if (!previous && !kind) return;
-    if (previous?.status === status) return;
-    const event = { id: previous?.id || randomUUID(), agentId, kind: previous?.kind || kind, status, at: new Date().toISOString() };
+    const metadata = { ...previous?.detail, ...detail(cwd, fields) };
+    if (previous?.status === status && JSON.stringify(metadata) === JSON.stringify(previous.detail || {})) return;
+    const at = new Date().toISOString(), startedAt = previous?.startedAt || (status === 'started' ? at : undefined);
+    const event = { id: previous?.id || randomUUID(), agentId, kind: previous?.kind || kind, status, at,
+      ...(startedAt ? {startedAt} : {}), ...(status !== 'started' ? {endedAt:at} : {}), detail: metadata };
     entries.set(key, event);
     if (entries.size > 256) entries.delete(entries.keys().next().value);
     emit(event);
@@ -56,12 +82,18 @@ export function createTurnActivity(agentId, emit = () => {}) {
     const method = message.method, item = message.params?.item;
     if (!item || !['item/started', 'item/completed'].includes(method)) return;
     const failed = ['failed', 'declined', 'cancelled', 'interrupted'].includes(item.status) || item.type === 'commandExecution' && Number.isInteger(item.exitCode) && item.exitCode !== 0;
-    publish(item.id, codexKind(item), method === 'item/started' ? 'started' : failed ? 'failed' : 'completed');
+    const actions = Array.isArray(item.commandActions) ? item.commandActions : [];
+    const changes = Array.isArray(item.changes) ? item.changes : [];
+    publish(item.id, codexKind(item), method === 'item/started' ? 'started' : failed ? 'failed' : 'completed', {
+      tool: itemTypes.has(item.type) ? item.type : undefined, paths: [...actions.slice(0,20).map(a => a?.path), ...changes.slice(0,20).map(c => c?.path)],
+      actions: actions.map(a => a?.type).filter(type => actionTypes.has(type)), exitCode: item.type === 'commandExecution' ? item.exitCode : undefined,
+      durationMs: item.type === 'commandExecution' ? item.durationMs : undefined,
+    });
   }
   function claude(message) {
     if (!['assistant', 'user'].includes(message.type) || !Array.isArray(message.message?.content)) return;
     for (const block of message.message.content) {
-      if (message.type === 'assistant' && block?.type === 'tool_use') publish(block.id, toolKind(block.name), 'started');
+      if (message.type === 'assistant' && block?.type === 'tool_use') publish(block.id, toolKind(block.name), 'started', {tool:knownTools.has(block.name) ? block.name : undefined, paths: ['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit'].includes(block.name) ? [block.input?.file_path, block.input?.path, block.input?.notebook_path] : []});
       if (message.type === 'user' && block?.type === 'tool_result') publish(block.tool_use_id, null, block.is_error ? 'failed' : 'completed');
     }
     if (message.type === 'assistant' && typeof message.message.id === 'string' && message.message.content.some(block => block?.type === 'text')) {
@@ -77,9 +109,9 @@ export function createTurnActivity(agentId, emit = () => {}) {
     }
     if (!['tool_call', 'tool_call_update'].includes(update.sessionUpdate)) return;
     const status = update.status === 'failed' ? 'failed' : update.status === 'completed' ? 'completed' : ['pending', 'in_progress'].includes(update.status) || update.sessionUpdate === 'tool_call' && update.status === undefined ? 'started' : null;
-    if (status) publish(update.toolCallId, update.sessionUpdate === 'tool_call' || update.kind ? acpKind(update.kind) : null, status);
+    if (status) publish(update.toolCallId, update.sessionUpdate === 'tool_call' || update.kind ? acpKind(update.kind) : null, status, {paths: Array.isArray(update.locations) ? update.locations.slice(0,20).map(location => location?.path) : []});
   }
-  function api(key, name, status) { publish(key, toolKind(name), status); }
+  function api(key, name, status, args) { publish(key, toolKind(name), status, {tool:knownTools.has(name) ? name : undefined, paths: ['read_file','list_directory','write_file'].includes(name) ? [args?.path] : []}); }
   return {
     codex, claude, acp, api,
     finish(success) {
