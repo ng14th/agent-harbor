@@ -48,7 +48,7 @@ let claudeId=args[args.indexOf(args.includes('--resume')?'--resume':'--session-i
 function respond(id,text,leader,done){
  const thread=sessions[id];thread.history+=text+'\\n';save();const input=thread.history;
  const expected=leader?'plan':provider==='claude'?'acceptEdits':'accept-edits';
- if(!home||provider!=='gemini'&&!home.includes('/auth')||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
+ if(!home||!fs.existsSync(path.join(home,provider==='codex'?'auth.json':provider==='claude'?'.credentials.json':'.gemini/antigravity-cli/antigravity-oauth-token'))||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
  if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);
  if(provider==='gemini'&&(args[0]!=='acp'||thread.mode!==expected))process.exit(10);
  if(provider==='claude'&&(leader?args[args.indexOf('--permission-prompts')+1]!=='none':args[args.indexOf('--permission-prompt-tool')+1]!=='stdio'))process.exit(12);
@@ -261,7 +261,8 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
   for (const provider of ['codex', 'claude', 'gemini']) {
     assert.ok(calls.some(row => row.provider === provider && row.leader));
     assert.ok(calls.some(row => row.provider === provider && !row.leader));
-    assert.ok(calls.filter(row => row.provider === provider).every(row => provider === 'gemini' ? row.home === monitor.accounts.configPath(sources.find(source => source.provider === 'gemini')) : row.home.includes('/auth')));
+    const member = agents.find(agent => agent.provider === provider);
+    assert.ok(calls.filter(row => row.provider === provider).every(row => row.home === monitor.accounts.configPath(monitor.accounts.get(member.accountId))));
   }
 });
 

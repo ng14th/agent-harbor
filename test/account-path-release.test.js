@@ -76,3 +76,25 @@ test('legacy archived paths do not reserve an empty folder or allow restoring ov
     assert.ok(accounts.get(old.id).archivedAt);
   } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+for (const provider of ['codex', 'claude']) test(`cleanup deletes a private ${provider} profile under home and retains profiles with a new owner`, () => {
+  const root = realpathSync(mkdtempSync('/tmp/account-folder-cleanup-')), home = join(root, 'home');
+  mkdirSync(home);
+  const store = openStore(join(root, 'data'));
+  try {
+    const accounts = createAccounts(store, join(root, 'data'), home);
+    const path = join(home, 'private-profile');
+    const account = accounts.create({ name: 'Private profile', provider, path });
+    accounts.archive(account);
+    accounts.removeOwnedProfiles([account]);
+    assert.equal(existsSync(path), false);
+    assert.ok(existsSync(home));
+    const old = accounts.create({ name: 'Old profile', provider, path });
+    accounts.archive(old);
+    const replacement = accounts.create({ name: 'Replacement', provider, path });
+    writeFileSync(join(path, 'marker'), 'Replacement profile');
+    accounts.removeOwnedProfiles([old]);
+    assert.equal(readFileSync(join(path, 'marker'), 'utf8'), 'Replacement profile');
+    assert.equal(accounts.get(replacement.id).archivedAt, null);
+  } finally { store.db.close(); rmSync(root, { recursive: true, force: true }); }
+});

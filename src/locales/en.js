@@ -438,6 +438,7 @@ export const english = {
   "CLI · nhập file cấu hình": "CLI · import configuration",
   "CLI · đăng nhập tài khoản": "CLI · account sign-in",
   "CLI đã lưu đăng nhập cho tài khoản này.": "The CLI has saved authentication for this account.",
+  "Cài CLI hoàn tất.": "CLI installation completed.",
   "Chi phí API (USD)": "API cost (USD)",
   "Quota Codex đọc trực tiếp khi bạn mở usage hoặc làm mới; log phiên là nguồn dự phòng. Từng số liệu có nguồn và thời điểm ghi nhận riêng.": "Codex quota is read when you open usage or refresh; session logs are a fallback. Each measurement has its own source and timestamp.",
   "Chi phí API · nhập tay:": "API cost · manual:",

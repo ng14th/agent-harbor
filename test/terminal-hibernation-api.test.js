@@ -40,7 +40,7 @@ test('authenticated HTTP/WS lifecycle retains attachments during hibernation and
     assert.equal(monitor.terminals.list()[0].status, 'hibernated');
     const resumed = await request(`/sessions/${id}/resume`, 'POST', {});
     assert.equal(resumed.status, 200); assert.equal(resumed.body.id, id);
-    assert.equal((await request(`/sessions/${id}/resume`, 'POST', {})).status, 400);
+    assert.equal((await request(`/sessions/${id}/resume`, 'POST', {})).status, 409);
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal((await request(`/sessions/${id}/hibernate`, 'POST', {}, false)).status, 401);
     const forbidden = await fetch(origin + `/api/sessions/${id}/hibernate`, { method: 'POST', headers: { Origin: 'https://untrusted.invalid', Cookie: cookie } });

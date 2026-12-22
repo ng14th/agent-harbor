@@ -69,7 +69,7 @@ test('standalone direct API terminal obtains selected rule text via scoped resou
   writeFileSync(rule,'SELECTED_STYLE_RULE');
   writeFileSync(join(library,'credentials.md'),'PRIVATE_SOURCE_SECRET');
   writeFileSync(keyFile, JSON.stringify({ provider: 'codex', apiKey: 'FIXTURE_ONLY_KEY' }), { mode: 0o600 });
-  writeFileSync(hook, `import {appendFileSync} from 'node:fs';let n=0;globalThis.fetch=async(url,options)=>{appendFileSync(${JSON.stringify(observed)},JSON.stringify(JSON.parse(options.body))+'\\n');return new Response(JSON.stringify({choices:[{message:++n===1?{role:'assistant',content:null,tool_calls:[{id:'rule',type:'function',function:{name:'read_file',arguments:JSON.stringify({path:${JSON.stringify(rule)}})}}]}:{role:'assistant',content:'TERMINAL_RULE_OK'}}]}));};`);
+  writeFileSync(hook, `import {appendFileSync} from 'node:fs';let n=0;globalThis.fetch=async(url,options)=>{appendFileSync(${JSON.stringify(observed)},JSON.stringify(JSON.parse(options.body))+'\\n');return new Response(JSON.stringify({choices:[{message:++n===1?{role:'assistant',content:null,tool_calls:[{id:'rule',type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'rule-0:style.md'})}}]}:{role:'assistant',content:'TERMINAL_RULE_OK'}}]}));};`);
   const child = spawn(process.execPath, ['--import', pathToFileURL(hook).href, resolve('server/modules/terminals/api-terminal.js'), 'codex', keyFile, 'fixture-model', directory], { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: {...process.env,HARBOR_API_RESOURCE_LIBRARIES:JSON.stringify([library]),HARBOR_API_SHARED_RESOURCES:'[]'} });
   let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.resume();
   const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
@@ -79,7 +79,8 @@ test('standalone direct API terminal obtains selected rule text via scoped resou
     assert.equal(await done, 0);
     const requests = readFileSync(observed,'utf8').trim().split('\n').map(line=>JSON.parse(line));
     assert.equal(requests.length,2);
-    assert.ok(requests[0].messages[0].content.includes(rule));
+    assert.ok(requests[0].messages[0].content.includes('rule-0:style.md'));
+    assert.ok(!requests[0].messages[0].content.includes(library));
     assert.ok(requests[1].messages.some(message=>message.role==='tool' && message.content==='SELECTED_STYLE_RULE'));
     assert.doesNotMatch(JSON.stringify(requests),/PRIVATE_SOURCE_SECRET|FIXTURE_ONLY_KEY|credentials\.md/);
     assert.match(output,/TERMINAL_RULE_OK/);

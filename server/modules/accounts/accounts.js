@@ -73,7 +73,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (account.system || account.archivedAt || origin?.customName || !team || team.legacy || team.profileLibrary || !team.agentsPath) return account.name;
     const member = team.members?.find(member => member.accountId === account.id && member.sourceAccountId === origin.sourceAccountId && member.sourceAccountId !== account.id);
     const source = member && profiles.get(member.sourceAccountId);
-    if (!member || !source || source.provider !== account.provider || account.profilePath !== join(team.agentsPath, member.id, 'auth')) return account.name;
+    if (!member || !source || source.provider !== account.provider || ![join(team.agentsPath, member.id), join(team.agentsPath, member.id, 'auth')].includes(account.profilePath)) return account.name;
     const name = typeof member.name === 'string' && member.name ? member.name : defaultAgentName(source);
     // Old versions stored only the generated account label, not its provenance;
     // startup also refreshed origin.teamName and lost the original prefix.
@@ -231,7 +231,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       const origin = store.get('accountOrigins')?.[account.id];
       const managed = join(directory, 'accounts', account.id.slice(-16), account.provider);
       const target = path === managed || origin?.teamId && basename(path) === 'auth' && basename(dirname(dirname(path))) === 'agents' ? dirname(path) : path;
-      if (list().some(row => { const root = configPath(row); return root === target || root.startsWith(target + '/') || row.system && target.startsWith(root + '/'); })) continue;
+      if (list().some(row => { const root = row.system && row.provider === 'gemini' ? join(configPath(row), '.gemini') : configPath(row); return root === target || root.startsWith(target + '/') || row.system && target.startsWith(root + '/'); })) continue;
       rmSync(target, { recursive: true, force: true });
       delete owned[account.id];
     }

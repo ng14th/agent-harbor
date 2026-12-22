@@ -251,13 +251,15 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     const account = accounts.get(agent.accountId);
     if (account?.provider === 'gemini' && busy(account.id)) throw Object.assign(new Error('Dừng các phiên đang dùng Antigravity của team trước khi gỡ thành viên.'), { status: 409 });
     const snapshot = account && accounts.snapshot(account);
-    const owned = Boolean(snapshot?.sourceAccountId && snapshot.cloneTeam?.id === team.id && !team.legacy && !team.profileLibrary);
+    const member = team.members?.find(member => member.id === agent.id && member.accountId === account?.id);
+    const sourceAccountId = snapshot?.sourceAccountId || member?.sourceAccountId;
+    const owned = Boolean(sourceAccountId && sourceAccountId !== account?.id && (snapshot?.cloneTeam?.id === team.id || !snapshot?.cloneTeam && member) && !team.legacy && !team.profileLibrary);
     let staged = null, folder = null;
     if (owned) {
       if (isBusy(account)) { const error = new Error('Kết thúc các phiên đang dùng agent clone trước khi gỡ và xóa folder.'); error.status = 409; throw error; }
       folder = join(team.agentsPath, agent.id);
       const agentsRoot = realpathSync(team.agentsPath), teamRoot = realpathSync(team.path);
-      const parent = accounts.get(snapshot.sourceAccountId);
+      const parent = accounts.get(sourceAccountId);
       const profile = realpathSync(accounts.configPath(account));
       if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== join(agentsRoot, agent.id) || !agentsRoot.startsWith(teamRoot + '/') || (profile !== realpathSync(folder) && profile !== join(realpathSync(folder), 'auth'))) throw new Error('Folder clone không nằm đúng vị trí do team quản lý.');
       if (parent && realpathSync(accounts.configPath(parent)).startsWith(realpathSync(folder) + '/')) throw new Error('Không được xóa folder chứa hồ sơ tài khoản gốc.');
@@ -321,18 +323,13 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     try {
       for (const update of staged) writeFileSync(update.temp, update.content, { mode: statSync(update.file).mode & 0o777, flag: 'wx' });
       for (const { team, catalog, matched, updated } of changes) {
+        if (matched.some(agent => agent.id === catalog.leaderId)) store.set('teamLeader:' + team.id, null);
         if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
         else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
         const key = 'teamExcludedAgents:' + catalog.path, previous = store.get(key) || [];
         store.set(key, [...previous, ...matched.filter(agent => !previous.some(row => row.path === agent.path)).map(agent => ({ path: agent.path, accountId: agent.accountId }))]);
         const skillsKey = 'teamSkills:' + catalog.path;
         if (store.get(skillsKey) == null && catalog.skillsPaths.length) store.set(skillsKey, catalog.skillsPaths);
-        for (const member of matched) {
-          const account = accounts.get(member.accountId), snapshot = account && accounts.snapshot(account);
-          if (!snapshot?.sourceAccountId || snapshot.cloneTeam?.id !== team.id || !team.agentsPath || !member.path) continue;
-          const root = realpathSync(team.agentsPath), folder = realpathSync(dirname(member.path));
-          if (folder.startsWith(root + '/') && dirname(folder) === root) rmSync(folder, { recursive: true, force: true });
-        }
       }
       for (const update of staged) { renameSync(update.temp, update.file); replaced.push(update); }
       const result = commit();

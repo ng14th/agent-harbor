@@ -94,12 +94,13 @@ test('authenticated install runs in a managed terminal, scopes the folder and re
     assert.equal((await request(url, { command: 'echo no' })).status, 409);
     assert.equal((await request('/accounts/' + created.body.id + '/check', {})).status, 409);
     for (let i = 0; i < 100 && monitor.terminals.list().find(row => row.id === launched.body.id)?.status === 'running'; i++) await delay(30);
-    assert.equal(monitor.terminals.list().find(row => row.id === launched.body.id).status, 'stopped');
     assert.equal(readFileSync(join(profile, 'installed.txt'), 'utf8'), 'installed');
     assert.equal(readFileSync(join(profile, 'installer-home.txt'), 'utf8'), join(realpathSync(profile), '.harbor-installer-home'));
     assert.equal(JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8')).env.ANTHROPIC_AUTH_TOKEN, 'FIXTURE_INSTALL_PRIVATE');
     const afterInstall = await monitor.accounts.ensureStatus(account);
     assert.equal(afterInstall.status, 'logged-in'); assert.equal(afterInstall.needsApiSetup, false);
+    await monitor.terminals.sweepLogins();
+    assert.ok(!monitor.terminals.records().some(row => row.id === launched.body.id));
     assert.equal(JSON.parse(readFileSync(join(defaultClaude, 'settings.json'), 'utf8')).env.ANTHROPIC_AUTH_TOKEN, 'DEFAULT_MUST_STAY_PRIVATE');
     assert.deepEqual(readdirSync(join(directory, 'data/installers')), []);
     const failed = await request(url, { command: 'exit 7' }); assert.equal(failed.status, 201);
@@ -108,7 +109,16 @@ test('authenticated install runs in a managed terminal, scopes the folder and re
     assert.equal(code, '7');
     const log = execFileSync('tmux', ['-S', join(directory, 'data/tmux.sock'), 'capture-pane', '-p', '-t', failed.body.id], { encoding: 'utf8' });
     assert.ok(log.includes('Cài CLI thất bại (mã 7).'));
+    await monitor.terminals.sweepLogins();
+    assert.ok(monitor.terminals.records().some(row => row.id === failed.body.id));
     assert.deepEqual(readdirSync(join(directory, 'data/installers')), []);
+    writeFileSync(join(profile, 'settings.json'), '{}');
+    const installedOnly = await request(url, { command: 'printf installed-without-login' });
+    assert.equal(installedOnly.status, 201);
+    for (let i = 0; i < 100 && monitor.terminals.list().find(row => row.id === installedOnly.body.id)?.status === 'running'; i++) await delay(30);
+    await monitor.terminals.sweepLogins();
+    assert.ok(!monitor.terminals.records().some(row => row.id === installedOnly.body.id));
+    assert.equal((await monitor.accounts.ensureStatus(account)).status, 'logged-out');
   } finally {
     for (const session of monitor.terminals.list()) monitor.terminals.remove(session.id);
     await monitor.close(); rmSync(directory, { recursive: true, force: true });

@@ -278,13 +278,15 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   async function sweepLogins(locks = new Set()) {
     const removed = [];
     for (const session of list()) {
-      if (session.kind !== 'login' || session.status !== 'stopped' || session.exitCode !== 0 || locks.has(session.accountId)) continue;
+      if (!['login', 'install'].includes(session.kind) || session.status !== 'stopped' || session.exitCode !== 0 || locks.has(session.accountId)) continue;
       locks.add(session.accountId);
       try {
         const account = accounts.get(session.accountId);
-        if (!account || (await accounts.check(account)).status !== 'logged-in') continue;
+        if (!account) continue;
+        const status = await accounts.check(account);
+        if (session.kind === 'login' && status.status !== 'logged-in') continue;
         const current = list().find(row => row.id === session.id);
-        if (current?.kind !== 'login' || current.status !== 'stopped' || current.exitCode !== 0) continue;
+        if (current?.kind !== session.kind || current.status !== 'stopped' || current.exitCode !== 0) continue;
         if (remove(session.id)) removed.push(session.id);
       } finally { locks.delete(session.accountId); }
     }

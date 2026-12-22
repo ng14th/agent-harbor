@@ -115,7 +115,6 @@ let showArchivedAccounts = false;
 let accountQuery = '';
 let accountProvider = 'all', accountFolderType = 'all';
 const accountBusy = new Set();
-const checkedLoginSessions = new Set();
 const expandedAccountGroups = new Set();
 const expandedAccountDetails = new Set();
 const accountQuotaChecked = new Map();
@@ -1045,7 +1044,10 @@ async function checkAccount(id) {
 async function openAccountSession(id, action) {
   const result = await api(`/accounts/${id}/${action}`, { method: 'POST', body: JSON.stringify({ confirmed: action === 'logout' }) });
   await refresh();
-  if (result.session) { changeView('terminals'); selectSession(result.session.id); }
+  if (result.session) {
+    if (overview.sessions.some(session => session.id === result.session.id)) { changeView('terminals'); selectSession(result.session.id); }
+    else if (action === 'login') { changeView('accounts'); toast(ui('CLI đã lưu đăng nhập cho tài khoản này.')); return; }
+  }
   toast(result.removed ? ui('Đã đăng xuất và gỡ hồ sơ. Có thể khôi phục trong mục Đã gỡ.') : result.instruction || ui('Đã chạy lệnh đăng xuất của CLI.'));
 }
 async function loginAccount(id) {
@@ -1128,7 +1130,10 @@ function addAccountDialog(existing = null) {
     const installation = fields.connectionChoice === 'install' ? await api(`/accounts/${encodeURIComponent(account.id)}/install`, { method: 'POST', body: JSON.stringify({ command: fields.installCommand }) }) : null;
     showArchivedAccounts = false;
     await refresh(); changeView('accounts');
-    if (installation) return () => { changeView('terminals'); selectSession(installation.id); toast(ui('Đã bắt đầu cài CLI. Theo dõi kết quả trong terminal.')); };
+    if (installation) return () => {
+      if (!overview.sessions.some(session => session.id === installation.id)) { toast(ui('Cài CLI hoàn tất.')); return; }
+      changeView('terminals'); selectSession(installation.id); toast(ui('Đã bắt đầu cài CLI. Theo dõi kết quả trong terminal.'));
+    };
     if (fields.connectionChoice === 'json') return () => toast(ui('Đã lưu cấu hình vào hồ sơ riêng. Tạo terminal để sử dụng.'));
     return () => showLoginCommand(account.id);
   });
@@ -1367,11 +1372,15 @@ async function refresh() {
   // A mutation must fetch fresh state after any poll already in progress.
   while (refreshing) { try { await refreshing; } catch {} }
   refreshing = (async () => {
+    const refreshEpoch = serverEpoch;
     const previousSessions = overview?.sessions || [];
     [overview, usage, agentAccounts, archivedAccounts] = await Promise.all([api('/overview'), api('/usage'), api('/accounts'), api('/accounts/archived')]);
     for (const session of previousSessions) if (session.status === 'running' && !overview.sessions.some(current => current.id === session.id && (['running', 'hibernated'].includes(current.status) || current.statusKnown === false))) clearImageScope(session.imageScopeId || session.id);
     const activeSession = overview.sessions.find(row => row.id === selected);
     const previousSession = previousSessions.find(row => row.id === selected);
+    const accountSession = activeSession || previousSession;
+    const completedAuth = view === 'terminals' && ['login', 'install'].includes(accountSession?.kind)
+      && (!activeSession || activeSession.status === 'stopped' && activeSession.statusKnown !== false && activeSession.exitCode === 0) ? accountSession : null;
     const changedTerminal = mountedId && activeSession?.kind === 'agent' && (previousSession?.status !== activeSession.status
       || activeSession.backend === 'windows-conpty' && previousSession?.attachable !== activeSession.attachable);
     renderStats(); renderSessions(); renderUsage(); renderHost(); renderAccounts();
@@ -1380,16 +1389,15 @@ async function refresh() {
     renderMobileNavigation();
     document.querySelector('#host-status').textContent = ui('Đã kết nối');
     document.querySelector('.connection-tag').innerHTML = '<span class="online-dot"></span>' + esc(overview.hostname);
-    const login = view === 'terminals' && overview.sessions.find(session => session.id === selected && session.kind === 'login' && session.status === 'stopped' && session.statusKnown !== false);
-    if (login?.accountId && !checkedLoginSessions.has(login.id)) {
-      checkedLoginSessions.add(login.id);
+    if (completedAuth?.accountId && serverEpoch === refreshEpoch && view === 'terminals' && (selected === completedAuth.id || !selected && !activeSession)) {
       try {
-        const checked = await api(`/accounts/${encodeURIComponent(login.accountId)}/check`, { method: 'POST' });
-        if (checked.status === 'logged-in' && view === 'terminals' && selected === login.id) {
-          agentAccounts = agentAccounts.map(account => account.id === checked.id ? checked : account);
-          renderStats(); renderAccounts(); changeView('accounts'); toast(ui('CLI đã lưu đăng nhập cho tài khoản này.'));
+        const checked = activeSession ? await api(`/accounts/${encodeURIComponent(completedAuth.accountId)}/check`, { method: 'POST' }) : agentAccounts.find(account => account.id === completedAuth.accountId);
+        if ((!activeSession || completedAuth.kind === 'install' || checked?.status === 'logged-in') && serverEpoch === refreshEpoch && view === 'terminals' && (selected === completedAuth.id || !selected && !activeSession)) {
+          if (checked) agentAccounts = agentAccounts.map(account => account.id === checked.id ? { ...account, ...checked } : account);
+          disposeTerminal(); selected = null; localStorage.removeItem(terminalStorageKey());
+          renderStats(); renderAccounts(); changeView('accounts'); toast(ui(completedAuth.kind === 'install' && checked?.status !== 'logged-in' ? 'Cài CLI hoàn tất.' : 'CLI đã lưu đăng nhập cho tài khoản này.'));
         }
-      } catch { checkedLoginSessions.delete(login.id); }
+      } catch {} // Retry on the next refresh while the account is being checked.
     }
   })();
   try { await refreshing; }

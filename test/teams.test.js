@@ -397,7 +397,7 @@ test('auth-only profiles need no role files until added to a team and keep their
     const teamAgentPath = join(created.body.agentsPath, member.id);
     assert.ok(existsSync(join(teamAgentPath, 'agent.md')));
     assert.equal(JSON.parse(readFileSync(join(teamAgentPath, 'config.json'), 'utf8')).accountId, member.accountId);
-    assert.equal(readFileSync(join(teamAgentPath, 'auth', 'auth.json'), 'utf8'), auth);
+    assert.equal(readFileSync(join(teamAgentPath, 'auth.json'), 'utf8'), auth);
     assert.ok(!existsSync(join(path, 'agent.md')));
     assert.ok(!existsSync(join(path, 'config.json')));
     writeFileSync(join(path, 'agent.md'), 'Fixture agent role');
@@ -1005,8 +1005,8 @@ test('real team folders copy authentication into independent profiles and retain
   assert.equal(JSON.stringify(result.body).includes('TEAM_FIXTURE_ONLY_SECRET'), false);
   for (const member of folderTeam.members) {
     const source = sources.find(row => row.id === member.sourceAccountId), copied = monitor.accounts.get(member.accountId);
-    const from = join(monitor.accounts.configPath(source), 'auth.json'), to = join(path, 'agents', member.id, 'auth', 'auth.json');
-    assert.equal(monitor.accounts.configPath(copied), realpathSync(join(path, 'agents', member.id, 'auth')));
+    const from = join(monitor.accounts.configPath(source), 'auth.json'), to = join(path, 'agents', member.id, 'auth.json');
+    assert.equal(monitor.accounts.configPath(copied), realpathSync(join(path, 'agents', member.id)));
     assert.equal(readFileSync(from, 'utf8'), readFileSync(to, 'utf8')); assert.notEqual(statSync(from).ino, statSync(to).ino);
     assert.equal(statSync(to).mode & 0o777, 0o600);
     writeFileSync(to, 'TEAM_COPY_CHANGED');
@@ -1026,7 +1026,7 @@ test('real team folders copy authentication into independent profiles and retain
   assert.ok(calls.some(call => call.home === monitor.accounts.configPath(monitor.accounts.get(folderTeam.members[0].accountId))));
   assert.equal((await request(`/accounts/${leader.id}/logout`, 'POST', { confirmed: true })).status, 409);
   assert.equal((await request('/accounts')).body.find(account => account.id === leader.id).busy, true);
-  assert.ok(existsSync(join(path, 'agents', folderTeam.members[0].id, 'auth', 'auth.json')));
+  assert.ok(existsSync(join(path, 'agents', folderTeam.members[0].id, 'auth.json')));
   assert.equal((await request(`/team-runs/${run.body.session.id}/messages`, 'POST', { prompt: 'Independent copied profile' })).status, 202);
   await until(async () => { const saved = (await request(`/team-runs/${run.body.session.id}`)).body; return saved.status === 'idle' && saved.messages.filter(message => message.kind === 'task').length === 2; });
   assert.equal((await request(`/accounts/${leader.id}/restore`, 'POST', {})).status, 200);
@@ -1225,10 +1225,10 @@ test('deleting a team removes managed clone folders while preserving originals a
   const team = created.body;
   const agents = (await request(`/agents?teamId=${team.id}`)).body.agents;
   const accountRows = monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all();
-  const files = [join(team.path, 'team.json'), ...[leader.id, worker.id].flatMap(id => {
+  const files = [leader.id, worker.id].flatMap(id => {
     const path = monitor.accounts.configPath(monitor.accounts.get(id));
     return ['config.toml', 'auth.json'].map(file => join(path, file)).filter(existsSync);
-  })];
+  });
   const run = await request('/team-runs', 'POST', { ...payload(), teamId: team.id, agentIds: agents.map(row => row.id), leaderId: agents[0].id });
   assert.equal(run.status, 201);
   const contents = files.map(file => ({ file, content: readFileSync(file) }));
@@ -1247,6 +1247,7 @@ test('deleting a team removes managed clone folders while preserving originals a
   assert.ok([leader.id, worker.id].every(id => active.some(account => account.id === id)));
   assert.deepEqual(monitor.store.db.prepare('SELECT * FROM accounts ORDER BY id').all().map(row => ({ ...row, archivedAt: null })), accountRows.map(row => ({ ...row, profilePath: team.members.some(member => member.accountId === row.id) ? null : row.profilePath })));
   for (const file of contents) assert.deepEqual(readFileSync(file.file), file.content);
+  assert.equal(existsSync(join(team.path, 'team.json')), false);
   for (const agent of agents) assert.equal(existsSync(agent.path), false);
   assert.ok((await request(`/team-runs/${run.body.session.id}`)).body.messages.length);
   assert.equal((await request('/teams/import', 'POST', { path: team.path })).status, 400);

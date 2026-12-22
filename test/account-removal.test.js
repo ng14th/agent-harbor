@@ -18,7 +18,7 @@ test('logout busy state includes descendant workers, unknown terminal status and
   assert.equal(accountFamilyBusy(profiles[0], profiles, [{ accountId: 'other', status: 'running' }, { accountId: 'clone', status: 'stopped' }]), false);
 });
 
-async function fixture() {
+async function fixture(provider = 'codex') {
   const root = realpathSync(mkdtempSync('/tmp/tm-account-removal-'));
   const reserve = createServer(); await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
   const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
@@ -26,7 +26,7 @@ async function fixture() {
   f.open = async () => { f.monitor = await createMonitor({ port, dataDir: root, usageHome: root, noVite: true }); await new Promise(resolve => f.monitor.server.listen(port, '127.0.0.1', resolve)); };
   await f.open(); f.monitor.store.set('admin', { username: 'fixture' }); const cookie = 'tm_session=' + f.monitor.store.login().token;
   f.request = async (path, method = 'GET', body) => { const response = await fetch(f.base + '/api' + path, { method, headers: { Origin: f.base, Cookie: cookie, 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: response.status, body: await response.json() }; };
-  f.sources = [0, 1].map(i => f.monitor.accounts.create({ name: 'Root ' + i, provider: 'codex', authMode: 'api-key', connectionMode: 'api', apiKey: 'fixture-' + i, model: 'fixture-model' }));
+  f.sources = [0, 1].map(i => f.monitor.accounts.create({ name: 'Root ' + i, provider, authMode: 'api-key', connectionMode: 'api', apiKey: 'fixture-' + i, model: 'fixture-model' }));
   f.first = (await f.request('/teams', 'POST', { name: 'First', path: join(root, 'First'), accountIds: f.sources.map(account => account.id) })).body;
   f.clone = f.first.members.find(member => member.sourceAccountId === f.sources[0].id);
   f.second = (await f.request('/teams', 'POST', { name: 'Second', path: join(root, 'Second'), accountIds: [f.clone.accountId, f.sources[1].id] })).body;
@@ -35,8 +35,8 @@ async function fixture() {
   return f;
 }
 
-test('removing a root archives its descendants and detaches every affected team while preserving files and history', async () => {
-  const f = await fixture();
+for (const provider of ['codex', 'claude']) test(`${provider} root logout deletes its profile and descendants and detaches every affected team while preserving history`, async () => {
+  const f = await fixture(provider);
   try {
     const account = f.sources[0], ids = [account.id, f.clone.accountId, f.nested.accountId];
     const native = (await f.request('/teams/import', 'POST', { path: f.monitor.accounts.configPath(account) })).body;
@@ -44,9 +44,10 @@ test('removing a root archives its descendants and detaches every affected team 
     writeFileSync(join(folder, 'agent.md'), 'Original role'); writeFileSync(join(folder, 'config.json'), JSON.stringify({ accountId: account.id, model: 'fixture-model' }));
     await f.request('/agent-library', 'PUT', { path: legacy });
     const cloneKeys = ids.slice(1).map(id => join(f.monitor.accounts.configPath(f.monitor.accounts.get(id)), apiKeyName));
-    const contents = cloneKeys.map(file => readFileSync(file));
+    const profilePaths = ids.map(id => f.monitor.accounts.configPath(f.monitor.accounts.get(id)));
     const history = [{ id: 'history', sessionId: 'history-session', name: 'Saved history', teamId: f.first.id, accountIds: f.first.members.map(member => member.accountId), members: f.first.members }];
     f.monitor.store.set('teamRuns', history);
+    assert.equal((await f.request(`/teams/${f.first.id}/leader`, 'PUT', { leaderId: f.clone.id })).status, 200);
     const result = await f.request(`/accounts/${account.id}/logout`, 'POST', { confirmed: true });
     assert.equal(result.status, 200); assert.equal(result.body.removed, true);
     const active = (await f.request('/accounts')).body, archived = (await f.request('/accounts/archived')).body;
@@ -55,7 +56,10 @@ test('removing a root archives its descendants and detaches every affected team 
     for (const team of [f.first, f.second, native]) assert.ok((await f.request(`/agents?teamId=${team.id}`)).body.agents.every(agent => !ids.includes(agent.accountId)));
     assert.deepEqual((await f.request('/agents')).body.agents, []);
     for (const team of [f.first, f.second]) assert.equal(JSON.parse(readFileSync(join(team.path, 'team.json'))).members.length, 1);
-    cloneKeys.forEach((file, index) => assert.deepEqual(readFileSync(file), contents[index]));
+    assert.equal(f.monitor.store.get('teamLeader:' + f.first.id), null);
+    for (const path of profilePaths) assert.equal(existsSync(path), false);
+    for (const file of cloneKeys) assert.equal(existsSync(file), false);
+    assert.ok(existsSync(f.monitor.accounts.configPath(f.sources[1])));
     assert.deepEqual(f.monitor.store.get('teamRuns'), history);
     await f.monitor.close(); await f.open();
     assert.ok(ids.every(id => !(f.monitor.accounts.list()).some(profile => profile.id === id)));
@@ -99,6 +103,7 @@ test('previously archived originals are reconciled once and a failed cascade rol
     assert.equal((await f.request(`/accounts/${f.sources[0].id}/logout`, 'POST', { confirmed: true })).status, 400);
     f.monitor.store.set = set;
     assert.deepEqual(readFileSync(file), original);
+    assert.ok(existsSync(join(clonePath, apiKeyName)));
     assert.equal(f.monitor.accounts.get(f.sources[0].id).archivedAt, null);
     assert.equal(f.monitor.accounts.get(f.clone.accountId).archivedAt, null);
     f.monitor.accounts.archive(f.sources[0]); const archivedAt = f.monitor.accounts.get(f.sources[0].id).archivedAt;
@@ -106,7 +111,7 @@ test('previously archived originals are reconciled once and a failed cascade rol
     assert.ok(!(await f.request('/accounts')).body.some(profile => profile.id === f.clone.accountId));
     assert.equal(f.monitor.accounts.get(f.sources[0].id).archivedAt, archivedAt);
     assert.equal((await f.request(`/agents?teamId=${f.first.id}`)).body.agents.length, 1);
-    assert.ok(existsSync(join(clonePath, apiKeyName)));
+    assert.equal(existsSync(clonePath), false);
     assert.equal(f.monitor.accounts.get(f.clone.accountId).profilePath, null);
   } finally { await f.close(); }
 });
@@ -131,4 +136,23 @@ test('logout locks descendants against starting sessions or cloning until remova
     } finally { release(); await removal; }
     assert.ok(f.monitor.accounts.get(f.nested.accountId).archivedAt);
   } finally { release?.(); await f.close(); }
+});
+
+for (const provider of ['codex', 'claude']) test(`${provider} clone logout removes its folder and team membership while keeping the source`, async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Private ' + provider, provider, authMode: 'api-key', connectionMode: 'api', apiKey: 'fixture-key', model: 'fixture-model' });
+    const team = (await f.request('/teams', 'POST', { name: 'Logout clone', path: join(f.root, 'Logout clone'), accountIds: [source.id, f.sources[1].id] })).body;
+    const member = team.members.find(row => row.sourceAccountId === source.id), folder = join(team.agentsPath, member.id);
+    const original = f.monitor.accounts.configPath(source);
+    assert.equal((await f.request(`/accounts/${member.accountId}/logout`, 'POST', { confirmed: true })).status, 200);
+    assert.equal(existsSync(folder), false);
+    assert.ok(existsSync(original));
+    assert.equal(f.monitor.accounts.get(source.id).archivedAt, null);
+    assert.ok(f.monitor.accounts.get(member.accountId).archivedAt);
+    assert.ok(!(await f.request(`/agents?teamId=${team.id}`)).body.agents.some(row => row.id === member.id));
+    assert.ok(!JSON.parse(readFileSync(join(team.path, 'team.json'))).members.some(row => row.id === member.id));
+    await f.monitor.close(); await f.open();
+    assert.ok(!(await f.request('/teams/import', 'POST', { path: team.path })).body.members.some(row => row.id === member.id));
+  } finally { await f.close(); }
 });

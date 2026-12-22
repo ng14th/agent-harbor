@@ -59,7 +59,7 @@ test('a failed background poll cannot prevent a later workspace refresh after a 
   let rejectPoll, first = true;
   const calls = [], nodes = { '#host-status': {}, '.connection-tag': {} };
   const context = vm.createContext({
-    selectedServer: 'local', refreshing: null, overview: { sessions: [] }, mountedId: null, selected: null, view: 'teams', ui, esc: value => value,
+    selectedServer: 'local', serverEpoch: 0, refreshing: null, overview: { sessions: [] }, mountedId: null, selected: null, view: 'teams', ui, esc: value => value,
     api: path => { calls.push(path); if (path === '/overview' && first) { first = false; return new Promise((_resolve, reject) => { rejectPoll = reject; }); } return Promise.resolve(path === '/overview' ? { sessions: [], hostname: 'host' } : []); },
     renderStats() {}, renderSessions() {}, renderUsage() {}, renderHost() {}, renderAccounts() {}, renderMobileNavigation() {}, teamsView: { async refresh() {} },
     document: { querySelector: selector => nodes[selector] },

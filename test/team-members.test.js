@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync, cpSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { createMonitor } from '../server/index.js';
@@ -119,6 +119,10 @@ test('removing native and linked profiles affects only that team, preserves file
   const f = await fixture();
   try {
     const path = f.monitor.accounts.configPath(f.sources[0]);
+    const privateGuide = 'Private account instructions\n';
+    writeFileSync(join(path, 'AGENTS.md'), privateGuide);
+    writeFileSync(join(path, 'auth.json'), '{"fixture":"preserve-original-auth"}');
+    mkdirSync(join(path, 'notes')); writeFileSync(join(path, 'notes', 'private.txt'), 'Private notes');
     const first = (await f.request('/teams/import', 'POST', { path })).body;
     const second = (await f.request('/teams/import', 'POST', { path: f.monitor.accounts.configPath(f.sources[1]) })).body;
     await f.request(`/agent-library/skills?teamId=${first.id}`, 'PUT', { paths: [f.skill] });
@@ -126,7 +130,9 @@ test('removing native and linked profiles affects only that team, preserves file
     await f.request(`/teams/${second.id}/members`, 'POST', { accountIds: [f.sources[2].id] });
     let catalog = (await f.request(`/agents?teamId=${first.id}`)).body;
     const original = catalog.agents.find(agent => agent.accountId === f.sources[0].id), linked = catalog.agents.find(agent => agent.accountId === f.sources[2].id);
-    const files = readdirSync(path), snapshots = files.map(file => readFileSync(join(path, file)));
+    // Generated guide blocks and their ledger change when the team role is removed.
+    const snapshot = () => readdirSync(path, { recursive: true }).filter(file => !['AGENTS.md', '.agent-harbor-shared.json'].includes(file)).sort().map(file => [file, statSync(join(path, file)).isFile() ? readFileSync(join(path, file)) : null]);
+    const originalFiles = snapshot();
     assert.equal((await f.request(`/teams/${first.id}/members/${encodeURIComponent(original.id)}`, 'DELETE')).status, 200);
     await f.monitor.close(); await f.open();
     await f.request('/teams/import', 'POST', { path });
@@ -138,8 +144,8 @@ test('removing native and linked profiles affects only that team, preserves file
     catalog = (await f.request(`/agents?teamId=${first.id}`)).body;
     assert.equal(catalog.agents.length, 2); assert.equal(new Set(catalog.agents.map(agent => agent.accountId)).size, 2);
     assert.deepEqual(catalog.skillsPaths, [f.skill]);
-    files.forEach((file, index) => assert.deepEqual(readFileSync(join(path, file)), snapshots[index]));
-    assert.deepEqual(readdirSync(path), files);
+    assert.deepEqual(snapshot(), originalFiles);
+    assert.equal(readFileSync(join(path, 'AGENTS.md'), 'utf8'), privateGuide);
     const legacy = join(f.root, 'Legacy'); mkdirSync(legacy); const folder = join(legacy, 'agent'); mkdirSync(folder);
     writeFileSync(join(folder, 'agent.md'), 'Original role'); writeFileSync(join(folder, 'config.json'), JSON.stringify({ accountId: f.sources[2].id, model: 'default' }));
     await f.request('/agent-library', 'PUT', { path: legacy });
@@ -160,7 +166,7 @@ test('a failed or stale member removal leaves the saved manifest and membership 
     assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 400);
     f.monitor.store.set = set;
     assert.deepEqual(readFileSync(file), original);
-    assert.ok(existsSync(join(agent.path, 'auth'))); assert.ok(f.monitor.accounts.get(agent.accountId));
+    assert.ok(existsSync(f.monitor.accounts.configPath(f.monitor.accounts.get(agent.accountId)))); assert.ok(f.monitor.accounts.get(agent.accountId));
     assert.equal((await f.request(`/agents?teamId=${team.id}`)).body.agents.length, 2);
     assert.ok(!readdirSync(team.path).some(name => name.startsWith('.team-')));
     writeFileSync(file, JSON.stringify({ ...JSON.parse(original), members: [] }));
@@ -203,6 +209,39 @@ test('previously excluded team-owned clones can be permanently cleaned up withou
     assert.ok(!existsSync(agent.path)); assert.equal(f.monitor.accounts.get(agent.accountId), undefined);
     assert.ok(existsSync(f.monitor.accounts.configPath(f.sources[0])));
     assert.equal((await f.request(`/teams/${team.id}/members/${agent.id}`, 'DELETE')).status, 404);
+  } finally { await f.close(); }
+});
+
+for (const provider of ['codex', 'claude']) test(`removing a ${provider} clone recovers missing origin metadata from its team folder`, async () => {
+  const f = await fixture();
+  try {
+    const source = f.monitor.accounts.create({ name: 'Original ' + provider, provider });
+    const team = (await f.request('/teams', 'POST', { name: 'Missing origin', path: join(f.root, 'Missing origin'), accountIds: [source.id, f.sources[0].id] })).body;
+    const member = team.members.find(row => row.sourceAccountId === source.id), folder = join(team.agentsPath, member.id);
+    const origins = f.monitor.store.get('accountOrigins'); delete origins[member.accountId]; f.monitor.store.set('accountOrigins', origins);
+    assert.equal((await f.request(`/teams/${team.id}/members/${member.id}`, 'DELETE')).status, 200);
+    assert.equal(existsSync(folder), false);
+    assert.equal(f.monitor.accounts.get(member.accountId), undefined);
+    assert.ok(existsSync(f.monitor.accounts.configPath(source)));
+    assert.ok(f.monitor.accounts.get(source.id));
+  } finally { await f.close(); }
+});
+
+test('deleting a team removes all Codex and Claude member folders and leftover agent directories', async () => {
+  const f = await fixture();
+  try {
+    const claude = f.monitor.accounts.create({ name: 'Claude original', provider: 'claude' });
+    const sources = [f.sources[0], claude], originals = sources.map(account => f.monitor.accounts.configPath(account));
+    const team = (await f.request('/teams', 'POST', { name: 'Delete team', path: join(f.root, 'Delete team'), accountIds: sources.map(account => account.id) })).body;
+    const leftover = join(team.agentsPath, 'old-agent'); mkdirSync(leftover); writeFileSync(join(leftover, 'agent.md'), 'Old role');
+    assert.equal((await f.request(`/teams/${team.id}`, 'DELETE')).status, 200);
+    assert.equal(existsSync(team.agentsPath), false);
+    assert.equal(existsSync(team.path), false);
+    for (const path of originals) assert.ok(existsSync(path));
+    for (const member of team.members) assert.ok(f.monitor.accounts.get(member.accountId).archivedAt);
+    await f.monitor.close(); await f.open();
+    assert.ok(!(await f.request('/teams')).body.some(row => row.id === team.id));
+    for (const source of sources) assert.equal(f.monitor.accounts.get(source.id).archivedAt, null);
   } finally { await f.close(); }
 });
 
