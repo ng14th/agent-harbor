@@ -630,7 +630,7 @@ test('team creation scopes images and files before dispatching the first task an
   const images = join(directory, 'images'), before = readdirSync(images).sort();
   const failed = await request('/team-runs', 'POST', { ...payload(), attachments: [attachments[0], { name: 'broken.png', dataUrl: 'invalid' }] });
   assert.equal(failed.status, 400); assert.deepEqual(readdirSync(images).sort(), before);
-  assert.equal((await request('/team-runs', 'POST', { ...payload(), attachments: Array(5).fill(attachments[0]) })).status, 400);
+  assert.equal((await request('/team-runs', 'POST', { ...payload(), attachments: Array(11).fill(attachments[0]) })).status, 400);
   const folder = await request('/attachments/stage', 'POST', { id: randomUUID(), device: 'host', kind: 'folder', path: skills });
   assert.equal(folder.status, 201);
   const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'INITIAL_ATTACHMENTS_FIXTURE', attachments, mediaAttachments: [folder.body.id] });

@@ -296,7 +296,7 @@ Khi terminal đang chờ lệnh, nội dung gõ trong ô nhập được đồng
 
 Ô nhập đồng bộ với terminal: **Enter** gửi, **Shift + Enter** xuống dòng. Dùng **Phím điều khiển** để gửi Esc/Tab/phím mũi tên/Ctrl+C. Bật **Tương tác trực tiếp** khi cần điều khiển giao diện CLI và ô nhập đang trống. Nút thêm ảnh/tệp xuất hiện ở các phiên agent hỗ trợ; xem kết quả và ảnh trong đúng phiên.
 
-**Đính kèm ảnh từ thiết bị đang dùng:** dán ảnh chụp màn hình bằng Ctrl+V (Windows/Linux) hoặc Cmd+V (macOS), hoặc dùng **Thêm ảnh** để chọn file trên thiết bị. Hỗ trợ PNG, JPEG, WebP và GIF, tối đa 4 đính kèm mỗi lượt; mỗi ảnh gốc tối đa 12 MB và được tối ưu xuống 1 MB khi cần. Nếu trình duyệt không cung cấp dữ liệu ảnh khi copy file từ trình quản lý file, hãy dùng **Thêm ảnh**. HEIC/TIFF cần chuyển sang định dạng được hỗ trợ.
+**Đính kèm ảnh từ thiết bị đang dùng:** dán ảnh chụp màn hình bằng Ctrl+V (Windows/Linux) hoặc Cmd+V (macOS), hoặc dùng **Thêm ảnh** để chọn file trên thiết bị. Hỗ trợ PNG, JPEG, WebP và GIF, tối đa 10 đính kèm mỗi lượt; mỗi ảnh gốc tối đa 12 MB và được tối ưu xuống 1 MB khi cần. Nếu trình duyệt không cung cấp dữ liệu ảnh khi copy file từ trình quản lý file, hãy dùng **Thêm ảnh**. HEIC/TIFF cần chuyển sang định dạng được hỗ trợ.
 
 #### Tệp phương tiện trong phiên
 

@@ -1,3 +1,4 @@
+import { attachmentCount } from '../../../shared/attachment-limits.js';
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve, basename, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -114,7 +115,7 @@ export function createImageStore(dataDir, getScope) {
     },
     attachments(scopeId, items = []) {
       const scope = scopeFor(scopeId);
-      if (!Array.isArray(items) || items.length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
+      if (!Array.isArray(items) || items.length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
       return items.map(item => {
         const native = typeof item?.source === 'string' && item.source && listSessionAttachments(dirname(root), scope.key, item.source);
         if (native?.length) {

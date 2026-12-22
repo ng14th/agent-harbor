@@ -1,3 +1,4 @@
+import { attachmentCount } from '../../../shared/attachment-limits.js';
 import { execFileSync } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, linkSync, rmSync, chmodSync, existsSync } from 'node:fs';
@@ -695,7 +696,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function start(input, accountLocks, sudoEnvironment = null) {
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     let prompt = text(input.prompt, 'Nhiệm vụ', 6000);
-    if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
+    if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
     const { name, cwd, coordinationPrompt, members, command, catalog } = prepareRun(input, accountLocks, true);
     if (input.teamId && input.teamId !== 'legacy' && !folders.get(input.teamId).profileLibrary) {
       const manifestFile = join(folders.get(input.teamId).path, 'team.json');
@@ -714,7 +715,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         return imageStore[item.file ? 'uploadFile' : 'upload']({ scopeId: id, name: item.name, dataUrl: item.dataUrl });
       });
       attachments.push(...published.items);
-      if (attachments.length > 4) throw new Error('Mỗi lượt hỗ trợ tối đa 4 đính kèm.');
+      if (attachments.length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
       if (attachments.length) prompt = text(attachmentPrompt(prompt, attachments), 'Nhiệm vụ', 6000);
     } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {

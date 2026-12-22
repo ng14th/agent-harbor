@@ -48,7 +48,15 @@ button.folder-entry{user-select:none;-webkit-user-select:none}
 @keyframes attachment-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.attachment-upload::before{animation:none}}
 .attachment-ready{position:absolute;top:6px;left:6px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#087858;color:#fff;pointer-events:none;box-shadow:0 1px 4px #0002}
-.image-draft[data-upload-state="ready"] .attachment-file{padding-left:32px}
+.image-draft>.attachment-file-card{display:grid;grid-template-rows:auto minmax(0,1fr);align-items:center;justify-items:center;gap:5px;width:132px;max-width:100%;min-height:96px;padding:8px 9px;color:var(--text);text-align:center;background:var(--panel)}
+.image-draft>.attachment-file-card:not(:disabled):hover{border-color:var(--mint)}
+.attachment-file-card .session-media-file-mark{gap:2px}
+.attachment-file-card .attachment-file-name{font-size:.6875rem;line-height:1.25;width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.image-draft:is([data-upload-state="loading"],[data-upload-state="failed"])>.attachment-file-card{min-width:0}
+.attachment-file-card .session-media-type-badge{font-size:.625rem}
+:root[data-compact-workspace] .attachment-file-card{min-height:55px;gap:2px;padding:3px 6px}
+:root[data-compact-workspace] .attachment-file-card .session-media-file-mark svg{width:18px;height:18px}
+:root[data-compact-workspace] .attachment-file-card .attachment-file-name{-webkit-line-clamp:1}
 .image-draft>.attachment-retry{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:64px;min-height:42px;padding:5px 8px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--text,inherit);font-size:.75rem;white-space:nowrap}
 .image-draft>.attachment-retry:hover{border-color:var(--mint);color:var(--mint)}
 .image-draft>.image-remove{z-index:1}

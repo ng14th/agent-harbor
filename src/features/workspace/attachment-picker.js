@@ -157,7 +157,7 @@ export function pickHostAttachments(api, { limit, onPick }) {
       check.onchange = () => {
         if (!check.checked) chosen.delete(item.path);
         else if (chosen.size < limit) chosen.set(item.path, item);
-        else { check.checked = false; error.textContent = ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'); error.hidden = false; }
+        else { check.checked = false; error.textContent = ui('Mỗi lượt hỗ trợ tối đa 10 đính kèm.'); error.hidden = false; }
         confirm.textContent = ui('Thêm mục đã chọn') + ' (' + chosen.size + ')';
         confirm.disabled = !chosen.size;
       };

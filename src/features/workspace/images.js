@@ -3,6 +3,7 @@ import { ui } from '../../app/i18n.js';
 import { pasteComposerText } from '../../components/composer-paste.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
 import { createFileViewerFrame, viewerAction, viewerElement } from './file-viewer-ui.js';
+import { mountSessionMedia, draftFileThumbnail } from './session-media.js';
 import { bindMediaHistory } from './media-history.js';
 import { pickClientAttachments, pickClientFolderFallback, pickHostAttachments, stageAttachment } from './attachment-picker.js';
 import { attachmentBytes, attachmentCount } from '../../../shared/attachment-limits.js';
@@ -97,10 +98,11 @@ async function imageData(file, signal) {
 }
 export function createImageInput(api, getScope, onChange = () => {}) {
   const drafts = new Map(), processing = new Map(), versions = new Map(), sending = new Set(), notices = new Map();
-  let mounted, disposed = false, unbindMenu;
+  let mounted, disposed = false, unbindMenu, draftViewer;
   const version = scope => versions.get(scope) || 0;
   const ended = event => {
     const scope = event.detail;
+    if (draftViewer?.scope === scope) closeDraftViewer();
     versions.set(scope, version(scope) + 1);
     for (const item of drafts.get(scope) || []) discard(scope, item, true);
     drafts.delete(scope); notices.delete(scope); render();
@@ -108,7 +110,30 @@ export function createImageInput(api, getScope, onChange = () => {}) {
   globalThis.addEventListener?.('harbor-image-scope-ended', ended);
   const items = () => drafts.get(getScope()) || [];
   const uploadLabel = item => item.progress == null ? ui('Đang tải lên…') : ui`Đang tải lên… ${item.progress}%`;
+  function closeDraftViewer() {
+    const current = draftViewer;
+    if (!current) return;
+    draftViewer = null;
+    current.dialog.close(); current.dialog.remove();
+  }
+  function showDraftFile(scope, item, trigger) {
+    if (disposed || item.loading || item.error || (!item.staged && !item.uploaded)) return;
+    closeDraftViewer();
+    const dialog = viewerElement('dialog', 'session-media-preview session-media-direct');
+    const entry = { dialog, scope, item }; draftViewer = entry;
+    const source = item.uploaded?.source || (item.folder ? 'harbor-folder:' : 'harbor-file:') + item.staged;
+    const mediaEndpoint = item.uploaded ? undefined : '/attachments/stage/' + encodeURIComponent(item.staged) + '/media';
+    document.body.append(dialog); dialog.showModal();
+    mountSessionMedia({
+      api, session: { id: scope, name: item.name }, dialog, content: dialog,
+      current: () => draftViewer === entry && dialog.isConnected,
+      close: closeDraftViewer, initialSource: source, trigger,
+      mediaEndpoint, streamLocal: api.binaryMedia?.() === true,
+    });
+    dialog.addEventListener('close', () => { if (draftViewer === entry) draftViewer = null; dialog.remove(); }, { once: true });
+  }
   function discard(scope, item, quiet = false) {
+    if (draftViewer?.item === item) closeDraftViewer();
     item.controller?.abort();
     if (!item.uploadId || !item.started || item.uploaded) return;
     const path = '/attachments/stage/' + item.uploadId;
@@ -134,8 +159,13 @@ export function createImageInput(api, getScope, onChange = () => {}) {
         image.disabled = Boolean(item.loading || item.error);
         card.append(image);
       } else {
-        const label = document.createElement('span'); label.className = 'attachment-file';
-        label.textContent = (item.folder ? ui('Thư mục') + ' · ' : '') + item.name; card.append(label);
+        const label = document.createElement('button'); label.type = 'button'; label.className = 'attachment-file attachment-file-card';
+        label.title = item.name; label.setAttribute('aria-label', ui('Xem trước') + ': ' + item.name);
+        label.disabled = item.loading || Boolean(item.error);
+        const name = document.createElement('span'); name.className = 'attachment-file-name'; name.textContent = item.name;
+        label.append(draftFileThumbnail(item), name);
+        label.onclick = () => showDraftFile(scope,item,label);
+        card.append(label);
       }
       if (item.loading) {
         const indicator = document.createElement('span'); indicator.className = 'attachment-upload';
@@ -230,7 +260,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       const uploadId = clientId();
       return { ...item, prepareItem, source: 'draft:' + uploadId, uploadId, loading: true, controller: new AbortController() };
     });
-    if (accepted.length < additions.length) notices.set(scope, ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'));
+    if (accepted.length < additions.length) notices.set(scope, ui('Mỗi lượt hỗ trợ tối đa 10 đính kèm.'));
     else if (notice) notices.set(scope, notice);
     else notices.delete(scope);
     drafts.set(scope, previous.concat(accepted)); render();
@@ -293,7 +323,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
     restoreState(state) { for (const [scope, values] of state || []) drafts.set(scope, values); render(); },
     paste,
     dispose({ preserveDrafts = false } = {}) {
-      disposed = true; unbindMenu?.();
+      disposed = true; closeDraftViewer(); unbindMenu?.();
       if (!preserveDrafts) for (const [scope, values] of drafts) for (const item of values) discard(scope, item, true);
       drafts.clear(); processing.clear(); versions.clear(); sending.clear(); notices.clear(); mounted = null;
       globalThis.removeEventListener?.('harbor-image-scope-ended', ended);
@@ -345,7 +375,7 @@ export function createImageInput(api, getScope, onChange = () => {}) {
       };
       const chooseHost = () => {
         const scope = getScope(), generation = version(scope), limit = attachmentCount - items().length;
-        if (!limit) { status.textContent = ui('Mỗi lượt hỗ trợ tối đa 4 đính kèm.'); return; }
+        if (!limit) { status.textContent = ui('Mỗi lượt hỗ trợ tối đa 10 đính kèm.'); return; }
         pickHostAttachments(api, { limit, onPick: selected => {
           if (!disposed && version(scope) === generation) addDrafts(scope, selected);
         } });

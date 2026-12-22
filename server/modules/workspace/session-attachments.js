@@ -251,6 +251,18 @@ export function createSessionAttachments(dataDir) {
       } finally { closeSync(fd); }
     } finally { rmSync(join(staging, id), { recursive: true, force: true }); }
   }
+  function completed(id) {
+    if (typeof id !== 'string' || !uuid.test(id)) throw Object.assign(invalid(), { status: 400 });
+    if (rawWrites.has(id) || cancelled.has(id)) throw Object.assign(invalid(), { status: 409 });
+    try {
+      const row = descriptor(staging, id);
+      if (!row.complete || row.path && row.info.size !== row.size) throw Object.assign(invalid(), { status: 409 });
+      return row;
+    } catch (error) {
+      if (error.code === 'ENOENT') throw Object.assign(new Error('Không tìm thấy tệp phương tiện.'), { status: 404 });
+      throw error;
+    }
+  }
   function publish(scope, ids = []) {
     if (!Array.isArray(ids) || ids.length > attachmentCount ||
         ids.some(id => typeof id !== 'string' || !uuid.test(id)) || new Set(ids).size !== ids.length) throw invalid();
@@ -285,5 +297,5 @@ export function createSessionAttachments(dataDir) {
       } };
     } catch (error) { rollback(); throw error; }
   }
-  return { stage, stageBinary, publish, reap, forwardHost, discard };
+  return { stage, stageBinary, publish, reap, forwardHost, discard, completed };
 }

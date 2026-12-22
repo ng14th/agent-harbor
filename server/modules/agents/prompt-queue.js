@@ -1,3 +1,4 @@
+import { attachmentCount } from '../../../shared/attachment-limits.js';
 import { randomUUID } from 'node:crypto';
 
 const failure = (message, status = 409) => Object.assign(new Error(message), { status });
@@ -5,7 +6,7 @@ const fresh = () => ({ revision: 0, paused: false, active: null, last: null, ite
 
 export function promptEntry(input, limit = 32000) {
   if (!input || typeof input.text !== 'string' || typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > limit || input.text.length > limit || /[\x00-\x08\x0b-\x1f\x7f]/.test(input.prompt)) throw failure('Nội dung yêu cầu không hợp lệ hoặc quá dài.', 400);
-  if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > 4) throw failure('Mỗi lượt hỗ trợ tối đa 4 đính kèm.', 400);
+  if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw failure('Mỗi lượt hỗ trợ tối đa 10 đính kèm.', 400);
   const attachments = (input.attachments || []).map(item => {
     if (!item || !/^harbor-(image|file|folder):[a-f\d-]{36}$/.test(item.source) || typeof item.name !== 'string' || item.name.length > 120 || typeof item.path !== 'string' || item.path.length > 4096) throw failure('Đính kèm không hợp lệ.', 400);
     return { source: item.source, name: item.name, path: item.path };

@@ -259,3 +259,13 @@ test('new Team attachment layout places the draft list before the three pickers'
   assert.equal(f.root.children[0].children[0].dataset.uploadState,'ready');
   assert.equal(f.root.children[1].children.slice(0,3).length,3);
 });
+
+test('a draft accepts ten attachments and refuses the eleventh', async t => {
+  const f=fixture(t);
+  f.add.onclick(); f.choose.files=Array.from({length:11},(_,i)=>new File(['fixture'],'clip-'+i+'.mp4',{type:'video/mp4'}));f.choose.onchange();
+  for(let i=0;i<20&&f.images.busy;i++)await tick();
+  assert.equal(f.images.snapshot().length,10);
+  assert.equal(f.images.blocked,false);
+  assert.match(f.status.textContent,/tối đa 10/);
+  assert.ok(f.cards.children.every(card=>card.dataset.uploadState==='ready' && card.children[0].children[0].dataset.kind==='video'));
+});

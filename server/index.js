@@ -34,7 +34,7 @@ import { createWindowsSessions, windowsSessionsRequested } from './runtime/windo
 import { readSessionDocument } from './modules/workspace/documents.js';
 import { createCodexDocumentLinks } from './modules/workspace/codex-document-links.js';
 import { createSessionAttachments } from './modules/workspace/session-attachments.js';
-import { createSessionMedia } from './modules/workspace/session-media.js';
+import { createSessionMedia, stagedMediaItem, readStagedMedia, openStagedMediaStream } from './modules/workspace/session-media.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
 import { binaryAttachmentChunk } from '../shared/attachment-limits.js';
@@ -367,7 +367,7 @@ export async function createMonitor(options = {}) {
   app.use('/api', async (req, res, next) => {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
-    if (/^\/attachments\/stage-binary\/?$/.test(req.path) || /^\/session-tools\/[^/]+\/media\/(?:stream|thumbnail)\/?$/.test(req.path)) return res.status(404).json({ error: 'Không tìm thấy API.' });
+    if (/^\/attachments\/(?:stage-binary|stage\/[^/]+\/media\/stream)\/?$/.test(req.path) || /^\/session-tools\/[^/]+\/media\/(?:stream|thumbnail)\/?$/.test(req.path)) return res.status(404).json({ error: 'Không tìm thấy API.' });
     if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
     const forwardHost = req.method === 'POST' && /^\/attachments\/stage\/?$/.test(req.path) && req.body?.device === 'host' && req.body.rootHost === true;
     try {
@@ -828,6 +828,19 @@ export async function createMonitor(options = {}) {
       res.status(201).json({ path });
     } catch (error) { res.status(error.code === 'EEXIST' ? 409 : 400).json({ error: error.code === 'EEXIST' ? 'Folder đã tồn tại.' : 'Không tạo được folder trên Mac.' }); }
   });
+  app.get('/api/attachments/stage/:stageId/media', (req,res) => {
+    res.set('Cache-Control','private, no-store');
+    try { res.json({ items:[stagedMediaItem(attachments.completed(req.params.stageId))], rangeStreaming:binaryMedia }); }
+    catch(error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Không đọc được tệp phương tiện.' }); }
+  });
+  app.get('/api/attachments/stage/:stageId/media/read', async (req,res) => {
+    res.set('Cache-Control','private, no-store');
+    try {
+      const {key,version,purpose,offset='0'}=req.query;
+      const start=typeof offset==='string' && /^\d{1,9}$/.test(offset) ? Number(offset) : NaN;
+      res.json(await readStagedMedia(attachments.completed(req.params.stageId),key,version,purpose,start));
+    } catch(error) { res.status(error.status || 400).json({ error:error.status ? error.message : 'Không đọc được tệp phương tiện.' }); }
+  });
   app.get('/api/session-tools/:id/media', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try { res.json({ ...await media.list(req.params.id), rangeStreaming: binaryMedia }); }
@@ -862,14 +875,14 @@ export async function createMonitor(options = {}) {
       await file?.handle.close();
     }
   });
-  app.get('/api/session-tools/:id/media/stream', async (req, res) => {
+  app.get(['/api/session-tools/:id/media/stream','/api/attachments/stage/:stageId/media/stream'], async (req, res) => {
     if (!binaryMedia) return res.status(404).json({ error: 'Không tìm thấy API.' });
     if (closing || mediaStreams.size >= 12) return res.status(429).set('Retry-After', '1').json({ error: 'Đang mở nhiều tệp. Hãy thử lại sau.' });
     const controller = new AbortController(), token = sessionToken(req), entry = { token, controller };
     mediaStreams.add(entry);
     let file, permissionTimer;
     try {
-      file = await media.openStream(req.params.id, req.query.key, req.query.version);
+      file = req.params.stageId ? await openStagedMediaStream(attachments.completed(req.params.stageId), req.query.key, req.query.version) : await media.openStream(req.params.id, req.query.key, req.query.version);
       if (res.destroyed) return;
       if (controller.signal.aborted || !store.authorized(token)) return res.status(401).json({ error: 'Vui lòng đăng nhập.' });
       const { handle, size, mime } = file;

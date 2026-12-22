@@ -2,6 +2,7 @@ import { locale, ui } from '../../app/i18n.js';
 import DOMPurify from 'dompurify';
 import { findSessionMedia, sessionMediaSource } from '../../../shared/session-media-links.js';
 import { isDocumentLink } from '../../../shared/document-links.js';
+import { isSourceCodeMedia } from '../../../shared/source-code-media.js';
 import { audioMediaMime } from '../../../shared/audio-media-types.js';
 import { attachmentLink } from '../../../shared/attachment-prompt.js';
 import { renderMarkdown } from '../../components/chat-content.js';
@@ -123,6 +124,14 @@ function fileThumbnail(item, extension) {
   thumb.append(icon(kind, 28), element('span', 'session-media-type-badge', kind === 'folder' ? ui('Thư mục') : ext === 'MARKDOWN' ? 'MD' : ext.slice(0, 8) || 'FILE'));
   return thumb;
 }
+// Drafts do not need a network read just to display their type.
+export function draftFileThumbnail(item) {
+  const suffix = item.folder ? '' : fileExtension({ name: item.name });
+  const tab = item.folder ? 'other' : /\.(?:svg|png|jpe?g|gif|webp|avif|heic|heif|bmp|tiff?)$/i.test(suffix) ? 'images'
+    : /\.(?:mp4|m4v|mov|webm|mkv|avi|mpeg|mpg)$/i.test(suffix) ? 'videos'
+      : audioMediaMime(item.name) ? 'audio' : 'other';
+  return fileThumbnail({ tab, format: item.folder ? 'folder' : isSourceCodeMedia(item.name) ? 'code' : '' }, suffix);
+}
 function originBadge(origin) {
   if (origin !== 'user' && origin !== 'agent') return null;
   const badge = element('span', 'session-media-origin');
@@ -230,10 +239,10 @@ async function mediaData(api, endpoint, item, purpose, signal, progress) {
   throw new Error(ui('Không đọc được tệp phương tiện.'));
 }
 
-export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, onDocument, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref, streamLocal = false }) {
+export function mountSessionMedia({ api, session, dialog, content, current, close, onReply, onLegacy, onDocument, initialSource, restoreState, checkpoint, origin, trigger: returnFocus, navigation, backHref, streamLocal = false, mediaEndpoint }) {
   const direct = Boolean(initialSource);
   let pendingSource = initialSource;
-  const endpoint = '/session-tools/' + encodeURIComponent(session.id) + '/media';
+  const endpoint = mediaEndpoint || '/session-tools/' + encodeURIComponent(session.id) + '/media';
   let streaming = false;
   const streamURL = item => streaming && ['audio', 'video'].includes(item.format)
     ? '/api' + endpoint + '/stream?' + new URLSearchParams({ key: item.key, version: item.version }) : '';

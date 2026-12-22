@@ -67,4 +67,4 @@ fixtures. Physical Windows/Linux/macOS/iOS/Android browser coverage was not
 available in this session; this is not a claim that every OS/browser was tested.
 If a browser exposes no image bytes from a file-manager copy, use Add image.
 PNG, JPEG, WebP and GIF remain supported; HEIC/TIFF require conversion. Originals
-are limited to 12 MB, optimized uploads to 1 MB, and each request to four attachments.
+are limited to 12 MB, optimized uploads to 1 MB, and each request to ten attachments.

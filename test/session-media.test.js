@@ -404,3 +404,18 @@ test('the original host forwards selected files and folder names into an SSH ses
     assert.equal(existsSync(join(root, 'attachment-staging', cancelledId)), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('session staging publishes ten attachments but rejects eleven', async () => {
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'harbor-attachments-ten-')));
+  try {
+    const attachments=createSessionAttachments(root), ids=[];
+    for(let i=0;i<11;i++){
+      const id=randomUUID();ids.push(id);
+      attachments.stage({device:'client',kind:'folder',name:'folder-'+i,id});
+    }
+    assert.throws(()=>attachments.publish('test-session',ids),/Đính kèm không hợp lệ/);
+    const result=attachments.publish('test-session',ids.slice(0,10));
+    assert.equal(result.items.length,10);
+    result.release();
+  } finally { rmSync(root,{recursive:true,force:true}); }
+});

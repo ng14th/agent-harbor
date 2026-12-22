@@ -173,6 +173,70 @@ function wordText(bytes) {
   });
 }
 
+async function readMediaBytes({ handle, info }, row, fileVersion, purpose, offset) {
+  if (info.size > totalLimit) throw fail(413, 'Tệp phương tiện tối đa 64 MiB.');
+  if (purpose === 'preview' && row.format === 'download') throw fail(415, 'Tệp này chỉ hỗ trợ tải xuống.');
+  if (purpose === 'preview' && ['markdown','text','docx','svg','code'].includes(row.format)) {
+    if (row.format === 'svg' && info.size > 512 * 1024) throw fail(413, 'Ảnh SVG quá lớn để xem trước.');
+    const bytes = Buffer.alloc(info.size);
+    const result = await handle.read(bytes, 0, bytes.length, 0);
+    if (result.bytesRead !== info.size || revision(await handle.stat()) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+    if (row.format === 'docx') return { text: await wordText(bytes) };
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (row.format === 'code' && text.includes('\u0000')) throw new Error('Binary data');
+      return { text };
+    } catch { throw fail(415, 'Tệp này không phải văn bản UTF-8. Hãy tải xuống để mở.'); }
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > info.size || offset % chunk !== 0) throw fail(400, 'Vị trí đọc tệp không hợp lệ.');
+  if (purpose === 'preview' && offset === 0) {
+    const head = Buffer.alloc(16);
+    await handle.read(head, 0, head.length, 0);
+    if (!matchesSignature(row.format, row.mime, head)) throw fail(415, 'Nội dung tệp không khớp định dạng xem trước.');
+  }
+  const part = Buffer.alloc(Math.min(chunk, info.size - offset));
+  const { bytesRead } = await handle.read(part, 0, part.length, offset);
+  if (bytesRead !== part.length || revision(await handle.stat()) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+  return { data: part.toString('base64'), next: offset + bytesRead < info.size ? offset + bytesRead : null, size: info.size };
+}
+export function stagedMediaItem(row) {
+  const info = row.info || { size: 0 };
+  return { key: row.source, name: row.name, version: row.version, size: info.size, origin: 'user', device: row.device,
+    ...(row.kind === 'folder' ? { tab: 'other', format: 'folder' } : mediaType(extname(row.name).toLowerCase(), info, row.name)) };
+}
+function validateDraftMedia(row, key, version) {
+  const file = stagedMediaItem(row);
+  if (key !== file.key) throw fail(404, 'Không tìm thấy tệp phương tiện.');
+  if (version !== file.version) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+  return file;
+}
+export async function readStagedMedia(row, key, version, purpose, offset) {
+  const file = validateDraftMedia(row, key, version);
+  if (!['preview','download'].includes(purpose)) throw fail(400, 'Thao tác tệp không hợp lệ.');
+  if (file.format === 'folder') {
+    if (purpose !== 'preview') throw fail(415, 'Thư mục chỉ lưu thông tin đính kèm.');
+    return {folder:true};
+  }
+  const opened = await checkedFile(row.root,row.relativePath);
+  try {
+    if (revision(opened.info) !== file.version) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
+    return await readMediaBytes(opened,file,file.version,purpose,offset);
+  } finally { await opened.handle.close(); }
+}
+export async function openStagedMediaStream(row, key, version) {
+  const file = validateDraftMedia(row,key,version);
+  if (!['audio','video'].includes(file.format)) throw fail(415,'Tệp không hỗ trợ phát trực tiếp.');
+  const {handle,info} = await checkedFile(row.root,row.relativePath);
+  try {
+    if (revision(info) !== file.version) throw fail(409,'Tệp đã thay đổi. Hãy làm mới danh sách.');
+    if (info.size > totalLimit) throw fail(413,'Tệp phương tiện tối đa 64 MiB.');
+    const head=Buffer.alloc(16);await handle.read(head,0,head.length,0);
+    if (!matchesSignature(file.format,file.mime,head)) throw fail(415,'Nội dung tệp không khớp định dạng xem trước.');
+    if (revision(await handle.stat()) !== file.version) throw fail(409,'Tệp đã thay đổi. Hãy làm mới danh sách.');
+    return {handle,size:info.size,mime:file.mime,fileVersion:file.version};
+  } catch (error) {await handle.close();throw error;}
+}
+
 export function createSessionMedia(getScope, images, dataDir) {
   if (dataDir) dataDir = realpathSync(dataDir);
   const discovered = new Map(), pending = new Map();
@@ -442,30 +506,7 @@ export function createSessionMedia(getScope, images, dataDir) {
       try {
         if (revision(info) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
         if (purpose === 'reply') return { path, name: row.name, ...(/^harbor-(?:image|file):/.test(key) ? { source: key } : {}) };
-        if (info.size > totalLimit) throw fail(413, 'Tệp phương tiện tối đa 64 MiB.');
-        if (purpose === 'preview' && row.format === 'download') throw fail(415, 'Tệp này chỉ hỗ trợ tải xuống.');
-        if (purpose === 'preview' && ['markdown','text','docx','svg','code'].includes(row.format)) {
-          if (row.format === 'svg' && info.size > 512 * 1024) throw fail(413, 'Ảnh SVG quá lớn để xem trước.');
-          const bytes = Buffer.alloc(info.size);
-          const result = await handle.read(bytes, 0, bytes.length, 0);
-          if (result.bytesRead !== info.size || revision(await handle.stat()) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
-          if (row.format === 'docx') return { text: await wordText(bytes) };
-          try {
-            const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-            if (row.format === 'code' && text.includes('\u0000')) throw new Error('Binary data');
-            return { text };
-          } catch { throw fail(415, 'Tệp này không phải văn bản UTF-8. Hãy tải xuống để mở.'); }
-        }
-        if (!Number.isSafeInteger(offset) || offset < 0 || offset > info.size || offset % chunk !== 0) throw fail(400, 'Vị trí đọc tệp không hợp lệ.');
-        if (purpose === 'preview' && offset === 0) {
-          const head = Buffer.alloc(16);
-          await handle.read(head, 0, head.length, 0);
-          if (!matchesSignature(row.format, row.mime, head)) throw fail(415, 'Nội dung tệp không khớp định dạng xem trước.');
-        }
-        const part = Buffer.alloc(Math.min(chunk, info.size - offset));
-        const { bytesRead } = await handle.read(part, 0, part.length, offset);
-        if (bytesRead !== part.length || revision(await handle.stat()) !== fileVersion) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
-        return { data: part.toString('base64'), next: offset + bytesRead < info.size ? offset + bytesRead : null, size: info.size };
+        return await readMediaBytes({ handle, info }, row, fileVersion, purpose, offset);
       } finally { await handle.close(); }
     },
   };
