@@ -596,3 +596,18 @@ dialog.server-folder-dialog[open]{display:flex;flex-direction:column;gap:12px;an
 .server-folder-dialog .folder-create input{min-width:0;margin:0}
 .server-folder-dialog .folder-create button{min-height:43px;flex:none}
 @media(max-width:720px){dialog.server-folder-dialog{padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));gap:9px}.server-folder-dialog .folder-entry{min-height:44px}.server-folder-dialog .folder-create{padding:8px;gap:6px}.server-folder-dialog .folder-create button{font-size:.76rem;padding:8px}.server-folder-dialog .folder-create input{font-size:16px}.server-folder-dialog .folder-actions{padding:8px;gap:7px}}
+
+/* Clear navigation affordances and a single full-width selection action. */
+.server-folder-dialog .folder-toolbar{gap:8px;padding:8px 12px}
+.server-folder-dialog .folder-nav-button{min-height:38px;padding:7px 12px;border:1px solid var(--control-border,var(--line));font-size:.8125rem;font-weight:650}
+.server-folder-dialog .folder-actions>.text-button{display:none}
+.server-folder-dialog .folder-actions>.primary{width:100%;min-height:44px;justify-content:center}
+.server-folder-name-field{position:relative;display:block;flex:1;min-width:0;width:100%}
+.server-folder-dialog .folder-create .server-folder-name-field>input{width:100%;height:43px;min-width:0;font-size:.875rem;padding:8px 12px}
+@media(max-width:720px){
+  .server-folder-dialog .folder-toolbar{padding:7px 8px;gap:6px}
+  .server-folder-dialog .folder-nav-button{min-height:40px;font-size:.8125rem;padding:7px 9px}
+  .server-folder-dialog .folder-create>.server-folder-name-field{height:44px;--folder-input-scale:.8125}
+  .server-folder-dialog .folder-create .server-folder-name-field>input{position:absolute;top:0;left:0;width:calc(100% / var(--folder-input-scale));height:calc(100% / var(--folder-input-scale));font-size:16px;transform:scale(var(--folder-input-scale));transform-origin:top left}
+  .server-folder-dialog .folder-create>button{font-size:.8125rem;min-height:44px}
+}

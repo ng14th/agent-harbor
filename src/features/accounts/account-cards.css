@@ -234,13 +234,11 @@
   #accounts-view .account-quota-line strong{font-size:.67rem}
   #accounts-view .account-quota-line small,#accounts-view .account-quota-reset{font-size:.61rem;line-height:1.25}
   #accounts-view .account-quota-progress{height:3px}
-  #accounts-view .account-controls{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding-top:2px}
+  #accounts-view .account-controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:stretch;gap:4px;padding-top:2px;width:100%}
   #accounts-view .account-controls>button{
-    display:flex;flex-direction:column;justify-content:center;align-items:center;
-    min-width:0;min-height:44px;padding:4px 2px;gap:3px;font-size:.64rem;line-height:1.2;white-space:normal;overflow-wrap:anywhere;text-align:center
+    display:flex;flex:0 0 calc((100% - 12px) / 4);width:calc((100% - 12px) / 4);max-width:calc((100% - 12px) / 4);flex-direction:column;justify-content:center;align-items:center;
+    min-width:0;height:52px;min-height:52px;padding:3px 2px;gap:2px;font-size:.64rem;line-height:1.15;white-space:normal;overflow-wrap:anywhere;text-align:center
   }
-  #accounts-view .account-controls:not(:has(>button:nth-child(3)))>button{flex-direction:row;gap:4px;font-size:.72rem}
-  #accounts-view .account-controls>button:only-child{grid-column:1/-1}
   #accounts-view .account-controls>button>svg{width:14px;height:14px}
   #accounts-view .account-card-footer{padding-top:4px}
   #accounts-view .account-card-footer .account-clones summary,
@@ -293,3 +291,5 @@
 .account-provider-picker [role=option]{width:100%;min-height:40px;padding:6px 9px;border-radius:6px;background:transparent;text-align:left;color:var(--control-ink)}
 .account-provider-picker [role=option]:is(:hover,:focus-visible,[aria-selected=true]){background:var(--mint-bg);color:var(--mint)}
 @media(max-width:720px){#modal:has(.account-create-dialog-form){width:calc(100vw - 16px);max-height:calc(var(--workspace-height,100dvh) - 20px);padding:14px}.account-create-dialog-form .session-config-tabs>button{font-size:.75rem;min-height:42px}.account-create-dialog-form .session-config-tabs>button svg{width:15px;height:15px}.account-provider-trigger{min-height:44px}}
+
+@media(max-width:350px){#accounts-view .account-controls>button{height:56px;min-height:56px}}

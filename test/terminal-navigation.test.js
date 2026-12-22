@@ -1,3 +1,4 @@
+import { managedAccountStats } from '../src/features/accounts/account-groups.js';
 import { renderTeamTime } from '../src/features/teams/team-time.js';
 import { createSessionPins } from '../src/components/session-pins.js';
 import { mobileSessionTitle, rowActionsTrigger } from '../src/components/session-row-actions.js';
@@ -16,7 +17,7 @@ function fixture(sessions, selected = null) {
   const nodes = new Map(), removed = [], headers = [], toolBindings = [];
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
   const context = vm.createContext({
-    ui, renderTeamTime, createSessionPins, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, switchingServer: false, filter: 'all', statusFilter: 'all', query: '', changeView() {},
+    ui, renderTeamTime, createSessionPins, managedAccountStats, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, switchingServer: false, filter: 'all', statusFilter: 'all', query: '', changeView() {},
     agentAccounts: [], names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
     document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { getItem: () => selected, removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
     sessionTools: { bind(host, session) { toolBindings.push([host, session]); } }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
@@ -179,4 +180,16 @@ test('session header opens row actions only at mobile width and for its own sess
   context.mobile = true;
   trigger.onclick({ currentTarget: trigger });
   assert.deepEqual(called, [[trigger, 'agent-2', true]]);
+});
+
+test('one paused terminal filter includes paused, hibernated and stopped but not actively running sessions',()=>{
+ const f=fixture([row('working','agent'),{...row('paused','agent'),paused:true},{...row('asleep','agent'),status:'hibernated'},{...row('stopped','agent'),status:'stopped'}]);
+ f.context.statusFilter='paused';vm.runInContext('renderSessions();',f.context);
+ for(const id of ['paused','asleep','stopped'])assert.ok(f.node('#sessions').innerHTML.includes('data-session="'+id+'"'));
+ assert.doesNotMatch(f.node('#sessions').innerHTML,/data-session="working"/);
+ f.context.statusFilter='running';vm.runInContext('renderSessions();',f.context);
+ assert.match(f.node('#sessions').innerHTML,/data-session="working"/);
+ assert.doesNotMatch(f.node('#sessions').innerHTML,/data-session="paused"/);
+ assert.match(source,/data-status="paused"/);
+ assert.doesNotMatch(source,/data-status="(?:hibernated|stopped)"/);
 });

@@ -335,7 +335,7 @@ test('tablet browses server folders, navigates and creates a folder without open
     assert.equal(picker.children[2].children[0].textContent, '<child>');
     await picker.children[2].children[0].onclick();
     assert.equal(picker.children[1].textContent, '/work/child');
-    picker.lastChild.children[0].value = 'new'; await picker.lastChild.children[1].onclick();
+    picker.lastChild.children[0].children[0].value = 'new'; await picker.lastChild.children[1].onclick();
     assert.equal(picker.children[1].textContent, '/work/child/new');
     await picker.children[3].lastChild.onclick();
     assert.equal(input.value, '/work/child/new'); assert.deepEqual(selections, ['/work/child/new']); assert.equal(picker.hidden, true);

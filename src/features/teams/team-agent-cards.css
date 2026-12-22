@@ -91,3 +91,14 @@
 .team-agent-add-description{font-size:.75rem;color:var(--muted)}
 .team-agent-add-cta{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border:1px solid var(--line);background:var(--control-secondary);border-radius:7px;font-size:.78rem;font-weight:600}
 @media(max-width:820px){#team-panel-settings #agent-folders .team-agent-add-card{min-height:140px;padding:12px}}
+
+/* Keep the settings viewport anchored numerically across card reordering. */
+.team-panels:has(#team-panel-settings:not([hidden])){overflow-anchor:none}
+#team-agent-filter-count-mobile{display:none}
+@media(max-width:720px){
+  #team-panel-settings .team-library-heading h2{flex-wrap:wrap;gap:6px}
+  #team-agent-filter-count-mobile{display:inline;color:var(--muted);font-size:.75rem;font-weight:500;white-space:nowrap}
+  #team-agent-filter-count{display:none}
+  #team-panel-settings .team-agent-search{overflow:hidden;min-height:38px}
+  #team-panel-settings .team-agent-search input{--agent-search-scale:.703125;font-size:16px!important;flex:none;width:calc((100% - 21px)/var(--agent-search-scale));min-height:36px;transform:scale(var(--agent-search-scale));transform-origin:left center;padding-inline:0}
+}

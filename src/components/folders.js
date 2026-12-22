@@ -77,7 +77,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
     const version = generation; loading = true; picker.setAttribute('aria-busy', 'true');
     if (!current) {
       const toolbar = element('div', 'folder-toolbar', '');
-      toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Đóng'), close));
+      toolbar.append(action(ui('Thư mục chính'), () => browse(), 'secondary folder-nav-button'), action(ui('Đóng'), close));
       picker.replaceChildren(toolbar);
     }
     try {
@@ -85,7 +85,7 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
       if (!live(version)) return;
       current = result.path;
       const toolbar = element('div', 'folder-toolbar', '');
-      toolbar.append(action(ui('Thư mục chính'), () => browse()), action(ui('Thư mục cha'), () => browse(result.parent)));
+      toolbar.append(action(ui('Thư mục chính'), () => browse(), 'secondary folder-nav-button'), action(ui('Thư mục cha'), () => browse(result.parent), 'secondary folder-nav-button'));
       toolbar.lastChild.disabled = !result.parent;
       const list = element('div', 'folder-list', '');
       for (const directory of result.directories) {
@@ -119,7 +119,8 @@ function bindWebFolderPicker({ api, input, button, picker, onSelect, allowCreate
           finally { if (generation === creating) loading = false; }
         };
         name.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); create(); } };
-        form.append(name, action(ui('Tạo folder mới'), create, 'secondary'));
+        const nameField = element('span', 'server-folder-name-field', ''); nameField.append(name);
+        form.append(nameField, action(ui('Tạo folder mới'), create, 'secondary'));
         picker.append(form);
       }
     } catch (error) { if (live(version)) showError(error); }
