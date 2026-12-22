@@ -37,16 +37,18 @@
 .subagent-enable-copy small,.sudo-enable-copy small{font-size:.75rem;font-weight:400;line-height:1.45;color:var(--muted)}
 .sudo-enable-copy strong{display:flex;align-items:center;gap:7px}
 .sudo-enable-copy strong svg{flex:none;color:var(--mint)}
-.session-config-modern .subagent-settings [data-subagent-options]{gap:18px}
-.subagent-limit-field{display:grid;gap:8px;justify-items:start}
+.session-config-modern .subagent-settings [data-subagent-options]{grid-template-columns:minmax(0,.9fr) repeat(2,minmax(0,1fr));align-items:end;gap:18px 12px}
+.session-config-modern [data-subagent-options]>:is(.subagent-default-card,[data-subagent-catalog]){grid-column:1/-1}
+.subagent-limit-field{display:grid;gap:6px;min-width:0;justify-items:stretch}
 .subagent-limit-info{display:inline-flex;color:var(--muted)}
-.subagent-stepper{display:grid;grid-template-columns:44px minmax(58px,88px) 44px;border:1px solid var(--line);border-radius:9px;overflow:hidden;min-height:44px}
+.subagent-stepper{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);width:100%;border:1px solid var(--line);border-radius:9px;overflow:hidden;min-height:44px}
 #dialog-form .subagent-stepper>button{display:grid;place-items:center;min-width:0;min-height:44px;padding:0;background:var(--panel);color:var(--session-config-ink);font-size:1.25rem;border:0}
 #dialog-form .subagent-stepper>button:hover:not(:disabled){background:var(--mint-bg);color:var(--mint)}
 #dialog-form .subagent-stepper>[data-subagent-limit]{width:100%;max-width:none;height:44px;min-height:44px;padding:0;text-align:center;border:0;border-inline:1px solid var(--line);border-radius:0;font-weight:700;appearance:textfield;-moz-appearance:textfield}
 .subagent-stepper>[data-subagent-limit]::-webkit-inner-spin-button,.subagent-stepper>[data-subagent-limit]::-webkit-outer-spin-button{appearance:none;margin:0}
-#dialog-form.session-config-modern .subagent-model-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-#dialog-form.session-config-modern .subagent-model-options select{min-width:0;width:100%;text-overflow:ellipsis}
+#dialog-form.session-config-modern .subagent-model-options{display:contents}
+#dialog-form.session-config-modern .subagent-model-options>label{min-width:0;align-self:end}
+#dialog-form.session-config-modern .subagent-model-options select{min-width:0;width:100%;min-height:46px;height:46px;text-overflow:ellipsis}
 .subagent-default-card{display:flex;align-items:center;gap:13px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 #dialog-form .subagent-default-card>[data-subagent-default]{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;min-height:40px;border:1px solid var(--mint);color:var(--mint);background:var(--mint-bg);border-radius:8px;font-weight:700}
 .subagent-default-help{display:flex;align-items:flex-start;gap:8px;padding-inline-start:12px;border-inline-start:1px solid var(--line);min-width:0}
@@ -78,8 +80,13 @@
   .session-config-team .session-config-tabs>button svg{display:none}
   #dialog-form.session-config-modern .terminal-create-details{grid-template-columns:minmax(0,1fr)}
   #dialog-form.session-config-modern .subagent-settings>.subagent-enable-card{padding:10px;min-height:64px}
-  #dialog-form.session-config-modern .subagent-settings [data-subagent-options]{gap:12px}
-  #dialog-form.session-config-modern .subagent-model-options{grid-template-columns:minmax(0,1fr);gap:12px}
+  #dialog-form.session-config-modern .subagent-settings [data-subagent-options]{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px}
+  .subagent-limit-info{display:none}
+  #dialog-form.session-config-modern .subagent-settings .session-config-field-label>svg{display:none}
+  #dialog-form.session-config-modern .subagent-settings .session-config-field-label{font-size:.75rem;white-space:nowrap;gap:2px}
+  #dialog-form.session-config-modern .subagent-stepper>button{font-size:1rem}
+  #dialog-form.session-config-modern .subagent-model-options select{padding-inline:5px 19px;background-position:right 4px center;font-size:.75rem;text-overflow:ellipsis}
+
   .subagent-default-card{align-items:flex-start;flex-direction:column;gap:8px;padding:10px}
   .subagent-default-help{padding:8px 0 0;border-inline-start:0;border-top:1px solid var(--line)}
   #dialog-form.session-config-modern>.dialog-actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding-top:9px}

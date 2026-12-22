@@ -726,6 +726,7 @@ export const english = {
   "Số subagents tối đa": "Maximum subagents",
   "Model subagents · tùy chọn": "Subagent model · optional",
   "Effort / Thinking · tùy chọn": "Effort / Thinking · optional",
+  "Tự động": "Automatic",
   "Tự động · Leader và nhà cung cấp": "Automatic · Leader and provider",
   "Mặc định: tối đa 3 subagents; Leader tự chọn model và effort trong các lựa chọn nhà cung cấp hỗ trợ. Cấu hình mới áp dụng cho việc tiếp theo; subagents đang chạy được hoàn tất.": "Default: up to 3 subagents; the leader chooses supported models and effort. Changes apply to new work; active subagents finish.",
   "Đang đọc model và effort được hỗ trợ…": "Loading supported models and effort…",
