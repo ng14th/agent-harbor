@@ -1,4 +1,8 @@
 export const english = {
+  "Lệnh CLI": "CLI command",
+  "Đã ẩn lệnh có thể chứa thông tin nhạy cảm.": "Command hidden because it may contain sensitive information.",
+  "Lệnh dài đã được rút gọn.": "Long command truncated.",
+  "Provider chưa cung cấp câu lệnh.": "The provider did not supply a command.",
   "Thời gian thực hiện": "Execution time",
   "Thu gọn": "Collapse",
   "Xem tất cả": "Show all",

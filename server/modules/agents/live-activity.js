@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { relative, resolve, isAbsolute } from 'node:path';
+import { teamCommandPreview } from '../../../shared/team-command-preview.js';
 
-export const teamLiveActivityVersion = 2;
+export const teamLiveActivityVersion = 3;
 
-// Only structured activity metadata is projected. Never forward reasoning,
-// command strings, arbitrary titles, arguments, provider IDs or tool input/output.
+// Only structured activity metadata and bounded, filtered CLI commands are projected.
+// Never forward reasoning, arbitrary titles, provider IDs or raw tool input/output.
 // Workspace-relative file labels are optional; sensitive and external paths are omitted.
 const knownTools = new Set(['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit','Bash','read_file','list_directory','write_file']);
 const actionTypes = new Set(['read','listFiles','search','unknown']);
@@ -23,6 +24,7 @@ function projectPaths(cwd, paths) {
 function detail(cwd, fields = {}) {
   const paths = projectPaths(cwd, fields.paths || []);
   return { ...(fields.tool ? {tool:fields.tool} : {}), ...(paths.length ? {paths} : {}),
+    ...teamCommandPreview(fields.command),
     ...(fields.actions?.length ? {actions:fields.actions.slice(0,20)} : {}),
     ...(Number.isSafeInteger(fields.exitCode) ? {exitCode:fields.exitCode} : {}),
     ...(Number.isSafeInteger(fields.durationMs) && fields.durationMs >= 0 ? {durationMs:fields.durationMs} : {}) };
@@ -69,7 +71,10 @@ export function createTurnActivity(agentId, emit = () => {}, cwd) {
     let previous = entries.get(key);
     if (previous && previous.status !== 'started') return;
     if (!previous && !kind) return;
-    const metadata = { ...previous?.detail, ...detail(cwd, fields) };
+    const added = detail(cwd, fields), metadata = { ...previous?.detail, ...added };
+    // A later provider status may carry a more complete (and sensitive) command.
+    // Never retain an older preview once the command is marked hidden.
+    if (metadata.commandHidden) { delete metadata.command; delete metadata.commandTruncated; }
     if (previous?.status === status && JSON.stringify(metadata) === JSON.stringify(previous.detail || {})) return;
     const at = new Date().toISOString(), startedAt = previous?.startedAt || (status === 'started' ? at : undefined);
     const event = { id: previous?.id || randomUUID(), agentId, kind: previous?.kind || kind, status, at,
@@ -87,13 +92,13 @@ export function createTurnActivity(agentId, emit = () => {}, cwd) {
     publish(item.id, codexKind(item), method === 'item/started' ? 'started' : failed ? 'failed' : 'completed', {
       tool: itemTypes.has(item.type) ? item.type : undefined, paths: [...actions.slice(0,20).map(a => a?.path), ...changes.slice(0,20).map(c => c?.path)],
       actions: actions.map(a => a?.type).filter(type => actionTypes.has(type)), exitCode: item.type === 'commandExecution' ? item.exitCode : undefined,
-      durationMs: item.type === 'commandExecution' ? item.durationMs : undefined,
+      durationMs: item.type === 'commandExecution' ? item.durationMs : undefined, command: item.type === 'commandExecution' ? item.command : undefined,
     });
   }
   function claude(message) {
     if (!['assistant', 'user'].includes(message.type) || !Array.isArray(message.message?.content)) return;
     for (const block of message.message.content) {
-      if (message.type === 'assistant' && block?.type === 'tool_use') publish(block.id, toolKind(block.name), 'started', {tool:knownTools.has(block.name) ? block.name : undefined, paths: ['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit'].includes(block.name) ? [block.input?.file_path, block.input?.path, block.input?.notebook_path] : []});
+      if (message.type === 'assistant' && block?.type === 'tool_use') publish(block.id, toolKind(block.name), 'started', {tool:knownTools.has(block.name) ? block.name : undefined, command:block.name === 'Bash' ? block.input?.command : undefined, paths: ['Read','Glob','Grep','Edit','Write','MultiEdit','NotebookEdit'].includes(block.name) ? [block.input?.file_path, block.input?.path, block.input?.notebook_path] : []});
       if (message.type === 'user' && block?.type === 'tool_result') publish(block.tool_use_id, null, block.is_error ? 'failed' : 'completed');
     }
     if (message.type === 'assistant' && typeof message.message.id === 'string' && message.message.content.some(block => block?.type === 'text')) {
@@ -109,7 +114,7 @@ export function createTurnActivity(agentId, emit = () => {}, cwd) {
     }
     if (!['tool_call', 'tool_call_update'].includes(update.sessionUpdate)) return;
     const status = update.status === 'failed' ? 'failed' : update.status === 'completed' ? 'completed' : ['pending', 'in_progress'].includes(update.status) || update.sessionUpdate === 'tool_call' && update.status === undefined ? 'started' : null;
-    if (status) publish(update.toolCallId, update.sessionUpdate === 'tool_call' || update.kind ? acpKind(update.kind) : null, status, {paths: Array.isArray(update.locations) ? update.locations.slice(0,20).map(location => location?.path) : []});
+    if (status) publish(update.toolCallId, update.sessionUpdate === 'tool_call' || update.kind ? acpKind(update.kind) : null, status, {command: (update.kind === 'execute' || !update.kind && entries.get(update.toolCallId)?.kind === 'command') ? update.rawInput?.command ?? update.rawInput?.cmd : undefined, paths: Array.isArray(update.locations) ? update.locations.slice(0,20).map(location => location?.path) : []});
   }
   function api(key, name, status, args) { publish(key, toolKind(name), status, {tool:knownTools.has(name) ? name : undefined, paths: ['read_file','list_directory','write_file'].includes(name) ? [args?.path] : []}); }
   return {

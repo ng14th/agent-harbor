@@ -130,7 +130,7 @@ test('actual CLI stdio adapter events arrive before final answers across Codex, 
   } finally { rmSync(path, { recursive: true, force: true }); }
 });
 
-test('real tool detail includes safe project paths and numeric metadata but never raw command, output or credential paths', () => {
+test('real tool detail includes safe project paths and numeric metadata but never sensitive command, output or credential paths', () => {
   const events = [], tracker = createTurnActivity('worker', event => events.push(event), '/project');
   const codex = (method, item) => tracker.codex({ method, params: { item } });
   codex('item/started', { id:'read', type:'commandExecution', commandActions:[{type:'read',path:'/project/src/main.js'},{type:'read',path:'/project/.env'},{type:'read',path:'/outside/file.txt'}],command:'RAW_SECRET' });
@@ -143,4 +143,29 @@ test('real tool detail includes safe project paths and numeric metadata but neve
   assert.equal(events[1].detail.exitCode,0);
   assert.deepEqual(events.slice(2).map(event=>event.detail.paths),[['docs/guide.md'],['app.py'],['README.md']]);
   assert.doesNotMatch(JSON.stringify(events), /RAW_SECRET|\.env|outside/);
+});
+
+test('actual Codex, Claude Bash and ACP execute commands are previewed before completion; secret-bearing commands are omitted', () => {
+  const events=[],tracker=createTurnActivity('worker',event=>events.push(event),'/project');
+  const codex=(method,item)=>tracker.codex({method,params:{item}});
+  const acp=update=>tracker.acp({method:'session/update',params:{update}});
+  const shell="/bin/zsh -lc 'ffmpeg -i /project/input.mov /project/output.mp4'";
+  codex('item/started',{id:'c1',type:'commandExecution',command:shell});
+  assert.equal(events.at(-1).detail.command,shell);
+  codex('item/completed',{id:'c1',type:'commandExecution',exitCode:0});
+  assert.equal(events.at(-1).detail.command,shell);
+  tracker.claude({type:'assistant',message:{content:[{type:'tool_use',id:'cl',name:'Bash',input:{command:'ls -la /Users/mac-dev05/project/terminal-monitor',notCommand:'INTERNAL'}}]}});
+  assert.equal(events.at(-1).detail.command,'ls -la /Users/mac-dev05/project/terminal-monitor');
+  acp({sessionUpdate:'tool_call',toolCallId:'ac',kind:'execute',status:'in_progress',rawInput:{command:'pwd',ignored:'INTERNAL'}});
+  assert.equal(events.at(-1).detail.command,'pwd');
+  acp({sessionUpdate:'tool_call_update',toolCallId:'ac',status:'completed',rawOutput:'INTERNAL'});
+  assert.equal(events.at(-1).detail.command,'pwd');
+  codex('item/started',{id:'c2',type:'commandExecution',command:'curl -H "Authorization: Bearer fakecred" https://example.test'});
+  assert.equal(events.at(-1).detail.commandHidden,true);
+  assert.equal(events.at(-1).detail.command,undefined);
+  codex('item/started',{id:'c3',type:'commandExecution',command:'curl https://example.test'});
+  codex('item/completed',{id:'c3',type:'commandExecution',command:'curl https://user:pass123@example.test',exitCode:0});
+  assert.equal(events.at(-1).detail.commandHidden,true);
+  assert.equal(events.at(-1).detail.command,undefined);
+  assert.doesNotMatch(JSON.stringify(events),/fakecred|pass123|INTERNAL/);
 });
