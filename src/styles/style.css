@@ -437,9 +437,9 @@ dialog:has(.session-config-tabs) { height: min(740px, calc(100dvh - 32px)); max-
 .session-config-panels>.session-config-section { margin: 0; padding: 0; border: 0; }
 .session-config-panels>.session-config-section>h3 { display: none; }
 @media(max-width:720px){
-  #dialog-form .project-directory-input{position:relative;display:block;min-width:0}
-  #dialog-form .project-directory-input>input{width:100%;min-width:0;min-height:44px;padding-inline-end:48px}
-  #dialog-form .project-directory-input>#browse-team-cwd{position:absolute;inset-inline-end:3px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:38px;min-width:38px;height:38px;min-height:38px;padding:0;border:0;background:transparent;color:var(--muted);border-radius:6px}
+  #dialog-form .project-directory-input{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:stretch;gap:8px;min-width:0}
+  #dialog-form .project-directory-input>input{width:100%;min-width:0;min-height:44px;padding-inline-end:12px}
+  #dialog-form .project-directory-input>#browse-team-cwd{display:grid;place-items:center;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;align-self:stretch;color:var(--muted);border-radius:var(--control-field-radius,8px)}
   #dialog-form .project-directory-input>#browse-team-cwd:is(:hover,[aria-expanded="true"]){color:var(--mint);background:var(--mint-bg)}
   #dialog-form .project-directory-input>#browse-team-cwd>span{display:none}
   #dialog-form .project-directory-input>#browse-team-cwd>svg{width:19px;height:19px}
