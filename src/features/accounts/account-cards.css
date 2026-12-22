@@ -117,13 +117,10 @@
   #accounts-view .account-add-card{min-height:190px}
 }
 
-/* The account workspace is not a terminal dashboard: account-specific controls
-   and cards get the space rather than unrelated terminal stats. */
-.main[data-view="accounts"] #stats{display:none}
+/* Preserve the page header and stats; the compact grid fits two rows when scrolled into view. */
 @media(min-width:721px){
   .main[data-view="accounts"] .page-content{padding-top:12px;padding-bottom:6px}
   .main[data-view="accounts"] .page-title{margin:0 0 10px;align-items:center;gap:12px}
-  .main[data-view="accounts"] .page-title .eyebrow{display:none}
   .main[data-view="accounts"] .page-title h1{font-size:1.22rem;line-height:1.3;margin:0 0 2px}
   .main[data-view="accounts"] .page-title p{font-size:.75rem;line-height:1.4}
   .main[data-view="accounts"] .page-title #create{min-height:34px;padding:6px 12px;font-size:.78rem}
@@ -188,7 +185,6 @@
 @media(max-width:720px){
   .main[data-view="accounts"] .page-content{padding:10px 9px 0}
   .main[data-view="accounts"] .page-title{margin-bottom:10px;align-items:center;gap:8px}
-  .main[data-view="accounts"] .page-title .eyebrow{display:none}
   .main[data-view="accounts"] .page-title h1{font-size:1.08rem;line-height:1.25;margin:0 0 3px}
   .main[data-view="accounts"] .page-title p{font-size:.7rem;line-height:1.35}
   .main[data-view="accounts"] .page-title #create{margin:0;padding:6px 8px;font-size:.72rem;min-height:38px;gap:4px}
@@ -199,52 +195,53 @@
   #accounts-view>.account-filters{gap:6px;margin:0 0 9px}
   #accounts-view>.account-filters label{min-width:0;flex:1 1 0;gap:3px;font-size:.7rem}
   #accounts-view>.account-filters select{min-height:34px;padding-block:5px;font-size:.72rem}
-  #accounts-view .account-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-  #accounts-view .account-card{padding:8px;gap:6px;border-radius:9px}
+  #accounts-view .account-grid{grid-template-columns:minmax(0,1fr);gap:9px}
+  #accounts-view .account-card{padding:11px;gap:7px;border-radius:9px}
   #accounts-view .account-heading{
-    grid-template-columns:27px minmax(0,1fr) 20px;align-items:start;column-gap:4px;row-gap:4px
+    grid-template-columns:34px minmax(0,1fr) auto 24px;align-items:center;column-gap:6px;row-gap:4px
   }
-  #accounts-view .account-heading>.agent-mark{width:27px;height:27px;border-radius:6px}
+  #accounts-view .account-heading>.agent-mark{width:34px;height:34px;border-radius:7px}
   #accounts-view .account-heading>.agent-mark>svg,
   #accounts-view .account-heading>.agent-mark>img{width:18px;height:18px}
   #accounts-view .account-heading-identity{grid-column:2;min-width:0}
   #accounts-view .account-heading h2{
-    font-size:.74rem;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+    font-size:.86rem;line-height:1.3;white-space:normal;overflow-wrap:anywhere
   }
   #accounts-view .account-heading-identity>span{
-    font-size:.64rem;line-height:1.3;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+    font-size:.7rem;line-height:1.3;margin-top:1px;white-space:normal;overflow-wrap:anywhere
   }
-  #accounts-view .account-heading .account-logout{grid-column:3;grid-row:1;width:24px;height:27px;padding:3px}
+  #accounts-view .account-heading .account-logout{grid-column:4;grid-row:1;width:24px;height:27px;padding:3px}
   #accounts-view .account-heading .account-logout svg{width:14px;height:14px}
   #accounts-view .account-status-chip{
-    grid-column:1/-1;grid-row:2;justify-self:start;max-width:100%;font-size:.63rem;line-height:1.25;padding:3px 5px;gap:3px
+    grid-column:3;grid-row:1;justify-self:end;max-width:110px;font-size:.63rem;line-height:1.25;padding:3px 5px;gap:3px
   }
   #accounts-view .account-status-dot{width:5px;height:5px}
   #accounts-view .account-info{grid-template-columns:minmax(0,1fr);gap:3px}
   #accounts-view .account-info .account-meta-row{font-size:.68rem;gap:4px;line-height:1.35;min-width:0}
   #accounts-view .account-meta-row svg{width:12px;height:12px;margin-top:1px}
   #accounts-view .account-info .account-meta-row>span{
-    flex:1 1 0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+    flex:1 1 0;max-width:100%;white-space:normal;overflow-wrap:anywhere
   }
   #accounts-view .account-info .account-running,#accounts-view .account-info .metric-note:not(.account-meta-row){font-size:.67rem;line-height:1.3;margin:0}
   #accounts-view .account-info .text-button{min-height:34px;font-size:.68rem;line-height:1.3;padding:2px 0}
-  #accounts-view .account-inline-quota{grid-template-columns:minmax(0,1fr);gap:5px}
+  #accounts-view .account-inline-quota{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}
   #accounts-view .account-quota-window{gap:2px}
   #accounts-view .account-quota-line{font-size:.66rem;line-height:1.25;gap:4px}
   #accounts-view .account-quota-line strong{font-size:.67rem}
   #accounts-view .account-quota-line small,#accounts-view .account-quota-reset{font-size:.61rem;line-height:1.25}
   #accounts-view .account-quota-progress{height:3px}
-  #accounts-view .account-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-top:2px}
+  #accounts-view .account-controls{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding-top:2px}
   #accounts-view .account-controls>button{
     display:flex;flex-direction:column;justify-content:center;align-items:center;
     min-width:0;min-height:44px;padding:4px 2px;gap:3px;font-size:.64rem;line-height:1.2;white-space:normal;overflow-wrap:anywhere;text-align:center
   }
+  #accounts-view .account-controls:not(:has(>button:nth-child(3)))>button{flex-direction:row;gap:4px;font-size:.72rem}
   #accounts-view .account-controls>button:only-child{grid-column:1/-1}
   #accounts-view .account-controls>button>svg{width:14px;height:14px}
   #accounts-view .account-card-footer{padding-top:4px}
   #accounts-view .account-card-footer .account-clones summary,
   #accounts-view .account-card-footer .clone-count{font-size:.65rem;line-height:1.3}
-  #accounts-view .account-mobile-details{display:block;margin:0 0 4px}
+  #accounts-view .account-mobile-details{display:none}
   #accounts-view .account-mobile-details summary{
     min-height:28px;display:flex;align-items:center;gap:4px;font-size:.67rem;font-weight:600;cursor:pointer;color:var(--mint)
   }
@@ -263,7 +260,6 @@
   #accounts-view .account-add-card strong{font-size:.8rem}
   #accounts-view .account-add-subtitle{font-size:.66rem}
   #accounts-view .account-add-cta{font-size:.68rem;margin:3px 0 0;padding:6px 7px;gap:4px}
-  #accounts-view .account-card+.account-add-card:nth-child(2n+1){display:none}
 }
 @media(max-width:720px){
   /* A percentage + bar already communicates quota remaining; the suffix
@@ -272,3 +268,5 @@
     position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0
   }
 }
+
+@media(max-width:350px){#accounts-view .account-heading{grid-template-columns:34px minmax(0,1fr) 24px}#accounts-view .account-heading .account-logout{grid-column:3;grid-row:1}#accounts-view .account-status-chip{grid-column:2/-1;grid-row:2;justify-self:start;max-width:100%}}
