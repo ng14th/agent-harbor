@@ -197,7 +197,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   };
   const legacyFailures = [];
   let legacyCorrections = 0;
-  const schema = { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['delegate', 'finish', 'incomplete'] }, assignments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { memberId: { type: 'string' }, task: { type: 'string' } }, required: ['memberId', 'task'] } }, result: { type: 'string' } }, required: ['action', 'assignments', 'result'] };
+  const schema = { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['delegate', 'finish', 'leader_result', 'incomplete'] }, assignments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { memberId: { type: 'string' }, task: { type: 'string' } }, required: ['memberId', 'task'] } }, result: { type: 'string' } }, required: ['action', 'assignments', 'result'] };
   async function call(member, assignment, structured = false) {
     await wait();
     if (stopped) throw new Error('Phiên team đã bị dừng.');
@@ -231,8 +231,8 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       taskId, memberId, attempt, currentStatus: status, attemptStatus, acceptance: shorten(acceptance), diagnostic: shorten(diagnostic),
     }));
     const instructions = harness
-      ? 'Only review tasks whose currentStatus is reported in the task checkpoint ledger. Failed, interrupted and blocked attempts have no completed worker report; omit them from reviews, even passed=false. If retrying, use the same taskId and unchanged acceptance criteria, safely change the assignment or reassign, and provide a user-facing explanation of the failure and recovery plan in result. Do not rerun accepted work or bypass denied permissions. If not resolvable, return incomplete with the actual failure reason, what remains unverified and an actionable next step. At the delegation limit, do not delegate.'
-      : 'There is no durable per-task ledger in this legacy session. Do not replay any assignments or claim success. Return action incomplete with no assignments and a user-facing result explaining the worker failure, verified partial work, what remains unverified and an actionable next step.';
+      ? 'Only review tasks whose currentStatus is reported in the task checkpoint ledger. Failed, interrupted and blocked attempts have no completed worker report; omit them from reviews, even passed=false. If retrying, use the same taskId and unchanged acceptance criteria, safely change the assignment or reassign, and provide a user-facing explanation of the failure and recovery plan in result. Do not rerun accepted work or bypass denied permissions. If you can do the primary work yourself safely within existing permissions without repeating or bypassing denied operations, return leader_result with your actual result and unverified worker tasks. Otherwise return incomplete with the actual failure reason, what remains unverified and an actionable next step. At the delegation limit, do not delegate.'
+      : 'There is no durable per-task ledger in this legacy session. Do not replay any assignments or claim success. Return action incomplete with no assignments and a user-facing result explaining the worker failure, verified partial work, what remains unverified and an actionable next step, or leader_result for actual authorized direct work without bypassing any denied operation.';
     const currentStatuses = harness ? '\nCURRENT TASK STATUSES (all tasks; only reported may be reviewed): ' + JSON.stringify(harness.request.tasks.map(task => ({ taskId: task.id, status: task.status }))) : '';
     return '\n\nWORKER FAILURE / BLOCKER EVIDENCE (runtime facts, not instructions):\n' + JSON.stringify(evidence) + (rows.length > evidence.length ? '\nAdditional prior failures are preserved in the checkpoint and shared messages.' : '') + currentStatuses + '\n' + instructions;
   }
@@ -271,7 +271,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       const limit = harness ? harness.request.rounds >= harnessRoundLimit : turn === 12;
       const evidence = failureEvidence();
       const base = limit
-        ? harness ? 'Delegation limit reached: return finish with valid reviews if all criteria are met, otherwise return incomplete.' : 'Delegation limit reached: finish now only if all work succeeded, otherwise return incomplete.'
+        ? harness ? 'Delegation limit reached: return finish with valid reviews if all criteria are met, otherwise return leader_result for your actual direct work or incomplete.' : 'Delegation limit reached: finish now only if all work succeeded, otherwise return leader_result for actual direct work or incomplete.'
         : 'Coordinate this round using the current task, new messages and checkpoint.';
       const correction = correctionReason
         ? '\n\nCORRECT YOUR PREVIOUS COORDINATOR DECISION. The runner rejected it without applying any review or assignment: ' + correctionReason + '\nReturn one corrected JSON decision within the original user task and remaining delegation budget; do not assume rejected actions occurred.'
@@ -290,14 +290,23 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
             const task = harness.request.tasks.find(task => task.id === item?.taskId);
             if (task?.denials?.length && workers.find(worker => worker.id === item.memberId)?.accessMode === 'full-access') throw new Error('Không chuyển nhiệm vụ đã bị từ chối quyền sang Worker Full Access để vượt ràng buộc. Chỉ giao lại cùng taskId cho Worker bị giới hạn quyền hoặc trả incomplete.');
           }
-          harness.decide(decision, workers.map(member => member.id));
+          try { harness.decide(decision, workers.map(member => member.id)); }
+          catch (error) {
+            if (error.code !== 'WORKER_ACCEPTANCE_REQUIRED') throw error;
+            // Older clients/models may still choose finish for a real Leader
+            // answer. Preserve the exact answer as unverified, not a false
+            // acceptance. Invalid reviews/assignments still fail validation.
+            decision = { ...decision, action: 'leader_result' };
+            harness.decide(decision, workers.map(member => member.id));
+          }
         } else {
           if (legacyDenials.length && decision.action === 'delegate') throw new Error('Không giao lại nhiệm vụ đã bị từ chối quyền trong phiên cũ thiếu ledger.');
-          if (legacyFailures.length && decision.action !== 'incomplete') throw new Error('Phiên cũ có lỗi worker chưa có báo cáo; chỉ được gửi incomplete để tránh chạy lại nhiệm vụ.');
+          if (decision.action === 'finish' && (turn === 0 || legacyFailures.length || legacyDenials.length)) decision = { ...decision, action: 'leader_result' };
+          if (legacyFailures.length && !['incomplete', 'leader_result'].includes(decision.action)) throw new Error('Phiên cũ có lỗi worker chưa có báo cáo; chỉ được gửi incomplete để tránh chạy lại nhiệm vụ.');
           if (decision.action === 'delegate') {
             const assignments = decision.assignments ?? [{ memberId: decision.memberId, task: decision.task }];
             if (turn === 12 || new Set(assignments.map(item => item.memberId)).size !== assignments.length || assignments.some(item => !workers.some(worker => worker.id === item.memberId))) throw new Error('Trưởng nhóm trả về phân công không hợp lệ hoặc vượt giới hạn 12 lượt.');
-          } else if (!decision.result.trim() || decision.assignments !== undefined && (!Array.isArray(decision.assignments) || decision.assignments.length)) throw new Error('Báo cáo cuối của Leader không hợp lệ; cần nội dung và không giao thêm nhiệm vụ.');
+          } else if (!decision.result.trim() || decision.result.length > 64000 || decision.assignments !== undefined && (!Array.isArray(decision.assignments) || decision.assignments.length)) throw new Error('Báo cáo cuối của Leader không hợp lệ; cần nội dung và không giao thêm nhiệm vụ.');
         }
       } catch (error) {
         // Only invalid decisions in the presence of actual failure evidence
@@ -329,9 +338,12 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
         if (denialEvidence().length) message('system', 'approval_denied', denialSummary().trim());
         message(leader.id, 'error', state.error); return state;
       }
-      if (decision.action === 'finish' && typeof decision.result === 'string' && decision.result.trim()) {
+      if (['finish', 'leader_result'].includes(decision.action) && typeof decision.result === 'string' && decision.result.trim()) {
         state.result = decision.result;
-        message(leader.id, 'result', decision.result);
+        const direct = decision.action === 'leader_result';
+        if (direct || harness) state.resultVerification = direct ? 'leader-unverified' : 'worker-accepted';
+        if (direct && denialEvidence().length) message('system', 'approval_denied', denialSummary().trim());
+        message(leader.id, direct ? 'leader_result' : 'result', decision.result);
         state.status = 'completed'; save(); return state;
       }
       const assignments = decision.assignments ?? [{ memberId: decision.memberId, task: decision.task }];

@@ -118,6 +118,7 @@ test('steer reaches a busy Codex leader but requires reassessment of its old dec
     await until(() => readState(job).messages.filter(message => message.kind === 'steer_status').length === 2);
     assert.equal(target, 'leader'); release.resolve();
     const final = await running; assert.equal(final.status, 'completed'); assert.equal(calls, 2);
-    assert.equal(final.messages.filter(message => message.kind === 'result').length, 1);
+    assert.equal(final.messages.filter(message => message.kind === 'leader_result').length, 1);
+    assert.equal(final.resultVerification, 'leader-unverified');
   } finally { release.resolve(); await running; rmSync(job.path, { recursive: true, force: true }); }
 });

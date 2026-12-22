@@ -201,3 +201,12 @@ test('mobile worker branches use a side rail instead of crossing intervening wor
   assert.ok(svg.innerHTML.includes('M 18 960 L 4 960 L 4 620 L 144 620 L 144 606'));
   stopReply();
 });
+
+
+test('direct Leader result is user-addressed and distinguished from accepted Worker results in Flow', () => {
+  setLanguage('en');
+  const state = { ...run, status:'idle', messages:[...run.messages, { kind:'leader_result',agentId:'leader',text:'Direct file check' }] };
+  const html = renderTeamFlow(state,[state],{ node:'system:runner',message:2 },esc);
+  assert.match(html,/Codex Leader → You[^]*?Leader result · No Worker acceptance[^]*?Direct file check/);
+  setLanguage('vi');
+});

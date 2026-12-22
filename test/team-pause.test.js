@@ -26,7 +26,7 @@ test('pause finishes the current agent turn and holds its result without replayi
     rmSync(join(path, 'pause.json'));
     const result = await running;
     assert.equal(result.status, 'completed'); assert.equal(result.result, 'Completed once');
-    assert.equal(calls, 1); assert.equal(result.messages.filter(message => message.kind === 'result').length, 1);
+    assert.equal(calls, 1); assert.equal(result.messages.filter(message => message.kind === 'leader_result').length, 1);
   } finally { rmSync(join(path, 'pause.json'), { force: true }); await running; rmSync(path, { recursive: true, force: true }); }
 });
 

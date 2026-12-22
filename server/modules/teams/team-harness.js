@@ -12,7 +12,7 @@ const now = () => new Date().toISOString();
 export const harnessSchema = {
   type: 'object', additionalProperties: false,
   properties: {
-    action: { type: 'string', enum: ['delegate', 'finish', 'incomplete'] },
+    action: { type: 'string', enum: ['delegate', 'finish', 'leader_result', 'incomplete'] },
     assignments: { type: 'array', items: {
       type: 'object', additionalProperties: false,
       properties: { taskId: { type: 'string' }, memberId: { type: 'string' }, task: { type: 'string' }, acceptance: { type: 'string' } },
@@ -45,13 +45,13 @@ export function createTeamHarness(job, saved) {
     task.status = 'interrupted';
     Object.assign(task.attempts.at(-1), { status: 'interrupted', finishedAt: now(), error: 'Runner đã dừng trước khi lưu kết quả.' });
   }
-  request.status = 'running'; request.stopReason = null; request.result = null; delete request.finishedAt;
+  request.status = 'running'; request.stopReason = null; request.result = null; delete request.resultVerification; delete request.finishedAt;
 
   function decide(decision, workerIds) {
     // Validate the entire decision before publishing any reviews or assignments.
     const next = structuredClone(request);
     const { action, assignments, reviews, result } = decision;
-    if (!['delegate', 'finish', 'incomplete'].includes(action) || !Array.isArray(assignments) || !Array.isArray(reviews) || typeof result !== 'string' || new Set(reviews.map(item => item?.taskId)).size !== reviews.length) throw new Error('Quyết định harness không hợp lệ.');
+    if (!['delegate', 'finish', 'leader_result', 'incomplete'].includes(action) || !Array.isArray(assignments) || !Array.isArray(reviews) || typeof result !== 'string' || new Set(reviews.map(item => item?.taskId)).size !== reviews.length) throw new Error('Quyết định harness không hợp lệ.');
     for (const review of reviews) {
       const task = next.tasks.find(item => item.id === review?.taskId);
       if (!task || task.status !== 'reported') throw new Error('Nghiệm thu cần phản hồi worker và bằng chứng cho đúng nhiệm vụ. Task ID ' + JSON.stringify(review?.taskId) + ': trạng thái ' + (task?.status || 'unknown') + '; chỉ review nhiệm vụ reported.');
@@ -84,9 +84,10 @@ export function createTeamHarness(job, saved) {
       next.rounds++;
     } else {
       if (assignments.length || !text(result, 64000)) throw new Error('Kết thúc harness cần kết quả và không được giao thêm việc.');
-      if (action === 'finish' && (!next.tasks.length || next.tasks.some(task => task.status !== 'accepted'))) throw new Error('Chưa thể hoàn tất: mọi nhiệm vụ phải được trưởng nhóm nghiệm thu kèm bằng chứng.');
-      next.status = action === 'finish' ? 'completed' : 'incomplete';
-      next.stopReason = action === 'finish' ? null : next.rounds >= harnessRoundLimit ? 'round_limit' : 'leader_incomplete';
+      if (action === 'finish' && (!next.tasks.length || next.tasks.some(task => task.status !== 'accepted'))) throw Object.assign(new Error('Chưa thể hoàn tất: mọi nhiệm vụ phải được trưởng nhóm nghiệm thu kèm bằng chứng.'), { code: 'WORKER_ACCEPTANCE_REQUIRED' });
+      next.status = action === 'incomplete' ? 'incomplete' : 'completed';
+      next.stopReason = action === 'leader_result' ? 'leader_result_unverified' : action === 'finish' ? null : next.rounds >= harnessRoundLimit ? 'round_limit' : 'leader_incomplete';
+      if (action === 'leader_result' || action === 'finish') next.resultVerification = action === 'leader_result' ? 'leader-unverified' : 'worker-accepted';
       next.result = result; next.finishedAt = now();
     }
     Object.assign(request, next);

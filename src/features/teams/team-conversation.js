@@ -1,14 +1,26 @@
+import { teamReport } from './team-report.js';
 import { conversationTurns } from '../../components/chat-content.js';
 import { ui, getLanguage } from '../../app/i18n.js';
 
 // A status snapshot is anchored between observed server messages, never to the bottom of a turn.
 export function teamConversationTimeline(run, progress = [], busy = false) {
   const turns = conversationTurns(run), count = run.messages?.length || 0, events = [];
+  const failed = run.status === 'failed' || run.status === 'idle' && run.lastStatus === 'failed';
+  if (failed && typeof run.error === 'string' && run.error &&
+      !turns.at(-1)?.answers.some(message => message.kind === 'error' && !message.target)) {
+    if (!turns.length) turns.push({ index: -1, question: run.prompt || null, exchanges: [], answers: [] });
+    turns.at(-1).answers.push({ agentId: 'system', kind: 'error', text: run.error });
+  }
   for (const turn of turns) {
+    const assigned = new Set(turn.exchanges.filter(message => message.kind === 'assignment' && message.target).map(message => message.target));
+    const isAnswer = message => ['result', 'leader_result'].includes(message.kind) || message.kind === 'error' && !message.target &&
+      (!assigned.has(message.agentId) || (turn === turns.at(-1) && failed && message.text === run.error));
+    const final = turn.answers.findLast(isAnswer);
     events.push({ position: turn.index * 2 + 1, kind: 'question', turn });
     for (const message of [...turn.exchanges, ...turn.answers]) events.push({
       position: Number.isInteger(message.index) ? message.index * 2 + 1 : count * 2 - 0.75,
-      kind: ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : ['result', 'error'].includes(message.kind) ? 'answer' : 'exchange', turn, message,
+      kind: ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : isAnswer(message) ? 'answer' : 'exchange', turn,
+      message: message === final ? { ...message, report: teamReport(run, turn, message) } : message,
     });
   }
   if (busy && turns.length) events.push({ position: count * 2 - 0.5, kind: 'working', turn: turns.at(-1) });

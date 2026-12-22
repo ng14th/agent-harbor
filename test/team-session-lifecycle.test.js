@@ -312,3 +312,12 @@ test('paused sessions cannot configure while their active task is still stopping
   queue.add({ text: 'Active', prompt: 'Active' }); queue.take(); queue.pause(true);
   assert.equal(f.teams.get('original').configurationLocked, true);
 });
+
+test('direct Leader result is a processing completion with unverified provenance', t => {
+  const f = fixture(t), at = new Date().toISOString();
+  f.write('state.json', { status: 'idle', messages: [{ kind: 'leader_result', agentId: 'leader', at, text: 'Actual direct result' }] });
+  const [completion] = f.teams.completions(0);
+  assert.equal(completion.id, 'original');
+  assert.equal(completion.resultVerification, 'leader-unverified');
+  assert.equal(completion.response, 'Actual direct result');
+});

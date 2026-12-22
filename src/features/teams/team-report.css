@@ -1,0 +1,11 @@
+.team-report{display:grid;gap:9px;min-width:0;overflow-wrap:anywhere}
+.team-report-part{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:9px}
+.team-report-part h3{font-size:.85rem;line-height:1.45;margin:0 0 4px}
+.team-report-part p{margin:5px 0}
+.team-report-note{font-size:.78rem;color:var(--muted)}
+.team-report-speaker{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px}
+.team-report-speaker .agent-mark{width:17px;height:17px;flex:none}
+.team-report-evidence{border-inline-start:2px solid var(--line);padding-inline-start:9px;margin-block:5px}
+.team-report-evidence .chat-markdown,.team-report-evidence pre{min-width:0;max-width:100%}
+.team-report-source{font-size:.75rem;padding:3px 0}
+@media(max-width:720px){.team-report{gap:7px}.team-report-part{padding:8px 9px}.team-report-source{min-height:34px}}

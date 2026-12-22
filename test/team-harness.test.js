@@ -16,13 +16,50 @@ function fixture(t) {
 }
 const runtime = request => ({ snapshot: () => [], request });
 
-test('harness rejects premature finish and acceptance without a worker report', async t => {
-  for (const answer of [decision([], [], 'finish'), decision([], [review('backend')], 'finish')]) {
+test('actual direct Leader result and legacy-shaped finish return unverified result instead of fake worker acceptance', async t => {
+  for (const action of ['leader_result', 'finish']) {
+    const job = fixture(t); let calls = 0;
+    const state = await runTeam(job, [], runtime(async (member, build, cursor, structured, schema) => {
+      assert.equal(member.id, 'leader'); calls++;
+      assert.ok(schema.properties.action.enum.includes('leader_result'));
+      assert.match(build({ cursor: 0 }), /No worker task is required for leader_result/);
+      return JSON.stringify({ ...decision([], [], action), result: 'Actual Leader work: inspected source directly.' });
+    }));
+    assert.equal(calls, 1); assert.equal(state.status, 'completed');
+    assert.equal(state.result, 'Actual Leader work: inspected source directly.');
+    assert.equal(state.resultVerification, 'leader-unverified');
+    assert.equal(state.messages.at(-1).kind, 'leader_result'); assert.equal(state.messages.at(-1).agentId, 'leader');
+    const req = state.harness.requests[0];
+    assert.equal(req.status, 'completed'); assert.equal(req.stopReason, 'leader_result_unverified');
+    assert.equal(req.resultVerification, 'leader-unverified'); assert.equal(req.tasks.length, 0);
+    assert.throws(() => createTeamHarness(job, state.harness), /đã hoàn tất/);
+    assert.ok(!state.messages.some(message => message.kind === 'result'));
+  }
+});
+
+test('invented acceptance and invalid Leader result still rejected atomically', async t => {
+  for (const answer of [decision([], [review('backend')], 'finish'), decision([], [review('backend')], 'leader_result'), decision([assignment()], [], 'leader_result')]) {
     const job = fixture(t);
     const state = await runTeam(job, [], runtime(async () => JSON.stringify(answer)));
-    assert.equal(state.status, 'failed');
-    assert.equal(state.harness.requests[0].status, 'failed');
-    assert.ok(!state.messages.some(message => message.kind === 'result'));
+    assert.equal(state.status, 'failed'); assert.equal(state.harness.requests[0].status, 'failed');
+    assert.ok(!state.messages.some(message => ['result', 'leader_result'].includes(message.kind)));
+  }
+});
+
+test('Leader direct result preserves valid partial review but never accepts missing failed Worker output', async t => {
+  for (const action of ['leader_result', 'finish']) {
+    const job = fixture(t); let lead = 0;
+    const state = await runTeam(job, [], runtime(async member => {
+      if (member.id === 'backend') throw new Error('Worker unreachable');
+      if (member.id === 'frontend') return 'Verified frontend findings';
+      if (++lead === 1) return JSON.stringify(decision([assignment(), assignment('frontend')]));
+      return JSON.stringify({ ...decision([], [review('frontend')], action), result: 'I inspected backend myself; worker report is missing. Frontend verified.' });
+    }));
+    assert.equal(state.status, 'completed'); assert.equal(state.resultVerification, 'leader-unverified');
+    assert.equal(state.messages.at(-1).kind, 'leader_result'); assert.equal(lead, 2);
+    const tasks = state.harness.requests[0].tasks;
+    assert.equal(tasks[0].status, 'failed'); assert.equal(tasks[0].review, null);
+    assert.equal(tasks[1].status, 'accepted'); assert.equal(tasks[1].review.source, 'leader-review');
   }
 });
 
@@ -42,7 +79,7 @@ test('parallel reports require explicit reviews, persist provenance and isolate 
     return member.id + ' findings in file.js:10; no tests were run.';
   });
   const first = await runTeam(job, [], sessions);
-  assert.equal(first.status, 'completed');
+  assert.equal(first.status, 'completed'); assert.equal(first.resultVerification, 'worker-accepted');
   const request = first.harness.requests[0];
   assert.equal(request.rounds, 1); assert.equal(request.tasks.length, 2);
   assert.ok(request.tasks.every(task => task.status === 'accepted' && task.review.source === 'leader-review'));

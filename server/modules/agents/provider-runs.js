@@ -15,7 +15,7 @@ export function coordinatorDecision(answer) {
   let result;
   try { result = JSON.parse(value); } catch { throw new Error('Trưởng nhóm không trả JSON điều phối hợp lệ.'); }
   const assignments = result?.assignments ?? [{ memberId: result?.memberId, task: result?.task }];
-  if (!result || !['delegate', 'finish', 'incomplete'].includes(result.action) || typeof result.result !== 'string' || (result.action === 'delegate' && (!Array.isArray(assignments) || !assignments.length || assignments.some(item => !item || typeof item.memberId !== 'string' || !item.memberId.trim() || typeof item.task !== 'string' || !item.task.trim())))) throw new Error('Phản hồi điều phối của trưởng nhóm không hợp lệ.');
+  if (!result || !['delegate', 'finish', 'leader_result', 'incomplete'].includes(result.action) || typeof result.result !== 'string' || (result.action === 'delegate' && (!Array.isArray(assignments) || !assignments.length || assignments.some(item => !item || typeof item.memberId !== 'string' || !item.memberId.trim() || typeof item.task !== 'string' || !item.task.trim())))) throw new Error('Phản hồi điều phối của trưởng nhóm không hợp lệ.');
   return result;
 }
 

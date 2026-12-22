@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderTeamHarness } from '../src/features/teams/team-harness.js';
+import { renderTeamHarness, readTeamProgress, renderTeamProgress } from '../src/features/teams/team-harness.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -43,4 +43,18 @@ test('legacy sessions omit task progress and new sessions explain planning befor
   const value = run(); value.harness.requests[0].tasks = [];
   const html = renderTeamHarness(value, esc);
   assert.match(html, /preparing the task list/); assert.match(html, /0\/0/);
+});
+
+
+test('direct Leader completion never appears as Worker-accepted progress', async () => {
+  setLanguage('en');
+  const state = run(), request = state.harness.requests[0];
+  request.resultVerification = 'leader-unverified';
+  request.tasks[0].status = 'failed';
+  const markup = renderTeamHarness(state, esc);
+  assert.match(markup,/0\/1 · Leader result · No Worker acceptance/);
+  assert.match(markup,/does not change the acceptance status of Worker tasks/);
+  const progress = await readTeamProgress(async () => state, 'test');
+  assert.equal(progress.resultVerification,'leader-unverified');
+  assert.match(renderTeamProgress(progress,esc),/Leader result · No Worker acceptance/);
 });

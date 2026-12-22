@@ -1,3 +1,4 @@
+import { renderTeamReport } from '../src/features/teams/team-report.js';
 import { teamSessionPaused } from '../src/components/session-pause-notice.js';
 import { appendTeamReply, createTeamReply, readTeamReply } from '../src/features/teams/team-message-reply.js';
 import { renderTeamTime } from '../src/features/teams/team-time.js';
@@ -83,7 +84,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    composerPaused: teamSessionPaused(value.status), ui, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
+    composerPaused: teamSessionPaused(value.status), ui, renderTeamReport, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running'),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
@@ -108,7 +109,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   ] });
   assert.match(recovered, /team-leader-report[^]*?Báo cáo của trưởng nhóm[^]*?Progress from leader/);
   assert.match(recovered, /chat-agent-exchanges[^]*?Kiểm tra điều phối[^]*?Missing evidence/);
-  assert.match(recovered, /chat-error[^]*?Có lỗi trong lượt này[^]*?data-provider="codex"[^]*?Final attributed error/);
+  assert.match(recovered, /chat-error[^]*?Báo cáo tổng hợp[^]*?Theo Leader[^]*?data-provider="codex"[^]*?Báo cáo giữa lượt[^]*?Chẩn đoán hệ thống[^]*?Final attributed error/);
   assert.doesNotMatch(recovered, /Kết quả của team/);
   const denied = render({ ...run, leaderId: 'leader', messages: [
     task('Review a deployment'), { kind: 'approval_denied', agentId: 'system', text: 'Worker deployment denied: missing release approval.' },
@@ -122,6 +123,14 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.match(markup, /Trả lời Agent Harbor/);
   assert.doesNotMatch(markup, /Reply context \(quoted message/);
 
+
+  const direct = render({ ...run, status: 'idle', leaderId: 'leader', canContinue: true, messages: [
+    task('Direct task'), { kind: 'leader_result', agentId: 'leader', text: 'A direct result with [a file](result.md)' },
+  ] });
+  assert.match(direct, /Leader trả kết quả · Chưa nghiệm thu qua Worker/);
+  assert.match(direct, /Theo Leader:[^]*?data-provider="codex"[^]*?A direct result/);
+  assert.equal((direct.match(/data-team-reply="/g) || []).length, 2);
+  assert.doesNotMatch(direct, /Leader báo đã hoàn tất yêu cầu/);
 
   for (const [agentId, provider] of [['leader', 'codex'], ['worker', 'gemini']]) {
     const active = render({ ...run, activity: { agentId, phase: 'working' } });

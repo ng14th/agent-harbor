@@ -90,7 +90,8 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
    }else if(process.env.HARBOR_SUDO_TOKEN||process.env.HARBOR_SUDO_WRAPPER||process.env.HARBOR_SUDO_BIND_REQUIRED||thread.settings.sandbox!=='danger-full-access'||m.params.approvalPolicy!=='never')process.exit(33);
   }
   let result='Fixture worker result';
-  if(input.includes('PRIVILEGED_FLOW_FIXTURE')){
+  if(leader&&input.includes('DIRECT_LEADER_FIXTURE'))result=JSON.stringify({action:'leader_result',assignments:[],reviews:[],result:'ACTUAL_LEADER_DIRECT_OK'});
+  else if(input.includes('PRIVILEGED_FLOW_FIXTURE')){
    const marker=path.join(process.cwd(),'leader-privileged-result');
    if(leader){
     if(!process.env.HARBOR_SUDO_TOKEN||thread.settings.sandbox!=='danger-full-access'||m.params.sandboxPolicy?.type!=='dangerFullAccess')process.exit(20);
@@ -219,6 +220,33 @@ test('team archive checkpoints native history without replay and requires a comp
     writeFileSync(config, originalConfig);
     await request(run, 'DELETE');
   }
+});
+
+test('direct Leader result remains distinct and unverified through archive and restore', async () => {
+  const cwd = join(directory, 'direct-leader-archive');
+  mkdirSync(cwd);
+  await request('/agent-library', 'PUT', { path: library });
+  const created = await request('/team-runs', 'POST', { ...payload(), name: 'Direct fixture team', cwd, prompt: 'DIRECT_LEADER_FIXTURE' });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.session.id, run = '/team-runs/' + id;
+  try {
+    await until(async () => (await request(run)).body.status === 'idle');
+    const saved = (await request(run)).body;
+    assert.equal(saved.resultVerification, 'leader-unverified');
+    assert.equal(saved.result, 'ACTUAL_LEADER_DIRECT_OK');
+    assert.equal(saved.messages.at(-1).kind, 'leader_result');
+    assert.equal(saved.harness.requests[0].tasks.length, 0);
+    const calls = readFileSync(join(cwd, 'calls.jsonl'), 'utf8');
+    assert.equal(calls.trim().split('\n').length, 1);
+    assert.equal((await request(run + '/archive', 'POST', {})).status, 200);
+    const preview = (await request('/session-archives/teams/' + id + '/conversation')).body;
+    assert.deepEqual(preview.messages.filter(message => ['leader_result', 'result'].includes(message.kind)).map(({ kind, agentId, text }) => ({ kind, agentId, text })), [{ kind: 'leader_result', agentId: 'planner', text: 'ACTUAL_LEADER_DIRECT_OK' }]);
+    const restored = await request(run + '/restore-archive', 'POST', {});
+    assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    assert.equal(restored.body.run.resultVerification, 'leader-unverified');
+    assert.deepEqual(restored.body.run.messages, saved.messages);
+    assert.equal(readFileSync(join(cwd, 'calls.jsonl'), 'utf8'), calls);
+  } finally { await request(run, 'DELETE'); }
 });
 
 test('team archive disconnects an active runner and does not replay the interrupted request', async () => {

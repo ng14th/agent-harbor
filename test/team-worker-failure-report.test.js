@@ -279,3 +279,24 @@ test('cannot bypass unresolved denied task by a fresh task ID or Full Access rea
   assert.equal(state.status, 'failed');
   assert.equal(state.messages.at(-1).agentId, 'leader');
 });
+
+test('Leader direct result after actual denial is an unverified report, denial ledger remains unresolved and no Worker rerun', async t => {
+  const job = fixture(t); let leader = 0, worker = 0;
+  const actual = 'I checked the permitted read-only alternative. The denied write was not performed and Worker work remains unverified.';
+  const state = await runTeam(job, [], denialModel(async (runtime, member, build) => {
+    if (member.id === 'leader') {
+      if (++leader === 1) return decide('delegate', [task('anti')]);
+      assert.match(build({ cursor: 0 }), /Never take over a denied operation to bypass its denial/);
+      return decide('leader_result', [], [], actual);
+    }
+    worker++;
+    assert.equal(await runtime.onApproval(member, deniedTool), false);
+    throw new Error('Denied; no report');
+  }));
+  assert.equal(state.status, 'completed'); assert.equal(state.resultVerification, 'leader-unverified');
+  assert.equal(state.result, actual); assert.equal(worker, 1);
+  assert.equal(state.harness.requests[0].tasks[0].status, 'failed');
+  assert.equal(state.harness.requests[0].tasks[0].denials.length, 1);
+  assert.ok(state.messages.some(row => row.kind === 'approval_denied' && row.text.includes('Operation exceeds read-only scope')));
+  assert.equal(state.messages.at(-1).kind, 'leader_result');
+});

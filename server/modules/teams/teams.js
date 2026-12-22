@@ -457,7 +457,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       }
       const saved = readJSON(join(dir, 'state.json'), { messages: [], taskPrompt: job.prompt });
       if (!Array.isArray(saved.messages)) throw failure('Không đọc được lịch sử hội thoại.');
-      const { messages, requestId, taskPrompt, result, error, lastStatus, harness, revision, configurationRevision } = saved;
+      const { messages, requestId, taskPrompt, result, resultVerification, error, lastStatus, harness, revision, configurationRevision } = saved;
       const agentSessions = (saved.agentSessions || []).map(({ id, provider, sessionId }) => ({ id, provider, sessionId }));
       const apiFiles = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile() && apiFile(entry.name)).map(entry => entry.name);
       const queued = queue.read();
@@ -465,7 +465,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         .map(item => ({ id: randomUUID(), text: item.text || item.prompt, prompt: item.prompt || item.text, attachments: item.attachments || [], createdAt: new Date(now()).toISOString(), revision: 1 }));
       const payload = {
         version: 1,
-        state: { messages, requestId, taskPrompt, result, error, lastStatus, harness, revision, configurationRevision, agentSessions, status: 'idle' },
+        state: { messages, requestId, taskPrompt, result, resultVerification, error, lastStatus, harness, revision, configurationRevision, agentSessions, status: 'idle' },
         sessions: readJSON(join(dir, 'agent-sessions.json'), {}),
         api: Object.fromEntries(apiFiles.map(file => [file, readJSON(join(dir, file))])),
         queue: { ...queued, active: null, last: queued.last || active, waiting: true, paused: false, needsContinuation: false, items: [...queued.items, ...pending] },
@@ -509,12 +509,15 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const row = records().find(item => item.sessionId === sessionId && item.archivedAt);
     if (!row) throw failure('Không tìm thấy phiên lưu trữ.', 404);
     const { payload } = readArchive(sessionId);
-    const { messages: savedMessages, result, error, taskPrompt } = payload.state;
-    const display = new Set(['task', 'steer', 'steer_status', 'assignment', 'reply', 'error', 'result', 'interrupted',
+    const { messages: savedMessages, result, resultVerification, error, taskPrompt } = payload.state;
+    const display = new Set(['task', 'steer', 'steer_status', 'assignment', 'reply', 'error', 'result', 'leader_result', 'leader_report', 'approval_denied', 'coordinator_validation', 'interrupted',
       'approval_request', 'approval_decision', 'consultation_request', 'privileged_request', 'subagent_review']);
     const saved = savedMessages.filter(message => display.has(message?.kind) && typeof message.text === 'string');
     if (typeof taskPrompt === 'string' && taskPrompt && !saved.some(message => message.kind === 'task')) saved.unshift({ kind: 'task', agentId: 'user', text: taskPrompt });
-    if (typeof result === 'string' && result && !saved.some(message => message.kind === 'result' && message.text === result)) saved.push({ kind: 'result', agentId: 'system', text: result });
+    const resultKind = resultVerification === 'leader-unverified' ? 'leader_result' : 'result';
+    const lastTask = saved.findLastIndex(message => message.kind === 'task');
+    const lastFinal = saved.findLastIndex(message => ['result', 'leader_result'].includes(message.kind));
+    if (typeof result === 'string' && result && (lastFinal <= lastTask || saved[lastFinal]?.kind !== resultKind || saved[lastFinal]?.text !== result)) saved.push({ kind: resultKind, agentId: 'system', text: result });
     if (typeof error === 'string' && error && !saved.some(message => message.kind === 'error' && message.text === error)) saved.push({ kind: 'error', agentId: 'system', text: error });
     let index = Math.min(before ?? saved.length, saved.length), size = 0;
     const messages = [];
@@ -663,9 +666,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       try {
         if (statSync(path).mtimeMs < since) return [];
         const { messages } = JSON.parse(readFileSync(path, 'utf8'));
-        return (messages || []).slice(-128).filter(message => message.kind === 'result').map(message => {
+        return (messages || []).slice(-128).filter(message => ['result', 'leader_result'].includes(message.kind)).map(message => {
           const agent = record.members?.find(member => member.id === message.agentId);
-          return { id: record.sessionId, at: Date.parse(message.at), sessionTitle: record.name, agentName: agent?.name, provider: agent?.provider, response: message.text };
+          return { id: record.sessionId, at: Date.parse(message.at), sessionTitle: record.name, agentName: agent?.name, provider: agent?.provider, response: message.text, ...(message.kind === 'leader_result' ? { resultVerification: 'leader-unverified' } : {}) };
         });
       } catch { return []; }
     });

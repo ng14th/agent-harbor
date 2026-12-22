@@ -30,11 +30,13 @@ export function conversationTurns(run) {
     else {
       if (!turns.length) turns.push({ index: -1, question: run.prompt || '', exchanges: [], answers: [] });
       const turn = turns.at(-1);
-      (['result', 'error'].includes(message.kind) ? turn.answers : turn.exchanges).push({ ...message, index });
+      (['result', 'leader_result', 'error'].includes(message.kind) ? turn.answers : turn.exchanges).push({ ...message, index });
     }
   }
-  if (run.result && turns.length && !turns.at(-1).answers.length && run.status !== 'running') {
-    turns.at(-1).answers.push({ kind: 'result', text: run.result });
+  if (run.result && run.status !== 'running' && !turns.at(-1)?.answers.some(message => !message.target)) {
+    const kind = run.resultVerification === 'leader-unverified' ? 'leader_result' : 'result';
+    if (!turns.length && kind === 'leader_result') turns.push({ index: -1, question: run.prompt || null, exchanges: [], answers: [] });
+    turns.at(-1)?.answers.push({ kind, text: run.result });
   }
   return turns;
 }
