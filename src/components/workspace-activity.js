@@ -19,7 +19,7 @@ const storageKey = 'workspace-activity-widget:v1';
 const finiteFraction = n => Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
 
 // Keep all four badges inside the visible safe viewport, not only the workspace.
-export function activityViewportBounds({ left = 0, top = 0, width, height, size = 56, safe = {} }) {
+export function activityViewportBounds({ left = 0, top = 0, width, height, size = 45, safe = {} }) {
   const inset = 17, screenRight = left + width, screenBottom = top + height;
   const padding = edge => inset + Math.max(0, Number(safe[edge]) || 0);
   const x = left + padding('left'), y = top + padding('top');
@@ -35,7 +35,7 @@ const kinds = ['terminal', 'team'];
 const phaseLabel = phase => ui(phase === 'working' ? 'Đang làm việc' : phase === 'idle' ? 'Đã xong / Chờ lệnh' : 'Chưa rõ trạng thái làm việc');
 const phases = kind => kind === 'terminal' ? [...states, 'unknown'] : states;
 const kindLabel = kind => kind === 'terminal' ? 'Terminal' : 'Team';
-const logo = `<img src="/icons/agent-harbor-192.png" alt="" draggable="false" width="54" height="54">`;
+const logo = `<img src="/icons/agent-harbor-192.png" alt="" draggable="false" width="43" height="43">`;
 
 export function createWorkspaceActivity({ workspace, icon, badge, esc, serverId, onNavigate }) {
   let preferences;
@@ -85,7 +85,7 @@ export function createWorkspaceActivity({ workspace, icon, badge, esc, serverId,
     const viewport = window.visualViewport;
     const style = getComputedStyle(host);
     const safe = Object.fromEntries(['left', 'top', 'right', 'bottom'].map(edge => [edge, parseFloat(style.getPropertyValue('--activity-safe-' + edge)) || 0]));
-    return activityViewportBounds({ left: viewport?.offsetLeft || 0, top: viewport?.offsetTop || 0, width: viewport?.width || document.documentElement.clientWidth, height: viewport?.height || document.documentElement.clientHeight, size: launcher.offsetWidth || 56, safe });
+    return activityViewportBounds({ left: viewport?.offsetLeft || 0, top: viewport?.offsetTop || 0, width: viewport?.width || document.documentElement.clientWidth, height: viewport?.height || document.documentElement.clientHeight, size: launcher.offsetWidth || 45, safe });
   }
   // v1 preferences were relative to the main workspace (below the header and
   // outside the sidebar/composer). Preserve the existing visual placement

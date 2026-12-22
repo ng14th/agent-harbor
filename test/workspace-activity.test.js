@@ -33,3 +33,9 @@ test('launcher drag bounds cover header, sidebar and bottom while clamping all b
   const phone=activityViewportBounds({left:8,top:20,width:320,height:550,size:56,safe:{top:10,bottom:24}});
   assert.deepEqual([phone.x,phone.y,phone.right,phone.bottom],[25,47,255,473]);
 });
+
+test('compact launcher default leaves all four badges inside viewport', () => {
+  const bounds = activityViewportBounds({ width: 320, height: 640 });
+  assert.equal(bounds.size, 45);
+  assert.deepEqual([bounds.x, bounds.y, bounds.right, bounds.bottom], [17, 17, 258, 578]);
+});
