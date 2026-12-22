@@ -35,7 +35,6 @@ button.folder-entry{user-select:none;-webkit-user-select:none}
 .attachment-picker-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
 .attachment-picker-choices>button{min-height:44px;justify-content:center;white-space:normal}
 .image-toolbar button>span[aria-hidden="true"]{margin-inline-end:6px}
-.attachment-folder-name{margin-top:12px}
 .attachment-host-picker .folder-list{max-height:min(320px,40dvh)}
 .attachment-host-row{display:flex;align-items:center;gap:10px;padding-inline-end:10px}
 .attachment-host-row>button{min-width:0;overflow-wrap:anywhere}

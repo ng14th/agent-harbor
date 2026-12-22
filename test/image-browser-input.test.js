@@ -19,9 +19,10 @@ class Element {
   addEventListener() {}
 }
 function fixture(t, { menu = false, slow = false, draftsFirst = false, onStage } = {}) {
-  const previous = { document: globalThis.document, FileReader: globalThis.FileReader };
+  const previous = { document: globalThis.document, FileReader: globalThis.FileReader, window: globalThis.window };
   const readers = [], document = { body: new Element(), createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
   globalThis.document = document;
+  globalThis.window = {};
   globalThis.FileReader = class {
     readAsDataURL(file) { this.result = `data:${file.type || 'application/octet-stream'};base64,Zml4dHVyZQ==`; if (slow) readers.push(this); else this.onload(); }
   };
@@ -43,6 +44,52 @@ function fixture(t, { menu = false, slow = false, draftsFirst = false, onStage }
   const remove = (index = 0) => cards.children[index].children.at(-1).onclick();
   return { images, input, root, choose, add, fileChooser, status, readers, calls, cards, remove, setScope: value => { scope = value; images.render(); } };
 }
+for (const menu of [false, true]) test(`folder selection opens the native picker directly (${menu ? 'composer' : 'team form'})`, async t => {
+  const f = fixture(t, { menu });
+  const toolbar = menu ? f.root.children.find(child => child.className === 'attachment-menu').children[1] : f.root.children.find(child => child.className === 'image-toolbar');
+  const directory = f.root.children.find(child => Object.hasOwn(child.attributes, 'webkitdirectory'));
+  toolbar.children[1].onclick();
+  const picker = document.body.children[0];
+  await picker.children[1].children[1].onclick();
+  assert.equal(picker.open, false);
+  assert.equal(document.body.children.length, 1, 'no intermediate folder dialog');
+  assert.equal(directory.clicked, true);
+  // Cancel does not attach an item. Reopen and select from a different session.
+  directory.onchange(); await tick();
+  assert.equal(f.calls.length, 0);
+  toolbar.children[1].onclick();
+  await document.body.children.at(-1).children[1].children[1].onclick();
+  f.setScope('other');
+  directory.files = [{ webkitRelativePath: 'My folder/a.txt' }, { webkitRelativePath: 'My folder/sub/b.txt' }];
+  directory.value = 'selected'; directory.onchange(); await tick();
+  assert.equal(directory.value, '');
+  assert.equal(f.images.hasImages, false);
+  f.setScope('original');
+  assert.equal(f.images.snapshot().length, 1);
+  assert.equal(f.calls[0].name, 'My folder');
+  assert.equal(f.calls[0].kind, 'folder');
+  assert.equal(f.calls[0].device, 'client');
+  assert.equal(f.calls[0].data, undefined);
+});
+
+test('native directory handle preserves empty folder selection and cancellation', async t => {
+  const f = fixture(t);
+  let canceled = true, calls = 0;
+  window.showDirectoryPicker = async () => {
+    calls++;
+    if (canceled) throw new DOMException('canceled', 'AbortError');
+    return { name: 'Empty folder' };
+  };
+  const button = f.root.children[0].children[1];
+  async function choose() { button.onclick(); await document.body.children.at(-1).children[1].children[1].onclick(); await tick(); }
+  await choose();
+  assert.equal(calls, 1); assert.equal(f.images.hasImages, false);
+  canceled = false; await choose();
+  assert.equal(calls, 2); assert.equal(f.images.snapshot().length, 1);
+  assert.equal(f.calls[0].name, 'Empty folder');
+  assert.equal(f.calls[0].kind, 'folder');
+});
+
 const file = (type = 'image/png', name = 'Ảnh Windows & Linux.png') => ({ type, name, size: 20 });
 
 test('separate attachment buttons keep image paste and file selection in the original task draft', async t => {

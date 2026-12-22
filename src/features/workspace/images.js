@@ -5,7 +5,7 @@ import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
 import { createFileViewerFrame, viewerAction, viewerElement } from './file-viewer-ui.js';
 import { mountSessionMedia, draftFileThumbnail } from './session-media.js';
 import { bindMediaHistory } from './media-history.js';
-import { pickClientAttachments, pickClientFolderFallback, pickHostAttachments, stageAttachment } from './attachment-picker.js';
+import { pickClientAttachments, pickHostAttachments, stageAttachment } from './attachment-picker.js';
 import { attachmentBytes, attachmentCount } from '../../../shared/attachment-limits.js';
 const previews = new Map();
 const scopeGenerations = new Map();
@@ -395,9 +395,8 @@ export function createImageInput(api, getScope, onChange = () => {}) {
             status.textContent = error.message; return;
           }
         }
-        pickClientFolderFallback(() => directory.click(), name => {
-          if (!disposed && generation === version(scope)) addDrafts(scope, [{ file: true, folder: true, name }]);
-        });
+        // Open the device's native folder chooser within the original click gesture.
+        directory.click();
       };
       directory.onchange = () => {
         const names = new Set(Array.from(directory.webkitEntries || [], entry => entry.isDirectory ? entry.name : '').filter(Boolean));

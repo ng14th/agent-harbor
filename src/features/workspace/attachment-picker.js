@@ -67,32 +67,6 @@ export async function stageAttachment(api, item, id, signal, onProgress) {
   }
 }
 
-export function pickClientFolderFallback(openPicker, addName) {
-  const dialog = el('dialog', 'attachment-host-picker');
-  const heading = el('h2', '', ui('Thư mục từ thiết bị'));
-  dialog.setAttribute('aria-label', heading.textContent);
-  const form = el('form', 'attachment-folder-name');
-  const label = el('label', '', ui('Tên thư mục trống'));
-  const name = el('input', ''); name.required = true; name.maxLength = 120;
-  label.append(name);
-  const actions = el('div', 'folder-actions');
-  const choose = el('button', 'secondary', ui('Mở trình chọn thư mục'));
-  choose.type = 'button';
-  choose.onclick = () => { dialog.close(); openPicker(); };
-  const add = el('button', 'primary', ui('Thêm tên thư mục'));
-  actions.append(choose, add);
-  form.append(label, actions);
-  form.onsubmit = event => {
-    event.preventDefault();
-    if (!name.value.trim()) return;
-    addName(name.value.trim()); dialog.close();
-  };
-  dialog.append(heading, form);
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  document.body.append(dialog);
-  dialog.showModal();
-}
-
 export function pickClientAttachments(chooseFile, chooseFolder) {
   const dialog = el('dialog', 'attachment-host-picker');
   const heading = el('h2', '', ui('Tệp / thư mục từ thiết bị này'));

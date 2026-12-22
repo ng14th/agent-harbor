@@ -30,9 +30,6 @@ export const english = {
   "Dán ảnh vào ô nhiệm vụ hoặc dùng các nút bên dưới. Tối đa 10 đính kèm.": "Paste an image into the task or use the buttons below. Up to 10 attachments.",
   "Tối đa 10 đính kèm.": "Up to 10 attachments.",
   "Chọn mục": "Select item",
-  "Tên thư mục trống": "Empty folder name",
-  "Mở trình chọn thư mục": "Open folder picker",
-  "Thêm tên thư mục": "Add folder name",
 
   "Đang kiểm tra phiên lưu trữ…": "Checking archived session…",
   "Đã lưu trữ": "Archived",
