@@ -34,11 +34,11 @@ export function renderComposerAction(button, options, onControl) {
   button.onclick = ['pause', 'resume'].includes(action) ? () => onControl(action) : null;
 }
 
-export function createComposerQueue({ api, onState, onRestore, onError, initialState, controlsRoot }) {
+export function createComposerQueue({ api, onState, onRestore, onError, initialState, controlsRoot, teamRequestControls }) {
   const edits = new Map(initialState?.edits);
   const expanded = new Map(initialState?.expanded), listId = 'prompt-queue-' + clientId();
   let mounted, state = null, networkError = false, disposed = false, generation = 0, loading = false, again = false, acting = false, controller, submission;
-  let renderedRoot, renderedScope, renderedState;
+  let renderedRoot, renderedScope, renderedState, renderedTeamControls;
   const notify = () => onState?.(state);
   const error = value => { networkError = value.code === 'NETWORK_ERROR'; onError?.(value.message); };
   function invalidateRefresh() {
@@ -54,13 +54,19 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
     const root = mounted?.root;
     if (!root?.isConnected) return;
     const scopeKey = mounted.endpoint + ':' + mounted.scope, signature = JSON.stringify([state, mounted.enabled, acting, edits.get(mounted.scope), expanded.get(mounted.scope)]);
-    // Polling must not detach text under an active browser selection.
-    if (renderedRoot === root && renderedScope === scopeKey) {
+    const teamControls = mounted.enabled && state?.supported && teamRequestControls?.(mounted.scope, state);
+    const slot = teamControls?.isConnected ? teamControls : null;
+    // Polling must not detach text under an active browser selection. A
+    // replaced Team conversation nevertheless needs its own current controls.
+    if (renderedRoot === root && renderedScope === scopeKey && renderedTeamControls === slot) {
       const selection = root.ownerDocument?.getSelection();
       if (!force && (signature === renderedState || !acting && selection && !selection.isCollapsed && (root.contains(selection.anchorNode) || root.contains(selection.focusNode)))) return;
     }
     const scrollTop = renderedRoot === root && renderedScope === scopeKey ? root.querySelector?.('.composer-queue-list')?.scrollTop || 0 : 0;
     renderedRoot = root; renderedScope = scopeKey; renderedState = signature;
+    if (renderedTeamControls) { renderedTeamControls.replaceChildren(); renderedTeamControls.hidden = true; }
+    renderedTeamControls = slot;
+    if (slot) { slot.replaceChildren(); slot.hidden = true; }
     root.replaceChildren(); root.classList.add('composer-queue'); root.hidden = !mounted.enabled;
     if (controlsRoot) { controlsRoot.replaceChildren(); controlsRoot.classList.add('composer-queue'); controlsRoot.hidden = !mounted.enabled; }
     if (!mounted.enabled || !state) return;
@@ -85,9 +91,26 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       }));
       else if (!state.canceling && state.paused && !state.pausing && (state.active || state.needsContinuation)) actions.append(button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit'));
       if (!state.canceling && !state.pausing && state.cancelSupported !== false && (state.active || state.needsContinuation || state.processing && !endpoint.startsWith('/team-runs/'))) {
-        const cancel = button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => control('cancel'), 'close'); cancel.className += ' is-cancel'; actions.append(cancel);
+        // Capture the displayed queue item, not whatever becomes active
+        // between a render and the click. The server also checks expectedId.
+        const expectedId = endpoint.startsWith('/team-runs/') ? state.active?.id || (state.needsContinuation ? state.last?.id : undefined) : undefined;
+        const cancel = button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => current() ? control('cancel', expectedId) : undefined, 'close');
+        cancel.className += ' is-cancel';
+        if (slot) {
+          cancel.disabled ||= Boolean(state.active?.finalizing);
+          slot.append(cancel); slot.hidden = false;
+        } else actions.append(cancel);
       }
-      bar.append(label, actions); (controlsRoot || root).append(bar);
+      if (slot && state.canceling) {
+        const canceling = button(ui('Đang hủy lệnh…'), ui('Đang hủy lệnh…'), () => {}, 'close');
+        canceling.className += ' is-cancel'; canceling.disabled = true;
+        slot.append(canceling); slot.hidden = false;
+      }
+      // The active Harbor progress card already shows processing. Keep
+      // editing, paused/resume, legacy and no-card fallback controls intact.
+      if (!slot || editing && !state.canceling) {
+        bar.append(label, actions); (controlsRoot || root).append(bar);
+      }
     }
     if (state.items?.length) {
       const heading = document.createElement('button'); heading.type = 'button'; heading.className = 'composer-queue-heading composer-queue-toggle';
@@ -167,9 +190,9 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
     }
     finally { clearTimeout(timeout); if (current === generation) loading = false; }
   }
-  async function control(action) {
+  async function control(action, displayedId) {
     const current = generation, scope = mounted.scope;
-    const expectedId = action === 'cancel' && mounted.endpoint.startsWith('/team-runs/') ? state.active?.id || (state.needsContinuation ? state.last?.id : undefined) : undefined;
+    const expectedId = displayedId ?? (action === 'cancel' && mounted.endpoint.startsWith('/team-runs/') ? state.active?.id || (state.needsContinuation ? state.last?.id : undefined) : undefined);
     const result = await api(mounted.endpoint + '/control', { method: 'POST', body: JSON.stringify({ action, expectedId }) });
     if (disposed || current !== generation) return;
     state = result;
@@ -209,6 +232,6 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       if (mounted?.scope === scope) { invalidateRefresh(); mounted = null; state = null; submission = null; }
     },
     captureState() { return { edits: [...edits], expanded: [...expanded] }; },
-    dispose() { disposed = true; generation++; clearInterval(timer); controller?.abort(); mounted = null; },
+    dispose() { disposed = true; generation++; clearInterval(timer); controller?.abort(); if (renderedTeamControls) { renderedTeamControls.replaceChildren(); renderedTeamControls.hidden = true; } mounted = null; },
   };
 }

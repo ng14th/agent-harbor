@@ -87,7 +87,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    composerPaused: teamSessionPaused(value.status), ui, teamProgressCards, renderRequestProgress, renderTeamHarness, openedProgress: new Set(), renderTeamReport, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
+    composerPaused: teamSessionPaused(value.status), ui, teamProgressCards, renderRequestProgress, renderTeamHarness, selectedProgress: new Map(), renderTeamReport, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
@@ -104,7 +104,9 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.equal((steered.match(/team-response-kind/g) || []).length, 0);
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query', at: '2026-12-20T09:34:58.000Z' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
-  assert.match(completed, /<strong>Agent Harbor<\/strong><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
+  assert.match(completed, /class="team-request-result" hidden[^]*?<header class="team-request-result-meta"><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
+  assert.doesNotMatch(completed, /class="chat-assistant-message [^"]*"/);
+  assert.equal((completed.match(/Done after query/g) || []).length, 1);
   const recovered = render({ ...run, status: 'idle', leaderId: 'leader', messages: [...run.messages,
     { kind: 'leader_report', agentId: 'leader', text: 'Progress from leader' },
     { kind: 'coordinator_validation', agentId: 'system', target: 'leader', text: 'Missing evidence' },

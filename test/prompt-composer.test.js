@@ -247,3 +247,33 @@ test('team cancellation blocks composer actions until the targeted turn acknowle
   assert.equal(composerAction({state,text:'draft'}),'canceling');
   assert.equal(composerAction({state:{supported:true,waiting:true,items:[]}}),'send');
 });
+
+test('Team current cancel moves to the matched header, captures item ID and keeps queue and Terminal behaviors', async t => {
+  const previous = globalThis.document;
+  const element = () => ({ children: [], dataset: {}, classList: { add() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children = []; } });
+  globalThis.document = { createElement: element };
+  const root=Object.assign(element(),{isConnected:true}), requests=[];
+  let header=Object.assign(element(),{isConnected:true}), activeSlot=true;
+  let state={supported:true,cancelSupported:true,processing:true,canSteer:true,active:{id:'item-1',continuationOf:'logical-request'},items:[{id:'waiting',revision:1,text:'queued',attachments:[]}]};
+  const queue=createComposerQueue({teamRequestControls:(_scope,s)=>activeSlot&&s.processing&&!s.paused&&!s.pausing&&s.active?header:null,api:async(path,options)=>{
+    if(options?.method==='POST'){requests.push(JSON.parse(options.body));return {...state,canceling:true};}
+    return structuredClone(state);
+  }});
+  t.after(()=>{queue.dispose();if(previous===undefined)delete globalThis.document;else globalThis.document=previous;});
+  queue.mount(root,'/team-runs/team/prompts','team');await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(root.children.some(node=>node.className==='composer-queue-controls'),false);
+  assert.equal(header.hidden,false);assert.match(header.children[0].className,/is-cancel/);
+  assert.ok(root.children.some(node=>node.className==='composer-queue-list'));
+  const oldButton=header.children[0];
+  const oldHeader=header;header=Object.assign(element(),{isConnected:true});await queue.refresh();
+  assert.equal(oldHeader.hidden,true);assert.equal(header.children.length,1);
+  // A detached control can't accidentally target a successor.
+  state={...state,active:{id:'item-2'}};await queue.refresh();
+  await oldButton.onclick();assert.equal(requests[0].expectedId,'item-1');
+  assert.equal(header.children[0].disabled,true);
+  assert.equal(header.children[0].children[0].textContent,'Cancelling request…');
+  state={...state,paused:true,processing:false,canceling:false};await queue.refresh();
+  assert.equal(header.hidden,true);assert.ok(root.children.some(node=>node.className==='composer-queue-controls'));
+  activeSlot=false;state={...state,paused:false,processing:true};await queue.refresh();
+  assert.ok(root.children.some(node=>node.className==='composer-queue-controls'),'legacy/missing-card fallback remains available');
+});

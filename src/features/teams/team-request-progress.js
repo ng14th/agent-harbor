@@ -113,7 +113,7 @@ export function teamProgressCards(run, timeline) {
       .some(message => message.kind === 'cancelled' && (!explicitId || message.requestId === explicitId));
     if (index < 0 && !working && !group.exchanges.length && !final) continue;
     const anchor = group.fragments.at(-1);
-    cards.set(anchor.key, { key: 'request-progress:' + index, group, request, current, working,
+    cards.set(anchor.key, { key: 'request-progress:' + index, group, request, current, working, requestId: current ? explicitId || request?.id || currentId : null,
       overview: teamRequestOverview({ run, request, questionReceived: marker?.kind === 'task', final, current, working, cancelled: cancel }) });
   }
   return cards;
@@ -128,30 +128,45 @@ function formatRange({ lowMs, highMs }) {
 const statusLabel = overview => overview.approving ? 'Đang duyệt quyền thao tác…' : overview.status === 'running' ? 'Đang xử lý yêu cầu'
   : overview.status === 'completed' && overview.direct ? 'Đã có kết quả trực tiếp' : taskLabels[overview.status] || 'Chưa bắt đầu';
 
-export function renderRequestProgress(card, { esc, detailMarkup = '', open = false }) {
+export function teamProgressStepKind(state, requestStatus) {
+  if (['done', 'accepted'].includes(state)) return 'complete';
+  // Cancellation/pause may mark a running task interrupted without an
+  // operation failure. Never turn those lifecycle events into a red error.
+  if (['cancelled','paused','pausing'].includes(requestStatus)) return state === 'blocked' ? 'warning' : 'neutral';
+  if (['failed','rejected','interrupted'].includes(state)) return 'error';
+  if (state === 'blocked' || ['failed','incomplete','interrupted'].includes(requestStatus) && ['pending','incomplete','reported'].includes(state)) return 'warning';
+  return state === 'running' ? 'running' : 'neutral';
+}
+
+export function renderRequestProgress(card, { esc, detailMarkup = '', resultMarkup = '', open = false, selectedTab } = {}) {
   const { overview: o, key } = card;
   const id = 'team-' + key.replace(/[^a-z0-9-]/g, '-');
-  const stateIcon = state => ['done','accepted'].includes(state)
+  const tabs = [{id:'overview', label:'Tổng quan'}, {id:'detail', label:'Chi tiết'}, ...(resultMarkup ? [{id:'result',label:'Kết quả'}] : [])];
+  const chosen = tabs.find(tab => tab.id === (selectedTab ?? (open ? 'detail' : 'overview')))?.id || 'overview';
+  const stateIcon = kind => kind === 'complete'
     ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 10 4 4 8-8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    : kind === 'error' ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 5 10 10M15 5 5 15" stroke-linecap="round"/></svg>'
+    : kind === 'warning' ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4v8m0 4h.01" stroke-linecap="round"/></svg>'
     : '<span class="team-progress-step-dot" aria-hidden="true"></span>';
   const estimate = o.eta ? esc(formatRange(o.eta)) : esc(ui(o.status === 'running' ? (o.planKnown ? 'Chưa đủ dữ liệu' : 'Đang ước tính…') : o.status === 'pending' ? 'Chưa đủ dữ liệu' : 'Không áp dụng'));
-  return ui`<section class="team-request-progress" data-request-progress="${esc(key)}" data-detail-open="${open}" data-progress-state="${esc(o.status)}"${card.current && card.request?.id ? ` data-estimate-request="${esc(card.request.id)}"` : ''}>
+  return ui`<section class="team-request-progress" data-request-progress="${esc(key)}" data-detail-open="${chosen === 'detail'}" data-selected-tab="${chosen}" data-progress-state="${esc(o.status)}"${card.current && card.request?.id ? ` data-estimate-request="${esc(card.request.id)}"` : ''}>
     <header class="team-request-progress-heading">
       <span class="team-request-brand"><img class="harbor-app-logo" src="/icons/agent-harbor-192.png" alt="" width="29" height="29"><strong>Agent Harbor</strong></span>
       <span class="team-request-progress-status" role="status">${o.status === 'running' ? '<span class="team-request-spinner" aria-hidden="true"></span>' : ''}${esc(ui(statusLabel(o)))}</span>
-      <span class="team-request-estimate" title="${esc(ui(o.eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.'))}"><span>Thời gian còn lại (ước tính)</span><strong>${estimate}</strong></span>
+      <span class="team-request-progress-right"><span class="team-request-estimate" title="${esc(ui(o.eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.'))}"><span>Thời gian còn lại (ước tính)</span><strong>${estimate}</strong></span>
+      ${card.current && card.requestId && o.status === 'running' ? `<span class="team-request-cancel-slot composer-queue-current-actions" data-team-cancel-slot="${esc(card.requestId)}" hidden></span>` : ''}</span>
     </header>
     <div class="team-request-tabs" role="tablist" aria-label="Tiến độ yêu cầu">
-      <button type="button" id="${id}-overview-tab" role="tab" data-progress-tab="overview" aria-selected="${!open}" aria-controls="${id}-overview" tabindex="${open ? -1 : 0}">Tổng quan</button>
-      <button type="button" id="${id}-detail-tab" role="tab" data-progress-tab="detail" aria-selected="${open}" aria-controls="${id}-detail" tabindex="${open ? 0 : -1}">Chi tiết</button>
+      ${tabs.map(tab => `<button type="button" id="${id}-${tab.id}-tab" role="tab" data-progress-tab="${tab.id}" aria-selected="${chosen === tab.id}" aria-controls="${id}-${tab.id}" tabindex="${chosen === tab.id ? 0 : -1}">${ui(tab.label)}</button>`).join('')}
     </div>
-    <div id="${id}-overview" role="tabpanel" aria-labelledby="${id}-overview-tab" class="team-request-overview" ${open ? 'hidden' : ''}>
+    <div id="${id}-overview" role="tabpanel" aria-labelledby="${id}-overview-tab" class="team-request-overview" ${chosen !== 'overview' ? 'hidden' : ''}>
       <div class="team-request-count"><strong>${o.completed}/${o.total} mốc đã hoàn tất</strong>${o.planKnown ? ui`<span>${o.accepted}/${o.totalTasks} nhiệm vụ đã nghiệm thu</span>` : ''}</div>
-      <ol class="team-request-checklist">${o.steps.map(step => ui`<li data-step-state="${esc(step.state)}"><span class="team-request-step-icon">${stateIcon(step.state)}</span><span class="team-request-step-label" title="${esc(step.literal ? step.label : ui(step.label))}">${esc(step.literal ? step.label : ui(step.label))}</span><span class="team-request-step-status">${esc(ui(taskLabels[step.state] || 'Chưa bắt đầu'))}${step.attempts > 1 ? ui` · ${step.attempts} lần thực hiện` : ''}</span></li>`).join('')}</ol>
+      <ol class="team-request-checklist">${o.steps.map(step => ui`<li data-step-state="${esc(step.state)}" data-step-kind="${teamProgressStepKind(step.state, o.status)}"><span class="team-request-step-icon">${stateIcon(teamProgressStepKind(step.state, o.status))}</span><span class="team-request-step-label" title="${esc(step.literal ? step.label : ui(step.label))}">${esc(step.literal ? step.label : ui(step.label))}</span><span class="team-request-step-status">${esc(ui(taskLabels[step.state] || 'Chưa bắt đầu'))}${step.attempts > 1 ? ui` · ${step.attempts} lần thực hiện` : ''}</span></li>`).join('')}</ol>
       ${!o.planKnown && o.status === 'running' ? ui('<p class="team-request-note">Chưa có danh sách nhiệm vụ trong checkpoint.</p>') : ''}
       <p data-eta-note class="team-request-note" ${o.eta ? '' : 'hidden'}>Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.</p>
     </div>
-    <div id="${id}-detail" role="tabpanel" aria-labelledby="${id}-detail-tab" class="team-request-detail" ${open ? '' : 'hidden'}>${detailMarkup || ui('<p class="team-request-note">Chưa có hoạt động chi tiết được ghi nhận.</p>')}</div>
+    <div id="${id}-detail" role="tabpanel" aria-labelledby="${id}-detail-tab" class="team-request-detail" ${chosen !== 'detail' ? 'hidden' : ''}>${detailMarkup || ui('<p class="team-request-note">Chưa có hoạt động chi tiết được ghi nhận.</p>')}</div>
+    ${resultMarkup ? `<div id="${id}-result" role="tabpanel" aria-labelledby="${id}-result-tab" class="team-request-result" ${chosen !== 'result' ? 'hidden' : ''}>${resultMarkup}</div>` : ''}
   </section>`;
 }
 
@@ -160,6 +175,7 @@ export function bindRequestProgress(root) {
     const tabs = [...card.querySelectorAll('[data-progress-tab]')];
     const select = button => {
       card.dataset.detailOpen = String(button.dataset.progressTab === 'detail');
+      card.dataset.selectedTab = button.dataset.progressTab;
       for (const tab of tabs) {
         const active = tab === button;
         tab.setAttribute('aria-selected', String(active));
@@ -170,7 +186,7 @@ export function bindRequestProgress(root) {
     tabs.forEach((tab, index) => {
       tab.onclick = () => select(tab);
       tab.onkeydown = event => {
-        const target = { ArrowRight: tabs[1-index], ArrowLeft: tabs[1-index], Home: tabs[0], End: tabs.at(-1) }[event.key];
+        const target = { ArrowRight: tabs[(index+1)%tabs.length], ArrowLeft: tabs[(index+tabs.length-1)%tabs.length], Home: tabs[0], End: tabs.at(-1) }[event.key];
         if (!target) return;
         event.preventDefault(); select(target); target.focus();
       };
@@ -193,4 +209,14 @@ export function updateRequestProgressEstimate(root, run) {
   if (field.querySelector('strong').textContent !== value) field.querySelector('strong').textContent = value;
   field.title = ui(eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.');
   card.querySelector('[data-eta-note]').hidden = !eta;
+}
+
+// Header controls belong to the one active, running request. The queue's
+// active item ID is distinct from a continued request's logical ID.
+export function teamRequestCancelSlot(root, run, scope, state) {
+  if (!run || run.sessionId !== scope || run.status !== 'running' || !state?.processing || !state.active || state.paused || state.pausing) return null;
+  const logicalId = state.active.continuationOf || state.active.id;
+  const requestId = run.harness?.currentRequestId || run.requestId;
+  if (!logicalId || logicalId !== requestId) return null;
+  return Array.from(root.querySelectorAll('[data-team-cancel-slot]')).find(slot => slot.dataset.teamCancelSlot === logicalId) || null;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateTeamRemaining, teamRequestOverview, teamProgressCards, renderRequestProgress } from '../src/features/teams/team-request-progress.js';
+import { estimateTeamRemaining, teamRequestOverview, teamProgressCards, renderRequestProgress, teamRequestCancelSlot, teamProgressStepKind } from '../src/features/teams/team-request-progress.js';
 import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
 import { setLanguage } from '../src/app/i18n.js';
 
@@ -80,4 +80,55 @@ test('default overview hides details, shows labels and escapes untrusted task te
     assert.match(open,/data-detail-open="true"/);
   }
   setLanguage('en');
+});
+
+test('cancel slot only belongs to the current running logical request before any plan exists', () => {
+  const history = {dataset:{teamCancelSlot:'old'}}, currentSlot = {dataset:{teamCancelSlot:'now'}};
+  const root = {querySelectorAll:()=>[history,currentSlot]};
+  const session={...run,sessionId:'team',harness:{currentRequestId:'now',requests:[]}};
+  const queue={processing:true,active:{id:'new-queue-id',continuationOf:'now'}};
+  assert.equal(teamRequestCancelSlot(root,session,'team',queue),currentSlot);
+  assert.equal(teamRequestCancelSlot(root,session,'team',{...queue,active:{id:'old'}}),null);
+  assert.equal(teamRequestCancelSlot(root,session,'other',queue),null);
+  assert.equal(teamRequestCancelSlot(root,{...session,status:'paused'},'team',queue),null);
+  assert.equal(teamRequestCancelSlot(root,session,'team',{...queue,pausing:true}),null);
+  assert.equal(teamRequestCancelSlot(root,session,'team',{...queue,active:null}),null);
+  const marker={kind:'task',requestId:'now',text:'New user request'};
+  const newRun={...session,messages:[marker]};
+  const card=[...teamProgressCards(newRun,teamConversationTimeline(newRun,[],true)).values()][0];
+  assert.match(renderRequestProgress(card,{esc}),/data-team-cancel-slot="now"/);
+  assert.doesNotMatch(renderRequestProgress({...card,current:false},{esc}),/data-team-cancel-slot=/);
+});
+
+test('result tab appears third only with actual output, preserves selected tab, and has no duplicate report', () => {
+  const card={key:'request-progress:3',overview:overview()};
+  const running=renderRequestProgress(card,{esc});
+  assert.doesNotMatch(running,/data-progress-tab="result"/);
+  const complete=renderRequestProgress({...card,overview:{...card.overview,status:'completed'}},{esc,resultMarkup:'<p>Verified answer</p>'});
+  assert.deepEqual([...complete.matchAll(/data-progress-tab="([^"]+)"/g)].map(m=>m[1]),['overview','detail','result']);
+  assert.match(complete,/data-selected-tab="overview"/);
+  assert.match(complete,/data-progress-tab="result"[^>]*>Result<\/button>/);
+  assert.match(complete,/class="team-request-result" hidden/);
+  assert.equal((complete.match(/Verified answer/g)||[]).length,1);
+  const selected=renderRequestProgress(card,{esc,resultMarkup:'<p>Verified answer</p>',selectedTab:'result'});
+  assert.match(selected,/data-selected-tab="result"/);
+  assert.match(selected,/data-progress-tab="result" aria-selected="true"/);
+  assert.match(selected,/class="team-request-overview" hidden/);
+  assert.match(selected,/class="team-request-detail" hidden/);
+  assert.doesNotMatch(selected,/class="team-request-result" hidden/);
+});
+
+test('red X and yellow warning reflect actual terminal failure, preserve accepted parallel steps, never treat pause/cancel as failure',()=>{
+  assert.equal(teamProgressStepKind('accepted','incomplete'),'complete');
+  for(const state of ['failed','rejected','interrupted'])assert.equal(teamProgressStepKind(state,'incomplete'),'error');
+  for(const state of ['blocked','pending','reported','incomplete'])assert.equal(teamProgressStepKind(state,'incomplete'),'warning');
+  assert.equal(teamProgressStepKind('pending','running'),'neutral');
+  assert.equal(teamProgressStepKind('interrupted','cancelled'),'neutral');
+  assert.equal(teamProgressStepKind('interrupted','paused'),'neutral');
+  const failed=overview({request:{...current,status:'incomplete',tasks:[task('failed'),task('blocked'),task('accepted')]}});
+  const html=renderRequestProgress({key:'request-progress:5',overview:failed},{esc,resultMarkup:'Failure report'});
+  assert.match(html,/data-step-state="failed" data-step-kind="error"/);
+  assert.match(html,/data-step-state="blocked" data-step-kind="warning"/);
+  assert.match(html,/data-step-state="accepted" data-step-kind="complete"/);
+  assert.match(html,/data-step-state="incomplete" data-step-kind="warning"/);
 });

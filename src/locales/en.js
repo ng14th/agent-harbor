@@ -603,6 +603,7 @@ export const english = {
   "Tiến độ yêu cầu": "Request progress",
   "Tổng quan": "Overview",
   "Chi tiết": "Details",
+  "Kết quả": "Result",
   "Tổng hợp kết quả": "Consolidate result",
   "Đang duyệt quyền thao tác…": "Reviewing operation permissions…",
   "mốc đã hoàn tất": "milestones completed",

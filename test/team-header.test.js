@@ -581,3 +581,14 @@ test('opening a session from the flow keeps the flow tab active', async () => {
   assert.deepEqual(tabs, ['flow']);
   assert.equal(opened[0][0], 'two');
 });
+
+test('desktop Team sidebar keeps archive immediately before create and no manual list refresh', () => {
+  const header = source.match(/<div class="chat-sidebar-heading">([\s\S]*?)<div class="search team-session-search">/)[1];
+  const ids = [...header.matchAll(/id="(team-[^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(ids, ['team-collapse-sessions', 'team-desktop-archives', 'team-desktop-create']);
+  assert.doesNotMatch(source, /team-refresh-sessions|team-secondary-session-actions/);
+  assert.match(source, /#team-desktop-archives'\)\.onclick = \(\) => openArchived\(\)/);
+  assert.match(source, /#team-mobile-archives'\)\.onclick = \(\) => openArchived\(\)/);
+  assert.match(source, /id="team-refresh-usage"/);
+  assert.match(source, /session-footer team-session-footer/);
+});

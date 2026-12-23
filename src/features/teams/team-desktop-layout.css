@@ -1,6 +1,6 @@
 /* Desktop Team work area: the selector stays above a persistent icon rail.
    Retain the existing phone navigation and the 721–760px compact drawer. */
-.team-desktop-collapse,.team-desktop-expand,.team-secondary-session-actions{display:none}
+.team-desktop-collapse,.team-desktop-expand{display:none}
 @media(min-width:761px){
   .main[data-view="teams"] #teams-view>.team-selector{padding:8px 12px}
   .main[data-view="teams"] #teams-view>.team-selector .directory-input{max-width:640px;flex:0 1 640px}
@@ -32,7 +32,7 @@
   .main[data-view="teams"] .team-sessions .chat-sidebar-heading h2{
     font-size:.875rem;font-weight:750;flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden
   }
-  .main[data-view="teams"] .team-sessions .session-heading-actions{display:flex;gap:2px}
+  .main[data-view="teams"] .team-sessions .session-heading-actions{display:flex;flex:none;gap:2px}
   .main[data-view="teams"] .team-sessions .session-heading-actions .icon-button{display:grid;width:30px;height:32px;padding:5px}
   .main[data-view="teams"] .team-session-search{margin:0 10px 6px;border-radius:9px;min-height:38px}
   .main[data-view="teams"] .team-session-search input{min-height:36px;padding-block:7px}
@@ -49,9 +49,5 @@
   .main[data-view="teams"] .team-run-row .workspace-session-meta>span:first-child{display:none}
   .main[data-view="teams"] .team-run-row .workspace-session-stamp{justify-content:flex-start;flex-wrap:wrap;row-gap:2px;column-gap:4px}
   .main[data-view="teams"] .team-run-row>.session-row-actions-trigger{flex-basis:28px;width:28px;align-self:center}
-  .main[data-view="teams"] .team-secondary-session-actions{
-    display:flex;justify-content:flex-end;flex-shrink:0;gap:4px;padding:6px 9px;border-top:1px solid var(--workspace-frame)
-  }
-  .main[data-view="teams"] .team-secondary-session-actions .icon-button{width:30px;height:30px;padding:5px}
   .main[data-view="teams"] .team-session-footer{padding:8px 10px;font-size:.6875rem;line-height:1.45}
 }

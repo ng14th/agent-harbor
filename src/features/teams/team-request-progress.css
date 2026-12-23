@@ -8,13 +8,16 @@
 .team-request-spinner{width:14px;height:14px;border:2px solid var(--mint-bg);border-top-color:var(--mint);border-right-color:var(--mint);border-radius:50%;animation:team-request-spin .9s linear infinite;flex:none}
 @keyframes team-request-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.team-request-spinner{animation:none}}
-.team-request-estimate{margin-inline-start:auto;display:flex;gap:5px;align-items:baseline;flex-wrap:wrap;line-height:1.35;color:var(--muted);font-size:.75rem}
+.team-request-progress-right{margin-inline-start:auto;display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex-wrap:wrap}
+.team-request-estimate{display:flex;gap:5px;align-items:baseline;flex-wrap:wrap;line-height:1.35;color:var(--muted);font-size:.75rem}
+.team-request-cancel-slot{display:inline-flex;flex:none}
+.team-request-cancel-slot .prompt-queue-action{min-height:32px;padding:5px 9px}
 .team-request-estimate strong{color:var(--control-ink,var(--text));font-weight:700}
 .team-request-tabs{display:flex;gap:12px;padding-inline:12px;border-bottom:1px solid var(--line)}
 .team-request-tabs button{padding:8px 10px 7px;background:transparent;color:var(--muted);font-size:.8125rem;font-weight:650;min-height:36px;border:0;border-bottom:2px solid transparent}
 .team-request-tabs button[aria-selected="true"]{color:var(--mint);border-bottom-color:var(--mint)}
 .team-request-tabs button:focus-visible{outline-offset:-3px;border-radius:5px}
-.team-request-overview,.team-request-detail{padding:10px 12px 12px;min-width:0}
+.team-request-overview,.team-request-detail,.team-request-result{padding:10px 12px 12px;min-width:0}
 .team-request-count{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-bottom:8px;color:var(--muted)}
 .team-request-count strong{color:var(--control-ink,var(--text))}
 .team-request-checklist{display:grid;gap:3px;list-style:none;padding:0;margin:0}
@@ -33,11 +36,20 @@
 .team-request-detail .chat-working{padding:8px 2px}
 @media(max-width:720px){
   .team-request-progress-heading{gap:6px 9px;padding:8px}
-  .team-request-estimate{margin-inline-start:0;flex-basis:100%}
+  .team-request-progress-right{margin-inline-start:0;flex-basis:100%;justify-content:space-between}
+  .team-request-cancel-slot .prompt-queue-action{min-height:40px}
   .team-request-tabs{padding-inline:8px}
   .team-request-tabs button{min-height:40px}
-  .team-request-overview,.team-request-detail{padding:8px}
+  .team-request-overview,.team-request-detail,.team-request-result{padding:8px}
   .team-request-checklist li{grid-template-columns:18px minmax(0,1fr);gap:1px 6px}
   .team-request-step-status{grid-column:2;text-align:left}
   .team-request-count{font-size:.75rem}
 }
+
+/* Result shares the original report renderer but not a duplicate Harbor bubble. */
+.team-request-result-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:.75rem;margin-bottom:8px}
+.team-request-result-message + .team-request-result-message{margin-top:12px}
+.team-request-checklist [data-step-kind="error"] :is(.team-request-step-icon,.team-request-step-status){color:#f1a2a2}
+.team-request-checklist [data-step-kind="warning"] :is(.team-request-step-icon,.team-request-step-status){color:#edc47d}
+:root[data-theme="light"] .team-request-checklist [data-step-kind="error"] :is(.team-request-step-icon,.team-request-step-status){color:#a12828}
+:root[data-theme="light"] .team-request-checklist [data-step-kind="warning"] :is(.team-request-step-icon,.team-request-step-status){color:#85520c}
