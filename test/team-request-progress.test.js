@@ -108,7 +108,7 @@ test('final result is a separate sibling card with statistics replacing ETA, onl
   const complete=renderRequestProgress({...card,overview:{...card.overview,status:'completed'}},{esc,resultMarkup:'<p>Verified answer</p>',statisticsMarkup:'<details class="team-report-statistics"><summary>Measured time</summary></details>'});
   assert.deepEqual([...complete.matchAll(/data-progress-tab="([^"]+)"/g)].map(m=>m[1]),['overview','detail']);
   assert.match(complete,/data-selected-tab="overview"/);
-  assert.match(complete,/<section[^>]*aria-labelledby="team-request-progress-3-result-heading" class="team-request-result"><h3[^>]*>Result<\/h3>/);
+  assert.match(complete,/<section[^>]*aria-labelledby="team-request-progress-3-result-heading" class="team-request-result"[^>]*><div class="team-request-result-tabs"[^]*?data-result-tab="result"[^>]*>Result<\/button>/);
   assert.match(complete,/class="team-request-detail"[^]*?<\/div>\s*<\/section>\s*<section[^>]*class="team-request-result"/);
   assert.match(complete,/class="team-request-progress-heading"[^]*?Measured time[^]*?<\/header>/);
   assert.doesNotMatch(complete,/class="team-request-estimate"/);
@@ -138,4 +138,26 @@ test('red X and yellow warning reflect actual terminal failure, preserve accepte
   assert.match(html,/data-step-state="blocked" data-step-kind="warning"/);
   assert.match(html,/data-step-state="accepted" data-step-kind="complete"/);
   assert.match(html,/data-step-state="incomplete" data-step-kind="warning"/);
+});
+
+
+test('result-only tabs are independently selected, accessible, and error is disabled on clean results',()=>{
+  const card={key:'request-progress:7',overview:overview()};
+  const resultMarkup='<p>Actual conclusion</p>',issueMarkup='<p>Actual blocker</p>';
+  const complete=renderRequestProgress(card,{esc,resultMarkup,issueMarkup});
+  assert.match(complete,/data-request-result="request-progress:7" data-selected-result-tab="result"/);
+  assert.deepEqual([...complete.matchAll(/data-progress-tab="([^"]+)"/g)].map(m=>m[1]),['overview','detail']);
+  assert.deepEqual([...complete.matchAll(/data-result-tab="([^"]+)"/g)].map(m=>m[1]),['result','issues']);
+  assert.match(complete,/data-result-tab="result" aria-selected="true" aria-controls="team-request-progress-7-result-main" tabindex="0"/);
+  assert.match(complete,/data-result-tab="issues" aria-selected="false" aria-controls="team-request-progress-7-result-issues" tabindex="-1"/);
+  assert.match(complete,/id="team-request-progress-7-result-issues" role="tabpanel"[^>]*hidden>[^]*Actual blocker/);
+  const selected=renderRequestProgress(card,{esc,resultMarkup,issueMarkup,selectedTab:'detail',selectedResultTab:'issues'});
+  assert.match(selected,/data-selected-tab="detail"/);
+  assert.match(selected,/data-selected-result-tab="issues"/);
+  assert.match(selected,/id="team-request-progress-7-result-main" role="tabpanel"[^>]*hidden><p>Actual conclusion/);
+  assert.doesNotMatch(selected,/id="team-request-progress-7-result-issues"[^>]*hidden/);
+  const success=renderRequestProgress(card,{esc,resultMarkup,selectedResultTab:'issues'});
+  assert.match(success,/data-result-tab="result" aria-selected="true" aria-controls="team-request-progress-7-result-main" tabindex="0"/);
+  assert.match(success,/data-result-tab="issues" aria-selected="false" disabled aria-disabled="true" tabindex="-1"/);
+  assert.doesNotMatch(success,/id="team-request-progress-7-result-issues"/);
 });

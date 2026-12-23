@@ -1,6 +1,6 @@
 import { teamProgressCards, renderRequestProgress } from '../src/features/teams/team-request-progress.js';
 import { renderTeamHarness } from '../src/features/teams/team-harness.js';
-import { renderTeamReport, renderTeamReportStatistics } from '../src/features/teams/team-report.js';
+import { renderTeamReportParts, renderTeamReportStatistics } from '../src/features/teams/team-report.js';
 import { renderTeamLiveActivity } from '../src/features/teams/team-live-activity.js';
 import { teamSessionPaused } from '../src/components/session-pause-notice.js';
 import { appendTeamReply, createTeamReply, readTeamReply } from '../src/features/teams/team-message-reply.js';
@@ -87,7 +87,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    composerPaused: teamSessionPaused(value.status), ui, teamProgressCards, renderRequestProgress, renderTeamHarness, selectedProgress: new Map(), renderTeamReport, renderTeamReportStatistics, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
+    composerPaused: teamSessionPaused(value.status), ui, teamProgressCards, renderRequestProgress, renderTeamHarness, selectedProgress: new Map(), selectedResults: new Map(), renderTeamReportParts, renderTeamReportStatistics, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
@@ -104,7 +104,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.equal((steered.match(/team-response-kind/g) || []).length, 0);
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query', at: '2026-12-20T09:34:58.000Z' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
-  assert.match(completed, /class="team-request-result"><h3[^>]*>Kết quả<\/h3>[^]*?<header class="team-request-result-meta"><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
+  assert.match(completed, /class="team-request-result"[^>]*><div class="team-request-result-tabs"[^]*?data-result-tab="result"[^>]*>Kết quả<\/button>[^]*?<header class="team-request-result-meta"><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
   assert.doesNotMatch(completed, /class="chat-assistant-message [^"]*"/);
   assert.equal((completed.match(/Done after query/g) || []).length, 1);
   assert.equal((completed.match(/class="team-report-statistics"/g) || []).length, 1);
@@ -118,7 +118,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   ] });
   assert.doesNotMatch(recovered, /team-leader-report/);
   assert.match(recovered, /chat-agent-exchanges[^]*Missing evidence/);
-  assert.match(recovered, /chat-error[^]*?Báo cáo tổng hợp[^]*?team-report-debate[^]*?Theo Leader[^]*?Progress from leader[^]*?Final attributed error/);
+  assert.match(recovered, /class="team-request-result-tabs"[^]*?data-result-tab="result"[^>]*>Kết quả<\/button>[^]*?data-result-tab="issues"[^>]*>Chi tiết lỗi<\/button>[^]*?chat-error[^]*?Báo cáo tổng hợp[^]*?Final attributed error[^]*?team-report-conclusion[^]*?id="team-request-progress-0-result-issues"[^>]*hidden[^]*?team-report-debate[^]*?Theo Leader[^]*?Progress from leader/);
   assert.doesNotMatch(recovered, /Kết quả của team/);
   const denied = render({ ...run, leaderId: 'leader', messages: [
     task('Review a deployment'), { kind: 'approval_denied', agentId: 'system', text: 'Worker deployment denied: missing release approval.' },

@@ -138,11 +138,12 @@ export function teamProgressStepKind(state, requestStatus) {
   return state === 'running' ? 'running' : 'neutral';
 }
 
-export function renderRequestProgress(card, { esc, detailMarkup = '', resultMarkup = '', statisticsMarkup = '', open = false, selectedTab } = {}) {
+export function renderRequestProgress(card, { esc, detailMarkup = '', resultMarkup = '', issueMarkup = '', statisticsMarkup = '', open = false, selectedTab, selectedResultTab } = {}) {
   const { overview: o, key } = card;
   const id = 'team-' + key.replace(/[^a-z0-9-]/g, '-');
   const tabs = [{id:'overview', label:'Tổng quan'}, {id:'detail', label:'Chi tiết'}];
   const chosen = tabs.find(tab => tab.id === (selectedTab ?? (open ? 'detail' : 'overview')))?.id || 'overview';
+  const resultChoice = issueMarkup && selectedResultTab === 'issues' ? 'issues' : 'result';
   const stateIcon = kind => kind === 'complete'
     ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 10 4 4 8-8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     : kind === 'error' ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 5 10 10M15 5 5 15" stroke-linecap="round"/></svg>'
@@ -167,30 +168,42 @@ export function renderRequestProgress(card, { esc, detailMarkup = '', resultMark
     </div>
     <div id="${id}-detail" role="tabpanel" aria-labelledby="${id}-detail-tab" class="team-request-detail" ${chosen !== 'detail' ? 'hidden' : ''}>${detailMarkup || ui('<p class="team-request-note">Chưa có hoạt động chi tiết được ghi nhận.</p>')}</div>
   </section>
-  ${resultMarkup ? ui`<section id="${id}-result" aria-labelledby="${id}-result-heading" class="team-request-result"><h3 id="${id}-result-heading" class="team-request-result-heading">Kết quả</h3>${resultMarkup}</section>` : ''}`;
+  ${resultMarkup ? ui`<section id="${id}-result" aria-labelledby="${id}-result-heading" class="team-request-result" data-request-result="${esc(key)}" data-selected-result-tab="${resultChoice}"><div class="team-request-result-tabs" role="tablist" aria-label="Kết quả">
+    <button type="button" id="${id}-result-heading" role="tab" data-result-tab="result" aria-selected="${resultChoice === 'result'}" aria-controls="${id}-result-main" tabindex="${resultChoice === 'result' ? 0 : -1}">Kết quả</button>
+    <button type="button" id="${id}-issues-tab" role="tab" data-result-tab="issues" aria-selected="${resultChoice === 'issues'}" ${issueMarkup ? `aria-controls="${id}-result-issues"` : 'disabled aria-disabled="true"'} tabindex="${resultChoice === 'issues' ? 0 : -1}">Chi tiết lỗi</button>
+  </div><div id="${id}-result-main" role="tabpanel" aria-labelledby="${id}-result-heading" ${resultChoice !== 'result' ? 'hidden' : ''}>${resultMarkup}</div>${issueMarkup ? `<div id="${id}-result-issues" role="tabpanel" aria-labelledby="${id}-issues-tab" ${resultChoice !== 'issues' ? 'hidden' : ''}>${issueMarkup}</div>` : ''}</section>` : ''}`;
+}
+
+function bindCardTabs(card, selector, onSelect) {
+  const tabs = [...card.querySelectorAll(selector)].filter(tab => !tab.disabled && tab.getAttribute('aria-disabled') !== 'true');
+  const select = button => {
+    onSelect(button);
+    for (const tab of tabs) {
+      const active = tab === button;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      card.querySelector('#' + tab.getAttribute('aria-controls')).hidden = !active;
+    }
+  };
+  tabs.forEach((tab, index) => {
+    tab.onclick = () => select(tab);
+    tab.onkeydown = event => {
+      const target = { ArrowRight: tabs[(index+1)%tabs.length], ArrowLeft: tabs[(index+tabs.length-1)%tabs.length], Home: tabs[0], End: tabs.at(-1) }[event.key];
+      if (!target) return;
+      event.preventDefault(); select(target); target.focus();
+    };
+  });
 }
 
 export function bindRequestProgress(root) {
   for (const card of root.querySelectorAll('[data-request-progress]')) {
-    const tabs = [...card.querySelectorAll('[data-progress-tab]')];
-    const select = button => {
+    bindCardTabs(card, '[data-progress-tab]', button => {
       card.dataset.detailOpen = String(button.dataset.progressTab === 'detail');
       card.dataset.selectedTab = button.dataset.progressTab;
-      for (const tab of tabs) {
-        const active = tab === button;
-        tab.setAttribute('aria-selected', String(active));
-        tab.tabIndex = active ? 0 : -1;
-        card.querySelector('#' + tab.getAttribute('aria-controls')).hidden = !active;
-      }
-    };
-    tabs.forEach((tab, index) => {
-      tab.onclick = () => select(tab);
-      tab.onkeydown = event => {
-        const target = { ArrowRight: tabs[(index+1)%tabs.length], ArrowLeft: tabs[(index+tabs.length-1)%tabs.length], Home: tabs[0], End: tabs.at(-1) }[event.key];
-        if (!target) return;
-        event.preventDefault(); select(target); target.focus();
-      };
     });
+  }
+  for (const card of root.querySelectorAll('[data-request-result]')) {
+    bindCardTabs(card, '[data-result-tab]', button => { card.dataset.selectedResultTab = button.dataset.resultTab; });
   }
 }
 

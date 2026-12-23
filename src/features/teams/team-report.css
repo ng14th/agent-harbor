@@ -79,3 +79,6 @@
 .team-report-statistics-body .team-report-token-row{align-items:center}
 .team-report-token-row>strong>.team-report-token-breakdown{color:var(--muted);font-size:.7rem;line-height:1.5;white-space:normal}
 @media(max-width:720px){.team-report-time-row>span{flex-wrap:wrap;column-gap:4px;row-gap:2px}.team-report-token-row>strong{max-width:49%}.team-report-token-row>strong>.team-report-token-breakdown{font-size:.65rem}}
+
+
+.team-report-issue-body>.team-report-facts{margin-top:0;padding-top:7px}

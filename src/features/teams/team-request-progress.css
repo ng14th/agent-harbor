@@ -64,3 +64,12 @@
 .team-request-checklist [data-step-kind="warning"] :is(.team-request-step-icon,.team-request-step-status){color:#edc47d}
 :root[data-theme="light"] .team-request-checklist [data-step-kind="error"] :is(.team-request-step-icon,.team-request-step-status){color:#a12828}
 :root[data-theme="light"] .team-request-checklist [data-step-kind="warning"] :is(.team-request-step-icon,.team-request-step-status){color:#85520c}
+
+
+/* Result tabs belong only to the lower, already joined result surface. */
+.team-request-result-tabs{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);margin:-2px 0 10px;min-width:0}
+.team-request-result-tabs button{padding:7px 10px 6px;background:transparent;color:var(--muted);font-size:.8125rem;font-weight:650;min-height:34px;border:0;border-bottom:2px solid transparent}
+.team-request-result-tabs button[aria-selected="true"]{color:var(--mint);border-bottom-color:var(--mint)}
+.team-request-result-tabs button:disabled{color:var(--muted);opacity:.55;cursor:not-allowed;border-bottom-color:transparent}
+.team-request-result-tabs button:focus-visible{outline-offset:-3px;border-radius:5px}
+@media(max-width:720px){.team-request-result-tabs button{min-height:40px}}

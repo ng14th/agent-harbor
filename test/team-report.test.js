@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
-import { renderTeamReport, renderTeamReportStatistics, formatTeamReportDuration } from '../src/features/teams/team-report.js';
+import { renderTeamReport, renderTeamReportParts, renderTeamReportStatistics, formatTeamReportDuration } from '../src/features/teams/team-report.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 const member = (id, name, provider, model) => ({ id, name, provider, model });
@@ -225,4 +225,34 @@ test('a canceled team turn displays a separate Harbor cancellation, not a succes
   const timeline=teamConversationTimeline(run,[],false,{compact:true});
   assert.equal(timeline.filter(row=>row.type==='cancelled').length,1);
   assert.equal(timeline.flatMap(row=>row.answers||[]).length,0);
+});
+
+
+
+test('Team result separates actual conclusion from issue-only content; existing debate IDs remain scoped',()=>{
+  setLanguage('en');
+  const [first, second] = report(run([
+    task('First'), msg('assignment','lead','Render video','one'),
+    msg('consultation_request','one','{"action":"consult_leader","question":"Missing tool","reason":"Input validated; generator missing","recommendation":"Supply clips"}','lead'),
+    msg('error','lead','Báo cáo của Leader Codex Lead (chưa hoàn tất):\nVideo not generated'),
+    task('Second'), msg('assignment','lead','Retry another task','two'),
+    msg('error','two','Tool failed','lead'),
+    msg('error','lead','Báo cáo của Leader Codex Lead (chưa hoàn tất):\nNo valid output'),
+  ]));
+  const opts={esc:String,text:String,badge:()=>'',includeStatistics:false};
+  const parts=renderTeamReportParts(first,opts);
+  assert.match(parts.summary,/Video not generated/);
+  assert.match(parts.summary,/The request is incomplete/);
+  assert.match(parts.summary,/data-flow-message="3"/);
+  assert.doesNotMatch(parts.summary,/team-report-debate|Causes and remaining blockers|generator missing|Supply clips/);
+  assert.match(parts.issues,/Final discussion when an issue occurred[^]*Causes and remaining blockers[^]*generator missing[^]*Supply clips/);
+  assert.doesNotMatch(parts.issues,/team-report-main|team-report-conclusion/);
+  const expanded=new Set(['debate:0:worker:one']);
+  assert.match(renderTeamReportParts(first,{...opts,expanded}).issues,/data-exchanges="debate:0:worker:one" open/);
+  assert.doesNotMatch(renderTeamReportParts(second,{...opts,expanded}).issues,/class="team-report-debate-entry"[^>]* open>/);
+  const blockersOnly=renderTeamReportParts({...first,debate:null},opts);
+  assert.match(blockersOnly.issues,/Causes and remaining blockers/);
+  assert.doesNotMatch(blockersOnly.issues,/Final discussion when an issue occurred/);
+  const [success]=report(run([task('OK'),final('Output ready')]));
+  assert.equal(renderTeamReportParts(success,opts).issues,'');
 });
