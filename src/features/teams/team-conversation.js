@@ -22,8 +22,8 @@ export function teamConversationTimeline(run, progress = [], busy = false, { com
     for (const message of messages) {
       // Restore real dialogue as collapsed exchanges. The final answer remains
       // the only Harbor result; interim reports and old denials stay in exchanges.
-      const displayedKind = compact && message !== final && message !== latestDenial && !['steer','steer_status'].includes(message.kind) ? 'exchange'
-        : ['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(message.kind) ? message.kind : isAnswer(message) ? 'answer' : 'exchange';
+      const displayedKind = compact && message !== final && message !== latestDenial && !['steer','steer_status','cancelled'].includes(message.kind) ? 'exchange'
+        : ['steer', 'steer_status', 'leader_report', 'approval_denied', 'cancelled'].includes(message.kind) ? message.kind : isAnswer(message) ? 'answer' : 'exchange';
       events.push({
       position: Number.isInteger(message.index) ? message.index * 2 + 1 : count * 2 - 0.75,
       kind: displayedKind, turn,
@@ -40,7 +40,7 @@ export function teamConversationTimeline(run, progress = [], busy = false, { com
     if (event.kind === 'progress') {
       timeline.push({ type: 'progress', key: event.key, progress: event.progress }); fragment = null; continue;
     }
-    if (['steer', 'steer_status', 'leader_report', 'approval_denied'].includes(event.kind)) {
+    if (['steer', 'steer_status', 'leader_report', 'approval_denied', 'cancelled'].includes(event.kind)) {
       timeline.push({ type: event.kind, message: event.message }); fragment = null; continue;
     }
     if (!fragment || fragment.index !== event.turn.index) {

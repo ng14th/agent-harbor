@@ -27,16 +27,29 @@ const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt
 
 test('switching from scrolled team settings reveals the session panel from its top', () => {
   const panels = { scrollTop: 240 }, sections = ['settings', 'sessions'].map(name => ({ id: 'team-panel-' + name }));
-  const buttons = ['settings', 'sessions'].map(name => ({ dataset: { teamTab: name }, setAttribute() {} }));
+  const overview = { id: 'request-overview', hidden: false }, detail = { id: 'request-detail', hidden: true };
+  const buttons = ['settings', 'sessions'].map(name => ({ dataset: { teamTab: name }, attributes: {}, setAttribute(key, value) { this.attributes[key] = value; } }));
+  const collapseSessions = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; } }, expandSessions = { hidden: true };
+  const classes = new Map();
   const context = vm.createContext({
-    panels, currentTab: 'settings', currentRun: null,
-    layout: { querySelectorAll: () => sections }, root: { querySelector: () => null, querySelectorAll: () => buttons },
-    voice: { stop() {} }, closeSessionMenu() {}, closeInfo() {},
+    panels, currentTab: 'settings', currentRun: null, desktopTabs: { matches: true }, desktopSessionsCollapsed: true,
+    collapseSessions, expandSessions, sessionPanel: { classList: { toggle: (key, active) => classes.set(key, active) } },
+    layout: { querySelectorAll: selector => selector === '.team-panels > [role="tabpanel"]' ? sections : [...sections, overview, detail] }, root: { querySelector: () => null, querySelectorAll: () => buttons },
+    voice: { stop() {} }, sessionTools: { close() {} }, closeSessionMenu() {}, closeInfo() {},
   });
-  vm.runInContext(section('  function selectTab(', '  const tabs =') + '\nselectTab("sessions");', context);
+  vm.runInContext(section('  function syncDesktopSessions()', '  function setDesktopSessionsCollapsed(') + section('  function selectTab(', '  const tabs =') + '\nselectTab("sessions");', context);
   assert.equal(panels.scrollTop, 0);
   assert.equal(sections[0].hidden, true); assert.equal(sections[1].hidden, false);
   assert.equal(buttons[1].tabIndex, 0);
+  assert.equal(buttons[1].attributes['aria-selected'], 'true');
+  assert.equal(classes.get('desktop-sessions-collapsed'), true);
+  assert.equal(collapseSessions.attributes['aria-expanded'], 'false'); assert.equal(expandSessions.hidden, false);
+  assert.equal(overview.hidden, false); assert.equal(detail.hidden, true, 'nested progress tab state must survive switching Team views');
+  vm.runInContext('selectTab("settings");', context);
+  assert.equal(expandSessions.hidden, true);
+  vm.runInContext('selectTab("sessions");', context);
+  assert.equal(expandSessions.hidden, false);
+  assert.equal(overview.hidden, false); assert.equal(detail.hidden, true);
 });
 
 test('Team keeps Agents and Tools and adds a mobile title action trigger', () => {

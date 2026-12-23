@@ -214,11 +214,23 @@ export function createApiConversation({ provider, model, credentialFile, file, s
         }
         if (calls.length > 16) throw new Error('API yêu cầu quá nhiều công cụ trong một lượt.');
         const results = [];
-        for (const [index, call] of calls.entries()) {
-          const activityKey = `api:${turn}:${index}`;
+        const prepared = calls.map((call,index)=>{
           let args; try { args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args; } catch {}
-          onActivity?.(activityKey, call.name, 'started', args);
-          const approved = call.name !== 'write_file' || !authorizeWrite || await authorizeWrite({ method: 'write_file', path: args?.path, content: args?.content });
+          return {call,args,activityKey:`api:${turn}:${index}`};
+        });
+        // These tool calls are already concrete in one API response. Review
+        // all writes before executing any of them, without predicting future
+        // operations or changing provider limits and original execution order.
+        const approvals = await Promise.all(prepared.map(async ({call,args,activityKey})=>{
+          if(call.name!=='write_file'||!authorizeWrite)return true;
+          onActivity?.(activityKey,call.name,'started',args);
+          return await authorizeWrite({method:'write_file',path:args?.path,content:args?.content});
+        }));
+        if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
+        for (const [index,item] of prepared.entries()) {
+          const {call,activityKey}=item;let {args}=item;
+          if(call.name!=='write_file'||!authorizeWrite)onActivity?.(activityKey,call.name,'started',args);
+          const approved=approvals[index]===true;
           if (closed || controller.signal.aborted) throw new Error('Lượt API đã bị dừng.');
           if (call.name === 'read_file' && entries.has(args?.path)) args = { ...args, path: entries.get(args.path) };
           const output = approved ? workspaceTool(call.name, args, cwd, skills, readOnly, resources, { root: imageRoot, scope: imageScope }, library, manifestScope, roleFiles) : 'Trưởng nhóm chưa phê duyệt thao tác ghi file.';

@@ -1,0 +1,196 @@
+import { ui, locale } from '../../app/i18n.js';
+
+const terminal = new Set(['completed', 'incomplete', 'cancelled', 'failed', 'interrupted']);
+const pausedStates = new Set(['paused', 'pausing', 'hibernated', 'stopped']);
+const taskLabels = {
+  accepted: 'Đã nghiệm thu', reported: 'Chờ nghiệm thu', running: 'Đang làm việc',
+  rejected: 'Cần sửa lại', failed: 'Có lỗi', interrupted: 'Đã ngắt', blocked: 'Đang bị chặn',
+  paused: 'Tạm dừng', pausing: 'Đang tạm dừng…', cancelled: 'Đã hủy yêu cầu',
+  pending: 'Chưa bắt đầu', done: 'Đã hoàn tất', completed: 'Đã hoàn tất', incomplete: 'Chưa hoàn tất',
+};
+const membership = request => JSON.stringify((request?.tasks || []).map(task => task.memberId).sort());
+const elapsed = request => {
+  const start = Date.parse(request?.startedAt), finish = Date.parse(request?.finishedAt);
+  return Number.isFinite(start) && Number.isFinite(finish) && finish > start ? finish - start : null;
+};
+const directResult = request => request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
+
+// Observed wall-clock envelope for comparable, completed delegated requests.
+// Never use task count as a time proxy for a request without comparable history.
+// This is a rough estimate for known scope, not a prediction of future rounds.
+export function estimateTeamRemaining(harness, request, now = Date.now()) {
+  if (!request || request.status !== 'running' || !request.tasks?.length || request.tasks.some(task => task.attempts?.length !== 1 || ['failed','rejected','blocked','interrupted'].includes(task.status))) return null;
+  const start = Date.parse(request.startedAt);
+  if (!Number.isFinite(start) || now < start) return null;
+  const samples = (harness?.requests || []).filter(item => item.id !== request.id &&
+    item.status === 'completed' && !directResult(item) && item.tasks?.length === request.tasks.length &&
+    membership(item) === membership(request) && item.tasks.every(task => task.status === 'accepted') &&
+    item.tasks.every(task => task.attempts?.length === 1) &&
+    Date.parse(item.finishedAt) <= start).map(elapsed).filter(ms => ms !== null);
+  if (samples.length < 3) return null;
+  const spent = now - start;
+  const low = Math.min(...samples) - spent, high = Math.max(...samples) - spent;
+  // Once the observed envelope has been exceeded, no remaining-time bound exists.
+  if (high <= 0) return null;
+  return { lowMs: Math.max(0, low), highMs: high, samples: samples.length };
+}
+
+function taskState(task, status) {
+  if (task.status !== 'running') return Object.hasOwn(taskLabels, task.status) ? task.status : 'pending';
+  if (status === 'paused' || status === 'pausing') return status;
+  if (status === 'cancelled') return 'cancelled';
+  if (terminal.has(status)) return 'interrupted';
+  return 'running';
+}
+
+export function teamRequestOverview({ run, request, questionReceived, final, current, working, cancelled = false, now = Date.now() }) {
+  const direct = final?.kind === 'leader_result' || directResult(request);
+  const hasResult = final && ['result', 'leader_result'].includes(final.kind);
+  const requestFinished = request?.status === 'completed' && typeof request.result === 'string' && request.result.trim();
+  let status = cancelled || request?.status === 'cancelled' ? 'cancelled'
+    : final?.kind === 'error' ? (final.report?.outcome === 'incomplete' ? 'incomplete' : 'failed')
+    : hasResult || requestFinished ? 'completed'
+    : terminal.has(request?.status) && request.status !== 'completed' ? request.status
+    : current && pausedStates.has(run.status) ? (run.status === 'stopped' ? 'interrupted' : run.status === 'pausing' ? 'pausing' : 'paused')
+    : current && run.status === 'running' ? 'running'
+    : current && (run.status === 'failed' || run.lastStatus === 'failed') ? 'failed'
+    : 'pending';
+  const tasks = Array.isArray(request?.tasks) ? request.tasks : [];
+  const steps = [];
+  if (questionReceived) steps.push({ label: 'Đã tiếp nhận yêu cầu', state: 'done' });
+  if (tasks.length) {
+    steps.push({ label: 'Đã phân công nhiệm vụ', state: 'done' });
+    for (const task of tasks) steps.push({ label: String(task.task || task.id || ''), literal: true, state: taskState(task, status),
+      attempts: task.attempts?.length || 0 });
+    const allAccepted = tasks.every(task => task.status === 'accepted');
+    const phase = status === 'completed' ? 'done' : status === 'running' && allAccepted ? 'running' : terminal.has(status) ? status === 'cancelled' ? 'cancelled' : 'incomplete' : 'pending';
+    steps.push({ label: direct && status === 'completed' ? 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)' : 'Tổng hợp kết quả', state: phase });
+  } else {
+    steps.push({ label: status === 'completed' && direct ? 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)' : status === 'completed' ? 'Kết quả đã được ghi nhận' : 'Xử lý yêu cầu',
+      state: status === 'completed' ? 'done' : status });
+  }
+  // Counts reflect observed milestones and accepted work, never agent events
+  // or speculative future steps.
+  const completed = steps.filter(step => ['done', 'accepted'].includes(step.state)).length;
+  const eta = status === 'running' && current && !run.pending && run.status === 'running' && run.activity?.phase !== 'approving'
+    ? estimateTeamRemaining(run.harness, request, now) : null;
+  return { status, direct, steps, completed, total: steps.length, eta,
+    planKnown: tasks.length > 0, hasLedger: Boolean(request), accepted: tasks.filter(task => task.status === 'accepted').length, totalTasks: tasks.length,
+    approving: current && status === 'running' && run.activity?.phase === 'approving' };
+}
+
+// The timeline intentionally keeps snapshots, steering, denial, and answers in
+// order. Aggregate only exchange fragments belonging to an observed user turn;
+// all task/message identifiers are request-scoped. Legacy rows without an ID
+// may use the current checkpoint only if the saved prompt matches exactly.
+export function teamProgressCards(run, timeline) {
+  const groups = new Map();
+  for (const item of timeline) {
+    if (item.type !== 'turn') continue;
+    if (!groups.has(item.index)) groups.set(item.index, { fragments: [], exchanges: [], answers: [] });
+    const group = groups.get(item.index);
+    group.fragments.push(item);
+    group.exchanges.push(...item.exchanges);
+    group.answers.push(...item.answers);
+  }
+  const values = [...groups.entries()];
+  const cards = new Map();
+  const requests = run.harness?.requests || [];
+  const currentId = run.harness?.currentRequestId || run.requestId;
+  for (const [index, group] of values) {
+    const marker = run.messages?.[index], explicitId = marker?.kind === 'task' ? marker.requestId : null;
+    const current = values.at(-1)?.[0] === index && (!explicitId || !currentId || explicitId === currentId);
+    const final = group.answers.findLast(message => message.report || ['result','leader_result'].includes(message.kind) || message.kind === 'error' && !message.target);
+    const working = group.fragments.some(fragment => fragment.working);
+    const reused = explicitId && values.some(([later]) => later > index && run.messages?.[later]?.requestId === explicitId);
+    let request = !reused && explicitId ? requests.find(item => item.id === explicitId) : null;
+    if (!request && current && !explicitId) {
+      const possible = requests.find(item => item.id === currentId);
+      const question = group.fragments.find(item => item.question !== null)?.question;
+      if (possible && typeof question === 'string' && [possible.prompt, possible.userText].includes(question)) request = possible;
+    }
+    const cancel = (run.messages || []).slice(Math.max(0, index + 1), values.find(([later]) => later > index)?.[0] ?? undefined)
+      .some(message => message.kind === 'cancelled' && (!explicitId || message.requestId === explicitId));
+    if (index < 0 && !working && !group.exchanges.length && !final) continue;
+    const anchor = group.fragments.at(-1);
+    cards.set(anchor.key, { key: 'request-progress:' + index, group, request, current, working,
+      overview: teamRequestOverview({ run, request, questionReceived: marker?.kind === 'task', final, current, working, cancelled: cancel }) });
+  }
+  return cards;
+}
+
+function formatRange({ lowMs, highMs }) {
+  const useMinutes = highMs >= 60000, unit = useMinutes ? 'minute' : 'second', scale = useMinutes ? 60000 : 1000;
+  const format = value => new Intl.NumberFormat(locale(), { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 0 }).format(value);
+  const low = Math.floor(lowMs / scale), high = Math.ceil(highMs / scale);
+  return low === high ? '≈ ' + format(high) : format(low) + ' – ' + format(high);
+}
+const statusLabel = overview => overview.approving ? 'Đang duyệt quyền thao tác…' : overview.status === 'running' ? 'Đang xử lý yêu cầu'
+  : overview.status === 'completed' && overview.direct ? 'Đã có kết quả trực tiếp' : taskLabels[overview.status] || 'Chưa bắt đầu';
+
+export function renderRequestProgress(card, { esc, detailMarkup = '', open = false }) {
+  const { overview: o, key } = card;
+  const id = 'team-' + key.replace(/[^a-z0-9-]/g, '-');
+  const stateIcon = state => ['done','accepted'].includes(state)
+    ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 10 4 4 8-8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    : '<span class="team-progress-step-dot" aria-hidden="true"></span>';
+  const estimate = o.eta ? esc(formatRange(o.eta)) : esc(ui(o.status === 'running' ? (o.planKnown ? 'Chưa đủ dữ liệu' : 'Đang ước tính…') : o.status === 'pending' ? 'Chưa đủ dữ liệu' : 'Không áp dụng'));
+  return ui`<section class="team-request-progress" data-request-progress="${esc(key)}" data-detail-open="${open}" data-progress-state="${esc(o.status)}"${card.current && card.request?.id ? ` data-estimate-request="${esc(card.request.id)}"` : ''}>
+    <header class="team-request-progress-heading">
+      <span class="team-request-brand"><img class="harbor-app-logo" src="/icons/agent-harbor-192.png" alt="" width="29" height="29"><strong>Agent Harbor</strong></span>
+      <span class="team-request-progress-status" role="status">${o.status === 'running' ? '<span class="team-request-spinner" aria-hidden="true"></span>' : ''}${esc(ui(statusLabel(o)))}</span>
+      <span class="team-request-estimate" title="${esc(ui(o.eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.'))}"><span>Thời gian còn lại (ước tính)</span><strong>${estimate}</strong></span>
+    </header>
+    <div class="team-request-tabs" role="tablist" aria-label="Tiến độ yêu cầu">
+      <button type="button" id="${id}-overview-tab" role="tab" data-progress-tab="overview" aria-selected="${!open}" aria-controls="${id}-overview" tabindex="${open ? -1 : 0}">Tổng quan</button>
+      <button type="button" id="${id}-detail-tab" role="tab" data-progress-tab="detail" aria-selected="${open}" aria-controls="${id}-detail" tabindex="${open ? 0 : -1}">Chi tiết</button>
+    </div>
+    <div id="${id}-overview" role="tabpanel" aria-labelledby="${id}-overview-tab" class="team-request-overview" ${open ? 'hidden' : ''}>
+      <div class="team-request-count"><strong>${o.completed}/${o.total} mốc đã hoàn tất</strong>${o.planKnown ? ui`<span>${o.accepted}/${o.totalTasks} nhiệm vụ đã nghiệm thu</span>` : ''}</div>
+      <ol class="team-request-checklist">${o.steps.map(step => ui`<li data-step-state="${esc(step.state)}"><span class="team-request-step-icon">${stateIcon(step.state)}</span><span class="team-request-step-label" title="${esc(step.literal ? step.label : ui(step.label))}">${esc(step.literal ? step.label : ui(step.label))}</span><span class="team-request-step-status">${esc(ui(taskLabels[step.state] || 'Chưa bắt đầu'))}${step.attempts > 1 ? ui` · ${step.attempts} lần thực hiện` : ''}</span></li>`).join('')}</ol>
+      ${!o.planKnown && o.status === 'running' ? ui('<p class="team-request-note">Chưa có danh sách nhiệm vụ trong checkpoint.</p>') : ''}
+      <p data-eta-note class="team-request-note" ${o.eta ? '' : 'hidden'}>Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.</p>
+    </div>
+    <div id="${id}-detail" role="tabpanel" aria-labelledby="${id}-detail-tab" class="team-request-detail" ${open ? '' : 'hidden'}>${detailMarkup || ui('<p class="team-request-note">Chưa có hoạt động chi tiết được ghi nhận.</p>')}</div>
+  </section>`;
+}
+
+export function bindRequestProgress(root) {
+  for (const card of root.querySelectorAll('[data-request-progress]')) {
+    const tabs = [...card.querySelectorAll('[data-progress-tab]')];
+    const select = button => {
+      card.dataset.detailOpen = String(button.dataset.progressTab === 'detail');
+      for (const tab of tabs) {
+        const active = tab === button;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        card.querySelector('#' + tab.getAttribute('aria-controls')).hidden = !active;
+      }
+    };
+    tabs.forEach((tab, index) => {
+      tab.onclick = () => select(tab);
+      tab.onkeydown = event => {
+        const target = { ArrowRight: tabs[1-index], ArrowLeft: tabs[1-index], Home: tabs[0], End: tabs.at(-1) }[event.key];
+        if (!target) return;
+        event.preventDefault(); select(target); target.focus();
+      };
+    });
+  }
+}
+
+// Reconcile the historical range on the existing 2-second live poll even if
+// the backend snapshot is unchanged. No countdown or fabricated task progress.
+export function updateRequestProgressEstimate(root, run) {
+  if (run.status !== 'running') return;
+  const card = root.querySelector('[data-estimate-request][data-progress-state="running"]');
+  if (!card || !card.dataset.estimateRequest) return;
+  const id = run.harness?.currentRequestId || run.requestId;
+  if (card.dataset.estimateRequest !== id) return;
+  const request = run.harness?.requests?.find(item => item.id === id);
+  const eta = !run.pending && run.activity?.phase !== 'approving' ? estimateTeamRemaining(run.harness, request) : null;
+  const field = card.querySelector('.team-request-estimate');
+  const value = eta ? formatRange(eta) : ui(request?.tasks?.length ? 'Chưa đủ dữ liệu' : 'Đang ước tính…');
+  if (field.querySelector('strong').textContent !== value) field.querySelector('strong').textContent = value;
+  field.title = ui(eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.');
+  card.querySelector('[data-eta-note]').hidden = !eta;
+}

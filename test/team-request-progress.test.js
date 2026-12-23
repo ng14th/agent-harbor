@@ -1,0 +1,83 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { estimateTeamRemaining, teamRequestOverview, teamProgressCards, renderRequestProgress } from '../src/features/teams/team-request-progress.js';
+import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
+import { setLanguage } from '../src/app/i18n.js';
+
+const stamp = new Date('2026-12-22T10:00:00Z').getTime();
+const date = ms => new Date(ms).toISOString();
+const task = (status = 'running', memberId = 'worker', name = 'Inspect <source>') => ({ id: 'task', memberId, task: name, status, attempts: [{ status }] });
+const request = (id, start, duration, tasks = [task('accepted')]) => ({ id, status: duration ? 'completed' : 'running', startedAt: date(start), ...(duration && { finishedAt: date(start + duration), result: 'Done', resultVerification: 'worker-accepted' }), tasks });
+const current = request('now', stamp, null, [task()]);
+const history = [request('old-a', stamp-900000, 60000), request('old-b', stamp-700000, 90000), request('old-c', stamp-400000, 120000)];
+const run = { status: 'running', requestId: 'now', activity: { agentId: 'worker', phase: 'working' }, harness: { currentRequestId: 'now', requests: [...history, current] } };
+const overview = (opts = {}) => teamRequestOverview({run, request: current, current: true, questionReceived: true, working: true, now: stamp+30000, ...opts});
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
+
+test('known scope ETA is derived only from comparable completed history, and expires when exceeded', () => {
+  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+30000),{lowMs:30000,highMs:90000,samples:3});
+  assert.equal(estimateTeamRemaining(run.harness,current,stamp+120000),null);
+  assert.equal(estimateTeamRemaining({requests:history.slice(0,2)},current,stamp+30000),null);
+  assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[task('running','other')]},stamp+30000),null);
+  assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[{...task(),attempts:[{},{}]}]},stamp+30000),null);
+  assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[]},stamp+30000),null);
+  assert.equal(overview({run:{...run,status:'paused'}}).eta,null);
+  assert.equal(overview({run:{...run,activity:{phase:'approving'}}}).eta,null);
+});
+
+test('only accepted tasks and observed milestones count as done, not reports or retries', () => {
+  const active=overview();
+  assert.deepEqual([active.completed,active.total,active.accepted,active.totalTasks],[2,4,0,1]);
+  assert.deepEqual(active.steps.map(step=>step.state),['done','done','running','pending']);
+  const report=overview({request:{...current,tasks:[task('reported')]}});
+  assert.equal(report.completed,2);assert.equal(report.steps[2].state,'reported');
+  const accepted=overview({request:{...current,tasks:[task('accepted')]}});
+  assert.equal(accepted.completed,3);assert.equal(accepted.steps.at(-1).state,'running');
+  const retry=overview({request:{...current,tasks:[{...task(),attempts:[{},{}]}]}});
+  assert.equal(retry.completed,2);assert.equal(retry.steps[2].attempts,2);
+  const finish=overview({request:{...current,status:'completed',result:'Done',tasks:[task('accepted')]},run:{...run,status:'idle'}});
+  assert.deepEqual([finish.completed,finish.total],[4,4]);
+});
+
+test('unplanned, direct, failed, paused, cancelled and queued work remain truthful', () => {
+  const noPlan=overview({request:{...current,tasks:[]}});
+  assert.deepEqual([noPlan.completed,noPlan.total,noPlan.planKnown,noPlan.eta],[1,2,false,null]);
+  const direct=overview({request:{...current,status:'completed',result:'Done',resultVerification:'leader-unverified',tasks:[task('failed')]},final:{kind:'leader_result'}});
+  assert.equal(direct.direct,true);assert.equal(direct.accepted,0);assert.equal(direct.completed,3);assert.equal(direct.steps[2].state,'failed');
+  assert.equal(overview({request:{...current,status:'cancelled'}}).status,'cancelled');
+  assert.equal(overview({request:{...current,status:'cancelled'}}).steps[2].state,'cancelled');
+  assert.equal(overview({run:{...run,status:'paused'}}).steps[2].state,'paused');
+  assert.equal(overview({run:{...run,status:'stopped'}}).steps[2].state,'interrupted');
+  assert.equal(overview({run:{...run,status:'idle',pending:true}}).status,'pending');
+  assert.equal(overview({final:{kind:'error'}}).status,'failed');
+});
+
+test('request cards map exact request IDs, keep independent history and never borrow a later checkpoint', () => {
+  const messages=[{kind:'task',requestId:'old-a',text:'Old'},{kind:'result',text:'Done'},
+    {kind:'task',requestId:'now',text:'Current'},{kind:'assignment',text:'Inspect',target:'worker'},
+    {kind:'steer',text:'Change'},{kind:'reply',text:'Report',target:'leader'}];
+  const rows=[...teamProgressCards({...run,messages},teamConversationTimeline({...run,messages},[],true,{compact:true})).values()];
+  assert.equal(rows.length,2);assert.equal(rows[0].request.id,'old-a');assert.equal(rows[0].overview.status,'completed');assert.equal(rows[1].request.id,'now');
+  assert.equal(rows[1].group.exchanges.length,2); assert.equal(rows[1].working,true);
+  const legacy={...run,messages:[{kind:'task',text:'Unmatched'}]};
+  assert.equal([...teamProgressCards(legacy,teamConversationTimeline(legacy,[],true)).values()][0].request,null);
+  const cancelled={...run,messages:[{kind:'task',requestId:'now',text:'Work'},{kind:'cancelled',requestId:'now',text:'Cancelled'}],status:'idle'};
+  assert.equal([...teamProgressCards(cancelled,teamConversationTimeline(cancelled,[],false,{compact:true})).values()][0].overview.status,'cancelled');
+});
+
+test('default overview hides details, shows labels and escapes untrusted task text in both languages', () => {
+  for (const lang of ['en','vi']) {
+    setLanguage(lang);
+    const card={key:'request-progress:4',overview:overview()};
+    const html=renderRequestProgress(card,{esc,detailMarkup:'<p>Actual CLI detail</p>'});
+    assert.match(html,/data-detail-open="false"/);
+    assert.match(html,/class="team-request-detail" hidden/);
+    assert.match(html,/Inspect &lt;source&gt;/);assert.doesNotMatch(html,/Inspect <source>/);
+    assert.ok(html.includes(lang==='en'?'Estimated time remaining':'Thời gian còn lại (ước tính)'));
+    assert.ok(html.includes(lang==='en'?'milestones completed':'mốc đã hoàn tất'));
+    const open=renderRequestProgress(card,{esc,open:true});
+    assert.match(open,/class="team-request-overview" hidden/);
+    assert.match(open,/data-detail-open="true"/);
+  }
+  setLanguage('en');
+});

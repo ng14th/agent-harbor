@@ -1,3 +1,5 @@
+import { teamProgressCards, renderRequestProgress } from '../src/features/teams/team-request-progress.js';
+import { renderTeamHarness } from '../src/features/teams/team-harness.js';
 import { renderTeamReport } from '../src/features/teams/team-report.js';
 import { renderTeamLiveActivity } from '../src/features/teams/team-live-activity.js';
 import { teamSessionPaused } from '../src/components/session-pause-notice.js';
@@ -85,7 +87,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    composerPaused: teamSessionPaused(value.status), ui, renderTeamReport, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
+    composerPaused: teamSessionPaused(value.status), ui, teamProgressCards, renderRequestProgress, renderTeamHarness, openedProgress: new Set(), renderTeamReport, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });

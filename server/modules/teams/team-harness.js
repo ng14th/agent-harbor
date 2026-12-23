@@ -17,7 +17,7 @@ export function createTeamHarness(job, saved) {
   const snapshot = saved ? structuredClone(saved) : { version: harnessVersion, sessionId: job.id, requests: [] };
   const id = job.requestId || randomUUID();
   let request = snapshot.requests.find(item => item.id === id);
-  if (request && request.status === 'completed') throw new Error('Yêu cầu harness đã hoàn tất; không được chạy lại.');
+  if (request && ['completed','cancelled'].includes(request.status)) throw new Error('Yêu cầu harness đã hoàn tất; không được chạy lại.');
   if (!request) {
     request = { id, prompt: job.prompt, status: 'running', rounds: 0, tasks: [], startedAt: now(), result: null, stopReason: null };
     snapshot.requests.push(request);

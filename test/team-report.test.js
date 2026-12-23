@@ -212,3 +212,10 @@ test('no standalone Harness row appears either for known zero calls or absent to
  assert.match(html(unknown),/No agent-specific tokens recorded/);
  assert.doesNotMatch(html(unknown),/SESSION HARNESS · TEAM RUNNER/);
 });
+
+test('a canceled team turn displays a separate Harbor cancellation, not a successful or failed report',()=>{
+  const run={status:'idle',lastStatus:'cancelled',messages:[{agentId:'user',kind:'task',text:'work'},{agentId:'system',kind:'cancelled',text:'Cancelled'}]};
+  const timeline=teamConversationTimeline(run,[],false,{compact:true});
+  assert.equal(timeline.filter(row=>row.type==='cancelled').length,1);
+  assert.equal(timeline.flatMap(row=>row.answers||[]).length,0);
+});

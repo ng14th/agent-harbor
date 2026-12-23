@@ -17,6 +17,7 @@ function hasPendingWork(state) {
 }
 
 export function composerAction({ text = '', hasAttachments = false, state }) {
+  if (state?.canceling) return 'canceling';
   if (text.trim() || hasAttachments || !state?.supported) return 'send';
   if (state.pausing) return 'wait';
   if ((state.paused || state.waiting) && hasPendingWork(state)) return 'resume';
@@ -24,12 +25,12 @@ export function composerAction({ text = '', hasAttachments = false, state }) {
 }
 
 export function renderComposerAction(button, options, onControl) {
-  const action = composerAction(options), label = ui(({ send: 'Gửi', pause: 'Tạm dừng', resume: 'Tiếp tục', wait: 'Đang tạm dừng…' })[action]);
+  const action = composerAction(options), label = ui(({ send: 'Gửi', pause: 'Tạm dừng', resume: 'Tiếp tục', wait: 'Đang tạm dừng…', canceling: 'Đang hủy lệnh…' })[action]);
   const shape = action === 'pause' ? '<rect x="6" y="6" width="12" height="12" rx="2"/>' : action === 'resume' ? '<path d="m9 5 11 7-11 7Z"/>' : '<path d="M12 19V5m-6 6 6-6 6 6"/>';
   button.type = ['pause', 'resume'].includes(action) ? 'button' : 'submit';
   button.dataset.action = action; button.setAttribute('aria-label', label); button.title = label;
   button.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="${action === 'pause' || action === 'resume' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
-  button.disabled = options.disabled || action === 'wait';
+  button.disabled = options.disabled || action === 'wait' || action === 'canceling';
   button.onclick = ['pause', 'resume'].includes(action) ? () => onControl(action) : null;
 }
 
@@ -72,18 +73,18 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
       const note = document.createElement('p'); note.className = 'composer-queue-note'; note.textContent = ui('Yêu cầu được giữ trong hàng đợi. Hoàn tất đăng nhập hoặc xác nhận thư mục trong terminal để agent sẵn sàng.'); root.append(note);
     }
     const editing = edits.get(scope);
-    if (editing || state.processing || state.pausing || state.paused && hasPendingWork(state)) {
+    if (state.canceling || editing || state.processing || state.pausing || state.paused && hasPendingWork(state)) {
       const bar = document.createElement('div'); bar.className = 'composer-queue-controls';
       const label = document.createElement('span'); label.className = 'composer-queue-status'; label.setAttribute('role', 'status');
-      label.dataset.state = editing ? 'editing' : state.pausing ? 'pausing' : state.paused ? 'paused' : 'processing';
-      label.textContent = ui(editing ? 'Đang sửa yêu cầu' : state.pausing ? 'Đang tạm dừng…' : state.paused ? 'Đã tạm dừng' : 'Đang xử lý…');
+      label.dataset.state = state.canceling ? 'canceling' : editing ? 'editing' : state.pausing ? 'pausing' : state.paused ? 'paused' : 'processing';
+      label.textContent = ui(state.canceling ? 'Đang hủy lệnh…' : editing ? 'Đang sửa yêu cầu' : state.pausing ? 'Đang tạm dừng…' : state.paused ? 'Đã tạm dừng' : 'Đang xử lý…');
       const actions = document.createElement('div'); actions.className = 'composer-queue-current-actions';
-      if (editing) actions.append(button(ui('Hủy sửa'), ui('Hủy sửa'), async () => {
+      if (!state.canceling && editing) actions.append(button(ui('Hủy sửa'), ui('Hủy sửa'), async () => {
         if (editing.id) await api(endpoint + '/' + editing.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: editing.revision }) });
         edits.delete(scope); if (current()) { await onRestore?.(null, 'cancel'); await refresh(); }
       }));
-      else if (state.paused && !state.pausing && (state.active || state.needsContinuation)) actions.append(button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit'));
-      if (!state.pausing && (state.processing || state.active || state.needsContinuation)) {
+      else if (!state.canceling && state.paused && !state.pausing && (state.active || state.needsContinuation)) actions.append(button(ui('Sửa yêu cầu'), ui('Sửa yêu cầu hiện tại'), () => control('edit-current'), 'edit'));
+      if (!state.canceling && !state.pausing && state.cancelSupported !== false && (state.active || state.needsContinuation || state.processing && !endpoint.startsWith('/team-runs/'))) {
         const cancel = button(ui('Hủy lệnh'), ui('Hủy yêu cầu hiện tại'), () => control('cancel'), 'close'); cancel.className += ' is-cancel'; actions.append(cancel);
       }
       bar.append(label, actions); (controlsRoot || root).append(bar);
@@ -106,7 +107,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
         if (current()) await refresh();
       }, 'steer');
       steer.className += ' queue-action-steer';
-      steer.disabled ||= (!state.processing && !state.paused && !state.waiting) || state.pausing || state.available === false || !state.canSteer || item.editing || Boolean(item.error);
+      steer.disabled ||= (!state.processing && !state.paused && !state.waiting) || state.canceling || state.pausing || state.available === false || !state.canSteer || item.editing || Boolean(item.error);
       const edit = button('', ui('Sửa yêu cầu'), async () => {
         const previous = edits.get(scope);
         if (previous?.id && previous.id !== item.id) await api(endpoint + '/' + previous.id + '/cancel-edit', { method: 'POST', body: JSON.stringify({ revision: previous.revision }) });
@@ -168,7 +169,8 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
   }
   async function control(action) {
     const current = generation, scope = mounted.scope;
-    const result = await api(mounted.endpoint + '/control', { method: 'POST', body: JSON.stringify({ action }) });
+    const expectedId = action === 'cancel' && mounted.endpoint.startsWith('/team-runs/') ? state.active?.id || (state.needsContinuation ? state.last?.id : undefined) : undefined;
+    const result = await api(mounted.endpoint + '/control', { method: 'POST', body: JSON.stringify({ action, expectedId }) });
     if (disposed || current !== generation) return;
     state = result;
     if (action === 'edit-current' && result.restore) { edits.set(scope, { current: true }); await onRestore?.(result.restore, 'current'); }
@@ -188,7 +190,7 @@ export function createComposerQueue({ api, onState, onRestore, onError, initialS
     control(action) { return act(() => control(action)); },
     async submit(input) {
       if (!mounted?.enabled || !state?.supported) throw new Error(ui('Điều khiển prompt chưa sẵn sàng.'));
-      if (acting) throw new Error(ui('Điều khiển prompt chưa sẵn sàng.'));
+      if (acting || state.canceling) throw new Error(ui('Điều khiển prompt chưa sẵn sàng.'));
       invalidateRefresh();
       const current = generation, scope = mounted.scope, editing = edits.get(scope), fingerprint = JSON.stringify(input);
       if (submission?.fingerprint !== fingerprint) submission = { fingerprint, id: clientId() };

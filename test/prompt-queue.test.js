@@ -106,3 +106,31 @@ test('only server-created continuations retain a harness request ID and editing 
   peer.replace(continued.id, editing.revision, { ...continued, prompt: 'Changed goal' });
   assert.equal(queue.take().continuationOf, undefined);
 });
+
+test('team cancel holds ownership until acknowledged and leaves pending items untouched', t => {
+  const {queue,peer}=fixture(t);
+  const first=entry('first'), next=entry('next');
+  queue.add(first);queue.add(next);queue.take();queue.delivered(first);
+  peer.requestTeamCancel(next.id);
+  assert.equal(queue.read().cancelRequest,undefined);
+  peer.requestTeamCancel(first.id);
+  assert.equal(queue.read().active.id,first.id);
+  assert.equal(queue.read().cancelRequest.requestId,first.id);
+  assert.equal(queue.sealTeamTurn(first.id),false);
+  assert.equal(peer.take(),null);
+  queue.acknowledgeTeamCancel(first.id);
+  assert.equal(queue.read().active,null);assert.equal(queue.read().paused,false);
+  assert.equal(queue.read().needsContinuation,false);assert.equal(queue.read().waiting,true);
+  assert.deepEqual(queue.read().items.map(x=>x.id),[next.id]);assert.equal(peer.take(),null);
+  queue.resume();assert.equal(peer.take().id,next.id);
+  assert.equal(peer.sealTeamTurn(next.id),true);
+  queue.requestTeamCancel(next.id);
+  assert.equal(queue.read().cancelRequest,undefined);
+});
+test('team cancel of a paused continuation does not create a replay', t => {
+  const {queue}=fixture(t);const first=entry('first'),next=entry('pending');
+  queue.add(first);queue.add(next);queue.take();queue.delivered(first);queue.pause(true);queue.finish(first.id);
+  queue.requestTeamCancel(first.id,first.id);queue.acknowledgeTeamCancel(first.id);
+  assert.equal(queue.read().paused,false);assert.equal(queue.read().needsContinuation,false);assert.equal(queue.read().last,null);
+  assert.equal(queue.take(),null);queue.resume();assert.equal(queue.take().id,next.id);
+});

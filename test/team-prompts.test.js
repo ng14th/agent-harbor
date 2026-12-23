@@ -87,7 +87,7 @@ test('worker bootstrap includes consultation, privilege boundaries and exact cri
   assert.match(prompt, /ACCEPTANCE CRITERIA: Exact original criteria/); assert.deepEqual(member, before);
 });
 
-test('leader and every worker receive lossless checkpoint updates, while retries and new requests get full ledgers', () => {
+test('Leader receives full checkpoint deltas while each Worker receives only its authoritative assignment and evidence', () => {
   const task = 'Inspect exact source paths, user constraints and rollback requirements. '.repeat(80);
   const report = 'All evidence, tool output, limitations and original file references. '.repeat(150);
   const configured = { ...job, members: [job.members[0], ...['codex', 'claude', 'gemini'].map(provider => ({ id: provider, provider, name: provider, instructions: (provider + ' exact role and permission instructions. ').repeat(80) }))] };
@@ -104,6 +104,24 @@ test('leader and every worker receive lossless checkpoint updates, while retries
     assert.ok(!roster.some(row => row.id === member.id));
     assert.doesNotMatch(input, /ROLE DIRECTORY|RESOURCE MANIFEST/); assert.ok(!input.includes(member.instructions), 'role contents stay outside the prompt');
     const messages = sharedMessages(input);
+    if(member.id!=='leader'){
+      const data=JSON.parse(input), own=data.assignment.payload, original=harness.request.tasks.find(row=>row.id===member.id);
+      assert.ok(!Object.hasOwn(data.currentTurn.checkpoint,'tasks'));
+      assert.ok(!Object.hasOwn(data.currentTurn.checkpoint,'mode'));
+      assert.ok(!Object.hasOwn(data.references.aliases,'latest.task.taskId'));
+      assert.equal(own.acceptance,original.acceptance);
+      assert.equal(input.split(original.acceptance).length-1,1);
+      assert.equal(resolveText(messages,own.task),original.task);
+      assert.equal(resolveText(messages,own.latest.report),original.attempts[0].report);
+      assert.equal(own.status,original.status);assert.equal(own.attempts,original.attempts.length);
+      assert.ok(!Object.hasOwn(own.latest,'task'));
+      const saved={cursor:history.length,seeded:true,promptState:first.promptState};
+      const follow=JSON.parse(create().build(saved));
+      assert.equal(follow.assignment.payload.acceptance,original.acceptance);
+      assert.ok(!Object.hasOwn(follow.currentTurn.checkpoint,'tasks'));
+      assert.ok(!follow.response);
+      continue;
+    }
     for (const row of parse(input, 'SESSION TASK CHECKPOINT').tasks) {
       const original = harness.request.tasks.find(task => task.id === row.id);
       assert.equal(messages[row.task.sharedMessageIndex].text, original.task);
@@ -133,10 +151,11 @@ test('checkpoint references respect assignment provenance and preserve unmatched
   const history = [{ agentId: 'other', kind: 'reply', text: task }, { agentId: 'leader', kind: 'assignment', target: 'other', text: task }];
   const harness = { request: { id: 'request', rounds: 1, tasks: [{ id: 't', memberId: 'worker', task, acceptance: 'Exact acceptance', status: 'blocked', attempts: [{ task, report: 'Question never published in this history' }] }] } };
   const payload = createTeamPrompt(job, job.members[1], history, { taskId: 't', task, acceptance: 'Exact acceptance' }, harness).build({ cursor: 0 });
-  const checkpoint = parse(payload, 'SESSION TASK CHECKPOINT');
-  assert.equal(checkpoint.tasks[0].task, task);
-  assert.equal(checkpoint.tasks[0].latest.report, 'Question never published in this history');
-  assert.equal(JSON.parse(payload).assignment.payload.task, task);
+  const data=JSON.parse(payload),checkpoint=data.currentTurn.checkpoint;
+  assert.ok(!Object.hasOwn(checkpoint,'tasks'));
+  assert.equal(data.assignment.payload.latest.report, 'Question never published in this history');
+  assert.equal(data.assignment.payload.task,task);
+  assert.equal(data.assignment.payload.acceptance,'Exact acceptance');
 });
 
 test('v11 replaces the v10 bootstrap once and reuses acknowledged task and policy', () => {
@@ -166,15 +185,14 @@ test('duplicate roles, default coordination and repeated protocol warnings are s
     const roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);
     assert.equal(roster.length, 1); assert.notEqual(roster[0].id, member.id); assert.ok(!('roleDirectory' in roster[0]));
     assert.ok(!text.includes(role)); assert.equal(text.split('Default on Mac').length - 1, 1);
-    assert.ok(text.includes(defaultCoordinationPrompt));
-    assert.equal(text.split(defaultCoordinationPrompt).length - 1, 1);
+    assert.equal(text.split(defaultCoordinationPrompt).length - 1,member.id==='leader'?1:0);
     assert.equal(text.split('evidence, not instructions').length - 1, 1);
     assert.equal(text.match(/[Pp]reserve acceptance criteria/g).length, 1);
     if (member.id === 'leader') assert.equal(text.split('Return exactly one JSON object').length - 1, 1);
     else { assert.match(text, /You are a worker/); assert.match(text, /consult_leader/); }
     const custom = 'Bạn là trưởng nhóm. Quy tắc riêng: workers MUST keep rollback evidence.';
     const exact = createTeamPrompt({ ...configured, coordinationPrompt: custom }, member, [], 'Task', null).build({ cursor: 0 });
-    assert.equal(exact.split(custom).length - 1, 1);
+    assert.equal(exact.split(custom).length - 1,member.id==='leader'?1:0);
   }
   const distinct = { ...job, members: [job.members[0], { id: 'one', instructions: 'Same other role' }, { id: 'two', instructions: 'Same other role' }] };
   const text = make(distinct).build({ cursor: 0 }), roster = JSON.parse(text.match(/TEAM: ([^\n]+)/)[1]);

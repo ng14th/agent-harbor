@@ -77,7 +77,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     accounts.refreshResources();
     return { ok: true };
   }
-  function copyMember(source, team, agentsPath, position, inherited, createdFolders) {
+  function copyMember(source, team, agentsPath, position, inherited, createdFolders, progress = () => {}) {
     const name = defaultAgentName(source);
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
     let memberId = `${position}-${slug}`, folder = join(agentsPath, memberId);
@@ -85,6 +85,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     mkdirSync(folder, { mode: 0o700 });
     createdFolders?.push(folder);
     const sharedProfile = source.provider === 'gemini';
+    progress(sharedProfile ? 'link-profile' : 'clone-profile');
     const account = sharedProfile ? source : accounts.copyProfile(source, `${team.name} · ${name}`.slice(0, 80), folder);
     if (!sharedProfile) accounts.setOrigin(account, { sourceAccountId: source.id, teamId: team.id, teamName: team.name, generatedName: account.name });
     let role = inherited.find(agent => agent.accountId === source.id);
@@ -95,11 +96,12 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       }
     }
     const selection = sharedProfile || source.provider === 'claude' && !role ? accounts.modelSelection(account) : source.provider === 'codex' && source.connectionMode !== 'api' ? codexSelection(codexProfile(accounts.configPath(account)), role) : { model: source.connectionMode === 'api' ? source.model : role?.model || 'default', effort: role?.effort || null };
+    progress('agent-role');
     writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
     writeFileSync(join(folder, 'config.json'), JSON.stringify({ ...(source.system ? { name } : {}), provider: source.provider, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}), model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     return { id: memberId, name, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}) };
   }
-  function create(input) {
+  function create(input, progress = () => {}) {
     if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Tên team cần từ 1 đến 80 ký tự.');
     if (input.coordinationPrompt !== undefined && (typeof input.coordinationPrompt !== 'string' || !input.coordinationPrompt.trim() || input.coordinationPrompt.length > 6000)) throw new Error('Prompt điều phối cần từ 1 đến 6000 ký tự.');
     if (!Array.isArray(input.accountIds) || input.accountIds.length < 2 || input.accountIds.length > 10 || new Set(input.accountIds).size !== input.accountIds.length) throw new Error('Chọn từ 2 đến 10 tài khoản agent khác nhau.');
@@ -123,11 +125,16 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     store.db.exec('BEGIN IMMEDIATE');
     try {
       mkdirSync(agentsPath, { mode: 0o700 });
-      const members = sources.map((source, index) => copyMember(source, { id, name: input.name.trim() }, agentsPath, index + 1, inherited));
+      const members = sources.map((source, index) => copyMember(source, { id, name: input.name.trim() }, agentsPath, index + 1, inherited, undefined, stage => progress(stage, index + 1, sources.length)));
       const team = { id, name: input.name.trim(), path, agentsPath, createdAt, members };
       writeFileSync(join(path, 'team.json'), JSON.stringify({ ...team, coordinationPrompt: input.coordinationPrompt || legacyLibrary().coordinationPrompt }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
       store.set('teamFolders', [...records(), team]);
-      for (const agent of legacyLibrary(id).agents) accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
+      const prepared = legacyLibrary(id).agents;
+      for (const [index, agent] of prepared.entries()) {
+        progress('prepare-resources', index + 1, prepared.length);
+        accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
+      }
+      progress('apply-config');
       store.db.exec('COMMIT');
       return team;
     } catch (error) {
@@ -179,7 +186,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     store.set('teamFolders', [...records().filter(row => row.id !== team.id), team]);
     return team;
   }
-  function addMembers(id, input) {
+  function addMembers(id, input, progress = () => {}) {
     const team = get(id);
     const catalog = legacyLibrary(team.id);
     const rememberSkills = () => {
@@ -203,6 +210,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       const inlinePaths = new Set(team.profileLibrary ? profileFolders(team.path, accounts).map(profile => profile.folder) : readdirSync(team.agentsPath).map(name => join(team.agentsPath, name)));
       const restoredInline = new Set(excluded.filter(agent => inlinePaths.has(agent.path)).map(agent => agent.accountId));
       const updated = { ...team, additionalAccountIds: [...(team.additionalAccountIds || []), ...sources.filter(source => !restoredInline.has(source.id)).map(source => source.id)] };
+      progress('link-profile');
       store.db.exec('BEGIN IMMEDIATE');
       try {
         if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
@@ -211,8 +219,10 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         rememberSkills();
         for (const agent of legacyLibrary(team.id).agents) {
           if (agent.metadataPending || !sources.some(source => source.id === agent.accountId) || excluded.some(row => row.accountId === agent.accountId)) continue;
+          progress('prepare-resources');
           accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
         }
+        progress('apply-config');
         store.db.exec('COMMIT');
         return updated;
       } catch (error) { store.db.exec('ROLLBACK'); throw error; }
@@ -230,13 +240,18 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     store.db.exec('BEGIN IMMEDIATE');
     try {
       const inherited = legacyLibrary().agents;
-      const added = sources.map((source, index) => copyMember(source, { ...team, excludedMemberIds: saved.excludedMemberIds }, agentsPath, team.members.length + index + 1, inherited, made));
+      const added = sources.map((source, index) => copyMember(source, { ...team, excludedMemberIds: saved.excludedMemberIds }, agentsPath, team.members.length + index + 1, inherited, made, stage => progress(stage, index + 1, sources.length)));
       const updated = { ...team, members: [...team.members, ...added] };
       writeFileSync(temp, JSON.stringify({ ...saved, members: updated.members }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
       renameSync(temp, manifest); replaced = true;
       store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
       rememberSkills();
-      for (const agent of legacyLibrary(id).agents) if (added.some(row => row.id === agent.id)) accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
+      const prepared = legacyLibrary(id).agents.filter(agent => added.some(row => row.id === agent.id));
+      for (const [index, agent] of prepared.entries()) {
+        progress('prepare-resources', index + 1, prepared.length);
+        accounts.prepareResources(accounts.get(agent.accountId), undefined, agent, true);
+      }
+      progress('apply-config');
       store.db.exec('COMMIT');
       return updated;
     } catch (error) {

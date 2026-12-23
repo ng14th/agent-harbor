@@ -11,7 +11,7 @@ import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
 import { accountResources, sharedProviderFields } from './account-resources.js';
 import { prepareSharedProvider } from './shared-provider.js';
-import { copyResources } from './resource-copy.js';
+import { copyResources, updateResourceGuideRole } from './resource-copy.js';
 import { decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from './codex-profile.js';
 
@@ -159,7 +159,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
   }
   let lookupMember = () => null;
   function setMemberLookup(lookup) { lookupMember = lookup; }
-  function prepareResources(account, resources = account.resources, member = lookupMember(account), saveRole = false) {
+  function prepareResources(account, resources = account.resources, member = lookupMember(account), saveRole = false, { previousRole } = {}) {
     if (account.system || account.archivedAt) return { args: [], instructions: '' };
     const path = configPath(account), field = sharedProviderFields[account.provider];
     if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory() || realpathSync(path) !== (account.profilePath || join(realpathSync(directory), 'accounts', account.id.slice(-16), account.provider))) throw new Error('Folder hồ sơ riêng không hợp lệ.');
@@ -188,12 +188,18 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     }
     const source = member?.[field] || resources?.[field];
     const options = { skillsPaths: skillsPaths.filter(file => file !== imported), role };
-    const settings = prepareSharedProvider(account.provider, source, path, options);
+    const roleOnly = saveRole && typeof previousRole === 'string' && (!imported || imported === localRole);
+    const quick = roleOnly ? updateResourceGuideRole(account.provider, path, previousRole, role) : null;
+    const settings = quick || prepareSharedProvider(account.provider, source, path, options);
     // Keep CLI sessions bound to their private home. Only mirror into a registered member directory.
     const team = member && (store.get('teamFolders') || []).find(row => row.members?.some(item => item.accountId === account.id && item.id === member.id));
     if (team && member.path === join(team.agentsPath, member.id) && dirname(member.path) === team.agentsPath &&
         realpathSync(member.path) === member.path && (path === member.path || path === join(member.path, 'auth') || account.provider === 'gemini')) {
-      copyResources(account.provider, member.path, source, { ...options, memberRoot: true, args: settings.args });
+      // Same profile/member directory already has the role update. Preserve
+      // its resource ledger instead of walking the same files a second time.
+      if (!(quick && path === member.path) && !(roleOnly && updateResourceGuideRole(account.provider, member.path, previousRole, role))) {
+        copyResources(account.provider, member.path, source, { ...options, memberRoot: true, args: settings.args });
+      }
     }
     return settings;
   }
@@ -255,16 +261,18 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     try { forgetProfiles(profiles); store.db.exec('COMMIT'); }
     catch (error) { store.db.exec('ROLLBACK'); throw error; }
   }
-  function saveResources(account, resources) {
+  function saveResources(account, resources, progress = () => {}) {
+    progress('prepare-resources');
     prepareResources(account, resources);
+    progress('apply-config');
     store.set('accountResources', { ...(store.get('accountResources') || {}), [account.id]: resources });
   }
-  function configureResources(account, input) {
+  function configureResources(account, input, progress = () => {}) {
     if (account.system || account.archivedAt) throw new Error('Chọn hồ sơ riêng đang hoạt động để thêm tài nguyên.');
-    saveResources(account, accountResources(input));
+    saveResources(account, accountResources(input), progress);
     return get(account.id);
   }
-  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, modelCatalogPath, installProfile = false, resources }, isBusy = () => false) {
+  function create({ name, provider, path: chosenPath, authMode = 'cli', connectionMode = 'cli', apiKey, model = '', profileJson, configToml, modelCatalogPath, installProfile = false, resources }, isBusy = () => false, progress = () => {}) {
     if (resources !== undefined) resources = accountResources(resources);
     if (installProfile && (authMode !== 'cli' || connectionMode !== 'cli' || profileJson !== undefined || configToml !== undefined || modelCatalogPath !== undefined)) throw new Error('Cài bằng lệnh chỉ dùng cho hồ sơ CLI.');
     const imported = profileJson === undefined && configToml === undefined && modelCatalogPath === undefined ? null : parseProfileImport(provider, { profileJson, configToml, modelCatalogPath });
@@ -289,7 +297,9 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
           if (isBusy(existing) && (resources || existing.authMode !== 'cli' || existing.connectionMode !== 'cli')) {
             const error = new Error('Dừng phiên đang dùng hồ sơ trước khi đổi cấu hình.'); error.status = 409; throw error;
           }
-          if (resources) saveResources({ ...existing, connectionMode }, resources);
+          progress('prepare-profile');
+          if (resources) saveResources({ ...existing, connectionMode }, resources, progress);
+          else progress('apply-config');
           if (existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
             if (provider === 'gemini' && existing.authMode === 'api-key') configureAntigravityKey(path, false);
             store.db.exec('BEGIN IMMEDIATE');
@@ -314,12 +324,15 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (store.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE archivedAt IS NULL').get().count >= 32) throw new Error('Tối đa 32 tài khoản thêm mới.');
     const path = configPath(account);
     const created = !existsSync(path);
+    progress('prepare-profile');
     mkdirSync(path, { recursive: true, mode: 0o700 });
     chmodSync(path, 0o700);
     if (provider === 'codex' && !existsSync(join(path, 'config.toml'))) writeFileSync(join(path, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
     if (provider === 'gemini') antigravityDirectory(path);
     if (imported) saveProfileFiles(path, imported);
+    progress('prepare-resources');
     prepareResources(account, resources, null);
+    progress('apply-config');
     store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, account.profilePath || null);
     if (authMode === 'api-key') saveKey(account, apiKey);
     store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode, connectionMode, model } });

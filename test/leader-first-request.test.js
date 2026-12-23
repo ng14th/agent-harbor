@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { createTeamPrompt } from '../server/modules/teams/team-prompts.js';
 import { harnessSchema } from '../server/modules/teams/team-harness.js';
 import { workspaceTool } from '../server/modules/agents/api-agent.js';
+import { readPromptLog } from '../server/modules/teams/team-prompt-log.js';
+import { providerResponseConfig,providerResponseRoute,providerTransportSchema,validateProviderResponseConfig } from '../server/modules/teams/provider-response.js';
+import { renderJsonTemplate } from '../server/modules/teams/json-template.js';
 import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';
 
 function fixture(t, promptLanguage = 'vi') {
@@ -36,7 +39,7 @@ test('first Leader request is one JSON payload from the configured format with e
   assert.deepEqual(data.currentTurn.checkpoint.tasks, []);
   assert.equal(data.subagents.maxConcurrent, 2); assert.equal(data.subagents.model, 'fixture-helper'); assert.equal(data.subagents.effort, 'low');
   assert.equal(data.subagents.enabled, true);
-  assert.deepEqual(data.response.schema, harnessSchema);
+  assert.ok(!Object.hasOwn(data,'response'));
   assert.ok(!('checkpoint' in data)); assert.ok(!('sharedConversation' in data));
   assert.doesNotMatch(raw, /v11 bootstrap|You are the coordinator|SHARED CONVERSATION \(/);
   data.team.member[0].name = 'mutated';
@@ -93,6 +96,13 @@ test('first Leader API request can actually read the member role from the JSON p
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].messages.at(-1).content, 'worker role');
   assert.ok(!JSON.stringify(bodies[0]).includes('worker role'));
+  const parent=readPromptLog(f.job.path).entries.find(entry=>entry.purpose==='turn');
+  const logged=readPromptLog(f.job.path,parent.id);
+  assert.ok(!logged.payload?.outputSchema);
+  const fallback=JSON.parse(logged.prompt).response;
+  assert.ok(fallback.instruction);
+  assert.ok(!Object.hasOwn(fallback,'schemaSource'));
+  assert.deepEqual(fallback.shape.assignments,[{taskId:'string',memberId:'string',task:'string',acceptance:'string'}]);
 });
 
 test('first Leader preserves authenticated privilege guidance and recovery facts without exposing credentials', t => {
@@ -106,4 +116,99 @@ test('first Leader preserves authenticated privilege guidance and recovery facts
   assert.equal(data.currentTurn.failures.items[0].diagnostic, 'Interrupted tool');
   assert.equal(data.currentTurn.permissionDenials.items[0].denials[0].reason, 'Denied exact action');
   assert.ok(!raw.includes('PRIVATE_SESSION_TOKEN'));
+});
+
+test('typed JSON placeholders preserve exact user strings and values; unknown or partial placeholders fail closed',()=>{
+  const literal='{{coordination}}\n"quoted"\\unicode Tiếng Việt';
+  const value={nested:['{{unfilled}}',true,null,42,{markdown:literal}]};
+  const template={content:'{{content}}',value:'{{value}}',flag:'{{flag}}',empty:'{{empty}}'};
+  const actual=renderJsonTemplate(template,{content:literal,value,flag:false,empty:null});
+  assert.deepEqual(actual,{content:literal,value,flag:false,empty:null});
+  assert.notEqual(actual.value,value);
+  assert.equal(template.content,'{{content}}');
+  assert.throws(()=>renderJsonTemplate({x:'{{missing}}'},{}),/Missing JSON template value/);
+  assert.throws(()=>renderJsonTemplate({x:'{{missing}}'},{missing:undefined}),/Missing JSON template value/);
+  assert.throws(()=>renderJsonTemplate({x:'prefix {{value}}'},{value:'x'}),/whole value/);
+  assert.throws(()=>renderJsonTemplate({x:'{{bad'},{}),/whole value/);
+  assert.throws(()=>renderJsonTemplate({'{{key}}':'value'},{key:'x'}),/keys must be static/);
+});
+
+for(const language of ['vi','en'])for(const provider of ['codex','claude','gemini'])for(const connectionMode of ['cli','api'])
+test('Leader response contract '+language+' '+provider+' '+connectionMode+' retains typed dynamic data and the proper schema source',t=>{
+  const f=fixture(t,language),member=f.job.members[0];
+  Object.assign(member,{provider,connectionMode});
+  f.job.coordinationPrompt='# Exact {{value}}\n\n"quote" and newline.';
+  f.job.prompt='Literal {{unfilled}}\n"quote"';
+  f.conversation[0].text=f.job.prompt;
+  const first=f.create(),raw=first.build({}),data=JSON.parse(raw);
+  assert.equal(data.rules.content,f.job.coordinationPrompt);
+  assert.equal(data.userTask.content,f.job.prompt);
+  const native=connectionMode==='cli'&&['codex','claude'].includes(provider);
+  assert.equal(providerResponseRoute(member,true),native?'send':'replace');
+  assert.equal(data.currentTurn.checkpoint.requiresWorkerAcceptance,false);
+  assert.equal(data.currentTurn.checkpoint.rounds,0);
+  assert.ok(Array.isArray(data.team.member)&&Array.isArray(data.currentTurn.checkpoint.tasks));
+  assert.equal(data.subagents.enabled,true);
+  if(native)assert.ok(!Object.hasOwn(data,'response'));
+  else assert.deepEqual(data.response.shape,{
+    action:{enum:harnessSchema.properties.action.enum},
+    assignments:[{taskId:'string',memberId:'string',task:'string',acceptance:'string'}],
+    reviews:[{taskId:'string',passed:'boolean',evidence:'string'}],result:'string',
+  });
+  // Template markers in supplied user text remain literal; all other markers
+  // must have been replaced by actual JSON values.
+  const copied={...data,rules:{...data.rules,content:''},userTask:{...data.userTask,content:''}};
+  assert.doesNotMatch(JSON.stringify(copied),/\{\{[^{}]+\}\}/);
+  const follow=JSON.parse(first.build({seeded:true,cursor:1,promptState:first.promptState}));
+  for(const key of ['rules','team','taskRules','references','response','userTask','instruction'])assert.ok(!Object.hasOwn(follow,key));
+  assert.ok(!Object.hasOwn(follow.currentTurn,'instruction'));
+  assert.ok(!Object.hasOwn(follow.currentTurn.checkpoint,'instruction'));
+});
+
+
+test('provider routing is explicit; API/ACP and unstructured workers cannot send a transport schema',()=>{
+  assert.deepEqual(providerResponseConfig,{codex:{response:'send'},claude:{response:'send'},antigravity:{response:'replace'},api:{response:'replace'}});
+  for(const provider of ['codex','claude','gemini','antigravity']){
+    assert.equal(providerResponseRoute({provider,connectionMode:'api'},true),'replace');
+    assert.equal(providerResponseRoute({provider},false),'replace');
+    assert.equal(providerTransportSchema({provider},false,harnessSchema),undefined);
+    assert.equal(providerTransportSchema({provider,connectionMode:'api'},true,harnessSchema),undefined);
+  }
+  for(const provider of ['codex','claude']){
+    assert.equal(providerTransportSchema({provider},true,harnessSchema),harnessSchema);
+    assert.throws(()=>providerTransportSchema({provider},true,undefined),/Missing structured transport/);
+  }
+  for(const key of ['api','antigravity'])assert.throws(()=>validateProviderResponseConfig({...providerResponseConfig,[key]:{response:'send'}}),/Invalid provider response routing/);
+  assert.throws(()=>validateProviderResponseConfig({...providerResponseConfig,codex:{response:'invalid'}}),/Invalid provider response routing/);
+});
+
+test('response route changes re-bootstrap schema shape and preserve acknowledged user task and checkpoint',t=>{
+  const f=fixture(t),member=f.job.members[0];
+  const first=f.create();assert.ok(!Object.hasOwn(JSON.parse(first.build({})),'response'));
+  const saved={seeded:true,cursor:1,promptState:first.promptState};
+  member.connectionMode='api';
+  const changed=f.create(),payload=JSON.parse(changed.build(saved));
+  assert.ok(payload.response.shape);assert.ok(payload.rules);assert.equal(payload.userTask.content,f.job.prompt);
+  assert.notEqual(changed.promptState.context,first.promptState.context);
+  const follow=JSON.parse(changed.build({seeded:true,cursor:1,promptState:changed.promptState}));
+  assert.ok(!Object.hasOwn(follow,'response'));
+});
+
+
+test('typed source descriptors return only real arrays/objects, never render documentation placeholders or discard extra fields',()=>{
+  const source={
+    rows:{$template:'value',type:'array',items:{id:'{{exampleId}}',optional:'{{exampleOptional}}'},itemType:'object',instruction:'Source only',value:'{{rows}}'},
+    object:{$template:'value',type:'object',object:{text:'{{exampleText}}'},variants:{alt:'{{neverResolved}}'},value:'{{object}}'},
+  };
+  const literal={id:'real',extra:['{{literal}}'],nested:{$template:'real-data',type:'array',value:'{{userText}}'}};
+  const rows=[literal],object={text:'actual',optional:false};
+  const rendered=renderJsonTemplate(source,{rows,object});
+  assert.deepEqual(rendered,{rows,object});
+  assert.notEqual(rendered.rows,rows);assert.notEqual(rendered.rows[0],literal);
+  assert.throws(()=>renderJsonTemplate(source,{rows:'not an array',object}),/Wrong JSON template value type/);
+  assert.throws(()=>renderJsonTemplate(source,{rows:[null],object}),/Wrong JSON template array item type/);
+  assert.throws(()=>renderJsonTemplate(source,{rows,object:[]}),/Wrong JSON template value type/);
+  assert.throws(()=>renderJsonTemplate(source,{rows}),/Missing JSON template value/);
+  assert.throws(()=>renderJsonTemplate({x:{$template:'value',type:'array',items:{},value:'prefix {{rows}}'}},{rows}),/Invalid JSON template descriptor/);
+  assert.throws(()=>renderJsonTemplate({x:{$template:'value',type:'unknown',object:{},value:'{{object}}'}},{object}),/Invalid JSON template descriptor/);
 });

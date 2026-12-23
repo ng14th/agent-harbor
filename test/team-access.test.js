@@ -34,11 +34,11 @@ test('permission replies grant only the requested action/turn and never choose a
 
 test('leader review is read-only, logs each request/decision, and denies invalid replies, errors and timeouts', async () => {
   const path = mkdtempSync('/tmp/tm-review-'), events = [], worker = { id: 'worker' };
-  const job = { path, leaderId: 'leader', members: [{ id: 'leader', accessMode: 'full-access', instructions: 'Review carefully' }] };
+  const job = { id: 'review-session', requestId: 'review-request', path, leaderId: 'leader', members: [{ id: 'leader', accessMode: 'full-access', instructions: 'Review carefully' }] };
   let answer = '{"approved":true,"reason":"Needed for the task"}', closeCount = 0;
   const reviewer = createLeaderApprover(job, { event: (...args) => events.push(args), runtimeFactory: reviewJob => {
     assert.equal(reviewJob.members[0].accessMode, 'default');
-    return { request: async (member, prompt, cursor, structured) => { assert.equal(structured, true); assert.equal(JSON.parse(prompt()).event.type, 'approval'); return answer; }, close: () => closeCount++ };
+    return { request: async (member, prompt, cursor, structured) => { assert.equal(structured, true); const event=JSON.parse(prompt()).event; assert.equal(event.type,'approval'); assert.equal(event.sessionId,job.id); assert.equal(event.requestId,job.requestId); return answer; }, close: () => closeCount++ };
   } });
   try {
     assert.equal(await reviewer.approve(worker, { method: 'write_file', path: 'result.txt' }), true);

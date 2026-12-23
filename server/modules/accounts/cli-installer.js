@@ -22,10 +22,11 @@ export function prepareInstallerHome(profile, provider) {
   return installerHome;
 }
 
-export function startCliInstaller({ account, command, dataDir, accounts, terminals }) {
+export function startCliInstaller({ account, command, dataDir, accounts, terminals, progress = () => {} }) {
   if (account.system || account.archivedAt || account.authMode !== 'cli' || account.connectionMode !== 'cli') throw new Error('Cài CLI cần hồ sơ riêng đang hoạt động.');
   const path = accounts.configPath(account);
   const script = installerCommand(account.provider, path, command);
+  progress('prepare-installation');
   const installerHome = prepareInstallerHome(path, account.provider);
   const directory = join(dataDir, 'installers'); mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = join(directory, randomUUID() + '.sh');
@@ -34,6 +35,7 @@ export function startCliInstaller({ account, command, dataDir, accounts, termina
   // Only the installer child receives a private home; the service/user home is unchanged.
   scope.values.HOME = installerHome;
   try {
+    progress('start-installer');
     return terminals.create({ name: ('Cài CLI · ' + account.name).slice(0, 80), provider: account.provider, cwd: path, accountId: account.id }, 'install', {
       command: '/usr/bin/env',
       args: [...scope.unset.flatMap(key => ['-u', key]), ...Object.entries(scope.values).map(([key, value]) => key + '=' + value), '/bin/bash', file],

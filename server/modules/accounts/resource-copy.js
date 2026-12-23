@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpath
 import { basename, dirname, join } from 'node:path';
 import { hasLocalParents } from './account-resources.js';
 import { discoverResourceLibraries, relativeResourcePath, safeResourceEntryName, safeSkillName } from './resource-library.js';
-import { syncGuide } from './native-guide.js';
+import { syncGuide, syncGuideRole } from './native-guide.js';
 import { formats, resourceHome } from './agent-formats/index.js';
 
 const info = file => lstatSync(file, { throwIfNoEntry: false });
@@ -17,6 +17,27 @@ function replace(file, data, mode = 0o600) {
   } finally { rmSync(temp, { force: true }); }
 }
 
+
+// No directory walk is needed for an isolated role edit: verify the old guide
+// with the ledger (or its own managed block digest) before changing its role.
+// Retain every file digest, directory ownership, skill collision and CLI arg.
+export function updateResourceGuideRole(provider, profile, previousRole, role) {
+  const home = resourceHome(provider, profile);
+  if (!info(home)?.isDirectory()) return null;
+  const ledger = join(home, provider === 'codex' ? '.agent-harbor-shared.json' : '.agent-harbor-shared-resources.json');
+  const stat = info(ledger);
+  if (!stat) return null;
+  if (!stat.isFile()) throw new Error('Ledger không hợp lệ.');
+  const previous = JSON.parse(readFileSync(ledger, 'utf8'));
+  if (!previous || typeof previous !== 'object' || Array.isArray(previous) || !previous.files || typeof previous.files !== 'object' || Array.isArray(previous.files) || !Array.isArray(previous.dirs) || previous.args !== undefined && !Array.isArray(previous.args)) return null;
+  // A legacy managed link should still be migrated by a normal refresh.
+  if (previous.links?.length) return null;
+  const updated = syncGuideRole(home, formats[provider].guide, role, previousRole, previous.guide);
+  if (!updated) return null;
+  if (updated.guide !== previous.guide) replace(ledger, JSON.stringify({ ...previous, guide: updated.guide }));
+  return { args: previous.args || [], instructions: '' };
+}
+
 export function copyResources(provider, profile, source, { skillsPaths = [], role = '', memberRoot = false, args = [] } = {}) {
   const gemini = provider === 'gemini', codex = provider === 'codex';
   const layout = formats[provider];
@@ -27,7 +48,8 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
   const canonical = realpathSync(home);
   const ledger = join(home, codex ? '.agent-harbor-shared.json' : '.agent-harbor-shared-resources.json');
   if (info(ledger) && !info(ledger).isFile()) throw new Error('Ledger không hợp lệ.');
-  const previous = info(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')) : {};
+  const previousText = info(ledger) ? readFileSync(ledger, 'utf8') : null;
+  const previous = previousText !== null ? JSON.parse(previousText) : {};
   const files = new Map(), dirs = new Set(), documents = new Set(), oldDirs = new Set(previous.dirs);
   const skillFolders = new Map(), skillOwners = new Map(Object.entries(previous.skills || {}).map(([path, name]) => [name, path]));
   const roots = [skills, rules, agents, ...extras];
@@ -52,7 +74,7 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
     const stat = info(dest);
     if (stat && !stat.isDirectory()) return false;
     if (!stat || oldDirs.has(key)) dirs.add(key);
-    mkdirSync(dest, { recursive: true, mode: 0o700 });
+    if (!stat) mkdirSync(dest, { recursive: true, mode: 0o700 });
     return true;
   }
   function copy(from, key) {
@@ -89,8 +111,10 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
     if (key.startsWith(rules + '/') && /\.rules$/i.test(key) && (!source || relativeResourcePath(source, from) === null)) return;
     if (codex && key.startsWith(rules + '/') && /\.md$/i.test(key) && stat.size <= 128 * 1024) documents.add(from);
     const local = info(dest), old = previous.files?.[key];
-    if (local && (!local.isFile() || !old || hash(readFileSync(dest)) !== old)) return;
-    const data = readFileSync(from), revision = hash(data);
+    if (local && (!local.isFile() || !old)) return;
+    const localData = local ? readFileSync(dest) : null;
+    if (localData && hash(localData) !== old) return;
+    const data = readFileSync(from), revision = localData?.equals(data) ? old : hash(data);
     if (!local || revision !== old) replace(dest, data, stat.mode & 0o111 ? 0o700 : 0o600);
     files.set(key, revision);
   }
@@ -147,5 +171,6 @@ export function copyResources(provider, profile, source, { skillsPaths = [], rol
     const dir = join(home, key);
     if (hasLocalParents(home, dir) && info(dir)?.isDirectory() && !readdirSync(dir).length) rmdirSync(dir);
   }
-  replace(ledger, JSON.stringify({ guide, files: Object.fromEntries(files), dirs: [...dirs], skills: Object.fromEntries(skillFolders), args }));
+  const next = JSON.stringify({ guide, files: Object.fromEntries(files), dirs: [...dirs], skills: Object.fromEntries(skillFolders), args });
+  if (next !== previousText) replace(ledger, next);
 }

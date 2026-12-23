@@ -85,11 +85,11 @@ export function openTeamAgentMarkdown(agent, { esc, icon, api, openDialog, endpo
       <div data-md-preview class="team-agent-md-preview chat-markdown" tabindex="0" aria-label="Nội dung agent.md"></div>
       <textarea name="instructions" id="agent-instructions" class="team-agent-md-draft" aria-label="Nội dung agent.md" maxlength="${agentMarkdownMaxBytes}" spellcheck="false" hidden></textarea>
       <p class="directory-help team-agent-md-length" data-md-length aria-live="polite"></p>
-    </section>`, ui('Lưu thay đổi'), async fields => {
+    </section>`, ui('Lưu thay đổi'), async (fields, onProgress) => {
     // Validate byte length, UTF-8 and nonempty content before touching saved profile.
     const next = decodeAgentMarkdown(new TextEncoder().encode(fields.instructions || ''));
-    await save(next);
-  }, { canSubmit: fields => !importer?.busy && typeof fields.instructions === 'string' && fields.instructions.trim() && fields.instructions !== instructions && new TextEncoder().encode(fields.instructions).byteLength <= agentMarkdownMaxBytes });
+    await save(next, onProgress);
+  }, { progress: true, canSubmit: fields => !importer?.busy && typeof fields.instructions === 'string' && fields.instructions.trim() && fields.instructions !== instructions && new TextEncoder().encode(fields.instructions).byteLength <= agentMarkdownMaxBytes });
   const form = document.querySelector('#dialog-form');
   const editor = form.querySelector('#agent-instructions');
   const preview = form.querySelector('[data-md-preview]');

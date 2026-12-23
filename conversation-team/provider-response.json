@@ -1,0 +1,6 @@
+{
+  "codex": { "response": "send" },
+  "claude": { "response": "send" },
+  "antigravity": { "response": "replace" },
+  "api": { "response": "replace" }
+}

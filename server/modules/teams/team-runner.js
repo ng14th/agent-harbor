@@ -7,13 +7,14 @@ import { coordinatorDecision, workerPrivilegeRequest, workerConsultation, worker
 import { createAgentSessions } from '../agents/agent-sessions.js';
 import { waitForTeamResume } from './team-pause.js';
 import { teamAccessVersion } from './team-access.js';
+import { approvalFingerprint, legacyApprovalFingerprint, safeApprovalReuseKey } from './team-approval-scope.js';
 import { createLeaderApprover } from './team-approval.js';
 import { openStore } from '../../infrastructure/store.js';
 import { createPromptQueue } from '../agents/prompt-queue.js';
 import { createTeamHarness, harnessSchema, harnessVersion, harnessRoundLimit, harnessCorrectionLimit, harnessDenialRecoveryLimit } from './team-harness.js';
 import { createTeamPrompt, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { harborEvent } from './team-json.js';
-import { beginQuestionReview, endQuestionReview, questionReviewVersion } from '../workspace/question-reviews.js';
+import { beginQuestionReview, endQuestionReview, questionReviews, questionReviewKey, questionReviewVersion } from '../workspace/question-reviews.js';
 import { ensureSessionOutput } from '../workspace/session-output.js';
 import { promptLogVersion } from './team-prompt-log.js';
 import { teamLiveActivityVersion } from '../agents/live-activity.js';
@@ -35,7 +36,8 @@ const contextRevision = job => Object.hasOwn(job, 'contextRevision') ? job.conte
 const providerName = member => ({ codex: 'Codex', gemini: 'Antigravity', claude: 'Claude' })[member.provider || 'codex'] || member.provider;
 
 // Runs inside tmux, independently of the web service and browser connection.
-export async function runTeam(job, history = [], runtime, revision = 0, checkpoint = null) {
+const cancelledText='Đã hủy yêu cầu hiện tại. Hội thoại, công việc đã thực hiện và hàng đợi được giữ lại.';
+export async function runTeam(job, history = [], runtime, revision = 0, checkpoint = null, controls = null) {
   const ownsRuntime = !runtime;
   runtime ||= createAgentSessions(job);
   runtime.requestId = job.requestId || job.id;
@@ -47,13 +49,11 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.harness = harness.snapshot; state.taskPrompt = harness.request.prompt;
     if (harness.request.prompt !== job.prompt) job = { ...job, prompt: harness.request.prompt + '\n\nCONTINUATION REQUEST:\n' + job.prompt };
   }
-  let stopped = false, interrupted = false, resuming = null, steerInFlight = null;
+  let stopped = false, interrupted = false, cancelled = false, resuming = null, steerInFlight = null;
   const activities = new Map(), activeAssignments = new Map();
   const legacyDenials = [];
-  const approvalFingerprint = request => {
-    const concrete = request.command || request.changes || request.toolCall?.rawInput || (request.path && [request.path, request.tool_name, request.content]);
-    return concrete ? createHash('sha256').update(JSON.stringify([request.method || '', concrete])).digest('hex') : null;
-  };
+  // Local to this request; the exact active assignment object is the scope.
+  const approvedReads = new WeakMap(), assignmentDenials = new WeakMap();
   // Reasons are model text; never echo the raw proposed command in the user notice.
   function denialReason(reason, summary) {
     let value = String(reason || 'Không có lý do chi tiết.').slice(0, 2000);
@@ -73,14 +73,14 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.configurationSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
     state.accessPolicyVersion = teamAccessVersion; state.promptLogVersion = promptLogVersion;
-    state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
+    state.promptControlsVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
     state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid;
     state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), join(job.path, 'state.json'));
   }
   function message(agentId, kind, text, target = null, taskId) {
-    state.messages.push({ agentId, kind, text, target, at: new Date().toISOString(), ...(taskId ? { taskId } : {}), ...(agentId === 'user' && kind === 'task' ? { requestId: state.requestId, ...(job.requestContinuation ? { requestContinuation: true } : {}) } : {}) });
+    state.messages.push({ agentId, kind, text, target, at: new Date().toISOString(), ...(taskId ? { taskId } : {}), ...((agentId === 'user' && kind === 'task' || kind === 'cancelled') ? { requestId: state.requestId, ...(job.requestContinuation ? { requestContinuation: true } : {}) } : {}) });
     save(); console.log(`\n[${agentId} · ${kind}${target ? ` → ${target}` : ''}]\n${text}\n`);
   }
   // Per-request transient activity is separate from model history. Reuse the
@@ -102,16 +102,22 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   const approvals = createLeaderApprover(job, { runtimeFactory: runtime.createReviewRuntime, onChange: snapshot => { state.leaderSubagents = snapshot; save(); }, context: () => state.messages.slice(-12), event: (kind, member, summary, decision, metadata) => {
     if (kind === 'request') {
       activity(leader, 'approving');
-      message(member.id, 'approval_request', `Xin trưởng nhóm phê duyệt: ${summary}`, leader.id);
+      message(member.id, 'approval_request', `Xin trưởng nhóm phê duyệt: ${summary}`, leader.id, activeAssignments.get(member.id)?.taskId);
     } else {
       if (!decision.approved && metadata?.actualDecision && !stopped && !interrupted) {
         const assignment = activeAssignments.get(member.id), taskId = assignment?.taskId || member.id;
-        const reason = denialReason(decision.reason, summary), fingerprint = approvalFingerprint(metadata.request);
+        if(metadata.scope && metadata.scope!==assignment)return;
+        const reason = denialReason(decision.reason, summary), fingerprint = approvalFingerprint(metadata.request,job.cwd)||legacyApprovalFingerprint(metadata.request);
+        if(assignment && fingerprint){
+          let denied=assignmentDenials.get(assignment);
+          if(!denied){denied=new Set();assignmentDenials.set(assignment,denied);}
+          denied.add(fingerprint);
+        }
         if (harness) harness.deny(taskId, member.id, reason, fingerprint);
         else legacyDenials.push({ taskId, memberId: member.id, reason, at: new Date().toISOString() });
         message('system', 'approval_denied', 'Leader từ chối quyền của ' + member.name + ' (' + member.id + ', task ' + taskId + '): ' + reason, member.id);
       }
-      message(leader.id, 'approval_decision', `${decision.approved ? 'Cho phép' : 'Từ chối'}: ${summary}\n${decision.reason}`, member.id);
+      message(leader.id, 'approval_decision', `${decision.approved ? 'Cho phép' : 'Từ chối'}: ${summary}\n${decision.reason}`, member.id, metadata?.scope?.taskId);
       activity(leader, null); activity(member, 'working'); save();
     }
   } });
@@ -128,8 +134,28 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     job = { ...job, leaderSubagentsEnabled: configured.leaderSubagentsEnabled === true, leaderSubagentModels: configured.leaderSubagentModels || [], leaderSubagentSettings: configured.leaderSubagentSettings, leaderSubagentsRevision: configured.leaderSubagentsRevision };
     approvals.configure(job.leaderSubagentsEnabled, job.leaderSubagentModels, job.leaderSubagentSettings);
   }
+  // Cancellation is scoped to the item owned by this runTeam invocation.
+  // It can supersede an in-flight pause, but never reaches the next queued item.
+  function observeCancel() {
+    if(!controls?.cancelRequested())return false;
+    if(!cancelled){
+      cancelled=true;
+      const alreadyInterrupted=interrupted;interrupted=true;
+      state.canceling=true;state.status='running';save();
+      if(!alreadyInterrupted){
+        approvals.close();
+        Promise.resolve(runtime.interrupt?.()).catch(error=>console.error(error.message));
+      }
+    }
+    return true;
+  }
+  function checkCancelled(){if(observeCancel())throw new Error(cancelledText);}
+  function finishFence(){
+    if(controls&&!controls.seal()){checkCancelled();throw new Error('Quyền sở hữu yêu cầu team không còn hợp lệ.');}
+  }
   const controlTimer = setInterval(() => {
     syncSubagentPolicy();
+    observeCancel();
     const interruptFile = join(job.path, 'interrupt.json'), steerFile = join(job.path, 'steer.json');
     if (existsSync(interruptFile) && !interrupted) {
       interrupted = true; rmSync(interruptFile, { force: true }); state.status = 'pausing'; save();
@@ -199,21 +225,47 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   }, 100);
   controlTimer.unref();
   runtime.onApproval = async (member, request) => {
-    const task = harness?.request.tasks.find(task => task.id === activeAssignments.get(member.id)?.taskId);
-    // Do not seek fresh approval for the same previously rejected operation.
-    if (approvalFingerprint(request) && task?.denials?.some(row => row.actionFingerprint === approvalFingerprint(request))) {
-      message('system', 'approval_denied', 'Thao tác đã bị từ chối trước đó vẫn bị chặn (' + member.name + ', task ' + task.id + '). Hãy dùng phương án khác trong phạm vi quyền hiện tại.', member.id);
+    if(observeCancel()||stopped||interrupted)return false;
+    const assignment=activeAssignments.get(member.id);
+    if(!assignment)return false;
+    const task = harness?.request.tasks.find(task => task.id === assignment.taskId);
+    const fingerprint=approvalFingerprint(request,job.cwd)||legacyApprovalFingerprint(request);
+    const legacyFingerprint=legacyApprovalFingerprint(request);
+    const denied=()=>fingerprint&&(assignmentDenials.get(assignment)?.has(fingerprint)||task?.denials?.some(row=>row.actionFingerprint===fingerprint||legacyFingerprint&&row.actionFingerprint===legacyFingerprint));
+    // A durable rejection remains authoritative; no approval retry or grant
+    // may be used to bypass it, including competing decisions in one batch.
+    if (denied()) {
+      message('system', 'approval_denied', 'Thao tác đã bị từ chối trước đó vẫn bị chặn (' + member.name + ', task ' + (task?.id||assignment.taskId||member.id) + '). Hãy dùng phương án khác trong phạm vi quyền hiện tại.', member.id);
       return false;
     }
-    const approved = await approvals.approve(member, request);
+    const key=safeApprovalReuseKey(member,request,job.cwd);
+    const cache=approvedReads.get(assignment);
+    if(key&&cache?.has(key)){
+      await wait();
+      if(observeCancel()||stopped||interrupted||activeAssignments.get(member.id)!==assignment||denied()||safeApprovalReuseKey(member,request,job.cwd)!==key)return false;
+      message('system','approval_reused','Dùng lại phê duyệt thao tác đọc chính xác trong cùng nhiệm vụ.',member.id,assignment.taskId);
+      return true;
+    }
+    const approved = await approvals.approve(member, request, assignment);
+    if(observeCancel())return false;
     await wait();
-    return !stopped && !interrupted && approved;
+    if(stopped||interrupted||observeCancel()||activeAssignments.get(member.id)!==assignment||denied()||!approved||fingerprint!==(approvalFingerprint(request,job.cwd)||legacyApprovalFingerprint(request)))return false;
+    // The provider will receive its ordinary one-shot response. Reuse is
+    // only a local decision for the same read, not a native persistent rule.
+    if(key&&safeApprovalReuseKey(member,request,job.cwd)===key){
+      let existing=approvedReads.get(assignment);
+      if(!existing){existing=new Set();approvedReads.set(assignment,existing);}
+      if(existing.size<64)existing.add(key);
+    }
+    return true;
   };
   const legacyFailures = [];
   let legacyCorrections = 0;
   const schema = { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: ['delegate', 'finish', 'leader_result', 'incomplete'] }, assignments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { memberId: { type: 'string' }, task: { type: 'string' } }, required: ['memberId', 'task'] } }, result: { type: 'string' } }, required: ['action', 'assignments', 'result'] };
   async function call(member, assignment, structured = false) {
+    checkCancelled();
     await wait();
+    checkCancelled();
     if (stopped) throw new Error('Phiên team đã bị dừng.');
     if (interrupted) throw new Error('Lượt xử lý đã tạm dừng.');
     activity(member, structured ? 'coordinating' : 'working');
@@ -227,8 +279,10 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       error.message = `Agent: ${member.name} (${member.id}) · ${member.provider || 'codex'} · ${member.model || 'Mặc định'}\n${error.message}`;
       error.agentId = member.id; throw error;
     } finally { if (steerInFlight) await steerInFlight; activity(member, null); save(); }
+    checkCancelled();
     if (interrupted) throw new Error('Lượt xử lý đã tạm dừng.');
     await wait();
+    checkCancelled();
     if (stopped) throw new Error('Phiên team đã bị dừng.');
     return answer;
   }
@@ -352,15 +406,19 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
   try {
     if (job.dataDir && job.id) ensureSessionOutput(job.dataDir, job.id);
     message('user', 'task', job.prompt);
+    checkCancelled();
     for (let turn = 0; turn <= 12; turn++) {
       const decision = await coordinate(turn);
+      checkCancelled();
       if (!decision) { turn--; continue; }
       if (decision.action === 'incomplete') {
+        finishFence();
         state.status = 'failed'; state.error = 'Báo cáo của Leader ' + leader.name + ' (chưa hoàn tất):\n' + decision.result;
         if (denialEvidence().length) message('system', 'approval_denied', denialSummary().trim());
         message(leader.id, 'error', state.error); return state;
       }
       if (['finish', 'leader_result'].includes(decision.action) && typeof decision.result === 'string' && decision.result.trim()) {
+        finishFence();
         state.result = decision.result;
         const direct = decision.action === 'leader_result';
         if (direct || harness) state.resultVerification = direct ? 'leader-unverified' : 'worker-accepted';
@@ -384,16 +442,19 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
           message(member.id, privileged ? 'privileged_request' : consultation ? 'consultation_request' : 'reply', blocked ? JSON.stringify(blocked) : answer, leader.id, item.taskId);
           if (!blocked) return { member, taskId: item.taskId || member.id, task: item.task, acceptance: harness?.request.tasks.find(task => task.id === item.taskId)?.acceptance || 'Complete the assigned work and report checks and limitations.', report: answer };
         } catch (error) {
+          observeCancel();
           const failureStatus = stopped || interrupted ? 'interrupted' : 'failed';
           harness?.report(item.taskId, failureStatus, error.message);
           if (!harness && failureStatus === 'failed') legacyFailures.push({ taskId: item.taskId || member.id, memberId: member.id,
             attempt: 1, status: 'failed', attemptStatus: 'failed', acceptance: 'Complete the assigned work and report checks and limitations.', diagnostic: error.message });
-          message(member.id, 'error', error.message, leader.id, item.taskId);
+          if(!cancelled)message(member.id, 'error', error.message, leader.id, item.taskId);
           throw error;
         } finally { activeAssignments.delete(member.id); }
       }));
+      checkCancelled();
       const reports = results.filter(result => result.status === 'fulfilled' && result.value).map(result => result.value);
       const reviews = await approvals.reviewReports(reports);
+      checkCancelled();
       reviews.forEach((review, index) => {
         if (review && !stopped && !interrupted) message('system', 'subagent_review', JSON.stringify({ taskId: reports[index].taskId, memberId: reports[index].member.id, source: 'leader-subagent', ...review }));
       });
@@ -403,7 +464,15 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       if (exhausted.length && !stopped && !interrupted) throw new Error('Đã hết 3 lượt trao đổi/khắc phục sau khi từ chối quyền cho task ' + exhausted.map(row => row.taskId).join(', ') + '. Worker vẫn chưa có kết quả hoàn chỉnh; không gọi thêm Leader hay tự cấp quyền.');
     }
   } catch (error) {
-    state.status = stopped ? 'stopped' : interrupted ? 'paused' : 'failed';
+    observeCancel();
+    if(controls&&!cancelled&&!controls.seal())observeCancel();
+    state.status = stopped ? 'stopped' : cancelled ? 'cancelled' : interrupted ? 'paused' : 'failed';
+    if(cancelled&&!stopped){
+      if(harness){harness.end('cancelled',cancelledText);harness.request.result=null;delete harness.request.resultVerification;}
+      state.result=null;delete state.resultVerification;state.error=null;delete state.canceling;state.activity=null;
+      message('system','cancelled',cancelledText);
+      return state;
+    }
     const hasWorkerFailure = !stopped && !interrupted && (failureEvidence().length > 0 || denialEvidence().length > 0);
     const diagnostic = hasWorkerFailure ? fallbackFailure(error) : error.message;
     harness?.end(stopped ? 'stopped' : interrupted ? 'paused' : harness.request.rounds >= harnessRoundLimit ? 'incomplete' : 'failed', diagnostic);
@@ -454,13 +523,44 @@ export async function runConversation(job) {
   });
   function save() {
     state.revision = (state.revision || 0) + 1;
-    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
+    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
     state.promptLogVersion = promptLogVersion; state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
     renameSync(join(job.path, 'state.tmp'), statePath);
   }
+  async function finishCancelled(saved,cancellation){
+    if(!saved)return;
+    const request=saved.harness?.requests?.find(row=>row.id===cancellation.requestId);
+    if(request&&request.status!=='cancelled'){
+      request.status='cancelled';request.stopReason=cancelledText;request.result=null;delete request.resultVerification;request.finishedAt=new Date().toISOString();
+      for(const task of request.tasks||[])if(task.status==='running'){
+        task.status='interrupted';Object.assign(task.attempts.at(-1),{status:'interrupted',error:cancelledText,finishedAt:request.finishedAt});
+      }
+    }
+    if(saved.requestId===cancellation.requestId||!saved.requestId){
+      saved.messages ||= [];
+      if(!saved.messages.some(m=>m.kind==='cancelled'&&m.requestId===cancellation.requestId))saved.messages.push({agentId:'system',kind:'cancelled',requestId:cancellation.requestId,text:cancelledText,target:null,at:new Date().toISOString()});
+      saved.status='idle';saved.lastStatus='cancelled';saved.result=null;saved.error=null;delete saved.resultVerification;delete saved.canceling;saved.activity=null;
+    }
+    const reviewSession={key:job.id,cwd:job.cwd};
+    await endQuestionReview(queueStore,reviewSession,cancellation.requestId,'cancelled');
+    const rows=questionReviews(queueStore,job.id);
+    if(rows.some(row=>row.id===cancellation.requestId&&['paused','interrupted'].includes(row.status)))queueStore.set(questionReviewKey(job.id),rows.map(row=>row.id===cancellation.requestId&&['paused','interrupted'].includes(row.status)?{...row,status:'cancelled'}:row));
+    // An unacknowledged steer was removed from the queue at submission.
+    // Preserve it as held pending work rather than replay it into this turn.
+    const steerFile=join(job.path,'steer.json');
+    if(existsSync(steerFile))try{
+      const {item,id}=readSteerMarker(steerFile);
+      if(!alreadySteered(saved.messages,id))queue.add({...item,id:lateSteerQueueId(id)},{limit:6000});
+      rmSync(steerFile,{force:true});
+    }catch(error){console.error('Chưa đưa được steer vào hàng đợi:',error.message);}
+    rmSync(join(job.path,'pause.json'),{force:true});rmSync(join(job.path,'interrupt.json'),{force:true});
+    save();
+    queue.acknowledgeTeamCancel(cancellation.itemId);
+  }
   if (!state) queue.add({ id: job.id, text: job.taskMission?.prompt || job.prompt, prompt: job.prompt, attachments: job.attachments || [] }, { limit: 6000 });
+  else if(queue.read().cancelRequest)await finishCancelled(state,queue.read().cancelRequest);
   else if (queue.read().active) { queue.finish(queue.read().active.id); queue.pause(true); }
   let item = state ? null : queue.take();
   try {
@@ -469,9 +569,13 @@ export async function runConversation(job) {
         const history = state?.messages || [];
         state = { ...state, status: 'running' }; queue.delivered(item);
         await beginQuestionReview(queueStore, { key: job.id, cwd: job.cwd }, { ...item, id: item.continuationOf || item.id });
-        state = await runTeam({ ...job, prompt: item.prompt, requestId: item.continuationOf || item.id, requestText: item.text, requestContinuation: Boolean(item.continuationOf) }, history, runtime, state.revision || 0, state.harness);
+        state = await runTeam({ ...job, prompt: item.prompt, requestId: item.continuationOf || item.id, requestText: item.text, requestContinuation: Boolean(item.continuationOf) }, history, runtime, state.revision || 0, state.harness, {cancelRequested:()=>queue.read().cancelRequest?.itemId===item.id,seal:()=>queue.sealTeamTurn(item.id)});
         await endQuestionReview(queueStore, { key: job.id, cwd: job.cwd }, item.continuationOf || item.id, state.status === 'completed' ? 'completed' : state.status);
-        runtime.onChange = save; queue.finish(item.id); item = null;
+        runtime.onChange = save;
+        const cancellation=queue.read().cancelRequest;
+        if(cancellation?.itemId===item.id)await finishCancelled(state,cancellation);
+        else queue.finish(item.id);
+        item = null;
         if (state.status === 'stopped' || stopped) break;
       }
       state.lastStatus = ['idle', 'paused'].includes(state.status) ? state.lastStatus : state.status;
@@ -479,6 +583,7 @@ export async function runConversation(job) {
       console.log('\nTeam sẵn sàng. Yêu cầu tiếp theo được giữ trong hàng đợi.\n');
       await new Promise(resolve => {
         const check = () => {
+          if(queue.read().cancelRequest){clearInterval(timer);wake=null;resolve();return;}
           if (!stopped && queue.read().waiting) return;
           // Controls can arrive just after the last native turn completes.
           if (existsSync(join(job.path, 'interrupt.json'))) rmSync(join(job.path, 'interrupt.json'), { force: true });
@@ -503,6 +608,7 @@ export async function runConversation(job) {
         const timer = setInterval(check, 400); wake = check; check();
       });
       if (stopped) break;
+      if(queue.read().cancelRequest){await finishCancelled(state,queue.read().cancelRequest);continue;}
       await waitForTeamResume(job.path, state, save, () => stopped);
       if (stopped) break;
       if (queue.read().paused) continue;

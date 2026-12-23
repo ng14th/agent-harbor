@@ -1,0 +1,13 @@
+.setup-progress { border: 1px solid var(--line, #cbd5e1); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 13px; min-width: 0; flex: none; }
+.setup-progress[hidden] { display: none; }
+.setup-progress-heading { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.setup-progress[data-state="running"] .setup-progress-heading::before, .setup-progress-steps [data-state="running"] .setup-progress-mark { content: ''; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: setup-progress-spin .8s linear infinite; flex-shrink: 0; }
+.setup-progress-steps { list-style: none; padding: 0; margin: 6px 0 0; max-height: 132px; overflow: auto; }
+.setup-progress-steps:empty { display: none; }
+.setup-progress-steps li { display: flex; gap: 8px; align-items: center; padding: 3px 0; min-width: 0; overflow-wrap: anywhere; }
+.setup-progress-mark { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; flex-shrink: 0; }
+.setup-progress-steps [data-state="done"] .setup-progress-mark { color: #16a34a; }
+.setup-progress-steps [data-state="failed"] .setup-progress-mark, .setup-progress[data-state="failed"] .setup-progress-heading { color: #dc2626; }
+@keyframes setup-progress-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .setup-progress[data-state="running"] .setup-progress-heading::before, .setup-progress-steps [data-state="running"] .setup-progress-mark { animation: none; } }
+@media (max-width: 640px) { .setup-progress { padding: 8px 10px; } .setup-progress-steps { max-height: 96px; } }

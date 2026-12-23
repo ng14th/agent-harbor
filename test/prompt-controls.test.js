@@ -192,10 +192,18 @@ test('team Apply and paused Steer prioritize the chosen request, and Cancel keep
     await pause();
     assert.equal((await call(endpoint + '/' + selected.id + '/steer', 'POST', { revision: 1 })).status, 200);
     await running(selected.prompt);
-    assert.equal((await call(endpoint + '/control', 'POST', { action: 'cancel' })).status, 200);
-    await until(async () => !(await call(endpoint)).body.pausing && (await call('/team-runs/' + id)).body.status === 'paused');
+    // A late cancel for the replaced turn must not interrupt its successor.
+    const stale = await call(endpoint + '/control', 'POST', { action: 'cancel', expectedId: revised.id });
+    assert.equal(stale.status, 200); assert.equal(stale.body.active.id, selected.id);
+    assert.equal(stale.body.canceling, false);
+    assert.equal((await call(endpoint + '/control', 'POST', { action: 'cancel', expectedId: selected.id })).status, 200);
+    await until(async () => {
+      const prompts = (await call(endpoint)).body, run = (await call('/team-runs/' + id)).body;
+      return !prompts.canceling && prompts.active === null && run.status === 'idle' && run.lastStatus === 'cancelled';
+    });
     const canceled = (await call(endpoint)).body;
     assert.equal(canceled.active, null); assert.equal(canceled.needsContinuation, false);
+    assert.equal(canceled.paused, false); assert.equal(canceled.waiting, true);
     assert.deepEqual(canceled.items.map(item => item.id), [waiting.id]);
     const run = (await call('/team-runs/' + id)).body;
     const tasks = run.messages.filter(message => message.kind === 'task').map(message => message.text);

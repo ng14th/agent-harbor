@@ -17,6 +17,7 @@ import { codexProfile, codexSelection, localizeCodexCatalog } from '../accounts/
 import { startPromptLog, promptLogPayload } from '../teams/team-prompt-log.js';
 import { memberSkillDirectories, sharedResourceDirectories } from '../teams/team-resources.js';
 import { sharedConversationScope } from '../teams/team-conversation.js';
+import { providerTransportSchema } from '../teams/provider-response.js';
 import { leaderMembers } from '../teams/leader-first-request.js';
 
 import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
@@ -231,7 +232,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
   if (provider === 'codex') {
     const profile = member.scope?.values?.CODEX_HOME ? codexProfile(member.scope.values.CODEX_HOME) : null;
     args = [...member.args, ...(profile?.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'];
-  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : explicitApproval ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(explicitApproval ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(structured ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : explicitApproval ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(explicitApproval ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(schema ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
   else if (provider === 'gemini') args = ['acp', ...(access === 'full-access' ? ['--dangerously-skip-permissions'] : [])];
   else throw new Error('Loại agent không được hỗ trợ.');
   const output = job.dataDir && job.id ? join(sessionMediaDirectory(job.dataDir, job.id), 'output') : '';
@@ -315,7 +316,7 @@ async function turn(connection, member, record, prompt, structured, schema, imag
     connection.stderr = '';
     return waitForTurn(connection, member, async () => {
       dispatch(images);
-      const result = await connection.request('turn/start', { threadId: record.sessionId, ...connection.turnPolicy, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(structured ? { outputSchema: schema } : {}) });
+      const result = await connection.request('turn/start', { threadId: record.sessionId, ...connection.turnPolicy, input: [{ type: 'text', text: prompt, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))], ...(member.effort ? { effort: member.effort } : {}), ...(schema ? { outputSchema: schema } : {}) });
       turnId = result.turn?.id; connection.turnId = turnId; connection.threadId = record.sessionId;
       if (connection.interruptRequested && turnId) await connection.request('turn/interrupt', { threadId: record.sessionId, turnId });
     }, (message, finish) => {
@@ -408,6 +409,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
         const profile = localizeCodexCatalog(member.scope.values.CODEX_HOME);
         if (!member.selectionOverride && !member.sessionModelOverride) member = { ...member, ...codexSelection(profile, member) };
       }
+      const transportSchema=providerTransportSchema(member,structured,schema);
       const record = records[member.id] ||= { provider, connectionMode: member.connectionMode || 'cli', sessionId: null, cursor: 0, seeded: false };
       if ((record.connectionMode || 'cli') !== (member.connectionMode || 'cli')) throw new Error('Chế độ kết nối không khớp phiên đã lưu.');
       if (record.provider !== provider) throw new Error('Loại agent không khớp với phiên đã lưu.');
@@ -423,7 +425,7 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
           const roleFiles = member.id === job.leaderId ? leaderMembers(job).map(row => row.agent_path).filter(Boolean) : [];
           const api = createApiConversation({ provider, model: member.model, credentialFile: member.scope.values.HARBOR_API_KEY_FILE, file: apiFile, sessionId: record.sessionId, cwd: job.cwd, role: member.instructions, resourceLibraries: member.resourceHome ? [member.resourceHome] : memberSkillDirectories(member), resources: member.resourceHome ? [] : sharedResourceDirectories(member), readOnly: structured && executionAccess(member, job, structured) !== 'full-access', authorizeWrite: executionAccess(member, job, structured) === 'ask-leader' ? request => authorizeAccess('ask-leader', request => runtime.onApproval?.(member, request), request) : undefined, fetcher: apiFetch, imageRoot, imageScope: job.id, manifestScope, roleFiles, teamPromptCaching: true, onActivity: (...args) => connection.activity?.api(...args), onResponse: (...args) => connection.onRawResponse?.(...args), onRequest: body => startPromptLog(job.promptLogPath || job.path, { ...connection.auditMetadata, purpose: 'api-call', parentId: connection.auditParent, format: 'provider-json' }, JSON.stringify(promptLogPayload(body), null, 2)) });
           connection = { api, command: 'HTTPS API · ' + provider, transport: 'HTTPS JSON', closed: false, busy: false, close() { this.closed = true; api.close(); } }; persist();
-        } else connection = await connect(member, record, job, structured, schema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
+        } else connection = await connect(member, record, job, structured, transportSchema, persist, () => runtime.onChange?.(), (member, request) => runtime.onApproval?.(member, request), pending => {
           // A CLI owns a process group as soon as it is spawned, not after the
           // handshake. Team shutdown must be able to close a stalled handshake.
           live.set(member.id, pending); runtime.onChange?.();
@@ -441,10 +443,10 @@ export function createAgentSessions(job, { apiFetch = fetch, reset = false } = {
       connection.activity = activity;
       const metadata = promptMetadata(member, record, structured);
       connection.auditMetadata = metadata;
-      const dispatch = images => { audit = startPromptLog(job.promptLogPath || job.path, { ...metadata, attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt, structured ? { outputSchema: schema } : null); };
+      const dispatch = images => { audit = startPromptLog(job.promptLogPath || job.path, { ...metadata, attachments: images.map(({ path, mime }) => ({ path, mime })) }, prompt, transportSchema ? { outputSchema: transportSchema } : null); };
       try {
         if (connection.api) { dispatch([]); connection.auditParent = audit.id; }
-        answer = connection.api ? await apiTurnWithDeadline(connection, member, prompt, agentTimeoutSeconds(member.timeoutSeconds)) : await turn(connection, member, record, prompt, structured, schema, promptImages(prompt, imageRoot, job.id), item => {
+        answer = connection.api ? await apiTurnWithDeadline(connection, member, prompt, agentTimeoutSeconds(member.timeoutSeconds)) : await turn(connection, member, record, prompt, structured, transportSchema, promptImages(prompt, imageRoot, job.id), item => {
           if (!item.savedPath && !item.result) return null;
           if (item.savedPath && (!statSync(item.savedPath).isFile() || statSync(item.savedPath).size > 8 * 1024 * 1024)) throw new Error('Ảnh kết quả tối đa 8 MB.');
           const data = item.savedPath ? readFileSync(item.savedPath) : Buffer.from(item.result.replace(/^data:image\/[^;]+;base64,/, ''), 'base64');

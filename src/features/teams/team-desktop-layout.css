@@ -1,0 +1,57 @@
+/* Desktop Team work area: the selector stays above a persistent icon rail.
+   Retain the existing phone navigation and the 721–760px compact drawer. */
+.team-desktop-collapse,.team-desktop-expand,.team-secondary-session-actions{display:none}
+@media(min-width:761px){
+  .main[data-view="teams"] #teams-view>.team-selector{padding:8px 12px}
+  .main[data-view="teams"] #teams-view>.team-selector .directory-input{max-width:640px;flex:0 1 640px}
+  .main[data-view="teams"] .team-layout{grid-template-columns:60px minmax(0,1fr)}
+  .main[data-view="teams"] .team-layout>.team-tab-sidebar{
+    padding:10px 7px;align-items:center;gap:12px;min-height:0;border-right:1px solid var(--line);background:var(--panel)
+  }
+  .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs{flex-direction:column;gap:8px;overflow:visible;width:100%;align-items:center}
+  .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"]{
+    width:44px;height:44px;min-height:44px;padding:10px;justify-content:center;border-radius:10px;background:transparent;color:var(--muted)
+  }
+  .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"] span{display:none}
+  .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"]:is(:hover,:focus-visible){background:var(--control-hover);color:var(--control-ink)}
+  :root .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"][aria-selected="true"]{
+    background:var(--control-primary,var(--mint));color:var(--control-primary-ink);border-color:var(--mint)
+  }
+  .main[data-view="teams"] .team-tab-sidebar>.team-desktop-expand{display:grid;place-items:center;width:36px;height:36px;margin-top:4px}
+  .main[data-view="teams"] .team-tab-sidebar>.team-desktop-expand:not([hidden]){border:1px solid var(--line)}
+  @media(hover:hover) and (pointer:fine){
+    .main[data-view="teams"] .team-layout>.team-tab-sidebar [role="tab"]:is(:hover,:focus-visible)::after{display:block}
+  }
+  .main[data-view="teams"] .team-panels{padding:8px 10px 10px;min-width:0}
+  .main[data-view="teams"] .team-panels .team-chat-workspace{max-height:none}
+  .main[data-view="teams"] .team-panels .team-chat-workspace:not(.desktop-sessions-collapsed){grid-template-columns:var(--session-list-width,240px) minmax(0,1fr)}
+  .main[data-view="teams"] .team-panels .team-chat-workspace.desktop-sessions-collapsed{grid-template-columns:minmax(0,1fr)}
+  .main[data-view="teams"] .team-panels .team-chat-workspace.desktop-sessions-collapsed .team-sessions{display:none}
+  .main[data-view="teams"] .team-sessions{background:color-mix(in srgb,var(--workspace-panel,var(--panel)) 80%,var(--control-secondary));}
+  .main[data-view="teams"] .team-sessions .chat-sidebar-heading{padding:8px 10px;gap:4px;min-height:48px}
+  .main[data-view="teams"] .team-sessions .chat-sidebar-heading h2{
+    font-size:.875rem;font-weight:750;flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden
+  }
+  .main[data-view="teams"] .team-sessions .session-heading-actions{display:flex;gap:2px}
+  .main[data-view="teams"] .team-sessions .session-heading-actions .icon-button{display:grid;width:30px;height:32px;padding:5px}
+  .main[data-view="teams"] .team-session-search{margin:0 10px 6px;border-radius:9px;min-height:38px}
+  .main[data-view="teams"] .team-session-search input{min-height:36px;padding-block:7px}
+  .main[data-view="teams"] #team-run-list{padding:4px 8px 8px}
+  .main[data-view="teams"] #team-run-list .session-folder{margin-bottom:5px}
+  .main[data-view="teams"] #team-run-list .session-folder>summary{padding:5px 4px;gap:5px}
+  .main[data-view="teams"] #team-run-list .session-folder-runs{margin-left:7px;padding-left:6px}
+  .main[data-view="teams"] .team-run-row{margin-bottom:3px;gap:0;padding-right:3px}
+  .main[data-view="teams"] .team-run-row>button.workspace-session-card{padding:8px 2px 8px 8px;gap:3px}
+  .main[data-view="teams"] .team-run-row .session-card-top{gap:7px;min-height:18px}
+  .main[data-view="teams"] .team-run-row .workspace-team-mark{display:none}
+  .main[data-view="teams"] .team-run-row .workspace-session-dot{order:-1;margin:0;width:7px;height:7px}
+  .main[data-view="teams"] .team-run-row .workspace-session-meta{display:flex;min-width:0;padding-left:14px;gap:5px}
+  .main[data-view="teams"] .team-run-row .workspace-session-meta>span:first-child{display:none}
+  .main[data-view="teams"] .team-run-row .workspace-session-stamp{justify-content:flex-start;flex-wrap:wrap;row-gap:2px;column-gap:4px}
+  .main[data-view="teams"] .team-run-row>.session-row-actions-trigger{flex-basis:28px;width:28px;align-self:center}
+  .main[data-view="teams"] .team-secondary-session-actions{
+    display:flex;justify-content:flex-end;flex-shrink:0;gap:4px;padding:6px 9px;border-top:1px solid var(--workspace-frame)
+  }
+  .main[data-view="teams"] .team-secondary-session-actions .icon-button{width:30px;height:30px;padding:5px}
+  .main[data-view="teams"] .team-session-footer{padding:8px 10px;font-size:.6875rem;line-height:1.45}
+}

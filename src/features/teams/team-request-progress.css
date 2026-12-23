@@ -1,0 +1,43 @@
+.team-request-progress{min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--control-ink,var(--text));margin:8px 0 14px;overflow:hidden;font-size:var(--team-chat-sender-size,.8125rem)}
+.team-request-progress-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px 8px}
+.team-request-brand{display:inline-flex;align-items:center;gap:8px;flex:none}
+.team-request-brand img{width:26px;height:26px;object-fit:contain}
+.team-request-brand strong{font-weight:700}
+.team-request-progress-status{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:650}
+.team-request-progress[data-progress-state="running"] .team-request-progress-status,.team-request-progress[data-progress-state="completed"] .team-request-progress-status{color:var(--mint)}
+.team-request-spinner{width:14px;height:14px;border:2px solid var(--mint-bg);border-top-color:var(--mint);border-right-color:var(--mint);border-radius:50%;animation:team-request-spin .9s linear infinite;flex:none}
+@keyframes team-request-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.team-request-spinner{animation:none}}
+.team-request-estimate{margin-inline-start:auto;display:flex;gap:5px;align-items:baseline;flex-wrap:wrap;line-height:1.35;color:var(--muted);font-size:.75rem}
+.team-request-estimate strong{color:var(--control-ink,var(--text));font-weight:700}
+.team-request-tabs{display:flex;gap:12px;padding-inline:12px;border-bottom:1px solid var(--line)}
+.team-request-tabs button{padding:8px 10px 7px;background:transparent;color:var(--muted);font-size:.8125rem;font-weight:650;min-height:36px;border:0;border-bottom:2px solid transparent}
+.team-request-tabs button[aria-selected="true"]{color:var(--mint);border-bottom-color:var(--mint)}
+.team-request-tabs button:focus-visible{outline-offset:-3px;border-radius:5px}
+.team-request-overview,.team-request-detail{padding:10px 12px 12px;min-width:0}
+.team-request-count{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-bottom:8px;color:var(--muted)}
+.team-request-count strong{color:var(--control-ink,var(--text))}
+.team-request-checklist{display:grid;gap:3px;list-style:none;padding:0;margin:0}
+.team-request-checklist li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:start;gap:5px 7px;padding-block:4px;line-height:1.5}
+.team-request-step-icon{display:grid;place-items:center;width:18px;height:19px;color:var(--muted)}
+.team-progress-step-dot{width:12px;height:12px;border:1.5px solid currentColor;border-radius:50%}
+.team-request-step-label{overflow-wrap:anywhere;white-space:pre-wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.team-request-step-status{color:var(--muted);font-size:.75rem;text-align:right}
+.team-request-checklist :is([data-step-state="done"],[data-step-state="accepted"]) :is(.team-request-step-icon,.team-request-step-status){color:var(--mint)}
+.team-request-checklist li[data-step-state="running"] .team-progress-step-dot{border-color:var(--line);border-top-color:var(--mint);border-right-color:var(--mint);animation:team-request-spin .9s linear infinite}
+@media(prefers-reduced-motion:reduce){.team-request-checklist li[data-step-state="running"] .team-progress-step-dot{animation:none}}
+.team-request-checklist li[data-step-state="reported"] .team-progress-step-dot{background:var(--mint-bg);color:var(--mint)}
+.team-request-note{color:var(--muted);font-size:.75rem;line-height:1.5;margin-top:8px}
+.team-request-detail .team-harness{margin:0 0 8px}
+.main[data-view="teams"] .team-conversation .team-request-detail .chat-agent-exchanges{margin:0 0 8px}
+.team-request-detail .chat-working{padding:8px 2px}
+@media(max-width:720px){
+  .team-request-progress-heading{gap:6px 9px;padding:8px}
+  .team-request-estimate{margin-inline-start:0;flex-basis:100%}
+  .team-request-tabs{padding-inline:8px}
+  .team-request-tabs button{min-height:40px}
+  .team-request-overview,.team-request-detail{padding:8px}
+  .team-request-checklist li{grid-template-columns:18px minmax(0,1fr);gap:1px 6px}
+  .team-request-step-status{grid-column:2;text-align:left}
+  .team-request-count{font-size:.75rem}
+}

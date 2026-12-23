@@ -9,6 +9,7 @@ import { createMonitor } from '../server/index.js';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { teamPromptVersion, teamPromptFormatVersion } from '../server/modules/teams/team-prompts.js';
+import { harnessSchema } from '../server/modules/teams/team-harness.js';
 import { teamAccessVersion } from '../server/modules/teams/team-access.js';
 
 const directory = mkdtempSync('/tmp/tm-mixed-');
@@ -246,6 +247,14 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
       assert.equal(detail.status, 200);
       assert.ok(calls.some(call => call.sessionId === entry.sessionId && call.prompt === detail.body.prompt));
       assert.equal(entry.role, entry.agentId === state.leaderId ? 'leader' : 'worker');
+      const prompt=JSON.parse(detail.body.prompt);
+      const transported=entry.role==='leader'&&['codex','claude'].includes(entry.provider);
+      if(transported){assert.deepEqual(detail.body.payload.outputSchema,harnessSchema);assert.ok(!Object.hasOwn(prompt,'response'));}
+      else {
+        assert.ok(!detail.body.payload?.outputSchema);
+        if(entry.role==='leader'&&prompt.team)assert.ok(prompt.response.shape);
+        if(entry.role==='worker'&&prompt.agent){assert.ok(prompt.response.shape);assert.ok(!prompt.rules);assert.ok(!prompt.assignment.instruction);}
+      }
       assert.ok(!state.messages.some(message => message.kind === 'raw_prompt'));
     }
     assert.equal((await request(`/team-runs/${id}/prompt-log/00000000-0000-0000-0000-000000000000`)).status, 404);

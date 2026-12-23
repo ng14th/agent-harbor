@@ -139,13 +139,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (team) return library(team.id).agents.find(agent => agent.accountId === account.id);
     if (store.get('agentLibrary')?.path) return library().agents.find(agent => agent.accountId === account.id && !agent.metadataPending);
   });
-  function syncAgent(agent, saveRole = false) {
+  function syncAgent(agent, saveRole = false, options) {
     if (agent.metadataPending) return agent;
     const account = accounts.get(agent.accountId);
-    accounts.prepareResources?.(account, account.resources, agent, saveRole);
+    accounts.prepareResources?.(account, account.resources, agent, saveRole, options);
     return agent;
   }
-  function library(teamId, includeArchived = false, { resources = true } = {}) {
+  function library(teamId, includeArchived = false, { resources = true, diagnostics = resources } = {}) {
     const team = teamId && teamId !== 'legacy' ? folders.get(teamId) : null;
     let saved = store.get('agentLibrary') || {}, excludedMemberIds = [];
     if (team?.profileLibrary) saved = { path: team.path, coordinationPrompt: team.coordinationPrompt };
@@ -217,7 +217,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     // Saved team selections are authoritative; [] explicitly disables legacy inference.
     result.skillsPaths = resources ? savedSkillDirectories(sharedSkills ?? implicit) : [];
     result.skillsPath = result.skillsPaths[0] || '';
-    if (resources) {
+    if (resources && diagnostics) {
       const sharedLibrary = discoverResourceLibraries(result.skillsPaths);
       result.resourceDiagnostics = {
         skills: sharedLibrary.skills.length, rules: sharedLibrary.rules.length,
@@ -265,16 +265,19 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function personalSkillsKey(path, agent) {
     return 'teamAgentSkills:' + JSON.stringify([path, agent.metadataAccountId || agent.accountId]);
   }
-  function setPersonalSkills(id, input, teamId) {
+  function setPersonalSkills(id, input, teamId, progress = () => {}) {
     const catalog = library(teamId), agent = catalog.agents.find(row => row.id === id);
     if (!agent) { const error = new Error('Không tìm thấy folder agent hợp lệ.'); error.status = 404; throw error; }
     if (input.revision !== agent.skillsRevision) {
       const error = new Error('Skills riêng đã thay đổi. Mở lại phần chọn skills.'); error.status = 409; throw error;
     }
-    store.set(personalSkillsKey(catalog.path, agent), skillDirectories(input.paths));
+    const paths = skillDirectories(input.paths);
+    progress('apply-config');
+    store.set(personalSkillsKey(catalog.path, agent), paths);
+    progress('prepare-resources');
     return syncAgent(getAgent(id, teamId));
   }
-  function setSkills(input, teamId) {
+  function setSkills(input, teamId, progress = () => {}) {
     if (input.provider !== undefined && !Object.hasOwn(sharedProviderFields, input.provider)) throw new Error('Loại agent không hợp lệ.');
     const catalog = library(teamId);
     const removing = input.removePath !== undefined;
@@ -292,6 +295,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (paths === undefined && !Object.keys(sources).length) throw new Error('Chọn skills hoặc thư mục dùng chung để áp dụng.');
     const matching = catalog.agents.filter(agent => (!input.provider || agent.provider === input.provider) && (paths !== undefined || Object.hasOwn(sources, sharedProviderFields[agent.provider])));
     if (!matching.length && !(removing && catalog.path)) throw new Error('Không có agent phù hợp trong team để áp dụng.');
+    progress('apply-config');
     const updates = [];
     for (const agent of matching) {
       ensureMetadata(agent);
@@ -320,12 +324,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       }
     }
     const updated = library(teamId);
-    for (const agent of updated.agents) if (matching.some(row => row.id === agent.id)) syncAgent(agent);
+    const prepared = updated.agents.filter(agent => matching.some(row => row.id === agent.id));
+    for (const [index, agent] of prepared.entries()) { progress('prepare-resources', index + 1, prepared.length); syncAgent(agent); }
     return { ...updated, updated: matching.length };
   }
 
   function getAgent(id, teamId) {
-    const agent = library(teamId).agents.find(row => row.id === id);
+    const agent = library(teamId, false, { diagnostics: false }).agents.find(row => row.id === id);
     if (!agent) { const error = new Error('Không tìm thấy folder agent hợp lệ.'); error.status = 404; throw error; }
     return agent;
   }
@@ -357,7 +362,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     try { return { models: await modelCatalog(accounts.get(agent.accountId)) }; }
     catch (error) { error.status = 503; throw error; }
   }
-  async function update(id, input, teamId) {
+  async function update(id, input, teamId, progress = () => {}) {
     const agent = getAgent(id, teamId);
     if (input.revision !== agent.revision) {
       const error = new Error('Agent đã thay đổi. Đóng và mở lại phần chỉnh sửa để tải cấu hình mới.'); error.status = 409; throw error;
@@ -378,9 +383,43 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const selected = catalog.models.find(row => row.id === model);
       if (!selected || (effort && !selected.efforts.includes(effort))) throw new Error('Model hoặc effort không được tài khoản này hỗ trợ.');
     }
-    if (getAgent(id, teamId).revision !== input.revision) {
+    const verified = getAgent(id, teamId);
+    if (verified.revision !== input.revision) {
       const error = new Error('Agent đã thay đổi. Mở lại phần chỉnh sửa.'); error.status = 409; throw error;
     }
+    // Removing a legacy model fallback requires a real native profile repair,
+    // even when the effective model/effort did not change in the UI. Only
+    // already initialized profiles qualify for the metadata-only path.
+    const metadataOnly = !agent.metadataPending && model === agent.model && effort === agent.effort && input.instructions === agent.instructions;
+    const account = accounts.get(agent.accountId);
+    const nativeProfile = metadataOnly && agent.provider === 'codex' && agent.connectionMode !== 'api' ? codexProfile(accounts.configPath(account)) : null;
+    const nativeReady = !nativeProfile || existsSync(nativeProfile.file) &&
+      (model === 'default' ? !Object.hasOwn(nativeProfile.config, 'model') : nativeProfile.config.model === model) &&
+      (effort === null ? !Object.hasOwn(nativeProfile.config, 'model_reasoning_effort') : nativeProfile.config.model_reasoning_effort === effort);
+    // Name and execution access are metadata for future sessions. Do not
+    // rewrite agent.md/native model configuration or refresh resources here.
+    // The original complete agent and model/role revision must still match.
+    if (metadataOnly && nativeReady) {
+      if (name === agent.name && mode === agent.accessMode) return verified;
+      progress('apply-config');
+      const configFile = realpathSync(join(agent.path, 'config.json')), roleFile = realpathSync(join(agent.path, 'agent.md'));
+      const configText = readSmall(configFile), role = readSmall(roleFile);
+      const profile = nativeProfile;
+      const modelRevision = agent.sharedProfile ? accounts.modelSelection(account).revision : '';
+      if (revision(agent.path, configText + '\0' + (profile?.content || '') + '\0' + (modelRevision || ''), role) !== input.revision)
+        throw Object.assign(new Error('Agent đã thay đổi. Mở lại phần chỉnh sửa.'), { status: 409 });
+      const config = JSON.parse(configText);
+      if (name !== agent.name) config.name = name;
+      if (mode !== agent.accessMode) config.accessMode = mode;
+      const updates = [{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: role, content: role }];
+      if (profile) {
+        const exists = existsSync(profile.file), content = exists ? profile.content : null;
+        updates.push({ file: exists ? realpathSync(profile.file) : profile.file, original: content, content });
+      }
+      replaceFiles(updates);
+      return getAgent(id, teamId);
+    }
+    progress('agent-role');
     ensureMetadata(agent);
     const configFile = realpathSync(join(agent.path, 'config.json'));
     const roleFile = realpathSync(join(agent.path, 'agent.md'));
@@ -398,7 +437,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       try { accounts.setModelSelection(accounts.get(agent.accountId), { model, effort }, agent.modelRevision); }
       catch (error) { replaceFiles(updates.map(update => ({ file: update.file, original: update.content, content: update.original }))); throw error; }
     }
-    return syncAgent(getAgent(id, teamId), true);
+    const roleOnly = input.instructions !== instructions && model === agent.model && effort === agent.effort;
+    progress('sync-role-resources');
+    return syncAgent(getAgent(id, teamId), true, roleOnly ? { previousRole: instructions } : undefined);
   }
   const records = () => store.get('teamRuns') || [];
   const removing = new Set();
@@ -623,7 +664,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!row) throw failure('Không tìm thấy phiên lưu trữ.', 404);
     const { payload } = readArchive(sessionId);
     const { messages: savedMessages, result, resultVerification, error, taskPrompt } = payload.state;
-    const display = new Set(['task', 'steer', 'steer_status', 'assignment', 'reply', 'error', 'result', 'leader_result', 'leader_report', 'approval_denied', 'coordinator_validation', 'interrupted',
+    const display = new Set(['task', 'steer', 'steer_status', 'assignment', 'reply', 'error', 'result', 'leader_result', 'leader_report', 'approval_denied', 'coordinator_validation', 'interrupted', 'cancelled',
       'approval_request', 'approval_decision', 'consultation_request', 'privileged_request', 'subagent_review']);
     const saved = savedMessages.filter(message => display.has(message?.kind) && typeof message.text === 'string');
     if (typeof taskPrompt === 'string' && taskPrompt && !saved.some(message => message.kind === 'task')) saved.unshift({ kind: 'task', agentId: 'user', text: taskPrompt });
@@ -763,7 +804,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (session?.status !== 'running' && ['stopped', 'hibernated'].includes(record.phase)) status = record.phase;
     // Old hibernated records use the same resumable pause as a manual stop.
     if (status === 'hibernated') status = 'stopped';
-    if (status === 'completed') status = session?.status === 'running' ? 'idle' : 'stopped';
+    if (['completed','cancelled'].includes(status)) status = session?.status === 'running' ? 'idle' : 'stopped';
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
     let prompt;
     if (!record.firstQuestion && !saved.messages?.some(message => message.kind === 'task')) {
@@ -1218,7 +1259,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function resume(sessionId, upgradeIdleRunner = false, preserveJob = false) {
     const { record,current,sessions,existing } = validateResume(sessionId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.teamCancelVersion !== 1 || current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -1290,6 +1331,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return { run: state(record, true) };
   }
   function followup(sessionId, input, accountLocks) {
+    if(promptQueue(sessionId).read().cancelRequest)throw failure('Đang hủy lệnh…');
     const prompt = text(input.prompt, 'Yêu cầu tiếp theo', 6000);
     const record = findRun(sessionId);
     const current = state(record, true);
@@ -1301,7 +1343,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.teamCancelVersion !== 1 || current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (upgrade) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
@@ -1314,7 +1356,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function promptQueue(sessionId) { const record = findRun(sessionId); return createPromptQueue(store, 'team:' + record.id); }
   function promptState(sessionId) {
     const current = state(findRun(sessionId), true), saved = promptQueue(sessionId).read();
-    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: ['running', 'pausing'].includes(current.status), paused: saved.paused || ['paused', 'pausing'].includes(current.status), pausing: current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json')), canSteer: true, steerHelp: current.steerStatusSupported ? 'Steer gửi tới agent đang hỗ trợ trực tiếp; nếu không hỗ trợ thì lưu cho lượt điều phối kế tiếp.' : 'Runner cũ: steer được lưu cho lượt điều phối kế tiếp. Tạm dừng rồi tiếp tục để dùng trạng thái steer và timeout mới.' };
+    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: Boolean(saved.cancelRequest)||['running', 'pausing'].includes(current.status), canceling:Boolean(saved.cancelRequest), cancelSupported:current.teamCancelVersion===1, paused: !saved.cancelRequest&&(saved.paused || ['paused', 'pausing'].includes(current.status)), pausing: !saved.cancelRequest&&(current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json'))), canSteer: true, steerHelp: current.steerStatusSupported ? 'Steer gửi tới agent đang hỗ trợ trực tiếp; nếu không hỗ trợ thì lưu cho lượt điều phối kế tiếp.' : 'Runner cũ: steer được lưu cho lượt điều phối kế tiếp. Tạm dừng rồi tiếp tục để dùng trạng thái steer và timeout mới.' };
   }
   function ensurePromptRunner(sessionId) {
     const record = findRun(sessionId), current = state(record, true);
@@ -1325,10 +1367,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const noActiveTurn = !promptQueue(sessionId).read().active;
     const outdatedMemberPolicy = noActiveTurn && ['idle', 'paused'].includes(current.status) && (!current.memberPolicySupported || !current.steerStatusSupported);
     const outdatedAccess = ['idle', 'paused'].includes(current.status) && current.accessPolicyVersion !== teamAccessVersion;
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || current.status === 'idle' && (current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || current.status === 'idle' && (current.teamCancelVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     ensurePromptRunner(sessionId);
+    if(promptQueue(sessionId).read().cancelRequest)throw failure('Đang hủy yêu cầu. Đợi agent kết thúc.');
     if (input.resume && promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
     const queue = promptQueue(sessionId);
     if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true, limit: 6000 });
@@ -1336,21 +1379,39 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (input.resume) rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
     return promptState(sessionId);
   }
-  function pausePrompt(sessionId, edit = false, cancel = false) {
+  function pausePrompt(sessionId, edit = false) {
     ensurePromptRunner(sessionId);
     const record = findRun(sessionId), current = state(record, true), queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', record.id);
+    if(queue.read().cancelRequest)throw failure('Đang hủy yêu cầu. Đợi agent kết thúc.');
     queue.pause(['running', 'pausing'].includes(current.status));
     writeFileSync(join(path, 'pause.json'), JSON.stringify({ requestedAt: new Date().toISOString() }), { mode: 0o600 });
     if (current.status === 'running') writeFileSync(join(path, 'interrupt.json'), '{}', { mode: 0o600 });
-    if (cancel) queue.cancelCurrent();
     const saved = queue.read(), previous = saved.active || saved.last;
     const lastTask = current.messages?.findLast(message => message.kind === 'task');
     const restore = previous || (lastTask ? { text: lastTask.text, prompt: lastTask.text, attachments: [] } : null);
     return { ...promptState(sessionId), ...(edit ? { restore } : {}) };
   }
+  function cancelPrompt(sessionId,expectedId) {
+    const record=findRun(sessionId),current=state(record,true),queue=promptQueue(sessionId),saved=queue.read();
+    const target=saved.active||saved.paused&&saved.needsContinuation&&saved.last;
+    if(!target||saved.cancelRequest||saved.active?.finalizing||expectedId!==target.id)return promptState(sessionId);
+    // Old active runners cannot acknowledge the new cancel protocol. Never
+    // turn a cancel into a pause or restart a live provider to emulate it.
+    if(current.teamCancelVersion!==1)throw failure('Runner cũ chưa hỗ trợ hủy riêng. Đợi lượt hiện tại hoàn tất hoặc tạm dừng.');
+    if(!current.hasTerminal)throw failure('Phiên team đã dừng.');
+    const changed=queue.requestTeamCancel(target.id,current.requestId);
+    if(changed.cancelRequest?.itemId===target.id){
+      const path=join(dataDir,'team-runs',record.id);
+      // Supersede a genuine pause requested for this same turn, if any.
+      rmSync(join(path,'pause.json'),{force:true});
+      rmSync(join(path,'interrupt.json'),{force:true});
+    }
+    return promptState(sessionId);
+  }
   function resumePrompt(sessionId) {
     ensurePromptRunner(sessionId);
     const current = state(findRun(sessionId), true), queue = promptQueue(sessionId), saved = queue.read();
+    if(saved.cancelRequest)throw failure('Đang hủy yêu cầu. Đợi agent kết thúc.');
     if (current.status === 'pausing' || promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
     queue.resume();
     rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
@@ -1360,6 +1421,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function steerPrompt(sessionId, itemId, revision) {
     ensurePromptRunner(sessionId);
     const queue = promptQueue(sessionId), path = join(dataDir, 'team-runs', findRun(sessionId).id), marker = join(path, 'steer.json');
+    if(queue.read().cancelRequest)throw failure('Đang hủy yêu cầu. Đợi agent kết thúc.');
     if (promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
     if (queue.read().paused || queue.read().waiting) {
       queue.resumeWith(itemId, revision);
@@ -1378,5 +1440,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, cancelPrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

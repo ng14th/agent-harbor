@@ -139,3 +139,29 @@ test('editing an older agent creates its missing CLI config alongside its metada
     assert.equal(codexProfile(path).config.model, 'legacy-model');
   } finally { f.close(); }
 });
+
+
+test('metadata-only saves repair incomplete legacy CLI model/effort and subsequently leave initialized TOML intact', async () => {
+  const f = fixture();
+  try {
+    const account = f.accounts.create({ name: 'Codex', provider: 'codex' }), path = f.accounts.configPath(account);
+    const file = join(path, 'config.toml');
+    const library = join(f.root, 'library'), member = join(library, 'worker'); mkdirSync(member, { recursive: true });
+    writeFileSync(file, '# retain native setting\ncheck_for_update_on_startup = false\n');
+    writeFileSync(join(member, 'config.json'), JSON.stringify({ accountId: account.id, model: 'legacy-model', effort: 'high' }));
+    writeFileSync(join(member, 'agent.md'), 'Role');
+    const teams = createTeams(f.store, join(f.root, 'data'), f.accounts, { list: () => [] });
+    const agent = teams.configure({ path: library }).agents[0];
+    // Even an unchanged save must migrate legacy fallback into the real CLI.
+    const updated = await teams.update(agent.id, { revision: agent.revision, model: agent.model, effort: agent.effort, instructions: agent.instructions });
+    assert.equal(codexProfile(path).config.model, 'legacy-model');
+    assert.equal(codexProfile(path).config.model_reasoning_effort, 'high');
+    assert.equal(codexProfile(path).config.check_for_update_on_startup, false);
+    const established = readFileSync(file, 'utf8') + '\n# user format survives metadata-only change\n';
+    writeFileSync(file, established);
+    const current = teams.library().agents[0];
+    const renamed = await teams.update(updated.id, { revision: current.revision, name: 'Renamed', model: current.model, effort: current.effort, instructions: current.instructions, accessMode:'ask-leader' });
+    assert.equal(renamed.name, 'Renamed'); assert.equal(renamed.accessMode, 'ask-leader');
+    assert.equal(readFileSync(file, 'utf8'), established);
+  } finally { f.close(); }
+});

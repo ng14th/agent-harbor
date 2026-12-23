@@ -25,6 +25,7 @@ import { codexImages } from './modules/workspace/codex-images.js';
 import { chooseNativeFolder } from './runtime/native-folder.js';
 import { chooseNativeFile } from './runtime/native-file.js';
 import { startCliInstaller } from './modules/accounts/cli-installer.js';
+import { sendSetupProgress } from './modules/accounts/setup-progress.js';
 import { createSudoSession, verifySudoPassword } from './modules/teams/team-sudo.js';
 import { createServers } from './modules/servers/servers.js';
 import { createWorkspaceReview } from './modules/workspace/workspace-review.js';
@@ -655,23 +656,20 @@ export async function createMonitor(options = {}) {
     finally { accountLocks.delete(req.params.id); }
   });
   app.post('/api/accounts', (req, res) => {
-    try { res.status(201).json(accounts.snapshot(accounts.create(req.body || {}, account => operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running')))); }
-    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+    sendSetupProgress(req, res, progress => accounts.snapshot(accounts.create(req.body || {}, account => operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && row.status === 'running'), progress)), 201);
   });
   app.post('/api/accounts/:id/install', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     const sessions = terminals.list();
     if (operationLocks().has(account.id) || teams.busy(account.id) || sessions.some(row => row.accountId === account.id && row.status === 'running')) return res.status(409).json({ error: 'Dừng các phiên đang dùng hồ sơ trước khi cài đè CLI.' });
     if (sessions.filter(row => row.status === 'running').length >= 32) return res.status(409).json({ error: 'Tối đa 32 phiên đang chạy.' });
-    try { res.status(201).json(startCliInstaller({ account, command: req.body?.command, dataDir, accounts, terminals })); }
-    catch (error) { res.status(400).json({ error: error.message }); }
+    sendSetupProgress(req, res, progress => startCliInstaller({ account, command: req.body?.command, dataDir, accounts, terminals, progress }), 201);
   });
   app.put('/api/accounts/:id/resources', (req, res) => {
     const account = accounts.get(req.params.id);
     if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
     if (operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && (row.status === 'running' || row.statusKnown === false))) return res.status(409).json({ error: 'Dừng phiên đang dùng hồ sơ trước khi đổi tài nguyên.' });
-    try { res.json(accounts.snapshot(accounts.configureResources(account, req.body))); }
-    catch (error) { res.status(400).json({ error: error.message }); }
+    sendSetupProgress(req, res, progress => accounts.snapshot(accounts.configureResources(account, req.body, progress)));
   });
   app.put('/api/accounts/:id/profile-json', (req, res) => {
     const account = accounts.get(req.params.id); if (!account) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
@@ -1119,7 +1117,7 @@ export async function createMonitor(options = {}) {
         const { action } = req.body;
         if (!['pause', 'edit-current', 'resume', 'cancel'].includes(action)) throw new Error('Thao tác prompt không hợp lệ.');
         if(team&&action==='resume')requireSessionSudo(req.params.id);
-        const state = team ? action === 'resume' ? teams.resumePrompt(req.params.id) : teams.pausePrompt(req.params.id, action === 'edit-current', action === 'cancel') : action === 'resume' ? await terminalPrompts.resume(req.params.id) : await terminalPrompts.pause(req.params.id, action === 'edit-current', action === 'cancel');
+        const state = team ? action === 'resume' ? teams.resumePrompt(req.params.id) : action === 'cancel' ? teams.cancelPrompt(req.params.id, req.body.expectedId) : teams.pausePrompt(req.params.id, action === 'edit-current') : action === 'resume' ? await terminalPrompts.resume(req.params.id) : await terminalPrompts.pause(req.params.id, action === 'edit-current', action === 'cancel');
         res.json(state);
       } catch (error) { promptError(res, error); }
     });
@@ -1219,8 +1217,7 @@ export async function createMonitor(options = {}) {
   app.get('/api/teams', (req, res) => res.json(teams.folders.list().map(team => ({ ...team, sharedAccountIds: teams.library(team.id).agents.filter(agent => agent.sharedProfile).map(agent => agent.accountId) }))));
   app.post('/api/teams', (req, res) => {
     if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang được xử lý. Hoàn tất rồi tạo team.' });
-    try { res.status(201).json(teams.folders.create(req.body || {})); }
-    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+    sendSetupProgress(req, res, progress => teams.folders.create(req.body || {}, progress), 201);
   });
   app.post('/api/teams/import', (req, res) => {
     try { res.json(teams.folders.open(req.body?.path)); }
@@ -1245,7 +1242,7 @@ export async function createMonitor(options = {}) {
   app.post('/api/teams/:id/members', (req, res) => {
     try {
       if (Array.isArray(req.body?.accountIds) && req.body.accountIds.some(id => operationLocks().has(id) || terminals.list().some(session => session.accountId === id && session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)))) return res.status(409).json({ error: 'Tài khoản đang đăng nhập hoặc đăng xuất. Hoàn tất rồi thử lại.' });
-      res.json(teams.folders.addMembers(req.params.id, req.body || {}));
+      sendSetupProgress(req, res, progress => teams.folders.addMembers(req.params.id, req.body || {}, progress));
     } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.delete('/api/teams/:id/members/:agentId', (req, res) => {
@@ -1261,8 +1258,7 @@ export async function createMonitor(options = {}) {
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.put('/api/agents/:id/skills', (req, res) => {
-    try { res.json(teams.setPersonalSkills(req.params.id, req.body || {}, req.query.teamId)); }
-    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+    sendSetupProgress(req, res, progress => teams.setPersonalSkills(req.params.id, req.body || {}, req.query.teamId, progress));
   });
   app.post('/api/agents/:id/import-markdown', async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
@@ -1279,16 +1275,14 @@ export async function createMonitor(options = {}) {
     } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không đọc được file Markdown trên máy chủ.' : error.message }); }
   });
   app.put('/api/agents/:id', async (req, res) => {
-    try { res.json(await teams.update(req.params.id, req.body || {}, req.query.teamId)); }
-    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+    await sendSetupProgress(req, res, progress => teams.update(req.params.id, req.body || {}, req.query.teamId, progress));
   });
   app.put('/api/agent-library', (req, res) => {
     try { res.json(teams.configure(req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
   app.put('/api/agent-library/skills', (req, res) => {
-    try { res.json(teams.setSkills(req.body || {}, req.query.teamId)); }
-    catch (error) { res.status(400).json({ error: error.message }); }
+    sendSetupProgress(req, res, progress => teams.setSkills(req.body || {}, req.query.teamId, progress));
   });
   app.get('/api/team-runs', (req, res) => res.json(teams.list()));
   app.delete('/api/team-runs/:id', async (req, res) => {

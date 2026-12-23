@@ -1,5 +1,7 @@
 import { accountResourcePaths, renderAccountResourceRows, bindAccountResourceRows, bindAccountResourcePathPreview } from './features/accounts/account-resource-paths.js';
 import { compactMobileDialogFields } from './components/mobile-compact-fields.js';
+import { readSetupResponse, setupProgressMediaType, createSetupProgress } from './components/setup-progress.js';
+import './components/setup-progress.css';
 import './components/mobile-compact-fields.css';
 import { enhanceProviderSelects, observeSelects } from './components/provider-select.js';
 import './components/provider-select.css';
@@ -80,6 +82,8 @@ import './styles/controls.css';
 import './styles/workspace-polish.css';
 import './styles/wrapped-inputs.css';
 import './features/teams/team-chat-density.css';
+import './features/teams/team-request-progress.css';
+import './features/teams/team-desktop-layout.css';
 
 const root = document.querySelector('#app');
 const mobileTabFeedback = window.matchMedia('(max-width:720px) and (any-pointer:coarse)');
@@ -196,14 +200,19 @@ function openTerminalArchives() {
   });
 }
 async function api(path, options = {}) {
+  const { onProgress, ...requestOptions } = options;
+  options = requestOptions;
   const scoped = !/^\/(auth|login|logout|setup|servers|notifications|push|version)(?:[/?]|$)/.test(path), epoch = serverEpoch;
+  // SSH relay forwards JSON only. Keep honest indeterminate loading there.
+  const streamProgress = onProgress && scoped && selectedServer === 'local';
   const controller = !options.signal && (!options.method || options.method === 'GET') ? new AbortController() : null;
   const timeout = controller ? setTimeout(() => controller.abort(), 20_000) : null;
   try {
-    let response, body;
+    let response, body, status;
     try {
-      response = await fetch(`/api${path}`, { ...options, signal: options.signal || controller?.signal, headers: { 'Content-Type': 'application/json', ...(scoped ? { 'X-Harbor-Server': selectedServer } : {}), ...options.headers } });
-      body = await response.json();
+      response = await fetch(`/api${path}`, { ...options, signal: options.signal || controller?.signal, headers: { 'Content-Type': 'application/json', ...(scoped ? { 'X-Harbor-Server': selectedServer } : {}), ...(streamProgress ? { Accept: setupProgressMediaType } : {}), ...options.headers } });
+      if (streamProgress) ({ body, status } = await readSetupResponse(response, onProgress));
+      else { body = await response.json(); status = response.status; }
     } catch (cause) {
       if (cause.name !== 'TypeError') throw cause;
       if (scoped && epoch !== serverEpoch) throw new Error(ui('Đã đổi máy chủ; bỏ qua phản hồi của máy trước.'));
@@ -212,11 +221,11 @@ async function api(path, options = {}) {
       throw Object.assign(new Error(ui('Mất kết nối đến máy chủ. Kiểm tra mạng/VPN rồi thử lại.'), { cause }), { code: 'NETWORK_ERROR' });
     }
     if (scoped && epoch !== serverEpoch) throw new Error(ui('Đã đổi máy chủ; bỏ qua phản hồi của máy trước.'));
-    if (!response.ok) {
-      if (response.status === 401 && path !== '/login' && path !== '/auth') await checkAuthSession();
+    if (status < 200 || status >= 300) {
+      if (status === 401 && path !== '/login' && path !== '/auth') await checkAuthSession();
       throw Object.assign(new Error(localizeError(body?.error) || ui('Không thể kết nối.')), {
-        status: response.status,
-        code: response.status === 404 && body?.error === 'Không tìm thấy API.' ? 'API_NOT_FOUND' : ['SUDO_PASSWORD_REQUIRED','SUDO_PASSWORD_INVALID'].includes(body?.code) ? body.code : undefined,
+        status,
+        code: status === 404 && body?.error === 'Không tìm thấy API.' ? 'API_NOT_FOUND' : ['SUDO_PASSWORD_REQUIRED','SUDO_PASSWORD_INVALID'].includes(body?.code) ? body.code : undefined,
       });
     }
     return localizeMetadata(body);
@@ -1089,15 +1098,15 @@ function accountResourceInput(fields, provider, previous) {
 function editAccountResources(id) {
   const account = agentAccounts.find(row => row.id === id);
   if (!account) return;
-  openDialog(ui('Rules/skills chung và thư mục') + ' · ' + esc(account.name), accountResourceFields(account.provider, account.resources), ui('Lưu tài nguyên'), async fields => {
-    await api(`/accounts/${encodeURIComponent(id)}/resources`, { method: 'PUT', body: JSON.stringify(accountResourceInput(fields, account.provider, account.resources)) });
+  openDialog(ui('Rules/skills chung và thư mục') + ' · ' + esc(account.name), accountResourceFields(account.provider, account.resources), ui('Lưu tài nguyên'), async (fields, onProgress) => {
+    await api(`/accounts/${encodeURIComponent(id)}/resources`, { method: 'PUT', onProgress, body: JSON.stringify(accountResourceInput(fields, account.provider, account.resources)) });
     await refresh(); toast(ui('Đã lưu tài nguyên cho hồ sơ riêng.'));
-  });
+  }, { progress: true });
   bindAccountResourcePickers();
 }
 function addAccountDialog(existing = null) {
   if (!existing?.id) existing = null;
-  openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><section class="session-config-section account-create-info"><h3>Thông tin agent</h3><fieldset id="personal-account-name" class="account-profile-fields"><label><span class="account-field-title">${icon('account',16)}<span>Tên tài khoản</span></span><input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label></fieldset>${renderAccountProviderPicker({ badge, names, esc, icon })}<label><span class="account-field-title">${icon('layers',16)}<span>Loại hồ sơ</span></span><select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label for="account-path"><span class="account-field-title">${icon('folder',16)}<span>Folder hồ sơ cá nhân</span></span></label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder hồ sơ"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.</p></fieldset><div id="shared-account-fields" hidden><label><span class="account-field-title">${icon('server',16)}<span>Folder gốc trên máy chủ</span></span><input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div></section><section class="session-config-section account-create-resources"><h3>Rules/skills chung và thư mục</h3><fieldset id="account-create-resource-fields" class="account-profile-fields">${accountResourceFields(existing?.provider || 'codex', existing?.resources)}</fieldset><p id="account-create-shared-resource-note" class="directory-help" hidden>Hồ sơ dùng chung sử dụng cấu hình tài nguyên gốc trên máy chủ.</p></section>`, ui('Tạo hồ sơ & lấy lệnh login'), async fields => {
+  openDialog(ui('Thêm tài khoản agent'), ui`<p class="dialog-description">Chọn hồ sơ cá nhân hoặc dùng chung với CLI trên máy chủ.</p><section class="session-config-section account-create-info"><h3>Thông tin agent</h3><fieldset id="personal-account-name" class="account-profile-fields"><label><span class="account-field-title">${icon('account',16)}<span>Tên tài khoản</span></span><input name="name" maxlength="80" placeholder="Ví dụ: Codex cá nhân / Công việc" required></label></fieldset>${renderAccountProviderPicker({ badge, names, esc, icon })}<label><span class="account-field-title">${icon('layers',16)}<span>Loại hồ sơ</span></span><select name="scope"><option value="personal">Cá nhân · folder riêng</option><option value="shared">Dùng chung · folder gốc trên máy chủ</option></select></label><fieldset id="personal-account-fields" class="account-profile-fields"><label for="account-path"><span class="account-field-title">${icon('folder',16)}<span>Folder hồ sơ cá nhân</span></span></label><div class="directory-input"><input id="account-path" name="path" readonly placeholder="Chọn hoặc tạo folder hồ sơ"><button type="button" class="secondary" id="browse-account-path" aria-expanded="false" aria-controls="account-path-picker">${icon('folder', 16)}Chọn folder</button></div><section id="account-path-picker" class="folder-picker" aria-label="Chọn folder hồ sơ tài khoản" hidden></section><p class="directory-help">Chọn folder đã có hoặc tạo folder mới. Nếu folder đã thuộc tài khoản cùng agent, tài khoản đó được dùng lại. File khác được giữ nguyên.</p></fieldset><div id="shared-account-fields" hidden><label><span class="account-field-title">${icon('server',16)}<span>Folder gốc trên máy chủ</span></span><input id="shared-account-path" readonly></label><p class="directory-help">Dùng mục Mặc định trên máy chủ của agent đã chọn. Đăng nhập hoặc đăng xuất tại đây áp dụng cho CLI đang dùng folder gốc này.</p></div></section><section class="session-config-section account-create-resources"><h3>Rules/skills chung và thư mục</h3><fieldset id="account-create-resource-fields" class="account-profile-fields">${accountResourceFields(existing?.provider || 'codex', existing?.resources)}</fieldset><p id="account-create-shared-resource-note" class="directory-help" hidden>Hồ sơ dùng chung sử dụng cấu hình tài nguyên gốc trên máy chủ.</p></section>`, ui('Tạo hồ sơ & lấy lệnh login'), async (fields, onProgress) => {
     if (fields.scope === 'shared') {
       const checked = await api(`/accounts/mac-${fields.provider}/check`, { method: 'POST' });
       await refresh(); changeView('accounts');
@@ -1112,8 +1121,8 @@ function addAccountDialog(existing = null) {
     const previousResources = fields.provider === existing?.provider && fields.path === existing.path ? existing.resources : undefined;
     const resources = accountResourceInput(fields, fields.provider, previousResources);
     const hasResources = resources.skillsPaths.length || resources[sharedField] || previousResources;
-    const account = await api('/accounts', { method: 'POST', body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path, connectionMode: 'cli', authMode: 'cli', ...(hasResources ? { resources } : {}), ...(fields.connectionChoice === 'install' ? { installProfile: true } : {}), ...(fields.connectionChoice === 'json' ? { ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}), ...(fields.modelCatalogPath ? { modelCatalogPath: fields.modelCatalogPath } : {}) } : {}) }) });
-    const installation = fields.connectionChoice === 'install' ? await api(`/accounts/${encodeURIComponent(account.id)}/install`, { method: 'POST', body: JSON.stringify({ command: fields.installCommand }) }) : null;
+    const account = await api('/accounts', { method: 'POST', onProgress, body: JSON.stringify({ name: fields.name, provider: fields.provider, path: fields.path, connectionMode: 'cli', authMode: 'cli', ...(hasResources ? { resources } : {}), ...(fields.connectionChoice === 'install' ? { installProfile: true } : {}), ...(fields.connectionChoice === 'json' ? { ...(fields.profileJson ? { profileJson: fields.profileJson } : {}), ...(fields.configToml ? { configToml: fields.configToml } : {}), ...(fields.modelCatalogPath ? { modelCatalogPath: fields.modelCatalogPath } : {}) } : {}) }) });
+    const installation = fields.connectionChoice === 'install' ? await api(`/accounts/${encodeURIComponent(account.id)}/install`, { method: 'POST', onProgress, body: JSON.stringify({ command: fields.installCommand }) }) : null;
     await refresh(); changeView('accounts');
     if (installation) return () => {
       if (!overview.sessions.some(session => session.id === installation.id)) { toast(ui('Cài CLI hoàn tất.')); return; }
@@ -1121,7 +1130,7 @@ function addAccountDialog(existing = null) {
     };
     if (fields.connectionChoice === 'json') return () => toast(ui('Đã lưu cấu hình vào hồ sơ riêng. Tạo terminal để sử dụng.'));
     return () => showLoginCommand(account.id);
-  });
+  }, { progress: true });
   const form = document.querySelector('#dialog-form');
   const mode = document.createElement('div'); mode.className = 'agent-connection-fields';
   mode.innerHTML = ui`<label><span class="account-field-title">${icon('terminal',16)}<span>Cách kết nối</span></span><select name="connectionChoice"><option value="cli">CLI · đăng nhập tài khoản</option><option value="json">CLI · nhập file cấu hình</option><option value="install">CLI · cài bằng lệnh</option></select></label><div id="cli-install-fields" hidden><label>Lệnh cài CLI<textarea name="installCommand" rows="7" maxlength="32000" spellcheck="false" autocomplete="off" placeholder="Dán lệnh curl ... | ... bash vào đây"></textarea></label><p class="directory-help">Chạy lệnh trực tiếp trong folder hồ sơ trên máy chủ. Kết quả hiển thị trong terminal cài đặt.</p></div>`;
@@ -1239,10 +1248,9 @@ async function showLoginCommand(id) {
     finally { run.disabled = false; }
   };
 }
-function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, tabLockedTitle, destructive = false, archive = false } = {}) {
+function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, tabLockedTitle, destructive = false, archive = false, progress = false } = {}) {
   const dialog = document.querySelector('#modal');
   dialog.innerHTML = ui`<form id="dialog-form"${destructive ? ' class="dialog-destructive"' : ''}><div class="dialog-heading"><h2>${title}</h2><button type="button" class="icon-button" id="close-dialog" aria-label="Đóng">${icon('close')}</button></div>${body}<p class="error" id="dialog-error" role="alert"></p><div class="dialog-actions">${destructive ? '' : ui('<button type="button" class="secondary" id="cancel-dialog">Hủy</button>')}<button class="${destructive ? 'dialog-danger-submit' : archive ? 'archive-confirm-button' : 'primary'}" id="submit-dialog">${submitText}</button></div></form>`;
-  const close = () => dialog.close();
   const form = dialog.querySelector('#dialog-form');
   enhanceProviderSelects(form, badge);
   const button = form.querySelector('#submit-dialog');
@@ -1259,6 +1267,9 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
   }
   const readFields = () => Object.fromEntries(new FormData(form));
   let submitting = false;
+  const progressView = progress ? createSetupProgress(form.querySelector('#dialog-error')) : null;
+  const close = () => { if (!progressView || !submitting) dialog.close(); };
+  dialog.oncancel = event => { if (progressView && submitting) event.preventDefault(); };
   const updateSubmit = () => { button.disabled = submitting || (canSubmit ? !canSubmit(readFields(), form) : false); };
   if (canSubmit) { form.addEventListener('input', updateSubmit); form.addEventListener('change', updateSubmit); updateSubmit(); }
   document.querySelector('#close-dialog').onclick = close;
@@ -1269,9 +1280,20 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
     const fields = readFields();
     if (submitting || (canSubmit && !canSubmit(fields, form))) return;
     submitting = true; updateSubmit();
-    try { const after = await submit(fields); close(); if (typeof after === 'function') await after(); }
-    catch (error) { const errorField = document.querySelector('#dialog-error'); if (dialog.open && errorField) errorField.textContent = localizeError(error.message); else toast(error.message); }
-    finally { submitting = false; updateSubmit(); }
+    const locked = new Map();
+    if (progressView) {
+      form.querySelector('#dialog-error').textContent = ''; progressView.start();
+      button.setAttribute('aria-busy', 'true');
+    }
+    try {
+      // The callback captures model controls and checked values synchronously
+      // before the first await; disabling them earlier can change the value.
+      const submission = submit(fields, progressView?.step);
+      if (progressView) for (const control of form.querySelectorAll('input, textarea, select, button')) { locked.set(control, control.disabled); control.disabled = true; }
+      const after = await submission; progressView?.finish(); dialog.close(); if (typeof after === 'function') await after();
+    }
+    catch (error) { progressView?.fail(); const errorField = form.querySelector('#dialog-error'); if (dialog.open && form.isConnected && errorField) errorField.textContent = localizeError(error.message); else toast(error.message); }
+    finally { submitting = false; for (const [control, disabled] of locked) control.disabled = disabled; button.removeAttribute('aria-busy'); updateSubmit(); }
   };
   document.querySelectorAll('.language-select').forEach(select => { select.disabled = true; });
   dialog.onclose = () => document.querySelectorAll('.language-select').forEach(select => { select.disabled = false; });

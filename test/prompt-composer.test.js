@@ -240,3 +240,10 @@ test('remote HTTP prompt retries keep a valid id without randomUUID', async t =>
   assert.match(requests[0].id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(requests[0].id, requests[1].id);
 });
+
+test('team cancellation blocks composer actions until the targeted turn acknowledges', () => {
+  const state={supported:true,processing:true,canceling:true,active:{id:'current'},items:[]};
+  assert.equal(composerAction({state}),'canceling');
+  assert.equal(composerAction({state,text:'draft'}),'canceling');
+  assert.equal(composerAction({state:{supported:true,waiting:true,items:[]}}),'send');
+});

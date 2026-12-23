@@ -33,7 +33,9 @@ test('fullscreen readme editor uses the existing import and revision-scoped save
   const css=readFileSync(new URL('../src/features/teams/team-agent-cards.css',import.meta.url),'utf8');
   assert.match(impl,/renderAgentMarkdownImport\(icon\)/);
   assert.match(impl,/bindAgentMarkdownImport\(form/);
-  assert.match(impl,/await save\(next\)/);
+  assert.match(impl,/await save\(next, onProgress\)/);
+  assert.match(impl,/\}, \{ progress: true, canSubmit:/);
+  assert.match(view,/save: async \(instructions, onProgress\) => \{[\s\S]*?method: 'PUT', onProgress,/);
   assert.match(impl,/fields\.instructions !== instructions/);
   assert.match(view,/revision: agent\.revision, model: agent\.model, effort: agent\.effort, accessMode: agent\.accessMode, instructions/);
   assert.match(view,/import-markdown.*editingTeamId/);

@@ -44,10 +44,10 @@ export function createPromptQueue(store, scope) {
         if (state.active?.id === entry.id || state.items.some(item => item.id === entry.id) || state.recent.includes(entry.id)) return;
         if (state.items.length >= 32) throw failure('Hàng đợi đã có 32 yêu cầu.');
         if (replaceCurrent && (!state.paused || state.active)) throw failure('Tạm dừng lượt hiện tại trước khi áp dụng chỉnh sửa.');
-        state.waiting = false;
+        state.waiting = Boolean(state.cancelRequest);
         if (replaceCurrent) state.items.unshift(entry);
         else state.items.push(entry);
-        if (resume) { state.paused = false; state.needsContinuation = false; }
+        if (resume && !state.cancelRequest) { state.paused = false; state.needsContinuation = false; }
       });
     },
     edit(id, revision) { return change(state => { const item = find(state, id, revision); item.editing = true; item.revision++; return item; }); },
@@ -56,19 +56,19 @@ export function createPromptQueue(store, scope) {
       return change(state => {
         const item = find(state, id, revision);
         if (!item.editing) throw failure('Mở yêu cầu để chỉnh sửa trước khi lưu.');
-        state.waiting = false;
+        state.waiting = Boolean(state.cancelRequest);
         Object.assign(item, replacement, { createdAt: item.createdAt, revision: item.revision + 1, editing: false, error: null });
         delete item.continuationOf;
-        if (resume) { state.paused = false; state.needsContinuation = false; }
+        if (resume && !state.cancelRequest) { state.paused = false; state.needsContinuation = false; }
       });
     },
     remove(id, revision) { return change(state => { const item = find(state, id, revision); state.items = state.items.filter(row => row.id !== id); return item; }); },
     cancelEdit(id, revision) { return change(state => { const item = find(state, id, revision); item.editing = false; item.error = null; item.revision++; }); },
     take() {
       const current = read();
-      if (current.paused || current.waiting || current.active || !current.items.some(item => !item.editing && !item.error)) return null;
+      if (current.paused || current.waiting || current.cancelRequest || current.active || !current.items.some(item => !item.editing && !item.error)) return null;
       return change(state => {
-        if (state.paused || state.waiting || state.active) return null;
+        if (state.paused || state.waiting || state.cancelRequest || state.active) return null;
         const item = state.items.find(item => !item.editing && !item.error);
         if (!item) return null;
         state.items = state.items.filter(row => row.id !== item.id);
@@ -76,7 +76,7 @@ export function createPromptQueue(store, scope) {
       });
     },
     takeSteer(id, revision) { return change(state => {
-      if (state.paused) throw failure('Tiếp tục phiên trước khi steer.');
+      if (state.cancelRequest||state.paused) throw failure('Tiếp tục phiên trước khi steer.');
       const item = find(state, id, revision);
       if (item.editing || item.error) throw failure('Lưu chỉnh sửa trước khi steer.');
       state.items = state.items.filter(row => row.id !== id);
@@ -88,17 +88,36 @@ export function createPromptQueue(store, scope) {
       if (state.active?.id !== id) return;
       state.items.unshift({ ...state.active, error: error.message, revision: state.active.revision + 1 }); state.active = null;
     }); },
-    pause(needsContinuation = false) { return change(state => { state.needsContinuation = needsContinuation || (state.paused && state.needsContinuation) || false; state.paused = true; state.waiting = false; }); },
-    resume() { return change(state => { state.paused = false; state.needsContinuation = false; state.waiting = false; }); },
-    wait() { return change(state => { state.active = null; state.paused = false; state.needsContinuation = false; state.waiting = true; }); },
+    pause(needsContinuation = false) { return change(state => { if(state.cancelRequest)return; state.needsContinuation = needsContinuation || (state.paused && state.needsContinuation) || false; state.paused = true; state.waiting = false; }); },
+    resume() { return change(state => { if(state.cancelRequest)return; state.paused = false; state.needsContinuation = false; state.waiting = false; }); },
+    wait() { return change(state => { if(state.cancelRequest)return; state.active = null; state.paused = false; state.needsContinuation = false; state.waiting = true; }); },
     resumeWith(id, revision) { return change(state => {
-      if ((!state.paused && !state.waiting) || state.active) throw failure('Tạm dừng lượt hiện tại trước khi steer.');
+      if (state.cancelRequest||(!state.paused && !state.waiting) || state.active) throw failure('Tạm dừng lượt hiện tại trước khi steer.');
       const item = find(state, id, revision);
       if (item.editing || item.error) throw failure('Lưu chỉnh sửa trước khi steer.');
       state.items = [item, ...state.items.filter(row => row.id !== id)];
       state.paused = false; state.needsContinuation = false; state.waiting = false;
     }); },
     cancelCurrent() { return change(state => { state.active = null; state.last = null; state.needsContinuation = false; state.paused = true; state.waiting = false; }); },
+    // Team cancel is an ID-specific request, not a pause. Keep ownership of
+    // the current item until its runner has actually stopped that turn.
+    requestTeamCancel(expectedId, requestId) { return change(state => {
+      if(state.cancelRequest)return;
+      const active=state.active, target=active||state.paused&&state.needsContinuation&&state.last;
+      if(!target||active?.finalizing||!expectedId||target.id!==expectedId)return;
+      state.cancelRequest={itemId:target.id,requestId:active?(target.continuationOf||target.id):(requestId||target.continuationOf||target.id),at:new Date().toISOString()};
+      state.paused=false;state.needsContinuation=false;state.waiting=true;
+    }); },
+    sealTeamTurn(id) { return change(state => {
+      if(state.cancelRequest?.itemId===id)return false;
+      if(state.active?.id!==id)return false;
+      state.active.finalizing=true;return true;
+    }); },
+    acknowledgeTeamCancel(id) { return change(state => {
+      if(state.cancelRequest?.itemId!==id)return;
+      if(state.active?.id===id)state.active=null;
+      delete state.cancelRequest;state.last=null;state.paused=false;state.needsContinuation=false;state.waiting=true;
+    }); },
     clear() { store.set(key, null); },
   };
 }

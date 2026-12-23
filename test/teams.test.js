@@ -1932,7 +1932,7 @@ test('leader subagents are opt-in, persist on creation, and can change while a n
 });
 
 
-test('a live coordination rule edit is not used mid-request and reaches Leader and Worker on the next request', async () => {
+test('a live coordination rule edit reaches only Leader on the next request, never Worker', async () => {
   folder('planner', leader.id); folder('builder', worker.id);
   await request('/agent-library', 'PUT', { path: library });
   const cwd=join(directory,'rule-flow'); mkdirSync(cwd);
@@ -1949,12 +1949,16 @@ test('a live coordination rule edit is not used mid-request and reaches Leader a
     assert.equal(saved.status,200,JSON.stringify(saved.body));
     await until(async()=> (await request(endpoint)).body.status==='idle');
     const original=calls(), before=(await request(endpoint)).body;
-    for(const leader of [true,false]) assert.ok(original.some(call=>call.leader===leader && containsRule(call.prompt,oldRule)));
+    assert.ok(original.some(call=>call.leader&&containsRule(call.prompt,oldRule)));
+    assert.ok(original.some(call=>!call.leader));
+    assert.ok(original.filter(call=>!call.leader).every(call=>!containsRule(call.prompt,oldRule)));
     assert.ok(!original.some(call=>containsRule(call.prompt,newRule)), 'active request uses its original rule snapshot');
     assert.equal((await request(endpoint+'/messages','POST',{prompt:'Next request with new rule'})).status,202);
     await until(async()=> {const run=(await request(endpoint)).body;return run.status==='idle'&&run.messages.filter(m=>m.kind==='task').length===2;});
     const subsequent=calls().slice(original.length);
-    for(const leader of [true,false]) assert.ok(subsequent.some(call=>call.leader===leader && containsRule(call.prompt,newRule)));
+    assert.ok(subsequent.some(call=>call.leader&&containsRule(call.prompt,newRule)));
+    assert.ok(subsequent.some(call=>!call.leader));
+    assert.ok(subsequent.filter(call=>!call.leader).every(call=>!containsRule(call.prompt,newRule)));
     assert.ok(!subsequent.some(call=>containsRule(call.prompt,oldRule)), 'new rule replaces old coordination text');
     const after=(await request(endpoint)).body;
     assert.deepEqual(after.messages.slice(0,before.messages.length),before.messages);
@@ -1982,4 +1986,132 @@ test('real Team runner binds sudo only to Leader while full-access Worker uses o
     assert.ok(traces.some(row=>!row.leader && row.sandbox==='danger-full-access' && row.turnApproval==='never' && !row.sudoConfigured));
     assert.ok(!JSON.stringify(state).includes('fixture-password'));
   } finally {if(id) await request('/team-runs/'+id,'DELETE');sudoFactory=undefined;}
+});
+
+test('team cancel stops only the targeted request and holds the pending queue in idle without replay', async () => {
+  assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+  const cwd=join(directory,'cancel-active');mkdirSync(cwd);
+  const created=await request('/team-runs','POST',{...payload(),cwd,prompt:'PAUSE_FIXTURE CANCEL_TARGET'});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const id=created.body.session.id,path=join(directory,'team-runs',created.body.run.id),endpoint='/team-runs/'+id,prompts=endpoint+'/prompts';
+  try {
+    await until(async()=>{const response=await request(prompts);return response.body.cancelSupported&&response.body.active&&response.body.processing;});
+    const current=(await request(prompts)).body.active.id;
+    const queuedId=randomUUID();
+    assert.equal((await request(prompts,'POST',{id:queuedId,text:'pending',prompt:'pending'})).status,202);
+    const canceled=await request(prompts+'/control','POST',{action:'cancel',expectedId:current});
+    assert.ok([200,202].includes(canceled.status),JSON.stringify(canceled.body));
+    await until(async()=>{const run=(await request(endpoint)).body;return run.status==='idle'&&run.lastStatus==='cancelled';});
+    const state=(await request(prompts)).body,run=(await request(endpoint)).body;
+    assert.equal(state.paused,false);assert.equal(state.waiting,true);assert.equal(state.active,null);
+    assert.deepEqual(state.items.map(row=>row.id),[queuedId]);assert.equal(state.needsContinuation,false);
+    assert.equal(run.harness.requests[0].status,'cancelled');
+    assert.equal(run.messages.filter(row=>row.kind==='cancelled').length,1);
+    assert.equal(existsSync(join(path,'pause.json')),false);assert.equal(existsSync(join(path,'interrupt.json')),false);
+    await delay(600); assert.equal((await request(prompts)).body.active,null);
+    await request(prompts+'/control','POST',{action:'cancel',expectedId:current});
+    assert.deepEqual((await request(prompts)).body.items.map(row=>row.id),[queuedId]);
+    await request(prompts+'/control','POST',{action:'resume'});
+    await until(async()=>{const value=(await request(endpoint)).body;return value.status==='idle'&&value.lastStatus!=='cancelled';});
+    const finished=(await request(endpoint)).body;
+    assert.equal(finished.runnerPid,run.runnerPid);assert.equal(finished.agentSessions[0].sessionId,run.agentSessions[0].sessionId);
+  }finally{await request('/sessions/'+id,'DELETE');}
+});
+
+test('team cancel of a paused active request discards continuation but preserves native context',async()=>{
+  assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+  const cwd=join(directory,'cancel-paused');mkdirSync(cwd);
+  const created=await request('/team-runs','POST',{...payload(),cwd,prompt:'PAUSE_FIXTURE CANCEL_PAUSED'});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const id=created.body.session.id,endpoint='/team-runs/'+id,prompts=endpoint+'/prompts',path=join(directory,'team-runs',created.body.run.id);
+  try{
+    await until(async()=>{const state=(await request(prompts)).body;return state.cancelSupported&&state.active&&state.processing;});
+    await request(prompts+'/control','POST',{action:'pause'});
+    await until(async()=>{const state=(await request(prompts)).body;return state.paused&&!state.active&&state.needsContinuation;});
+    const paused=(await request(endpoint)).body,previous=(await request(prompts)).body.last.id;
+    const canceled=await request(prompts+'/control','POST',{action:'cancel',expectedId:previous});
+    assert.equal(canceled.status,200,JSON.stringify(canceled.body));
+    await until(async()=>{const run=(await request(endpoint)).body;return run.status==='idle'&&run.lastStatus==='cancelled';});
+    const run=(await request(endpoint)).body,state=(await request(prompts)).body;
+    assert.equal(state.needsContinuation,false);assert.equal(state.waiting,true);assert.equal(state.paused,false);
+    assert.equal(run.harness.requests[0].status,'cancelled');
+    assert.equal(run.runnerPid,paused.runnerPid);assert.deepEqual(run.agentSessions.map(a=>a.sessionId),paused.agentSessions.map(a=>a.sessionId));
+    assert.equal(existsSync(join(path,'pause.json')),false);
+  }finally{await request('/sessions/'+id,'DELETE');}
+});
+
+test('role-only agent editor updates native guide without refreshing unchanged resource configuration',async()=>{
+  const source=join(skills,'role-fast-fixture');mkdirSync(source,{recursive:true});
+  const skill=join(source,'SKILL.md'),roleFile=join(library,'planner','agent.md'),original=readFileSync(roleFile,'utf8');
+  writeFileSync(skill,'OLD_SKILL_CONTENT');
+  try{
+    assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+    const home=monitor.accounts.configPath(monitor.accounts.get(leader.id)),nativeGuide=join(home,'AGENTS.md'),copy=join(home,'skills','role-fast-fixture','SKILL.md');
+    assert.ok(readFileSync(nativeGuide,'utf8').includes(original));
+    assert.equal(readFileSync(copy,'utf8'),'OLD_SKILL_CONTENT');const old=statSync(copy);
+    writeFileSync(skill,'NEW_SKILL_CONTENT');utimesSync(skill,old.atime,old.mtime);
+    const agent=(await request('/agents')).body.agents.find(a=>a.id==='planner'),instructions='New role exact\n中文 Tiếng Việt';
+    const result=await request('/agents/planner','PUT',{revision:agent.revision,model:agent.model,effort:agent.effort,name:agent.name,accessMode:agent.accessMode,instructions});
+    assert.equal(result.status,200,JSON.stringify(result.body));
+    assert.equal(readFileSync(roleFile,'utf8'),instructions);
+    assert.ok(readFileSync(nativeGuide,'utf8').includes(instructions));
+    assert.equal(readFileSync(copy,'utf8'),'OLD_SKILL_CONTENT');assert.equal(statSync(copy).ino,old.ino);
+    // Explicit same resource selection refreshes source content.
+    assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+    assert.equal(readFileSync(copy,'utf8'),'NEW_SKILL_CONTENT');
+  }finally{
+    writeFileSync(roleFile,original);rmSync(source,{recursive:true,force:true});await request('/agent-library','PUT',{path:library});
+  }
+});
+
+test('metadata-only agent permission/name changes do not sync resources, rewrite native configuration, or mutate a running session',async()=>{
+  const source=join(skills,'metadata-only');mkdirSync(source,{recursive:true});
+  const skill=join(source,'SKILL.md'),configFile=join(library,'builder','config.json'),roleFile=join(library,'builder','agent.md');
+  const original=readFileSync(configFile,'utf8');writeFileSync(skill,'ORIGINAL_SKILL');
+  let sessionId;
+  try{
+    assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+    const home=monitor.accounts.configPath(monitor.accounts.get(worker.id));
+    // This test asserts the fast path for an initialized native profile. The
+    // first unchanged save repairs any legacy fallback model in other fixtures.
+    const initial=(await request('/agents?teamId=legacy')).body.agents.find(row=>row.id==='builder');
+    const initialized=await request('/agents/builder?teamId=legacy','PUT',{revision:initial.revision,model:initial.model,effort:initial.effort,instructions:initial.instructions,accessMode:initial.accessMode});
+    assert.equal(initialized.status,200,JSON.stringify(initialized.body));
+    const copied=join(home,'skills','metadata-only','SKILL.md'),nativeGuide=join(home,'AGENTS.md'),toml=join(home,'config.toml'),ledger=join(home,'.agent-harbor-shared.json');
+    assert.equal(readFileSync(copied,'utf8'),'ORIGINAL_SKILL');
+    const files=[copied,roleFile,nativeGuide,toml,ledger].filter(existsSync),before=files.map(file=>({file,bytes:readFileSync(file),ino:statSync(file).ino,mtime:statSync(file).mtimeMs}));
+    writeFileSync(skill,'MODIFIED_SKILL');
+    const created=await request('/team-runs','POST',{...payload(),prompt:'HOLD_FIXTURE METADATA_ONLY'});
+    assert.equal(created.status,201,JSON.stringify(created.body));sessionId=created.body.session.id;
+    const runPath=join(directory,'team-runs',created.body.run.id,'job.json'),jobBefore=readFileSync(runPath);
+    await until(async()=>{const state=(await request('/team-runs/'+sessionId)).body;return state.status==='running'&&state.agentSessions?.some(row=>row.sessionId);});
+    let agent=(await request('/agents?teamId=legacy')).body.agents.find(row=>row.id==='builder');
+    const originalRevision=agent.revision;
+    for(const mode of ['full-access','ask-leader','default']){
+      const response=await request('/agents/builder?teamId=legacy','PUT',{revision:agent.revision,model:agent.model,effort:agent.effort,instructions:agent.instructions,name:'Metadata name',accessMode:mode});
+      assert.equal(response.status,200,JSON.stringify(response.body));assert.equal(response.body.accessMode,mode);assert.equal(response.body.name,'Metadata name');
+      assert.notEqual(response.body.revision,agent.revision);agent=response.body;
+      assert.deepEqual(agent,(await request('/agents?teamId=legacy')).body.agents.find(row=>row.id==='builder'));
+      assert.deepEqual(readFileSync(runPath),jobBefore);
+      assert.equal((await request('/team-runs/'+sessionId)).body.members.find(row=>row.id==='builder').accessMode,created.body.run.members.find(row=>row.id==='builder').accessMode);
+    }
+    assert.equal((await request('/agents/builder?teamId=legacy','PUT',{revision:originalRevision,model:agent.model,effort:agent.effort,instructions:agent.instructions,accessMode:'full-access'})).status,409);
+    assert.equal((await request('/agents/builder?teamId=legacy','PUT',{revision:agent.revision,model:agent.model,effort:agent.effort,instructions:agent.instructions,accessMode:'invalid'})).status,400);
+    const noop=await request('/agents/builder?teamId=legacy','PUT',{revision:agent.revision,model:agent.model,effort:agent.effort,instructions:agent.instructions,accessMode:agent.accessMode});
+    assert.equal(noop.status,200);assert.equal(noop.body.revision,agent.revision);
+    assert.equal((await request('/teams/legacy/leader','PUT',{leaderId:'builder'})).status,200);
+    assert.equal((await request('/agents?teamId=legacy')).body.leaderId,'builder');
+    assert.deepEqual(readFileSync(runPath),jobBefore);
+    for(const row of before){assert.deepEqual(readFileSync(row.file),row.bytes,row.file);assert.equal(statSync(row.file).ino,row.ino,row.file);assert.equal(statSync(row.file).mtimeMs,row.mtime,row.file);}
+    await monitor.close();await start();
+    const reloaded=(await request('/agents?teamId=legacy')).body;
+    assert.equal(reloaded.leaderId,'builder');assert.equal(reloaded.agents.find(row=>row.id==='builder').accessMode,'default');
+    assert.equal(reloaded.agents.find(row=>row.id==='builder').name,'Metadata name');
+    // Explicit preparation still sees external source change; fast path did not hide it.
+    assert.equal(readFileSync(copied,'utf8'),'MODIFIED_SKILL');
+  }finally{
+    if(sessionId)await request('/sessions/'+sessionId,'DELETE');
+    await request('/teams/legacy/leader','PUT',{leaderId:null});
+    writeFileSync(configFile,original);rmSync(source,{recursive:true,force:true});await request('/agent-library','PUT',{path:library});
+  }
 });
