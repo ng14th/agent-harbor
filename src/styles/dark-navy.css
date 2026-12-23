@@ -1,214 +1,117 @@
-/* Dark navy surfaces, approved one-tone-darker palette.
-   Surface shades are approximately 15% darker than the original navy;
-   preserve the original foreground, border, semantic and ANSI colors.
-   The :where guard scopes to dark mode without raising selector specificity. */
-:root:where(:not([data-theme="light"])) {
-  background: #0a0e13;
-  --bg: #0a0e13;
-  --panel: #0e141b
+/* Deep Slate. Dark-only workspace, control and lifecycle palette.
+   Keep the light theme, provider marks and terminal ANSI palette unchanged. */
+:root:not([data-theme="light"]){
+  color:#e2e8f0;background:#131c27;
+  --bg:#131c27;--panel:#222e3b;--line:#344252;--text:#e2e8f0;--muted:#a5b4c5;
+  --slate-header:#151c26;--slate-sidebar:#1b2531;--slate-raised:#2b3948;
+  --mint:#81dcc2;--mint-bg:#223b39;
+  --session-surface:var(--bg);--session-frame:var(--line);--session-header-background:var(--slate-header);
+  --control-input:var(--panel);--control-secondary:var(--panel);--control-border:var(--line);
+  --control-ink:var(--text);--control-hover:var(--slate-raised);--control-tab:var(--panel);
+  --control-switch-track:var(--line);--control-primary:var(--mint);--control-primary-ink:#122a27;
+  --state-processing:#60a5fa;--state-complete:#6dd3a0;--state-warning:#eac575;
+  --state-error:#f87171;--state-archived:#94a3b8;
+  --state-processing-bg:#20364c;--state-complete-bg:#233e36;--state-warning-bg:#3b362b;
+  --state-error-bg:#422e35;--state-archived-bg:#2e3947;
 }
-:where(:root:not([data-theme="light"])) .secondary {
-  background: var(--control-secondary,#171f29)
+
+/* Large surfaces follow their role rather than the card background. */
+:root:not([data-theme="light"]) :is(.topbar,.team-chat-header,.terminal-heading){background:var(--slate-header);border-color:var(--line)}
+:root:not([data-theme="light"]) :is(.sidebar,.terminal-workspace>.sidebar,.host-mini){background:var(--slate-sidebar);border-color:var(--line)}
+:root:not([data-theme="light"]) :is(.main,.page-content,.workspace){background:var(--bg)}
+:root:not([data-theme="light"]) .main:is([data-view="terminals"],[data-view="teams"]){
+  --workspace-panel:var(--bg);--workspace-surface:var(--bg);--workspace-frame:var(--line)
 }
-:where(:root:not([data-theme="light"])) .secondary:hover {
-  background: #202b3a
+:root:not([data-theme="light"]) :is(.main[data-view="terminals"],.chat-composer){
+  --chat-bg:var(--bg);--chat-side:var(--slate-sidebar);--chat-input:var(--panel);
+  --chat-border:var(--line);--chat-text:var(--text);--chat-muted:var(--muted)
 }
-:where(:root:not([data-theme="light"])) .icon-button:hover {
-  background: var(--control-hover,#202934)
+:root:not([data-theme="light"]) .main[data-view="teams"] #teams-view>.team-selector{background:var(--slate-header)}
+:root:not([data-theme="light"]) .main[data-view="teams"] :is(.team-chat-workspace,.team-run-detail,.team-conversation){background:var(--bg)}
+:root:not([data-theme="light"]) .main[data-view="teams"] .team-sessions,
+:root:not([data-theme="light"]) .main[data-view="terminals"] .session-panel{background:var(--slate-sidebar)}
+:root:not([data-theme="light"]) .main[data-view="terminals"] :is(.terminal-panel,.terminal-footer,.terminal-input-form){background:var(--bg)}
+@media(min-width:721px){
+  :root:not([data-theme="light"]) .main[data-view="teams"] .team-layout>.team-tab-sidebar{background:var(--slate-sidebar)}
 }
-:where(:root:not([data-theme="light"])) .sidebar {
-  background: #0e1219
+@media(max-width:720px){
+  :root:not([data-theme="light"]) #mobile-nav:not([hidden]){background:var(--slate-sidebar)}
+  :root:not([data-theme="light"]) .main[data-view="teams"] .team-tab-sidebar{background:var(--slate-sidebar)}
 }
-:where(:root:not([data-theme="light"])) nav button:hover,
-:where(:root:not([data-theme="light"])) .provider-nav button:hover {
-  background: var(--control-hover,#171f2a)
+
+/* Elevated surfaces, controls and popovers. */
+:root:not([data-theme="light"]) :is(.stat-card,.account-card,.usage-card,.host-card,.host-notes article,.flow-node:not(.working,.flow-runner),.flow-inspector,.flow-exchange,.team-questions,.folder-picker,dialog,.server-profile-list article){
+  background:var(--panel);border-color:var(--line);color:var(--text)
 }
-:where(:root:not([data-theme="light"])) .provider-nav button.selected {
-  background: #1b2430
+:root:not([data-theme="light"]) :is(.search,.external-list,.chat-agent-exchanges,.chat-user-message>div,.chat-composer>div,.chat-markdown th){
+  background:var(--panel);border-color:var(--line);color:var(--text)
 }
-:where(:root:not([data-theme="light"])) .agent-mark.gemini {
-  background: #1f253b
+:root:not([data-theme="light"]) :is(.chat-markdown pre,.flow-exchange pre,.agent-format pre,.server-install-help pre){background:var(--bg);border-color:var(--line);color:var(--text)}
+:root:not([data-theme="light"]) :is(.chat-markdown code,.chat-markdown blockquote){background:var(--slate-raised)}
+:root:not([data-theme="light"]) .chat-markdown pre code{background:transparent;color:var(--text)}
+:root:not([data-theme="light"]) .chat-composer .team-composer-row{background:var(--panel);border-color:var(--line)}
+:root:not([data-theme="light"]) .chat-composer .team-composer-row:focus-within{border-color:var(--mint)}
+:root:not([data-theme="light"]) :is(input,select,textarea){border-color:var(--line);color:var(--text)}
+:root:not([data-theme="light"]) :is(input,textarea)::placeholder{color:var(--muted)}
+:root:not([data-theme="light"]) :is(.secondary,.icon-button):hover:not(:disabled){background:var(--control-hover)}
+:root:not([data-theme="light"]) :is(.session-card,.team-run-item,.team-question-item):hover:not(.active,.selected){background:var(--control-hover)}
+:root:not([data-theme="light"]) .provider-nav button.selected{background:var(--mint-bg);color:var(--mint)}
+:root:not([data-theme="light"]) .team-question-item.active{background:var(--mint-bg)}
+:root:not([data-theme="light"]) .login-story{background:linear-gradient(145deg,var(--slate-sidebar),var(--bg))}
+:root:not([data-theme="light"]) .host-visual{background:radial-gradient(ellipse at top,var(--mint-bg),var(--bg));border-color:var(--line)}
+:root:not([data-theme="light"]) .flow-node:not(.working,.flow-runner):hover{background:var(--slate-raised);border-color:var(--mint)}
+:root:not([data-theme="light"]) ::-webkit-scrollbar-thumb{background:var(--line)}
+:root:not([data-theme="light"]) .workspace .sidebar button[data-tooltip]::after,
+:root:not([data-theme="light"]) .team-tab-sidebar :is([role="tab"],#new-team-folder,.team-select-control)::after,
+:root:not([data-theme="light"]) .session-file-tooltip{background:var(--slate-raised)}
+:root:not([data-theme="light"]) .session-media-video{background:var(--bg)}
+
+/* Text hierarchy and readable chrome; status and provider colors are separate. */
+:root:not([data-theme="light"]) :is(h1,h2,h3,h4,.chat-markdown,.chat-markdown :is(strong,b,h1,h2,h3,h4,h5,h6),.account-identity,.host-card dd,.flow-inspector dd,.agent-folder pre){color:var(--text)}
+:root:not([data-theme="light"]) :is(label,.brand-light,.brand small,.nav-caption,.breadcrumb,.slash,.page-title p,.stat-top,.stat-denominator,.stat-card small,.panel-heading,.terminal-label,.terminal-footer button,.terminal-empty p,.empty-list strong,.empty-list p,.external-heading>span,.external-row code,.external-note,.external-empty,.page-footer,.usage-card h4,.quota-line,.metric-note,.source-label,.unknown-metric,.token-summary>span,.token-summary>small,.usage-footnote,.host-card p,.host-card dt,.host-notes p,.login-providers>span,.login-panel form>p,.auth-note,.dialog-description,.directory-help,.chat-sidebar-heading h2,.chat-user-message>span,.chat-agent-exchanges summary,.team-chat-header p,.chat-welcome,.chat-empty-note,.chat-composer-hint,.terminal-input-tools,.server-profile-list p,.flow-inspector dt){color:var(--muted)}
+:root:not([data-theme="light"]) .chat-welcome h2{color:var(--text)}
+:root:not([data-theme="light"]) .chat-markdown a{color:var(--mint)}
+:root:not([data-theme="light"]) .chat-markdown :is(th,td,hr){border-color:var(--line)}
+
+/* Lifecycle colors are distinct from the mint selection/accent color. */
+:root:not([data-theme="light"]) [data-session-state]{--session-accent:var(--state-archived)}
+:root:not([data-theme="light"]) [data-session-state="running"]{--session-accent:var(--state-processing)}
+:root:not([data-theme="light"]) [data-session-state]:is([data-session-state="idle"],[data-session-state="completed"]){--session-accent:var(--state-complete)}
+:root:not([data-theme="light"]) [data-session-state]:is([data-session-state="paused"],[data-session-state="pausing"],[data-session-state="hibernated"]),
+:root:not([data-theme="light"]) :is(.team-run-row,.mobile-nav-run:has(>[data-mobile-run]))[data-session-state="stopped"]{--session-accent:var(--state-warning)}
+:root:not([data-theme="light"]) [data-session-state="failed"]{--session-accent:var(--state-error)}
+:root:not([data-theme="light"]) .team-request-progress-status[data-status-tone="processing"],
+:root:not([data-theme="light"]) .team-request-checklist [data-step-state="running"] :is(.team-request-step-icon,.team-request-step-status){color:var(--state-processing)}
+:root:not([data-theme="light"]) .team-request-progress-status[data-status-tone="complete"],
+:root:not([data-theme="light"]) .team-request-checklist [data-step-kind="complete"] :is(.team-request-step-icon,.team-request-step-status){color:var(--state-complete)}
+:root:not([data-theme="light"]) .team-request-progress-status[data-status-tone="warning"],
+:root:not([data-theme="light"]) .team-request-checklist [data-step-kind="warning"] :is(.team-request-step-icon,.team-request-step-status){color:var(--state-warning)}
+:root:not([data-theme="light"]) .team-request-progress-status[data-status-tone="error"],
+:root:not([data-theme="light"]) .team-request-checklist [data-step-kind="error"] :is(.team-request-step-icon,.team-request-step-status){color:var(--state-error)}
+:root:not([data-theme="light"]) .composer-queue-status[data-state="running"]{
+  color:var(--state-processing);background:var(--state-processing-bg);border-color:color-mix(in srgb,var(--state-processing) 45%,var(--line))
 }
-:where(:root:not([data-theme="light"])) .agent-mark.shell {
-  background: #1b232e
+:root:not([data-theme="light"]) .composer-queue-status:is([data-state="idle"],[data-state="completed"]){
+  color:var(--state-complete);background:var(--state-complete-bg);border-color:color-mix(in srgb,var(--state-complete) 45%,var(--line))
 }
-:where(:root:not([data-theme="light"])) .host-mini {
-  background: #121921
+:root:not([data-theme="light"]) .composer-queue-status:is([data-state="paused"],[data-state="pausing"],[data-state="hibernated"],.chat-run-state[data-state="stopped"]),
+:root:not([data-theme="light"]) .session-pause-notice{
+  color:var(--state-warning);background:var(--state-warning-bg);border-color:color-mix(in srgb,var(--state-warning) 45%,var(--line))
 }
-:where(:root:not([data-theme="light"])) .avatar {
-  background: #1e2a3c
+:root:not([data-theme="light"]) .composer-queue-status[data-state="failed"]{
+  color:var(--state-error);background:var(--state-error-bg);border-color:color-mix(in srgb,var(--state-error) 45%,var(--line))
 }
-:where(:root:not([data-theme="light"])) .stat-card {
-  background: linear-gradient(125deg,#121820,#0e141b)
+:root:not([data-theme="light"]) .composer-queue-status[data-state="archived"]{
+  color:var(--state-archived);background:var(--state-archived-bg);border-color:var(--line)
 }
-:where(:root:not([data-theme="light"])) .stat-icon.blue {
-  background: #1d2536
-}
-:where(:root:not([data-theme="light"])) .tabs button>span {
-  background: #2b3543
-}
-:where(:root:not([data-theme="light"])) .search {
-  background: #0e141b
-}
-:where(:root:not([data-theme="light"])) .session-panel,
-:where(:root:not([data-theme="light"])) .terminal-panel {
-  background: #0e131a
-}
-:where(:root:not([data-theme="light"])) .session-card:hover {
-  background: #151d27
-}
-:where(:root:not([data-theme="light"])) .terminal-panel {
-  background: #090d12
-}
-:where(:root:not([data-theme="light"])) .terminal-heading {
-  background: #111821
-}
-:where(:root:not([data-theme="light"])) .terminal-footer {
-  background: #0e131b
-}
-:where(:root:not([data-theme="light"])) .empty-terminal-icon {
-  background: radial-gradient(ellipse at top,#1e352c,#0e161b)
-}
-:where(:root:not([data-theme="light"])) .external-list {
-  background: #0e141b
-}
-:where(:root:not([data-theme="light"])) .host-visual {
-  background: radial-gradient(ellipse at top,#203a32,#0f171d)
-}
-:where(:root:not([data-theme="light"])) .login-story {
-  background: radial-gradient(ellipse at 10% 80%,#193a2b66,transparent 70%),linear-gradient(145deg,#121a23,#0c1218)
-}
-:where(:root:not([data-theme="light"])) input,
-:where(:root:not([data-theme="light"])) select {
-  background: var(--control-input,#0d121a)
-}
-:where(:root:not([data-theme="light"])) dialog {
-  background: #111821
-}
-:where(:root:not([data-theme="light"])) ::-webkit-scrollbar-thumb {
-  background: #2b3647
-}
-:where(:root:not([data-theme="light"])) .folder-picker {
-  background: #0e141b
-}
-:where(:root:not([data-theme="light"])) #session-end-confirmation {
-  background: #0b0e14
-}
-:where(:root:not([data-theme="light"])) .dialog-danger-submit:disabled {
-  background: #1c2229
-}
-:where(:root:not([data-theme="light"])) textarea {
-  background: var(--control-input,#0d121a)
-}
-:where(:root:not([data-theme="light"])) .agent-format pre {
-  background: #0a0f16
-}
-:where(:root:not([data-theme="light"])) .flow-live {
-  background: #18202b
-}
-:where(:root:not([data-theme="light"])) .flow-node {
-  background: #0e151e
-}
-:where(:root:not([data-theme="light"])) .flow-node:hover {
-  background: #121d25
-}
-:where(:root:not([data-theme="light"])) .flow-exchange pre {
-  background: #0a1017
-}
-:where(:root:not([data-theme="light"])) .team-chat-workspace {
-  background: #0e141b
-}
-:where(:root:not([data-theme="light"])) .team-sessions,
-:where(:root:not([data-theme="light"])) .team-questions {
-  background: #0c1118
-}
-:where(:root:not([data-theme="light"])) .team-questions {
-  background: #0e141b
-}
-:where(:root:not([data-theme="light"])) .team-run-item:hover,
-:where(:root:not([data-theme="light"])) .team-question-item:hover {
-  background: #171f29
-}
-:where(:root:not([data-theme="light"])) .team-question-item.active {
-  background: #1a2730
-}
-:where(:root:not([data-theme="light"])) .team-run-detail {
-  background: #10171f
-}
-:where(:root:not([data-theme="light"])) .chat-user-message>div {
-  background: #202d36
-}
-:where(:root:not([data-theme="light"])) .chat-markdown blockquote {
-  background: #15222b
-}
-:where(:root:not([data-theme="light"])) .chat-markdown code {
-  background: #1f2c36
-}
-:where(:root:not([data-theme="light"])) .chat-markdown pre {
-  background: #0a0f15
-}
-:where(:root:not([data-theme="light"])) .chat-markdown th {
-  background: #1b2934
-}
-:where(:root:not([data-theme="light"])) .chat-agent-exchanges {
-  background: #0e161d
-}
-:where(:root:not([data-theme="light"])) .chat-composer>div {
-  background: #1b2731
-}
-:where(:root:not([data-theme="light"])) .terminal-input-form {
-  background: #0e1820
-}
-:where(:root:not([data-theme="light"])) .terminal-input-row textarea {
-  background: #15212d
-}
-:where(:root:not([data-theme="light"])) .server-install-help pre {
-  background: #0b1118
-}
-@media (max-width:760px) {
-    :where(:root:not([data-theme="light"])) .team-panels #team-run-list {
-      background: #0c1118
-  }
-}
-:root:where(:not([data-theme="light"])) {
-  --session-surface: #090e17;
-  --session-header-background: #10171f
-}
-:root:not([data-theme="light"]) .agent-mark.codex {
-  background: #1b232e
-}
-:where(:root:not([data-theme="light"])) .terminal-workspace>.sidebar {
-  background: #0e1219
-}
-@media (min-width:721px) {
-    :where(:root:not([data-theme="light"])) .workspace .sidebar button[data-tooltip]:after {
-      background: #202c37
-  }
-}
-@media (max-width:720px) {
-    :where(:root:not([data-theme="light"])) #mobile-nav:not([hidden]) {
-      background: #0e1219
-  }
-}
-@media (max-width:720px) {
-    :where(:root:not([data-theme="light"])) #mobile-nav-apps button:hover,
-:where(:root:not([data-theme="light"])) #mobile-nav-sessions button:hover {
-      background: #18232d
-  }
-}
-:where(:root:not([data-theme="light"])) .team-tab-sidebar :is([role=tab],#new-team-folder):after,
-:where(:root:not([data-theme="light"])) .team-tab-sidebar .team-select-control:after {
-  background: #1f2b3c
-}
-:where(:root:not([data-theme="light"])) .session-file-tooltip {
-  background: light-dark(#1f2b3c,#222c3b)
-}
-:where(:root:not([data-theme="light"])) .session-media-video {
-  background: #080b11
-}
-:root:where(:not([data-theme="light"])) {
-  --control-input: #0d121a;
-  --control-secondary: #171f29;
-  --control-hover: #202d39;
-  --control-switch-track: #29323e
-}
+:root:not([data-theme="light"]) .archive-session-row small{color:var(--state-archived);opacity:1}
+:root:not([data-theme="light"]) :is(.error,.danger-text,.team-folder-error){color:var(--state-error)}
+
+:root:not([data-theme="light"]) .terminal-workspace .socket-state[data-state="connecting"]{color:var(--state-processing);background:var(--state-processing-bg);border-color:var(--state-processing)}
+:root:not([data-theme="light"]) .terminal-workspace .socket-state[data-state="hibernated"]{color:var(--state-warning);background:var(--state-warning-bg);border-color:var(--state-warning)}
+:root:not([data-theme="light"]) .terminal-workspace .socket-state[data-state="disconnected"]{color:var(--state-error);background:var(--state-error-bg);border-color:var(--state-error)}
+:root:not([data-theme="light"]) .terminal-workspace .socket-state[data-state="stopped"]{color:var(--state-archived);background:var(--state-archived-bg);border-color:var(--line)}
+:root:not([data-theme="light"]) .setup-progress[data-state="running"] .setup-progress-heading::before,
+:root:not([data-theme="light"]) .setup-progress-steps [data-state="running"] .setup-progress-mark{color:var(--state-processing)}
+:root:not([data-theme="light"]) .setup-progress-steps [data-state="done"] .setup-progress-mark{color:var(--state-complete)}
+:root:not([data-theme="light"]) :is(.setup-progress-steps [data-state="failed"] .setup-progress-mark,.setup-progress[data-state="failed"] .setup-progress-heading){color:var(--state-error)}
