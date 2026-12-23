@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
-import { renderTeamReport, formatTeamReportDuration } from '../src/features/teams/team-report.js';
+import { renderTeamReport, renderTeamReportStatistics, formatTeamReportDuration } from '../src/features/teams/team-report.js';
 import { setLanguage } from '../src/app/i18n.js';
 
 const member = (id, name, provider, model) => ({ id, name, provider, model });
@@ -201,6 +201,13 @@ test('statistics collapsed shows total and opens time and agent token rows witho
  assert.match(markup,/620 token<small[^>]*>Input: 600 · Output: 20/);
  const opened=renderTeamReport(result,{esc:String,text:String,badge:()=>'',expanded:new Set(['statistics:1'])});
  assert.match(opened,/data-exchanges="statistics:1" open/);
+ const relocated=renderTeamReportStatistics(result,{esc:String,badge:()=>'',expanded:new Set(['statistics:1'])});
+ assert.match(relocated,/Statistics: <strong>3 minutes 49 seconds/);
+ assert.match(relocated,/data-exchanges="statistics:1" open/);
+ assert.match(relocated,/399 token<small[^>]*>Input: 399 · Output: 0/);
+ const withoutStatistics=renderTeamReport(result,{esc:String,text:String,badge:()=>'',includeStatistics:false});
+ assert.doesNotMatch(withoutStatistics,/class="team-report-statistics"/);
+ assert.match(withoutStatistics,/done/);
 });
 
 test('no standalone Harness row appears either for known zero calls or absent token data',()=>{

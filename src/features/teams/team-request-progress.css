@@ -18,7 +18,14 @@
 .team-request-tabs button[aria-selected="true"]{color:var(--mint);border-bottom-color:var(--mint)}
 .team-request-tabs button:focus-visible{outline-offset:-3px;border-radius:5px}
 .team-request-overview,.team-request-detail{padding:10px 12px 12px;min-width:0}
-.team-request-result{min-width:0;margin:0 12px 12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.team-request-progress:has(+ .team-request-result){margin-bottom:0;border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.team-request-result{min-width:0;margin:0 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--control-ink,var(--text));font-size:var(--team-chat-sender-size,.8125rem)}
+.team-request-progress + .team-request-result{border-top-left-radius:0;border-top-right-radius:0}
+.team-request-result .team-report-main{border:0;border-radius:0;padding:0}
+.team-request-statistics-unavailable{margin-inline-start:auto;color:var(--muted);font-size:.75rem}
+.team-request-statistics-unavailable strong{color:var(--control-ink,var(--text))}
+.team-request-progress-heading>.team-report-statistics:not([open]){margin-inline-start:auto}
+.team-request-progress-heading>.team-report-statistics>summary{min-height:32px;padding:3px 6px}
 .team-request-result-heading{margin:0 0 10px;font-size:.875rem;font-weight:750;color:var(--control-ink,var(--text))}
 .team-request-count{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-bottom:8px;color:var(--muted)}
 .team-request-count strong{color:var(--control-ink,var(--text))}
@@ -43,7 +50,8 @@
   .team-request-tabs{padding-inline:8px}
   .team-request-tabs button{min-height:40px}
   .team-request-overview,.team-request-detail{padding:8px}
-  .team-request-result{margin:0 8px 8px;padding:8px}
+  .team-request-result{margin:0 0 10px;padding:8px}
+  .team-request-progress-heading>.team-report-statistics>summary{min-height:40px}
   .team-request-checklist li{grid-template-columns:18px minmax(0,1fr);gap:1px 6px}
   .team-request-step-status{grid-column:2;text-align:left}
   .team-request-count{font-size:.75rem}

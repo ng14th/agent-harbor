@@ -100,19 +100,23 @@ test('cancel slot only belongs to the current running logical request before any
   assert.doesNotMatch(renderRequestProgress({...card,current:false},{esc}),/data-team-cancel-slot=/);
 });
 
-test('final result is a visible separate section below either top tab only when actual output exists', () => {
+test('final result is a separate sibling card with statistics replacing ETA, only when actual output exists', () => {
   const card={key:'request-progress:3',overview:overview()};
   const running=renderRequestProgress(card,{esc});
-  assert.doesNotMatch(running,/class="team-request-result"/);
-  const complete=renderRequestProgress({...card,overview:{...card.overview,status:'completed'}},{esc,resultMarkup:'<p>Verified answer</p>'});
+  assert.doesNotMatch(running,/class="team-request-result"|Measured time/);
+  assert.match(running,/class="team-request-estimate"/);
+  const complete=renderRequestProgress({...card,overview:{...card.overview,status:'completed'}},{esc,resultMarkup:'<p>Verified answer</p>',statisticsMarkup:'<details class="team-report-statistics"><summary>Measured time</summary></details>'});
   assert.deepEqual([...complete.matchAll(/data-progress-tab="([^"]+)"/g)].map(m=>m[1]),['overview','detail']);
   assert.match(complete,/data-selected-tab="overview"/);
   assert.match(complete,/<section[^>]*aria-labelledby="team-request-progress-3-result-heading" class="team-request-result"><h3[^>]*>Result<\/h3>/);
-  assert.ok(complete.indexOf('team-request-checklist')<complete.indexOf('team-request-result'));
+  assert.match(complete,/class="team-request-detail"[^]*?<\/div>\s*<\/section>\s*<section[^>]*class="team-request-result"/);
+  assert.match(complete,/class="team-request-progress-heading"[^]*?Measured time[^]*?<\/header>/);
+  assert.doesNotMatch(complete,/class="team-request-estimate"/);
   assert.doesNotMatch(complete,/class="team-request-result" hidden/);
   assert.equal((complete.match(/Verified answer/g)||[]).length,1);
   const selected=renderRequestProgress(card,{esc,resultMarkup:'<p>Verified answer</p>',selectedTab:'detail'});
   assert.match(selected,/data-selected-tab="detail"/);
+  assert.match(selected,/class="team-request-statistics-unavailable">Statistics: <strong>Not recorded/);
   assert.match(selected,/data-progress-tab="detail" aria-selected="true"/);
   assert.match(selected,/class="team-request-overview" hidden/);
   assert.doesNotMatch(selected,/class="team-request-result" hidden/);

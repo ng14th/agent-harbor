@@ -143,19 +143,7 @@ export function formatTeamReportDuration(ms) {
   return [days && unit(days,'day'), hours && unit(hours,'hour'), minutes && unit(minutes,'minute'), (rest || !days && !hours && !minutes) && unit(rest,'second')].filter(Boolean).join(' ');
 }
 
-export function renderTeamReport(report, { esc, text, badge, expanded = new Set() }) {
-  const renderSource = citation => Number.isInteger(citation.index)
-    ? ui`<button type="button" class="text-button team-report-source" data-flow-message="${citation.index}">Xem nguồn</button>` : '';
-  const identity = actorInfo => `${actorInfo.provider ? badge(actorInfo.provider) : ''}<span>${esc(actorInfo.name || ui('Không rõ tên'))}${[providerName[actorInfo.provider] || actorInfo.provider, actorInfo.model].filter(Boolean).map(value => ' · ' + esc(value)).join('')}</span>`;
-  const missing = report.workers.filter(worker => !worker.hasReport).length;
-  const outcomes = {
-    complete: 'Đã hoàn thành yêu cầu theo báo cáo của team.',
-    'leader-direct': 'Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker. Bạn quyết định có dùng kết quả này hay tiếp tục kiểm tra.',
-    incomplete: 'Yêu cầu chưa hoàn tất.',
-    failure: 'Hệ thống ghi nhận lỗi; chưa có báo cáo kết thúc hợp lệ từ Leader.',
-    unattributed: 'Có kết quả đã lưu nhưng không xác định được người gửi.',
-  };
-  const quote = (citation, plain) => `<div class="team-report-evidence">${text(citation.text, plain)}${citation.permission ? '' : renderSource(citation)}</div>`;
+export function renderTeamReportStatistics(report, { esc, badge, expanded = new Set() }) {
   const tokenNumber = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString(locale()) : null;
   const tokenRows = Array.isArray(report.tokenUsage) ? report.tokenUsage.filter(row => row && typeof row.name === 'string' && Object.hasOwn(providerName,row.provider)) : [];
   const isLeader = row => row?.leader === true || Boolean(report.leader?.id && row?.id === report.leader.id) ||
@@ -176,10 +164,26 @@ export function renderTeamReport(report, { esc, text, badge, expanded = new Set(
   const timeRow=(name,value,mark='',partial=false,leader=false)=>`<div class="team-report-time-row"><span>${mark}<span>${esc(name)}</span>${leader?leaderTag:''}</span><strong>${esc(displayTime(value))}${partial?` <small>${ui('Dữ liệu chưa đầy đủ')}</small>`:''}</strong></div>`;
   const agentTokens=tokenRows.filter(row=>row.category==='agent').sort((a,b)=>Number(isLeader(b))-Number(isLeader(a))), unclassified=tokenRows.filter(row=>row.category!=='agent'&&row.category!=='harness');
   const statsKey=report.statisticsKey||'statistics';
-  const statsMarkup=`<details class="team-report-statistics" data-exchanges="${esc(statsKey)}" ${expanded.has(statsKey)?'open':''}><summary><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${ui('Thống kê')}: <strong>${esc(duration||ui('Chưa ghi nhận'))}</strong></span></summary><div class="team-report-statistics-body">
+  return `<details class="team-report-statistics" data-exchanges="${esc(statsKey)}" ${expanded.has(statsKey)?'open':''}><summary><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${ui('Thống kê')}: <strong>${esc(duration||ui('Chưa ghi nhận'))}</strong></span></summary><div class="team-report-statistics-body">
     <section><h4>${ui('Thời gian')}</h4><div class="team-report-time-list">${timeRow(ui('Tổng thời gian'),report.durationMs)}${[...timeRows].sort((a,b)=>Number(isLeader(b))-Number(isLeader(a))).map(row=>timeRow(row.name,row.durationMs,badge(row.provider),row.partial,isLeader(row))).join('')}${timeRow(ui('Harbor (ngoài lượt gọi agent)'),statistics?.harborMs,'<img class="harbor-app-logo" src="/icons/agent-harbor-192.png" alt="" width="16" height="16">')}</div><p class="team-report-token-note">${ui('Harbor là thời gian còn lại ngoài các lượt gọi agent; các lượt song song không được cộng chồng.')}</p></section>
     <section class="team-report-tokens"><h4>Token</h4><div class="team-report-time-list team-report-token-list">${agentTokens.map(row=>tokenRow(row)).join('')}${unclassified.map(row=>tokenRow({...row,name:row.name+' · '+ui('Chưa phân loại')})).join('')}${!agentTokens.length&&!unclassified.length?`<p class="team-report-token-note">${ui('Chưa ghi nhận token riêng của agent.')}</p>`:''}</div></section>
     </div></details>`;
+}
+
+export function renderTeamReport(report, { esc, text, badge, expanded = new Set(), includeStatistics = true }) {
+  const renderSource = citation => Number.isInteger(citation.index)
+    ? ui`<button type="button" class="text-button team-report-source" data-flow-message="${citation.index}">Xem nguồn</button>` : '';
+  const identity = actorInfo => `${actorInfo.provider ? badge(actorInfo.provider) : ''}<span>${esc(actorInfo.name || ui('Không rõ tên'))}${[providerName[actorInfo.provider] || actorInfo.provider, actorInfo.model].filter(Boolean).map(value => ' · ' + esc(value)).join('')}</span>`;
+  const missing = report.workers.filter(worker => !worker.hasReport).length;
+  const outcomes = {
+    complete: 'Đã hoàn thành yêu cầu theo báo cáo của team.',
+    'leader-direct': 'Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker. Bạn quyết định có dùng kết quả này hay tiếp tục kiểm tra.',
+    incomplete: 'Yêu cầu chưa hoàn tất.',
+    failure: 'Hệ thống ghi nhận lỗi; chưa có báo cáo kết thúc hợp lệ từ Leader.',
+    unattributed: 'Có kết quả đã lưu nhưng không xác định được người gửi.',
+  };
+  const quote = (citation, plain) => `<div class="team-report-evidence">${text(citation.text, plain)}${citation.permission ? '' : renderSource(citation)}</div>`;
+  const statsMarkup = includeStatistics ? renderTeamReportStatistics(report, { esc, badge, expanded }) : '';
   const result = report.resultContent;
   const main = result ? text(report.outcome === 'failure' ? shortSystemDiagnostic(result.text) : result.text, report.outcome === 'failure') : '';
   const debate = report.debate;

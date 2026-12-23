@@ -6,11 +6,11 @@
   .main[data-view="teams"] #teams-view>.team-selector .directory-input{max-width:640px;flex:0 1 640px}
   .main[data-view="teams"] .team-layout{grid-template-columns:60px minmax(0,1fr)}
   .main[data-view="teams"] .team-layout>.team-tab-sidebar{
-    padding:10px 7px;align-items:center;gap:12px;min-height:0;border-right:1px solid var(--line);background:var(--panel)
+    padding:10px 7px;align-items:center;gap:12px;min-height:0;border-right:1px solid var(--line);background:var(--panel);position:relative;z-index:6;overflow:visible
   }
   .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs{flex-direction:column;gap:8px;overflow:visible;width:100%;align-items:center}
   .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"]{
-    width:44px;height:44px;min-height:44px;padding:10px;justify-content:center;border-radius:10px;background:transparent;color:var(--muted)
+    width:44px;height:44px;min-height:44px;padding:10px;justify-content:center;border-radius:10px;background:transparent;color:var(--muted);position:relative;overflow:visible
   }
   .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"] span{display:none}
   .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"]:is(:hover,:focus-visible){background:var(--control-hover);color:var(--control-ink)}
@@ -20,7 +20,7 @@
   .main[data-view="teams"] .team-tab-sidebar>.team-desktop-expand{display:grid;place-items:center;width:36px;height:36px;margin-top:4px}
   .main[data-view="teams"] .team-tab-sidebar>.team-desktop-expand:not([hidden]){border:1px solid var(--line)}
   @media(hover:hover) and (pointer:fine){
-    .main[data-view="teams"] .team-layout>.team-tab-sidebar [role="tab"]:is(:hover,:focus-visible)::after{display:block}
+    .main[data-view="teams"] .team-layout>.team-tab-sidebar #team-tab-list [role="tab"]:is(:hover,:focus-visible)::after{display:block;content:attr(aria-label);left:calc(100% + 8px);white-space:nowrap;max-width:none;pointer-events:none}
   }
   .main[data-view="teams"] .team-panels{padding:8px 10px 10px;min-width:0}
   .main[data-view="teams"] .team-panels .team-chat-workspace{max-height:none}

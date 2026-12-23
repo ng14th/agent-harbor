@@ -138,7 +138,7 @@ export function teamProgressStepKind(state, requestStatus) {
   return state === 'running' ? 'running' : 'neutral';
 }
 
-export function renderRequestProgress(card, { esc, detailMarkup = '', resultMarkup = '', open = false, selectedTab } = {}) {
+export function renderRequestProgress(card, { esc, detailMarkup = '', resultMarkup = '', statisticsMarkup = '', open = false, selectedTab } = {}) {
   const { overview: o, key } = card;
   const id = 'team-' + key.replace(/[^a-z0-9-]/g, '-');
   const tabs = [{id:'overview', label:'Tổng quan'}, {id:'detail', label:'Chi tiết'}];
@@ -153,8 +153,8 @@ export function renderRequestProgress(card, { esc, detailMarkup = '', resultMark
     <header class="team-request-progress-heading">
       <span class="team-request-brand"><img class="harbor-app-logo" src="/icons/agent-harbor-192.png" alt="" width="29" height="29"><strong>Agent Harbor</strong></span>
       <span class="team-request-progress-status" role="status">${o.status === 'running' ? '<span class="team-request-spinner" aria-hidden="true"></span>' : ''}${esc(ui(statusLabel(o)))}</span>
-      <span class="team-request-progress-right"><span class="team-request-estimate" title="${esc(ui(o.eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.'))}"><span>Thời gian còn lại (ước tính)</span><strong>${estimate}</strong></span>
-      ${card.current && card.requestId && o.status === 'running' ? `<span class="team-request-cancel-slot composer-queue-current-actions" data-team-cancel-slot="${esc(card.requestId)}" hidden></span>` : ''}</span>
+      ${resultMarkup ? statisticsMarkup || ui('<span class="team-request-statistics-unavailable">Thống kê: <strong>Chưa ghi nhận</strong></span>') : ui`<span class="team-request-progress-right"><span class="team-request-estimate" title="${esc(ui(o.eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.'))}"><span>Thời gian còn lại (ước tính)</span><strong>${estimate}</strong></span>
+      ${card.current && card.requestId && o.status === 'running' ? `<span class="team-request-cancel-slot composer-queue-current-actions" data-team-cancel-slot="${esc(card.requestId)}" hidden></span>` : ''}</span>`}
     </header>
     <div class="team-request-tabs" role="tablist" aria-label="Tiến độ yêu cầu">
       ${tabs.map(tab => `<button type="button" id="${id}-${tab.id}-tab" role="tab" data-progress-tab="${tab.id}" aria-selected="${chosen === tab.id}" aria-controls="${id}-${tab.id}" tabindex="${chosen === tab.id ? 0 : -1}">${ui(tab.label)}</button>`).join('')}
@@ -166,8 +166,8 @@ export function renderRequestProgress(card, { esc, detailMarkup = '', resultMark
       <p data-eta-note class="team-request-note" ${o.eta ? '' : 'hidden'}>Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.</p>
     </div>
     <div id="${id}-detail" role="tabpanel" aria-labelledby="${id}-detail-tab" class="team-request-detail" ${chosen !== 'detail' ? 'hidden' : ''}>${detailMarkup || ui('<p class="team-request-note">Chưa có hoạt động chi tiết được ghi nhận.</p>')}</div>
-    ${resultMarkup ? ui`<section id="${id}-result" aria-labelledby="${id}-result-heading" class="team-request-result"><h3 id="${id}-result-heading" class="team-request-result-heading">Kết quả</h3>${resultMarkup}</section>` : ''}
-  </section>`;
+  </section>
+  ${resultMarkup ? ui`<section id="${id}-result" aria-labelledby="${id}-result-heading" class="team-request-result"><h3 id="${id}-result-heading" class="team-request-result-heading">Kết quả</h3>${resultMarkup}</section>` : ''}`;
 }
 
 export function bindRequestProgress(root) {
@@ -205,6 +205,7 @@ export function updateRequestProgressEstimate(root, run) {
   const request = run.harness?.requests?.find(item => item.id === id);
   const eta = !run.pending && run.activity?.phase !== 'approving' ? estimateTeamRemaining(run.harness, request) : null;
   const field = card.querySelector('.team-request-estimate');
+  if (!field) return;
   const value = eta ? formatRange(eta) : ui(request?.tasks?.length ? 'Chưa đủ dữ liệu' : 'Đang ước tính…');
   if (field.querySelector('strong').textContent !== value) field.querySelector('strong').textContent = value;
   field.title = ui(eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.');
