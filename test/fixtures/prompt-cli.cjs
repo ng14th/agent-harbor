@@ -13,7 +13,7 @@ if (args.includes('app-server')) {
   const finish = (status, result) => {
     if (!active) return;
     const { threadId, id, structured } = active;
-    if (status === 'completed') send({ method: 'item/completed', params: { threadId, turnId: id, item: { type: 'agentMessage', text: structured ? JSON.stringify(harnessDecision({ action: 'finish', assignments: [], result }, active.prompt)) : result } } });
+    if (status === 'completed') send({ method: 'item/completed', params: { threadId, turnId: id, item: { type: 'agentMessage', text: structured ? JSON.stringify(harnessDecision({ action: 'finish', assignments: [], result }, active.prompt)) : harnessDecision.workerReply ? harnessDecision.workerReply(active.prompt,result) : result } } });
     send({ method: 'turn/completed', params: { threadId, turn: { id, status } } }); active = null;
   };
   readline.createInterface({ input: process.stdin }).on('line', line => {

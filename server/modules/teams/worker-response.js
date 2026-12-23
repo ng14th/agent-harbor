@@ -1,27 +1,28 @@
 import schema from '../../../conversation-team/worker-response.schema.json' with { type:'json' };
 import { providerResponseRoute } from './provider-response.js';
 
-const typeShape = spec => spec.type==='array' ? [typeShape(spec.items)] : spec.type;
-// Keep the action-specific required fields synchronized with the standalone
-// JSON Schema without copying allOf/if/then boilerplate to every Worker.
+const placeholder = (key, spec) => spec.type === 'array' ? [`{{${key}Item}}`] : `{{${key}}}`;
+// These are alternative complete flat objects, not fields of an envelope.
 export function compactWorkerShape() {
-  const common=Object.fromEntries(schema.required.filter(key=>key!=='action').map(key=>[key,typeShape(schema.properties[key])]));
-  const actions=schema.allOf.map(rule=>{
-    const type=rule.if.properties.action;
-    return {action:type.enum||type.const,...Object.fromEntries(rule.then.required.map(key=>[key,typeShape(schema.properties[key])]))};
+  const examples = schema.allOf.flatMap(rule => {
+    const type = rule.if.properties.action;
+    return (type.enum || [type.const]).map(action => ({
+      action, taskId:'{{taskId}}',
+      ...Object.fromEntries(rule.then.required.map(key => [key, placeholder(key, schema.properties[key])])),
+    }));
   });
-  const covered=actions.flatMap(row=>Array.isArray(row.action)?row.action:[row.action]);
-  const expected=schema.properties.action.enum;
-  if(covered.length!==expected.length||new Set(covered).size!==expected.length||expected.some(action=>!covered.includes(action)))throw new Error('Incomplete Worker response shape.');
-  return {common,actions};
+  const expected = schema.properties.action.enum;
+  if (examples.length !== expected.length || new Set(examples.map(row=>row.action)).size !== expected.length || expected.some(action=>!examples.some(row=>row.action===action))) throw new Error('Incomplete Worker response shape.');
+  return examples;
 }
 export function workerResponseBlock(job,member) {
-  // Workers remain unstructured native turns (no plan mode or transport schema).
+  // Action-specific schemas are not supported consistently on persistent
+  // native Worker connections; keep their current execution/approval mode.
   if(providerResponseRoute(member,false)!=='replace')throw new Error('Worker requires inline response shape.');
   return {
     instruction:job.promptLanguage==='en'
-      ? 'Return one JSON only: common fields (assigned taskId) and exactly one action shape; all listed fields required; action array means choose one. report=completed, failed=incomplete, consult_leader=advice, request_privileged=admin review. Never self-accept or copy input.'
-      : 'Chỉ trả một JSON: trường common (taskId được giao) và đúng một shape action; các trường liệt kê đều bắt buộc, mảng action chọn một. report=hoàn tất, failed=chưa hoàn tất, consult_leader=tham vấn, request_privileged=xin xét quyền quản trị. Không tự nghiệm thu hoặc chép lại đầu vào.',
+      ? 'Return exactly ONE flat JSON object using one example from shape, never the shape array or a common/actions wrapper. Replace placeholders with actual values; taskId must equal currentTurn.expectedTaskId. All shown fields required; use [] when no evidence/checks/limitations. report=completed, failed=incomplete, consult_leader=advice, request_privileged=admin review. No extra fields/text or self-acceptance.'
+      : 'Chỉ trả đúng MỘT đối tượng JSON phẳng theo một mẫu trong shape, không trả mảng shape hoặc bọc common/actions. Thay placeholder bằng giá trị thực tế; taskId phải bằng currentTurn.expectedTaskId. Bắt buộc các trường trong mẫu; dùng [] nếu không có bằng chứng/kiểm tra/giới hạn. report=hoàn tất, failed=chưa hoàn tất, consult_leader=tham vấn, request_privileged=xin xét quyền quản trị. Không thêm trường/văn bản hoặc tự nghiệm thu.',
     shape:compactWorkerShape(),
   };
 }

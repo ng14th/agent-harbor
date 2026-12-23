@@ -32,8 +32,8 @@ export function leaderFirstRequest(job, member, coordination, checkpoint, harnes
   if(!attachments.length)delete template.sharedAttachments;
   const response = responseRoute==='replace' ? {
     instruction:job.promptLanguage==='en'
-      ? 'Match shape (field names/types; all required). No extra fields/text or copied input.'
-      : 'Theo shape (tên trường/kiểu dữ liệu; bắt buộc tất cả). Không thêm trường/văn bản hoặc chép đầu vào.',
+      ? 'Return exactly one flat JSON object matching shape. action is one enum string, assignments/reviews are arrays (empty if none); all fields required. No wrapper, extra fields/text or copied input.'
+      : 'Chỉ trả một đối tượng JSON phẳng theo shape. action là một chuỗi enum, assignments/reviews là mảng (rỗng nếu không có); bắt buộc tất cả trường. Không bọc, thêm trường/văn bản hoặc chép đầu vào.',
     shape:compactShape(schema),
   } : undefined;
   const payload = renderJsonTemplate(template,{

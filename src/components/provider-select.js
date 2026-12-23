@@ -1,3 +1,4 @@
+import { renderThemeIcon } from '../app/theme-palettes.js';
 // Preserve native form values and change handlers while showing logo-bearing options.
 const providerTypes = new Set(['codex', 'claude', 'gemini', 'shell']);
 const providerSelector = 'select[name="provider"],select#shared-provider,select#team-agent-type,select#new-team-source-provider,select#team-source-provider,select#account-provider';
@@ -74,6 +75,7 @@ export function enhanceProviderSelects(root, badge) {
       const providers = select.matches(providerSelector) && providerSelectOptions(select).length;
       if (providers && providerTypes.has(option?.value)) target.insertAdjacentHTML('beforeend', badge(option.value));
       else if (providers && option?.value === 'all') target.insertAdjacentHTML('beforeend', '<span class="provider-select-all" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>');
+      else if (select.dataset.optionIcon === 'theme') target.insertAdjacentHTML('beforeend', renderThemeIcon(option?.value));
       else if (select.dataset.optionIcon === 'session') {
         target.insertAdjacentHTML('beforeend', '<svg class="flow-session-option-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 11a8 8 0 0 1-8 8H7l-5 3 2-6a8 8 0 0 1-1-5V5a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 7h10M7 11h7"/></svg>');
       }
@@ -154,7 +156,7 @@ export function enhanceProviderSelects(root, badge) {
       const left=vv?.offsetLeft||0, top=vv?.offsetTop||0, width=vv?.width||doc.documentElement.clientWidth, height=vv?.height||doc.documentElement.clientHeight;
       if (!rect.width || !rect.height || rect.bottom<top || rect.top>top+height) return close();
       const margin=8, gap=4, below=top+height-rect.bottom-gap-margin, above=rect.top-top-gap-margin;
-      const w=Math.min(Math.max(rect.width,160),width-2*margin);
+      const w=Math.min(Math.max(rect.width,select.dataset.optionIcon==='theme'?204:160),width-2*margin);
       list.style.width=w+'px';
       const preferAbove=below<Math.min(list.scrollHeight,240)&&above>below;
       list.style.maxHeight=Math.max(0,Math.min(280,preferAbove?above:below))+'px';

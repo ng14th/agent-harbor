@@ -32,3 +32,15 @@ test('worker consultation requires a specific question and reason without granti
   assert.equal(workerConsultation('{"action":"request_privileged"}'), null);
   for (const invalid of [{ ...request, question: '' }, { ...request, reason: null }, { ...request, recommendation: {} }]) assert.throws(() => workerConsultation(JSON.stringify(invalid)), /tham khảo leader/);
 });
+
+test('strict Leader rejects duplicate keys, malformed fields and wrappers; valid flat schema remains valid', () => {
+  const valid={action:'delegate',assignments:[{taskId:'task',memberId:'worker',task:'Read',acceptance:'Cite'}],reviews:[],result:''};
+  assert.deepEqual(coordinatorDecision(JSON.stringify(valid),{strict:true}),valid);
+  for(const bad of [
+    {...valid,memberId:'foreign'}, {...valid, assignments:[{...valid.assignments[0],approved:true}]},
+    {...valid,reviews:[{taskId:'task',passed:'true',evidence:'Proof'}]},
+    {...valid,assignments:{}}, {decision:valid}
+  ]) assert.throws(()=>coordinatorDecision(JSON.stringify(bad),{strict:true}));
+  assert.throws(()=>coordinatorDecision('{"action":"delegate","action":"finish","assignments":[],"reviews":[],"result":"x"}',{strict:true}));
+  assert.throws(()=>coordinatorDecision('{"action":"delegate","assignments":[{"taskId":"one","taskId":"two","memberId":"worker","task":"Read","acceptance":"Cite"}],"reviews":[],"result":""}',{strict:true}));
+});

@@ -460,6 +460,8 @@ export const english = {
   "Quota Codex đọc trực tiếp khi bạn mở usage hoặc làm mới; log phiên là nguồn dự phòng. Từng số liệu có nguồn và thời điểm ghi nhận riêng.": "Codex quota is read when you open usage or refresh; session logs are a fallback. Each measurement has its own source and timestamp.",
   "Chi phí API · nhập tay:": "API cost · manual:",
   "Chuyển phân công và phản hồi": "Routes assignments and replies",
+  "Chọn giao diện": "Choose theme",
+  "Giao diện sáng": "Light",
   "Chuyển sang giao diện sáng": "Switch to light theme",
   "Chuyển sang giao diện tối": "Switch to dark theme",
   "Chuẩn bị Agent Harbor trên máy đích": "Prepare Agent Harbor on the destination",

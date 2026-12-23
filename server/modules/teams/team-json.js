@@ -117,6 +117,14 @@ export function teamJsonPrompt(job, member, coordination, checkpoint, harness, s
     if(leader)delete payload.currentTurn.directResult;
     if(payload.userTask)delete payload.userTask.instruction;
   }
+  if (!leader) {
+    payload.currentTurn.expectedTaskId = assignment.taskId;
+    // A short contract on every update prevents a persistent thread from
+    // returning the example container or a task ID from a previous assignment.
+    if (!bootstrap) payload.currentTurn.response = job.promptLanguage === 'en'
+      ? 'One flat JSON object, one action; taskId = expectedTaskId. No wrapper or extra fields/text.'
+      : 'Một đối tượng JSON phẳng, một action; taskId = expectedTaskId. Không bọc hoặc thêm trường/văn bản.';
+  }
   const control = leader && typeof assignment === 'object' ? assignment : {};
   const eventType = control.validationError ? 'correction' : control.delegationLimitReached ? 'limit' : 'coordinate';
   payload.currentTurn.harbor = harborEvent(job, member.id, eventType, {

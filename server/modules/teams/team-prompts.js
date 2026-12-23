@@ -6,7 +6,7 @@ import { providerResponseRoute } from './provider-response.js';
 import { teamJsonPrompt } from './team-json.js';
 
 export const teamPromptVersion = 11;
-export const teamPromptFormatVersion = 13;
+export const teamPromptFormatVersion = 14;
 export const legacyCoordinationPrompt = 'Bạn là trưởng nhóm. Phân công theo chuyên môn của từng agent, đọc phản hồi và yêu cầu sửa nếu cần. Kiểm tra kết quả trước khi tổng hợp câu trả lời cho người dùng. Chỉ thực hiện công việc trong phạm vi yêu cầu.';
 const previousDefaultCoordinationPrompt = legacyCoordinationPrompt + '\n\nWorker có thể tham khảo leader khi nhiệm vụ rủi ro cao, khó kiểm soát hoặc phức tạp. Trước khi thực hiện phần chưa chắc chắn, worker nêu vấn đề, rủi ro và phương án đề xuất để leader hướng dẫn, chia nhỏ hoặc điều chỉnh kế hoạch. Tham khảo không đồng nghĩa đã hoàn thành nhiệm vụ hay được cấp thêm quyền; worker tiếp tục theo hướng dẫn và leader vẫn kiểm tra, nghiệm thu kết quả.';
 

@@ -143,19 +143,17 @@ for(const language of ['en','vi'])test('Worker repeated message routing is data-
     assert.equal(row.sessionId,job.id);assert.equal(row.requestId,job.requestId);assert.equal(row.taskId,assignment.taskId);
   }
   assert.ok(!Object.hasOwn(data.currentTurn.harbor,'instruction')&&!Object.hasOwn(data.currentTurn.harbor,'references'));
-  assert.deepEqual(data.response.shape,{
-    common:{taskId:'string'},
-    actions:[{action:['report','failed'],result:'string',evidence:['string'],checks:['string'],limitations:['string']},
-      {action:'consult_leader',question:'string',reason:'string',recommendation:'string'},
-      {action:'request_privileged',command:'string',cwd:'string',reason:'string'}],
-  });
+  assert.deepEqual(data.response.shape,compactWorkerShape());
+  assert.equal(data.currentTurn.expectedTaskId,'inspect');
+  assert.deepEqual(data.response.shape.map(x=>x.action),['report','failed','consult_leader','request_privileged']);
+  assert.ok(data.response.shape.every(x=>x.taskId==='{{taskId}}'&&!Object.hasOwn(x,'common')&&!Object.hasOwn(x,'actions')));
   const updated={...job,coordinationPrompt:'CHANGED LEADER RULE'};
   const follow=createTeamPrompt(updated,worker,[...history,{agentId:'leader',target:'worker',kind:'assignment',taskId:assignment.taskId,text:'Retry'}],assignment,harness);
   assert.equal(follow.promptState.context,first.promptState.context,'Leader rule change alone does not re-bootstrap Worker');
   const delta=JSON.parse(follow.build({seeded:true,cursor:history.length,promptState:first.promptState}));
   for(const key of ['rules','messageRouting','instruction','response','agent','execution','references'])assert.ok(!Object.hasOwn(delta,key));
   assert.equal(delta.messages.length,1);assert.equal(delta.messages[0].payload.text.sharedMessageIndex,history.length);
-  assert.equal(delta.currentTurn.accessMode,'ask-leader');assert.ok(delta.assignment);
+  assert.equal(delta.currentTurn.accessMode,'ask-leader');assert.ok(delta.assignment);assert.equal(delta.currentTurn.expectedTaskId,'inspect');assert.ok(delta.currentTurn.response);
   const leaderPrompt=JSON.parse(createTeamPrompt(job,leader,history,{},harness).build({}));
   assert.equal(leaderPrompt.rules.content,job.coordinationPrompt);
   assert.ok(leaderPrompt.messageRouting.instruction);assert.ok(leaderPrompt.messages.every(row=>!Object.hasOwn(row,'instruction')));
@@ -221,9 +219,40 @@ for(const lang of ['vi','en'])test('source '+lang+' templates show nested shapes
   const workerPrompt=JSON.parse(createTeamPrompt(job,job.members[1],history,{taskId:'t',task:'Inspect',acceptance:'Evidence'},harness).build({}));
   const event=harborEvent(job,'leader','approval',{requestId:'r',request:{method:'read_file',path:'source.js'},customExtra:{keep:true}}, {type:'object'});
   for(const data of [leaderPrompt,workerPrompt,event]){
-    assert.doesNotMatch(JSON.stringify(data),/\$template|\{\{[^{}]+\}\}|optionalFields|itemType/);
+    const projected = structuredClone(data);
+    if(data===workerPrompt)delete projected.response; // literal examples intentionally contain placeholders
+    assert.doesNotMatch(JSON.stringify(projected),/\$template|\{\{[^{}]+\}\}|optionalFields|itemType/);
   }
   assert.ok(Array.isArray(leaderPrompt.team.member)&&Array.isArray(workerPrompt.messages));
   assert.equal(workerPrompt.assignment.payload.acceptance,'Evidence');
   assert.deepEqual(event.payload.customExtra,{keep:true});assert.deepEqual(event.response.schema,{type:'object'});
+});
+
+test('actual old common/actions Worker response normalizes deterministically and retains action, task ID and provider diagnostics',()=>{
+  const taskId='chicken-jump-rope-5s', report={action:'report',result:'Video encoded',evidence:['out.mp4'],checks:[],limitations:[]};
+  const envelope={common:{taskId},actions:[report]};
+  assert.deepEqual(workerReport(JSON.stringify(envelope),taskId,{strict:true}),{taskId,...report});
+  const denials=claudeAnswer({result:JSON.stringify(envelope),permission_denials:[{}]},false);
+  assert.match(workerReport(denials,taskId,{strict:true}).limitations[0],/từ chối 1/);
+  const generated=appendWorkerDetails(JSON.stringify(envelope),'evidence',['harbor-image:fixture']);
+  assert.deepEqual(workerReport(generated,taskId,{strict:true}).evidence,['out.mp4','harbor-image:fixture']);
+  for (const action of ['failed','consult_leader','request_privileged']) {
+    const payload=action==='failed'?{...report,action}:action==='consult_leader'?{action,question:'Clarify',reason:'Risk',recommendation:''}:{action,command:'whoami',cwd:'/fixture',reason:'Need review'};
+    const old=JSON.stringify({common:{taskId},actions:[payload]});
+    const normalized=workerReport(old,taskId,{strict:true});
+    assert.equal(normalized.action,action);assert.equal(normalized.taskId,taskId);
+    const withDetails=workerReport(appendWorkerDetails(old,'limitations',['Fixture runtime fact']),taskId,{strict:true});
+    assert.equal(withDetails.action,action);
+    if(action!=='failed')assert.match(withDetails.reason,/Fixture runtime fact/);
+  }
+  for (const bad of [
+    {common:{taskId:'wrong'},actions:[report]}, {common:{taskId},actions:[report,report]},
+    {common:{taskId,extra:true},actions:[report]}, {common:{taskId},actions:[{...report,taskId}]},
+    {common:{taskId},actions:[{...report,approved:true}]}, {common:{taskId},actions:[report],extra:true},
+    {...report,taskId,action:['report']}, {...report,taskId,question:'Unexpected'},
+    {action:'consult_leader',taskId,question:'Advice',reason:'Risk'}, {action:'request_privileged',command:'whoami',cwd:'/fixture',reason:'Review'}
+  ]) assert.throws(()=>workerReport(JSON.stringify(bad),taskId,{strict:true}));
+  assert.throws(()=>workerReport('{"action":"report","taskId":"wrong","taskId":"chicken-jump-rope-5s","result":"x","evidence":[],"checks":[],"limitations":[]}',taskId,{strict:true}));
+  assert.throws(()=>workerReport('{"action":"report","taskId":"wrong","task\\u0049d":"chicken-jump-rope-5s","result":"x","evidence":[],"checks":[],"limitations":[]}',taskId,{strict:true}));
+  assert.throws(()=>workerReport('Plain unstructured response',taskId,{strict:true}));
 });

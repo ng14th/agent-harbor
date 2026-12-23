@@ -85,6 +85,7 @@ import './features/teams/team-chat-density.css';
 import './features/teams/team-request-progress.css';
 import './features/teams/team-desktop-layout.css';
 import './styles/dark-navy.css';
+import './styles/theme-palettes.css';
 
 const root = document.querySelector('#app');
 const mobileTabFeedback = window.matchMedia('(max-width:720px) and (any-pointer:coarse)');

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { runTeam } from '../server/modules/teams/team-runner.js';
 
+const workerResult = (taskId,result) => JSON.stringify({action:"report",taskId,result,evidence:[],checks:[],limitations:[]});
 const denied = 'Antigravity ACP: permission denied; lượt xử lý kết thúc nhưng không có phản hồi.';
 const task = (id, memberId = id) => ({ taskId: id, memberId, task: 'Inspect ' + id, acceptance: 'Return verified evidence for ' + id });
 const decide = (action, assignments = [], reviews = [], result = '') => JSON.stringify({ action, assignments, reviews, result });
@@ -25,7 +26,7 @@ test('denied ACP with no reply is never reviewed; invalid Leader review correcte
   let leadCalls = 0, antiCalls = 0, otherCalls = 0;
   const state = await runTeam(job, [], model(async (member, build) => {
     if (member.id === 'anti') { antiCalls++; throw new Error(denied); }
-    if (member.id === 'other') { otherCalls++; return 'Verified file references from Other'; }
+    if (member.id === 'other') { otherCalls++; return workerResult('other','Verified file references from Other'); }
     const prompt = build({ seeded: false, cursor: 0 });
     switch (++leadCalls) {
       case 1: return decide('delegate', [task('anti'), task('other')]);
@@ -72,7 +73,7 @@ test('invalid failure review is corrected to a reported reassignment and success
     if (member.id === 'anti') { workerCalls.push('anti'); throw new Error(denied); }
     if (member.id === 'other') {
       workerCalls.push(JSON.parse(prompt).assignment.payload.task === 'Inspect anti' ? 'retried-anti' : 'other');
-      return 'Verified concrete references';
+      return workerResult(JSON.parse(prompt).assignment.taskId,'Verified concrete references');
     }
     switch (++leadCalls) {
       case 1: return decide('delegate', [task('anti'), task('other')]);
@@ -207,7 +208,7 @@ test('actual Leader denial is visible immediately, redacts raw command and retri
     }
     assert.equal(JSON.parse(prompt).assignment.payload.permissionDenials.length, 1);
     assert.equal(await runtime.onApproval(member, deniedTool), false);
-    return 'Verified using permitted read-only path';
+    return workerResult('anti','Verified using permitted read-only path');
   }, 'Operation exceeds read-only scope: dangerous command SECRET-FIXTURE'));
   assert.equal(state.status, 'completed');
   const entry = state.harness.requests[0].tasks[0];
@@ -224,7 +225,7 @@ test('actual denial then three consultations/recovery rounds stops without fourt
       return decide('delegate', [task('anti', n % 2 ? 'anti' : 'other')], [], n === 1 ? '' : 'Safe alternative plan ' + n);
     }
     if (++worker === 1) assert.equal(await runtime.onApproval(member, deniedTool), false);
-    return JSON.stringify({ action: 'consult_leader', question: 'Read alternative?', reason: 'Blocked after denial', recommendation: 'Try allowed alternative ' + worker });
+    return JSON.stringify({ action: 'consult_leader', taskId:'anti', question: 'Read alternative?', reason: 'Blocked after denial', recommendation: 'Try allowed alternative ' + worker });
   }));
   assert.equal(state.status, 'failed'); assert.equal(worker, 4); assert.equal(leader, 4);
   const row = state.harness.requests[0].tasks[0];

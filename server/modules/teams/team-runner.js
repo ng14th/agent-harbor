@@ -350,7 +350,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
       if (taskAtDispatch !== job.prompt) return null;
       let decision, reportRecovery = false;
       try {
-        decision = coordinatorDecision(answer);
+        decision = coordinatorDecision(answer, { strict: Boolean(harness) });
         if (harness) {
           // With no dispatched tasks there is nothing to review. Do not record
           // model-invented reviews or label a direct answer worker-accepted.
@@ -434,13 +434,14 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
         activeAssignments.set(member.id, item);
         try {
           const answer = await call(member, item);
-          const report = harness ? workerReport(answer, item.taskId) : null;
+          const report = harness ? workerReport(answer, item.taskId, { strict:true }) : null;
+          const canonical = report ? JSON.stringify(report) : answer;
           if (report?.action === 'failed') throw new Error(JSON.stringify(report));
-          const privileged = workerPrivilegeRequest(answer), consultation = privileged ? null : workerConsultation(answer);
+          const privileged = workerPrivilegeRequest(canonical), consultation = privileged ? null : workerConsultation(canonical);
           const blocked = privileged || consultation;
-          harness?.report(item.taskId, blocked ? 'blocked' : 'reported', answer);
-          message(member.id, privileged ? 'privileged_request' : consultation ? 'consultation_request' : 'reply', blocked ? JSON.stringify(blocked) : answer, leader.id, item.taskId);
-          if (!blocked) return { member, taskId: item.taskId || member.id, task: item.task, acceptance: harness?.request.tasks.find(task => task.id === item.taskId)?.acceptance || 'Complete the assigned work and report checks and limitations.', report: answer };
+          harness?.report(item.taskId, blocked ? 'blocked' : 'reported', canonical);
+          message(member.id, privileged ? 'privileged_request' : consultation ? 'consultation_request' : 'reply', blocked ? JSON.stringify(blocked) : canonical, leader.id, item.taskId);
+          if (!blocked) return { member, taskId: item.taskId || member.id, task: item.task, acceptance: harness?.request.tasks.find(task => task.id === item.taskId)?.acceptance || 'Complete the assigned work and report checks and limitations.', report: canonical };
         } catch (error) {
           observeCancel();
           const failureStatus = stopped || interrupted ? 'interrupted' : 'failed';

@@ -1,4 +1,5 @@
 import { ui } from './i18n.js';
+import { themePalettes, themePalette, resolveThemePalette } from './theme-palettes.js';
 const darkTerminal = { foreground: '#ececec', cursor: '#6fe2bd', selectionBackground: '#30483f', black: '#1c2330', red: '#ef8c8c', green: '#6fe2bd', yellow: '#e8c58b', blue: '#91b9ff', magenta: '#c2a7e7', cyan: '#80d4d8', white: '#d4dbe5' };
 const lightTerminal = { foreground: '#243247', cursor: '#087858', selectionBackground: '#cce8dd', black: '#243247', red: '#991b1b', green: '#166534', yellow: '#854d0e', blue: '#1e40af', magenta: '#86198f', cyan: '#155e75', white: '#475569', brightBlack: '#475569', brightRed: '#991b1b', brightGreen: '#166534', brightYellow: '#854d0e', brightBlue: '#1e40af', brightMagenta: '#86198f', brightCyan: '#155e75', brightWhite: '#243247' };
 export function terminalTheme() {
@@ -7,26 +8,38 @@ export function terminalTheme() {
   return { ...palette, background: getComputedStyle(root).getPropertyValue('--session-surface').trim() };
 }
 export function createThemeToggle(onChange) {
-  let saved;
-  try { saved = localStorage.getItem('theme'); } catch {}
-  let theme = ['light', 'dark'].includes(saved) ? saved : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  const button = document.createElement('button');
-  button.type = 'button'; button.className = 'secondary theme-toggle';
+  let saved, preview;
+  try { saved=localStorage.getItem('theme'); preview=localStorage.getItem('harbor-local-preview-theme'); } catch {}
+  let palette=resolveThemePalette(saved,preview,matchMedia('(prefers-color-scheme: light)').matches);
+  const control=document.createElement('span');
+  control.className='theme-toggle theme-control';
+  const select=document.createElement('select');
+  select.className='theme-select'; select.dataset.optionIcon='theme';
+  select.setAttribute('aria-label',ui('Chọn giao diện'));
+  select.replaceChildren(...themePalettes.map(choice=>{
+    const option=document.createElement('option');
+    option.value=choice.id;option.textContent=ui(choice.name);return option;
+  }));
+  select.value=palette.id;
+  control.append(select);
   function apply() {
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#f4f7fb' : '#151c26';
-    const shape = theme === 'light' ? '<path d="M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z"/>' : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
-    button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
-    button.setAttribute('aria-label', theme === 'light' ? ui('Chuyển sang giao diện tối') : ui('Chuyển sang giao diện sáng'));
-    button.title = theme === 'light' ? ui('Chuyển sang giao diện tối') : ui('Chuyển sang giao diện sáng');
-    button.setAttribute('aria-pressed', String(theme === 'light'));
-    onChange();
+    const root=document.documentElement;
+    root.dataset.theme=palette.id==='light'?'light':'dark';
+    root.dataset.themePalette=palette.id;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',palette.header);
+    select.title=ui('Chọn giao diện')+' · '+ui(palette.name);
+    onChange?.();
   }
-  button.onclick = () => {
-    theme = theme === 'light' ? 'dark' : 'light';
-    try { localStorage.setItem('theme', theme); } catch {}
-    apply();
+  function persist() { try { localStorage.setItem('theme',palette.id); } catch {} }
+  // Migrate chosen legacy and preview preferences; do not freeze an unsaved
+  // system-default preference until the person actually chooses a theme.
+  if(saved==='dark'||!themePalette(saved)&&themePalette(preview))persist();
+  select.onchange=()=>{
+    const next=themePalette(select.value);
+    if(!next){select.value=palette.id;return;}
+    if(next.id===palette.id)return;
+    palette=next;persist();apply();
   };
   apply();
-  return button;
+  return control;
 }

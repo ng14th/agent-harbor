@@ -80,3 +80,13 @@ module.exports = function harnessDecision(decision, prompt) {
 };
 module.exports.readPrompt = readPrompt;
 module.exports.messages = prompt => [...readPrompt(prompt).matchAll(/SHARED CONVERSATION[^\n]*\n([^\n]+)/g)].flatMap(match => readMessages(JSON.parse(match[1])));
+
+// Emit the modern flat Worker contract from fixtures, preserving legacy text
+// only when no durable assignment ID was supplied by the runtime.
+module.exports.workerReply = (prompt, result, extra = {}) => {
+  const id = [...readPrompt(prompt).matchAll(/^TASK ID: ([^\n]+)$/gm)].at(-1)?.[1];
+  if (!id) return typeof result === 'string' ? result : JSON.stringify(result);
+  return JSON.stringify(typeof result === 'string'
+    ? { action: 'report', taskId: id, result, evidence: [], checks: [], limitations: [], ...extra }
+    : { ...result, taskId: id });
+};

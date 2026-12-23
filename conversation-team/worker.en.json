@@ -139,44 +139,53 @@
   "response": {
     "$template": "value",
     "type": "object",
-    "instruction": "Worker always replaces; action-specific shape without changing tool mode.",
+    "instruction": "Worker uses inline alternatives; one flat object, no wrapper; no change to tool mode.",
     "object": {
       "instruction": "{{responseInstruction}}",
-      "shape": {
-        "common": {
-          "taskId": "string"
+      "shape": [
+        {
+          "action": "report",
+          "taskId": "{{taskId}}",
+          "result": "{{result}}",
+          "evidence": [
+            "{{evidenceItem}}"
+          ],
+          "checks": [
+            "{{checksItem}}"
+          ],
+          "limitations": [
+            "{{limitationsItem}}"
+          ]
         },
-        "actions": [
-          {
-            "action": [
-              "report",
-              "failed"
-            ],
-            "result": "string",
-            "evidence": [
-              "string"
-            ],
-            "checks": [
-              "string"
-            ],
-            "limitations": [
-              "string"
-            ]
-          },
-          {
-            "action": "consult_leader",
-            "question": "string",
-            "reason": "string",
-            "recommendation": "string"
-          },
-          {
-            "action": "request_privileged",
-            "command": "string",
-            "cwd": "string",
-            "reason": "string"
-          }
-        ]
-      }
+        {
+          "action": "failed",
+          "taskId": "{{taskId}}",
+          "result": "{{result}}",
+          "evidence": [
+            "{{evidenceItem}}"
+          ],
+          "checks": [
+            "{{checksItem}}"
+          ],
+          "limitations": [
+            "{{limitationsItem}}"
+          ]
+        },
+        {
+          "action": "consult_leader",
+          "taskId": "{{taskId}}",
+          "question": "{{question}}",
+          "reason": "{{reason}}",
+          "recommendation": "{{recommendation}}"
+        },
+        {
+          "action": "request_privileged",
+          "taskId": "{{taskId}}",
+          "command": "{{command}}",
+          "cwd": "{{cwd}}",
+          "reason": "{{reason}}"
+        }
+      ]
     },
     "value": "{{response}}"
   },

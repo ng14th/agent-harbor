@@ -58,9 +58,9 @@ function respond(id,text,leader,done){
  const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)[1];
  if(!leader&&task.startsWith('QUESTION_REVIEW_'))fs.writeFileSync(path.join(process.cwd(),'review.txt'),task+'\\n');
  if(!leader&&task==='HOLD_WORKER'){fs.writeFileSync(path.join(process.cwd(),'mixed-held-pid'),String(process.pid));return;}
- if(!leader&&task==='CONSULT_RISKY'&&!thread.consulted){thread.consulted=true;save();done(JSON.stringify({action:'consult_leader',question:'Which rollback approach should I use?',reason:'High-risk complex operation',recommendation:'Inspect dependencies first'}),false);return;}
+ if(!leader&&task==='CONSULT_RISKY'&&!thread.consulted){thread.consulted=true;save();done(harnessDecision.workerReply(input,{action:'consult_leader',question:'Which rollback approach should I use?',reason:'High-risk complex operation',recommendation:'Inspect dependencies first'}),false);return;}
  if(!leader&&provider==='claude'&&task==='FAIL_CLAUDE'){done(null,true);return;}
- let result=provider+'_WORKER_OK';
+ let result=harnessDecision.workerReply(input,provider+'_WORKER_OK');
  if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]),ownId=JSON.parse(input.match(/^You are agent (\"[^\"]+\")/)[1]);
  const conversation=[...input.matchAll(/SHARED CONVERSATION[^\\n]*\\n([^\\n]+)/g)].flatMap(match=>JSON.parse(match[1]));
  const history=conversation.slice(conversation.findLastIndex(m=>m.kind==='task'));

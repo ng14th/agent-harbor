@@ -15,6 +15,7 @@ function fixture(t) {
   t.after(() => rmSync(path, { recursive: true, force: true }));
   return { id: randomUUID(), requestId: randomUUID(), path, harnessVersion: 1, prompt: 'Analyze only; do not edit files.', leaderId: 'leader', members: ['leader', 'backend', 'frontend'].map(id => ({ id, name: id, instructions: id })) };
 }
+const workerResult = (taskId,result) => JSON.stringify({action:'report',taskId,result,evidence:[],checks:[],limitations:[]});
 const runtime = request => ({ snapshot: () => [], request });
 
 test('actual direct Leader result and legacy-shaped finish return unverified result instead of fake worker acceptance', async t => {
@@ -91,7 +92,7 @@ test('worker acceptance flag follows actual dispatch, survives resume and resets
 test('stray reviews remain invalid once a Worker task has been dispatched', async t => {
   const job = fixture(t); let lead = 0;
   const state = await runTeam(job, [], runtime(async member => {
-    if (member.id !== 'leader') return 'Actual worker report';
+    if (member.id !== 'leader') return workerResult('backend','Actual worker report');
     return JSON.stringify(++lead === 1 ? decision([assignment()]) : decision([], [review('worker-skills')], 'leader_result'));
   }));
   assert.equal(state.status, 'failed');
@@ -105,7 +106,7 @@ test('Leader direct result preserves valid partial review but never accepts miss
     const job = fixture(t); let lead = 0;
     const state = await runTeam(job, [], runtime(async member => {
       if (member.id === 'backend') throw new Error('Worker unreachable');
-      if (member.id === 'frontend') return 'Verified frontend findings';
+      if (member.id === 'frontend') return workerResult('frontend','Verified frontend findings');
       if (++lead === 1) return JSON.stringify(decision([assignment(), assignment('frontend')]));
       return JSON.stringify({ ...decision([], [review('frontend')], action), result: 'I inspected backend myself; worker report is missing. Frontend verified.' });
     }));
@@ -130,7 +131,7 @@ test('parallel reports require explicit reviews, persist provenance and isolate 
     assert.match(prompt, /ACCEPTANCE CRITERIA: Report findings/);
     if (++workers === 2) allStarted.resolve();
     await allStarted.promise;
-    return member.id + ' findings in file.js:10; no tests were run.';
+    return workerResult(member.id, member.id + ' findings in file.js:10; no tests were run.');
   });
   const first = await runTeam(job, [], sessions);
   assert.equal(first.status, 'completed'); assert.equal(first.resultVerification, 'worker-accepted');
@@ -183,7 +184,7 @@ test('a worker failure preserves successful reports and lets the leader retry on
     }
     if (member.id === 'backend' && ++backend === 1) throw new Error('Temporary provider failure');
     if (member.id === 'frontend') frontend++;
-    return 'Findings in file.js:10';
+    return workerResult(member.id,'Findings in file.js:10');
   }));
   assert.equal(state.status, 'completed'); assert.equal(frontend, 1); assert.equal(backend, 2);
   const tasks = state.harness.requests[0].tasks;
@@ -196,8 +197,8 @@ test('a privileged request remains blocked until the worker resumes and returns 
   const job = fixture(t); let leaders = 0, workers = 0;
   const state = await runTeam(job, [], runtime(async member => {
     if (member.id === 'leader') return JSON.stringify(++leaders < 3 ? decision([assignment()]) : decision([], [review('backend')], 'finish'));
-    if (++workers === 1) return JSON.stringify({ action: 'request_privileged', command: 'fixture prerequisite', cwd: job.path, reason: 'Needs leader' });
-    return 'Findings in file.js:10';
+    if (++workers === 1) return JSON.stringify({ action: 'request_privileged', taskId:'backend', command: 'fixture prerequisite', cwd: job.path, reason: 'Needs leader' });
+    return workerResult(member.id,'Findings in file.js:10');
   }));
   assert.equal(state.status, 'completed');
   assert.deepEqual(state.harness.requests[0].tasks[0].attempts.map(attempt => attempt.status), ['blocked', 'reported']);
@@ -206,7 +207,7 @@ test('a privileged request remains blocked until the worker resumes and returns 
 
 test('a worker consultation reaches the leader, stays blocked, and resumes under the original acceptance criteria', async t => {
   const job = fixture(t); let leaders = 0, workers = 0;
-  const request = { action: 'consult_leader', question: 'How should this risky migration be staged?', reason: 'Rollback is complex', recommendation: 'Inspect dependencies before making changes' };
+  const request = { action: 'consult_leader', taskId:'backend', question: 'How should this risky migration be staged?', reason: 'Rollback is complex', recommendation: 'Inspect dependencies before making changes' };
   const state = await runTeam(job, [], runtime(async (member, build) => {
     if (member.id === 'leader') {
       leaders++;
@@ -224,7 +225,7 @@ test('a worker consultation reaches the leader, stays blocked, and resumes under
     assert.equal(JSON.parse(raw).assignment.taskId, 'backend');
     const prompt = harnessFixture.readPrompt(raw);
     assert.match(prompt, /Leader guidance: inspect dependencies/); assert.match(prompt, /ACCEPTANCE CRITERIA: Report findings with file references/);
-    return 'Verified dependencies in schema.js:10; no migration was executed.';
+    return workerResult('backend','Verified dependencies in schema.js:10; no migration was executed.');
   }));
   assert.equal(state.status, 'completed'); assert.equal(leaders, 3); assert.equal(workers, 2);
   assert.deepEqual(state.harness.requests[0].tasks[0].attempts.map(attempt => attempt.status), ['blocked', 'reported']);
@@ -248,7 +249,7 @@ test('interruption checkpoints parallel progress and continuation keeps the requ
   const sessions = runtime(async member => {
     if (member.id === 'leader') return JSON.stringify(decision([assignment(), assignment('frontend')]));
     if (++calls === 2) started.resolve();
-    if (member.id === 'frontend') return 'Frontend findings in ui.js:1';
+    if (member.id === 'frontend') return workerResult('frontend','Frontend findings in ui.js:1');
     await cancelled.promise; throw new Error('Interrupted');
   });
   sessions.interrupt = () => cancelled.resolve();
@@ -262,7 +263,7 @@ test('interruption checkpoints parallel progress and continuation keeps the requ
   const resumed = await runTeam({ ...job, prompt: 'Continue from where you stopped.' }, paused.messages, runtime(async (member, build) => {
     assert.match(build({ seeded: true, cursor: 0 }), /Analyze only; do not edit files/);
     if (member.id === 'leader') return JSON.stringify(++leaders === 1 ? { ...decision([assignment()], [review('frontend')]), result: 'Backend was interrupted; resume only that task using existing frontend evidence.' } : decision([], [review('backend')], 'finish'));
-    executed.push(member.id); return 'Backend findings in api.js:2';
+    executed.push(member.id); return workerResult('backend','Backend findings in api.js:2');
   }), paused.revision, paused.harness);
   assert.equal(resumed.status, 'completed'); assert.deepEqual(executed, ['backend']);
   assert.equal(resumed.harness.requests.length, 1); assert.equal(resumed.harness.requests[0].id, job.requestId);
@@ -319,4 +320,28 @@ test('runner tags user tasks with exact request IDs and saves original request t
   assert.equal(resumed.messages.filter(row=>row.kind==='task').at(-1).requestId,job.requestId);
   const saved=JSON.parse(readFileSync(join(job.path,'state.json'),'utf8'));
   assert.equal(saved.harness.requests[0].userText,job.requestText);
+});
+
+test('legacy wrapped Worker consultation is blocked, then valid report accepted with no duplicate execution',async t=>{
+ const job=fixture(t);let leader=0,worker=0;
+ const state=await runTeam(job,[],runtime(async member=>{
+  if(member.id==='leader')return JSON.stringify(++leader<3?decision([assignment()]):decision([],[review('backend')],'finish'));
+  if(++worker===1)return JSON.stringify({common:{taskId:'backend'},actions:[{action:'consult_leader',question:'Which safe source?',reason:'Risk',recommendation:'Read local docs'}]});
+  return workerResult('backend','Read local docs');
+ }));
+ assert.equal(state.status,'completed');assert.equal(worker,2);assert.equal(leader,3);
+ assert.deepEqual(state.harness.requests[0].tasks[0].attempts.map(row=>row.status),['blocked','reported']);
+ assert.equal(state.messages.filter(row=>row.kind==='consultation_request').length,1);
+ assert.equal(state.messages.filter(row=>row.kind==='reply').length,1);
+});
+test('modern Worker plain text or ambiguous IDs cannot become accepted reports',async t=>{
+ for(const answer of ['Plain report',JSON.stringify({common:{taskId:'backend'},actions:[{action:'report',taskId:'backend',result:'x',evidence:[],checks:[],limitations:[]}]})]){
+  const job=fixture(t);let leader=0,worker=0;
+  const state=await runTeam(job,[],runtime(async member=>{
+   if(member.id==='leader')return JSON.stringify(++leader===1?decision([assignment()]):{...decision([],[],'incomplete'),result:'Worker response invalid'});
+   worker++;return answer;
+  }));
+  assert.equal(state.status,'failed');assert.equal(worker,1);assert.equal(leader,2);
+  assert.equal(state.harness.requests[0].tasks[0].status,'failed');assert.ok(!state.messages.some(row=>row.kind==='reply'||row.kind==='result'));
+ }
 });

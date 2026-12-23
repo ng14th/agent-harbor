@@ -12,8 +12,8 @@ function fixture(t) {
   const config = 'model = "configured"\nmodel_reasoning_effort = "high"\n'; writeFileSync(join(profile, 'config.toml'), config);
   const script = join(path, 'codex.cjs');
   writeFileSync(script, `
-const fs=require('node:fs'),crypto=require('node:crypto');const session=crypto.randomUUID();let model,turns=0,pendingTurn;
-const readPrompt=require(${JSON.stringify(fileURLToPath(new URL('./fixtures/team-harness.cjs', import.meta.url)))}).readPrompt;
+const fs=require('node:fs'),crypto=require('node:crypto');const session=crypto.randomUUID();let model,turns=0,pendingTurn,pendingPrompt;
+const {readPrompt,workerReply}=require(${JSON.stringify(fileURLToPath(new URL('./fixtures/team-harness.cjs', import.meta.url)))});
 const trace=value=>fs.appendFileSync(process.env.SUBAGENT_TRACE,JSON.stringify(value)+'\\n');
 const send=value=>console.log(JSON.stringify(value));
 function finish(text){send({method:'item/completed',params:{threadId:session,item:{type:'agentMessage',text}}});send({method:'turn/completed',params:{threadId:session,turn:{id:'turn',status:'completed'}}});}
@@ -33,9 +33,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
    finish(JSON.stringify({assignments:requests.map((request,i)=>({requestId:request.requestId,model:i%2?'strong':'fast',effort:i%2?'high':'low',task:'Review exact request for '+request.worker}))}));
   }else if(schema?.properties.approved){setTimeout(()=>finish(JSON.stringify({approved:true,reason:'Exact action checked against the authorized task'})),60);}
   else if(schema?.properties.passed){setTimeout(()=>finish(JSON.stringify({passed:true,evidence:'Inspected source; test execution remains worker-reported'})),20);}
-  else{pendingTurn=true;send({id:900,method:'item/commandExecution/requestApproval',params:{threadId:session,command:'Read assigned source file'}});}
+  else{pendingTurn=true;pendingPrompt=prompt;send({id:900,method:'item/commandExecution/requestApproval',params:{threadId:session,command:'Read assigned source file'}});}
  }
- if(m.id===900&&!m.method&&pendingTurn){pendingTurn=false;finish(m.result.decision==='accept'?'Source inspected; checks described':'Action was denied');}
+ if(m.id===900&&!m.method&&pendingTurn){pendingTurn=false;finish(workerReply(pendingPrompt,m.result.decision==='accept'?'Source inspected; checks described':{action:'failed',result:'Action was denied',evidence:[],checks:[],limitations:[]}));}
 });
 `);
   const base = { provider: 'codex', model: 'configured', effort: 'high', command: process.execPath, args: [script], instructions: 'Review only the authorized task', scope: { unset: ['HARBOR_SUDO_TOKEN', 'SUDO_ASKPASS'], values: { CODEX_HOME: profile, SUBAGENT_TRACE: trace } } };

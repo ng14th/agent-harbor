@@ -81,7 +81,7 @@ test('runner reuses exact approved read only within same active assignment, bloc
     }else{
       assert.equal(await runtime.onApproval(member,read),true);assert.equal(reviewCalls,3);
     }
-    return 'Evidence report';
+    return JSON.stringify({action:'report',taskId:workerCalls===1?'one':'two',result:'Evidence report',evidence:[],checks:[],limitations:[]});
   }};
   const state=await runTeam(job,[],runtime);assert.equal(state.status,'completed',state.error);assert.equal(reviewCalls,3);
   assert.equal(state.messages.filter(m=>m.kind==='approval_reused').length,1);

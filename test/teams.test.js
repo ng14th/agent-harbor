@@ -108,6 +108,7 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
    }
   }else if(leader){const roster=JSON.parse(input.match(/TEAM: ([^\\n]+)/)[1]);const workerId=roster.find(m=>m.id!==JSON.parse(input.match(/^You are agent ("[^"]+")/)[1])).id;const replies=(input.match(/"kind":"reply"/g)||[]).length;result=JSON.stringify(replies>=2?{action:'finish',memberId:'',task:'',result:'TEAM_FIXTURE_OK reviewed twice'}:{action:'delegate',memberId:workerId,task:replies?'Revise using prior reply':'Implement initial task',result:''});}
   if(leader)result=JSON.stringify(harnessDecision(JSON.parse(result),input));
+  else if(result.startsWith('{'))result=harnessDecision.workerReply(input,JSON.parse(result));else result=harnessDecision.workerReply(input,result);
   setTimeout(()=>{send({method:'item/completed',params:{threadId:m.params.threadId,turnId,item:{type:'agentMessage',text:result,phase:'final_answer'}}});send({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:turnId,status:'completed'}}});},input.includes('PAUSE_FIXTURE')?400:150);
  }
  }

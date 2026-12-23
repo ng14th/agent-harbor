@@ -49,7 +49,7 @@ const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, pr
     } else {
       const last = messages.at(-1), isResult = last.role === 'tool' || Array.isArray(last.content) && last.content.some(item => item.type === 'tool_result') || last.parts?.some(item => item.functionResponse);
       if (!isResult) tool = { id: 'call_' + randomUUID(), name: 'write_file', args: { path: provider + '-result.txt', content: provider + '_SAVED' } };
-      else answer = provider + '_API_WORKER_OK';
+      else answer = harnessDecision.workerReply(text,provider + '_API_WORKER_OK');
     }
     let result;
     if (provider === 'codex') result = { choices: [{ finish_reason: tool ? 'tool_calls' : 'stop', message: { role: 'assistant', content: tool ? null : answer, ...(tool ? { tool_calls: [{ id: tool.id, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.args) } }] } : {}) } }] };

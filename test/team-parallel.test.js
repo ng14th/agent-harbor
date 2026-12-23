@@ -25,7 +25,7 @@ test('a running harness replaces its task and steers the busy Codex worker while
       assert.match(build({ seeded: false, cursor: 0 }), /Updated task/);
       return JSON.stringify({ action: 'finish', assignments: [], reviews: [{ taskId: 'task', passed: true, evidence: 'Checked worker output against updated task' }], result: 'Updated task complete' });
     }
-    workerCalls++; started.resolve(); await release.promise; return 'Preserved worker output';
+    workerCalls++; started.resolve(); await release.promise; return JSON.stringify({action:'report',taskId:'task',result:'Preserved worker output',evidence:[],checks:[],limitations:[]});
   } };
   const running = runTeam(job, [{ kind: 'result', text: 'Earlier history' }], runtime);
   try {
@@ -37,7 +37,7 @@ test('a running harness replaces its task and steers the busy Codex worker while
     assert.equal(state.harness.requests[0].prompt, 'Updated task');
     assert.equal(state.messages[0].text, 'Earlier history');
     assert.equal(state.messages.filter(item => item.kind === 'task').length, 1);
-    assert.equal(state.messages.find(item => item.kind === 'reply').text, 'Preserved worker output');
+    assert.equal(JSON.parse(state.messages.find(item => item.kind === 'reply').text).result, 'Preserved worker output');
     assert.equal(workerCalls, 1); assert.equal(leaderCalls, 2);
   } finally { release.resolve(); await running; rmSync(job.path, { recursive: true, force: true }); }
 });
