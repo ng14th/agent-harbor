@@ -100,22 +100,25 @@ test('cancel slot only belongs to the current running logical request before any
   assert.doesNotMatch(renderRequestProgress({...card,current:false},{esc}),/data-team-cancel-slot=/);
 });
 
-test('result tab appears third only with actual output, preserves selected tab, and has no duplicate report', () => {
+test('final result is a visible separate section below either top tab only when actual output exists', () => {
   const card={key:'request-progress:3',overview:overview()};
   const running=renderRequestProgress(card,{esc});
-  assert.doesNotMatch(running,/data-progress-tab="result"/);
+  assert.doesNotMatch(running,/class="team-request-result"/);
   const complete=renderRequestProgress({...card,overview:{...card.overview,status:'completed'}},{esc,resultMarkup:'<p>Verified answer</p>'});
-  assert.deepEqual([...complete.matchAll(/data-progress-tab="([^"]+)"/g)].map(m=>m[1]),['overview','detail','result']);
+  assert.deepEqual([...complete.matchAll(/data-progress-tab="([^"]+)"/g)].map(m=>m[1]),['overview','detail']);
   assert.match(complete,/data-selected-tab="overview"/);
-  assert.match(complete,/data-progress-tab="result"[^>]*>Result<\/button>/);
-  assert.match(complete,/class="team-request-result" hidden/);
+  assert.match(complete,/<section[^>]*aria-labelledby="team-request-progress-3-result-heading" class="team-request-result"><h3[^>]*>Result<\/h3>/);
+  assert.ok(complete.indexOf('team-request-checklist')<complete.indexOf('team-request-result'));
+  assert.doesNotMatch(complete,/class="team-request-result" hidden/);
   assert.equal((complete.match(/Verified answer/g)||[]).length,1);
-  const selected=renderRequestProgress(card,{esc,resultMarkup:'<p>Verified answer</p>',selectedTab:'result'});
-  assert.match(selected,/data-selected-tab="result"/);
-  assert.match(selected,/data-progress-tab="result" aria-selected="true"/);
+  const selected=renderRequestProgress(card,{esc,resultMarkup:'<p>Verified answer</p>',selectedTab:'detail'});
+  assert.match(selected,/data-selected-tab="detail"/);
+  assert.match(selected,/data-progress-tab="detail" aria-selected="true"/);
   assert.match(selected,/class="team-request-overview" hidden/);
-  assert.match(selected,/class="team-request-detail" hidden/);
   assert.doesNotMatch(selected,/class="team-request-result" hidden/);
+  assert.ok(selected.indexOf('class="team-request-detail"')<selected.indexOf('class="team-request-result"'));
+  const legacySelection=renderRequestProgress(card,{esc,resultMarkup:'<p>Verified answer</p>',selectedTab:'result'});
+  assert.match(legacySelection,/data-selected-tab="overview"/);
 });
 
 test('red X and yellow warning reflect actual terminal failure, preserve accepted parallel steps, never treat pause/cancel as failure',()=>{

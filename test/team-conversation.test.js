@@ -104,7 +104,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   assert.equal((steered.match(/team-response-kind/g) || []).length, 0);
   const completed = render({ ...run, status: 'idle', messages: [...run.messages, { kind: 'result', text: 'Done after query', at: '2026-12-20T09:34:58.000Z' }] });
   assert.ok(completed.indexOf('second-status') < completed.indexOf('Done after query'));
-  assert.match(completed, /class="team-request-result" hidden[^]*?<header class="team-request-result-meta"><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
+  assert.match(completed, /class="team-request-result"><h3[^>]*>Kết quả<\/h3>[^]*?<header class="team-request-result-meta"><time class="team-timestamp" datetime="2026-12-20T09:34:58.000Z"[^]*?<span class="team-response-kind">/);
   assert.doesNotMatch(completed, /class="chat-assistant-message [^"]*"/);
   assert.equal((completed.match(/Done after query/g) || []).length, 1);
   const recovered = render({ ...run, status: 'idle', leaderId: 'leader', messages: [...run.messages,

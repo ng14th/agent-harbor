@@ -141,7 +141,7 @@ export function teamProgressStepKind(state, requestStatus) {
 export function renderRequestProgress(card, { esc, detailMarkup = '', resultMarkup = '', open = false, selectedTab } = {}) {
   const { overview: o, key } = card;
   const id = 'team-' + key.replace(/[^a-z0-9-]/g, '-');
-  const tabs = [{id:'overview', label:'Tổng quan'}, {id:'detail', label:'Chi tiết'}, ...(resultMarkup ? [{id:'result',label:'Kết quả'}] : [])];
+  const tabs = [{id:'overview', label:'Tổng quan'}, {id:'detail', label:'Chi tiết'}];
   const chosen = tabs.find(tab => tab.id === (selectedTab ?? (open ? 'detail' : 'overview')))?.id || 'overview';
   const stateIcon = kind => kind === 'complete'
     ? '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 10 4 4 8-8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -166,7 +166,7 @@ export function renderRequestProgress(card, { esc, detailMarkup = '', resultMark
       <p data-eta-note class="team-request-note" ${o.eta ? '' : 'hidden'}>Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.</p>
     </div>
     <div id="${id}-detail" role="tabpanel" aria-labelledby="${id}-detail-tab" class="team-request-detail" ${chosen !== 'detail' ? 'hidden' : ''}>${detailMarkup || ui('<p class="team-request-note">Chưa có hoạt động chi tiết được ghi nhận.</p>')}</div>
-    ${resultMarkup ? `<div id="${id}-result" role="tabpanel" aria-labelledby="${id}-result-tab" class="team-request-result" ${chosen !== 'result' ? 'hidden' : ''}>${resultMarkup}</div>` : ''}
+    ${resultMarkup ? ui`<section id="${id}-result" aria-labelledby="${id}-result-heading" class="team-request-result"><h3 id="${id}-result-heading" class="team-request-result-heading">Kết quả</h3>${resultMarkup}</section>` : ''}
   </section>`;
 }
 
