@@ -134,6 +134,9 @@ test('red X and yellow warning reflect actual terminal failure, preserve accepte
   assert.equal(teamProgressStepKind('interrupted','paused'),'neutral');
   const failed=overview({request:{...current,status:'incomplete',tasks:[task('failed'),task('blocked'),task('accepted')]}});
   const html=renderRequestProgress({key:'request-progress:5',overview:failed},{esc,resultMarkup:'Failure report'});
+  setLanguage('vi');
+  const localized=renderRequestProgress({key:'request-progress:5',overview:failed},{esc,resultMarkup:'Failure report'});
+  assert.match(localized,/class="team-request-progress-status" role="status" data-status-tone="error">Có lỗi<\/span>/);
   assert.match(html,/data-step-state="failed" data-step-kind="error"/);
   assert.match(html,/data-step-state="blocked" data-step-kind="warning"/);
   assert.match(html,/data-step-state="accepted" data-step-kind="complete"/);
@@ -160,4 +163,17 @@ test('result-only tabs are independently selected, accessible, and error is disa
   assert.match(success,/data-result-tab="result" aria-selected="true" aria-controls="team-request-progress-7-result-main" tabindex="0"/);
   assert.match(success,/data-result-tab="issues" aria-selected="false" disabled aria-disabled="true" tabindex="-1"/);
   assert.doesNotMatch(success,/id="team-request-progress-7-result-issues"/);
+});
+
+test('request status tones distinguish incomplete, actual error, processing and success',()=>{
+  setLanguage('vi');
+  const rendered=(status,steps=[],direct=false)=>renderRequestProgress({key:'request-progress:9',overview:{...overview(),status,steps,direct,approving:false}},{esc});
+  assert.match(rendered('incomplete',[{state:'pending',label:'Pending'}]),/data-status-tone="warning">Chưa hoàn tất/);
+  assert.match(rendered('incomplete',[{state:'failed',label:'Failed'}]),/data-status-tone="error">Có lỗi/);
+  assert.match(rendered('failed'),/data-status-tone="error">Có lỗi/);
+  assert.match(rendered('running'),/data-status-tone="processing">.*Đang xử lý yêu cầu/);
+  assert.match(rendered('completed'),/data-status-tone="complete">Đã hoàn tất/);
+  assert.match(rendered('completed',[],true),/data-status-tone="complete">Đã có kết quả trực tiếp/);
+  assert.match(rendered('paused',[{state:'interrupted',label:'Paused'}]),/data-status-tone="neutral">Tạm dừng/);
+  assert.match(rendered('cancelled',[{state:'interrupted',label:'Cancelled'}]),/data-status-tone="neutral">Đã hủy yêu cầu/);
 });

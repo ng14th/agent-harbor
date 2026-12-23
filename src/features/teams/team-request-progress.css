@@ -4,8 +4,14 @@
 .team-request-brand img{width:26px;height:26px;object-fit:contain}
 .team-request-brand strong{font-weight:700}
 .team-request-progress-status{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:650}
-.team-request-progress[data-progress-state="running"] .team-request-progress-status,.team-request-progress[data-progress-state="completed"] .team-request-progress-status{color:var(--mint)}
-.team-request-spinner{width:14px;height:14px;border:2px solid var(--mint-bg);border-top-color:var(--mint);border-right-color:var(--mint);border-radius:50%;animation:team-request-spin .9s linear infinite;flex:none}
+.team-request-progress-status[data-status-tone="complete"]{color:var(--mint)}
+.team-request-progress-status[data-status-tone="processing"],.team-request-checklist [data-step-state="running"] :is(.team-request-step-icon,.team-request-step-status){color:#8bbcff}
+.team-request-progress-status[data-status-tone="warning"]{color:#edc47d}
+.team-request-progress-status[data-status-tone="error"]{color:#f1a2a2}
+:root[data-theme="light"] .team-request-progress-status[data-status-tone="processing"],:root[data-theme="light"] .team-request-checklist [data-step-state="running"] :is(.team-request-step-icon,.team-request-step-status){color:#255da8}
+:root[data-theme="light"] .team-request-progress-status[data-status-tone="warning"]{color:#85520c}
+:root[data-theme="light"] .team-request-progress-status[data-status-tone="error"]{color:#a12828}
+.team-request-spinner{width:14px;height:14px;border:2px solid var(--line);border-top-color:currentColor;border-right-color:currentColor;border-radius:50%;animation:team-request-spin .9s linear infinite;flex:none}
 @keyframes team-request-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.team-request-spinner{animation:none}}
 .team-request-progress-right{margin-inline-start:auto;display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex-wrap:wrap}
@@ -36,7 +42,7 @@
 .team-request-step-label{overflow-wrap:anywhere;white-space:pre-wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 .team-request-step-status{color:var(--muted);font-size:.75rem;text-align:right}
 .team-request-checklist :is([data-step-state="done"],[data-step-state="accepted"]) :is(.team-request-step-icon,.team-request-step-status){color:var(--mint)}
-.team-request-checklist li[data-step-state="running"] .team-progress-step-dot{border-color:var(--line);border-top-color:var(--mint);border-right-color:var(--mint);animation:team-request-spin .9s linear infinite}
+.team-request-checklist li[data-step-state="running"] .team-progress-step-dot{border-color:var(--line);border-top-color:currentColor;border-right-color:currentColor;animation:team-request-spin .9s linear infinite}
 @media(prefers-reduced-motion:reduce){.team-request-checklist li[data-step-state="running"] .team-progress-step-dot{animation:none}}
 .team-request-checklist li[data-step-state="reported"] .team-progress-step-dot{background:var(--mint-bg);color:var(--mint)}
 .team-request-note{color:var(--muted);font-size:.75rem;line-height:1.5;margin-top:8px}

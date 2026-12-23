@@ -1,0 +1,214 @@
+/* Dark navy surfaces, approved one-tone-darker palette.
+   Surface shades are approximately 15% darker than the original navy;
+   preserve the original foreground, border, semantic and ANSI colors.
+   The :where guard scopes to dark mode without raising selector specificity. */
+:root:where(:not([data-theme="light"])) {
+  background: #0a0e13;
+  --bg: #0a0e13;
+  --panel: #0e141b
+}
+:where(:root:not([data-theme="light"])) .secondary {
+  background: var(--control-secondary,#171f29)
+}
+:where(:root:not([data-theme="light"])) .secondary:hover {
+  background: #202b3a
+}
+:where(:root:not([data-theme="light"])) .icon-button:hover {
+  background: var(--control-hover,#202934)
+}
+:where(:root:not([data-theme="light"])) .sidebar {
+  background: #0e1219
+}
+:where(:root:not([data-theme="light"])) nav button:hover,
+:where(:root:not([data-theme="light"])) .provider-nav button:hover {
+  background: var(--control-hover,#171f2a)
+}
+:where(:root:not([data-theme="light"])) .provider-nav button.selected {
+  background: #1b2430
+}
+:where(:root:not([data-theme="light"])) .agent-mark.gemini {
+  background: #1f253b
+}
+:where(:root:not([data-theme="light"])) .agent-mark.shell {
+  background: #1b232e
+}
+:where(:root:not([data-theme="light"])) .host-mini {
+  background: #121921
+}
+:where(:root:not([data-theme="light"])) .avatar {
+  background: #1e2a3c
+}
+:where(:root:not([data-theme="light"])) .stat-card {
+  background: linear-gradient(125deg,#121820,#0e141b)
+}
+:where(:root:not([data-theme="light"])) .stat-icon.blue {
+  background: #1d2536
+}
+:where(:root:not([data-theme="light"])) .tabs button>span {
+  background: #2b3543
+}
+:where(:root:not([data-theme="light"])) .search {
+  background: #0e141b
+}
+:where(:root:not([data-theme="light"])) .session-panel,
+:where(:root:not([data-theme="light"])) .terminal-panel {
+  background: #0e131a
+}
+:where(:root:not([data-theme="light"])) .session-card:hover {
+  background: #151d27
+}
+:where(:root:not([data-theme="light"])) .terminal-panel {
+  background: #090d12
+}
+:where(:root:not([data-theme="light"])) .terminal-heading {
+  background: #111821
+}
+:where(:root:not([data-theme="light"])) .terminal-footer {
+  background: #0e131b
+}
+:where(:root:not([data-theme="light"])) .empty-terminal-icon {
+  background: radial-gradient(ellipse at top,#1e352c,#0e161b)
+}
+:where(:root:not([data-theme="light"])) .external-list {
+  background: #0e141b
+}
+:where(:root:not([data-theme="light"])) .host-visual {
+  background: radial-gradient(ellipse at top,#203a32,#0f171d)
+}
+:where(:root:not([data-theme="light"])) .login-story {
+  background: radial-gradient(ellipse at 10% 80%,#193a2b66,transparent 70%),linear-gradient(145deg,#121a23,#0c1218)
+}
+:where(:root:not([data-theme="light"])) input,
+:where(:root:not([data-theme="light"])) select {
+  background: var(--control-input,#0d121a)
+}
+:where(:root:not([data-theme="light"])) dialog {
+  background: #111821
+}
+:where(:root:not([data-theme="light"])) ::-webkit-scrollbar-thumb {
+  background: #2b3647
+}
+:where(:root:not([data-theme="light"])) .folder-picker {
+  background: #0e141b
+}
+:where(:root:not([data-theme="light"])) #session-end-confirmation {
+  background: #0b0e14
+}
+:where(:root:not([data-theme="light"])) .dialog-danger-submit:disabled {
+  background: #1c2229
+}
+:where(:root:not([data-theme="light"])) textarea {
+  background: var(--control-input,#0d121a)
+}
+:where(:root:not([data-theme="light"])) .agent-format pre {
+  background: #0a0f16
+}
+:where(:root:not([data-theme="light"])) .flow-live {
+  background: #18202b
+}
+:where(:root:not([data-theme="light"])) .flow-node {
+  background: #0e151e
+}
+:where(:root:not([data-theme="light"])) .flow-node:hover {
+  background: #121d25
+}
+:where(:root:not([data-theme="light"])) .flow-exchange pre {
+  background: #0a1017
+}
+:where(:root:not([data-theme="light"])) .team-chat-workspace {
+  background: #0e141b
+}
+:where(:root:not([data-theme="light"])) .team-sessions,
+:where(:root:not([data-theme="light"])) .team-questions {
+  background: #0c1118
+}
+:where(:root:not([data-theme="light"])) .team-questions {
+  background: #0e141b
+}
+:where(:root:not([data-theme="light"])) .team-run-item:hover,
+:where(:root:not([data-theme="light"])) .team-question-item:hover {
+  background: #171f29
+}
+:where(:root:not([data-theme="light"])) .team-question-item.active {
+  background: #1a2730
+}
+:where(:root:not([data-theme="light"])) .team-run-detail {
+  background: #10171f
+}
+:where(:root:not([data-theme="light"])) .chat-user-message>div {
+  background: #202d36
+}
+:where(:root:not([data-theme="light"])) .chat-markdown blockquote {
+  background: #15222b
+}
+:where(:root:not([data-theme="light"])) .chat-markdown code {
+  background: #1f2c36
+}
+:where(:root:not([data-theme="light"])) .chat-markdown pre {
+  background: #0a0f15
+}
+:where(:root:not([data-theme="light"])) .chat-markdown th {
+  background: #1b2934
+}
+:where(:root:not([data-theme="light"])) .chat-agent-exchanges {
+  background: #0e161d
+}
+:where(:root:not([data-theme="light"])) .chat-composer>div {
+  background: #1b2731
+}
+:where(:root:not([data-theme="light"])) .terminal-input-form {
+  background: #0e1820
+}
+:where(:root:not([data-theme="light"])) .terminal-input-row textarea {
+  background: #15212d
+}
+:where(:root:not([data-theme="light"])) .server-install-help pre {
+  background: #0b1118
+}
+@media (max-width:760px) {
+    :where(:root:not([data-theme="light"])) .team-panels #team-run-list {
+      background: #0c1118
+  }
+}
+:root:where(:not([data-theme="light"])) {
+  --session-surface: #090e17;
+  --session-header-background: #10171f
+}
+:root:not([data-theme="light"]) .agent-mark.codex {
+  background: #1b232e
+}
+:where(:root:not([data-theme="light"])) .terminal-workspace>.sidebar {
+  background: #0e1219
+}
+@media (min-width:721px) {
+    :where(:root:not([data-theme="light"])) .workspace .sidebar button[data-tooltip]:after {
+      background: #202c37
+  }
+}
+@media (max-width:720px) {
+    :where(:root:not([data-theme="light"])) #mobile-nav:not([hidden]) {
+      background: #0e1219
+  }
+}
+@media (max-width:720px) {
+    :where(:root:not([data-theme="light"])) #mobile-nav-apps button:hover,
+:where(:root:not([data-theme="light"])) #mobile-nav-sessions button:hover {
+      background: #18232d
+  }
+}
+:where(:root:not([data-theme="light"])) .team-tab-sidebar :is([role=tab],#new-team-folder):after,
+:where(:root:not([data-theme="light"])) .team-tab-sidebar .team-select-control:after {
+  background: #1f2b3c
+}
+:where(:root:not([data-theme="light"])) .session-file-tooltip {
+  background: light-dark(#1f2b3c,#222c3b)
+}
+:where(:root:not([data-theme="light"])) .session-media-video {
+  background: #080b11
+}
+:root:where(:not([data-theme="light"])) {
+  --control-input: #0d121a;
+  --control-secondary: #171f29;
+  --control-hover: #202d39;
+  --control-switch-track: #29323e
+}

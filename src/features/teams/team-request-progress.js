@@ -125,7 +125,15 @@ function formatRange({ lowMs, highMs }) {
   const low = Math.floor(lowMs / scale), high = Math.ceil(highMs / scale);
   return low === high ? '≈ ' + format(high) : format(low) + ' – ' + format(high);
 }
+function statusTone(overview) {
+  if (overview.status === 'running') return 'processing';
+  if (overview.status === 'completed') return 'complete';
+  if (overview.status === 'failed' || overview.status === 'incomplete' && overview.steps.some(step => teamProgressStepKind(step.state, overview.status) === 'error')) return 'error';
+  if (overview.status === 'incomplete') return 'warning';
+  return 'neutral';
+}
 const statusLabel = overview => overview.approving ? 'Đang duyệt quyền thao tác…' : overview.status === 'running' ? 'Đang xử lý yêu cầu'
+  : statusTone(overview) === 'error' ? 'Có lỗi'
   : overview.status === 'completed' && overview.direct ? 'Đã có kết quả trực tiếp' : taskLabels[overview.status] || 'Chưa bắt đầu';
 
 export function teamProgressStepKind(state, requestStatus) {
@@ -153,7 +161,7 @@ export function renderRequestProgress(card, { esc, detailMarkup = '', resultMark
   return ui`<section class="team-request-progress" data-request-progress="${esc(key)}" data-detail-open="${chosen === 'detail'}" data-selected-tab="${chosen}" data-progress-state="${esc(o.status)}"${card.current && card.request?.id ? ` data-estimate-request="${esc(card.request.id)}"` : ''}>
     <header class="team-request-progress-heading">
       <span class="team-request-brand"><img class="harbor-app-logo" src="/icons/agent-harbor-192.png" alt="" width="29" height="29"><strong>Agent Harbor</strong></span>
-      <span class="team-request-progress-status" role="status">${o.status === 'running' ? '<span class="team-request-spinner" aria-hidden="true"></span>' : ''}${esc(ui(statusLabel(o)))}</span>
+      <span class="team-request-progress-status" role="status" data-status-tone="${statusTone(o)}">${o.status === 'running' ? '<span class="team-request-spinner" aria-hidden="true"></span>' : ''}${esc(ui(statusLabel(o)))}</span>
       ${resultMarkup ? statisticsMarkup || ui('<span class="team-request-statistics-unavailable">Thống kê: <strong>Chưa ghi nhận</strong></span>') : ui`<span class="team-request-progress-right"><span class="team-request-estimate" title="${esc(ui(o.eta ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chỉ ước tính khi có lịch sử tương đương.'))}"><span>Thời gian còn lại (ước tính)</span><strong>${estimate}</strong></span>
       ${card.current && card.requestId && o.status === 'running' ? `<span class="team-request-cancel-slot composer-queue-current-actions" data-team-cancel-slot="${esc(card.requestId)}" hidden></span>` : ''}</span>`}
     </header>
