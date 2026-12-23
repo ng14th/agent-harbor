@@ -153,7 +153,7 @@ test('Leader response contract '+language+' '+provider+' '+connectionMode+' reta
   else assert.deepEqual(data.response.shape,{
     action:{enum:harnessSchema.properties.action.enum},
     assignments:[{taskId:'string',memberId:'string',task:'string',acceptance:'string'}],
-    reviews:[{taskId:'string',passed:'boolean',evidence:'string'}],result:'string',
+    reviews:[{taskId:'string',passed:'boolean',evidence:'string'}],result:'string',estimate:{anyOf:[{lowSeconds:'integer',highSeconds:'integer'},null]},
   });
   // Template markers in supplied user text remain literal; all other markers
   // must have been replaced by actual JSON values.

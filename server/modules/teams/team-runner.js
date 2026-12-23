@@ -189,18 +189,22 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
           : 'Đã lưu yêu cầu steer. ' + reason + ' Đợi lượt hiện tại kết thúc; Leader sẽ nhận khi điều phối tiếp. Không ngắt tác vụ đang chạy.' + summary;
         // Persist the new user task, conversation event and acknowledgement in
         // one state write before deleting the marker or attempting RPC delivery.
-        const previousJob = job, previousTask = state.taskPrompt, previousHarnessPrompt = harness?.request.prompt;
+        const previousJob = job, previousTask = state.taskPrompt, previousHarnessPrompt = harness?.request.prompt, previousEstimate = harness?.request.estimate, previousEstimateScopeChanged = harness?.request.estimateScopeChanged;
         const previousLength = state.messages.length;
         job = { ...job, prompt: item.replaceTask ? item.prompt : job.prompt + '\n\nUSER STEERING UPDATE:\n' + item.prompt };
         state.taskPrompt = job.prompt;
-        if (harness) harness.request.prompt = job.prompt;
+        if (harness) { harness.request.prompt = job.prompt; harness.invalidateEstimate(); }
         const at = new Date().toISOString();
         state.messages.push({ agentId: 'user', kind: 'steer', text: item.prompt, target: null, at, steerId: id });
         state.messages.push({ agentId: 'system', kind: 'steer_status', text: notice, target: null, at, steerId: id });
         try { save(); }
         catch (error) {
           job = previousJob; state.taskPrompt = previousTask; state.messages.length = previousLength;
-          if (harness) harness.request.prompt = previousHarnessPrompt;
+          if (harness) {
+            harness.request.prompt = previousHarnessPrompt;
+            if(previousEstimate===undefined)delete harness.request.estimate;else harness.request.estimate=previousEstimate;
+            if(previousEstimateScopeChanged===undefined)delete harness.request.estimateScopeChanged;else harness.request.estimateScopeChanged=previousEstimateScopeChanged;
+          }
           throw error;
         }
         try { rmSync(steerFile, { force: true }); }

@@ -14,9 +14,9 @@ const run = { status: 'running', requestId: 'now', activity: { agentId: 'worker'
 const overview = (opts = {}) => teamRequestOverview({run, request: current, current: true, questionReceived: true, working: true, now: stamp+30000, ...opts});
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
 
-test('known scope ETA is derived only from comparable completed history, and expires when exceeded', () => {
-  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+30000),{lowMs:30000,highMs:90000,samples:3});
-  assert.equal(estimateTeamRemaining(run.harness,current,stamp+120000),null);
+test('known scope ETA uses comparable completed history and clearly marks overdue', () => {
+  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+30000),{source:'history',samples:3,elapsedMs:30000,lowMs:30000,highMs:90000,overdue:false});
+  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+120000),{source:'history',samples:3,elapsedMs:120000,overdue:true});
   assert.equal(estimateTeamRemaining({requests:history.slice(0,2)},current,stamp+30000),null);
   assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[task('running','other')]},stamp+30000),null);
   assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[{...task(),attempts:[{},{}]}]},stamp+30000),null);
@@ -176,4 +176,31 @@ test('request status tones distinguish incomplete, actual error, processing and 
   assert.match(rendered('completed',[],true),/data-status-tone="complete">Đã có kết quả trực tiếp/);
   assert.match(rendered('paused',[{state:'interrupted',label:'Paused'}]),/data-status-tone="neutral">Tạm dừng/);
   assert.match(rendered('cancelled',[{state:'interrupted',label:'Cancelled'}]),/data-status-tone="neutral">Đã hủy yêu cầu/);
+});
+
+test('Leader ETA uses valid current plan with zero or one historical sample; sufficient history wins',()=>{
+ const estimate={source:'leader',lowSeconds:60,highSeconds:180,planSignature:'actual-plan',estimatedAt:date(stamp+15000)};
+ const req={...current,estimate};
+ for(const requests of [[],[history[0]]]){
+  assert.deepEqual(estimateTeamRemaining({requests},req,stamp+30000),{source:'leader',samples:0,elapsedMs:30000,lowMs:30000,highMs:150000,overdue:false});
+ }
+ assert.equal(estimateTeamRemaining(run.harness,req,stamp+30000).source,'history');
+ assert.equal(estimateTeamRemaining(run.harness,{...req,estimateScopeChanged:true},stamp+30000).source,'leader');
+ assert.deepEqual(estimateTeamRemaining({requests:[]},req,stamp+180000),{source:'leader',samples:0,elapsedMs:180000,overdue:true});
+ for(const bad of [{...estimate,lowSeconds:-1},{...estimate,highSeconds:999999},{...estimate,lowSeconds:'60'},{...estimate,source:'untrusted'},{...estimate,estimatedAt:date(stamp+40000)},{...estimate,planSignature:''}])
+   assert.equal(estimateTeamRemaining({requests:[]},{...req,estimate:bad},stamp+30000),null);
+ const active=overview({run:{...run,harness:{requests:[req]},serverNow:stamp+30000},request:req});
+ assert.equal(active.eta.source,'leader');assert.equal(active.elapsedMs,30000);
+ const blocked={...req,tasks:[task('blocked')]};
+ for(const o of [overview({run:{...run,status:'paused'},request:req}),overview({run:{...run,activity:{phase:'approving'}},request:req}),overview({run:{...run,pending:true},request:req}),overview({request:blocked}),overview({request:{...req,status:'cancelled'}})])
+   assert.equal(o.timingVisible,false),assert.equal(o.eta,null);
+ for(const language of ['vi','en']){
+  setLanguage(language);
+  const shown=renderRequestProgress({key:'eta',request:req,current:true,overview:active},{esc});
+  assert.match(shown,language==='vi'?/Leader ước tính/:/Leader estimate/);
+  assert.match(shown,language==='vi'?/Đã xử lý/:/Elapsed/);
+  const overdue=renderRequestProgress({key:'eta',request:req,current:true,overview:overview({run:{...run,harness:{requests:[req]}},request:req,now:stamp+200000})},{esc});
+  assert.match(overdue,language==='vi'?/Quá dự kiến/:/Running beyond estimate/);
+ }
+ setLanguage('en');
 });

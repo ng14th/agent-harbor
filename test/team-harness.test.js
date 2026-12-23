@@ -345,3 +345,54 @@ test('modern Worker plain text or ambiguous IDs cannot become accepted reports',
   assert.equal(state.harness.requests[0].tasks[0].status,'failed');assert.ok(!state.messages.some(row=>row.kind==='reply'||row.kind==='result'));
  }
 });
+
+test('valid Leader estimate is bound to accepted plan; scope change and restart invalidate stale data without mutating work',t=>{
+ const job=fixture(t), h=createTeamHarness(job);
+ const initial={...decision([assignment()]),estimate:{lowSeconds:30,highSeconds:90}};
+ h.decide(initial,['backend','frontend']);
+ assert.equal(h.request.estimate.lowSeconds,30);assert.equal(h.request.estimate.highSeconds,90);
+ assert.equal(h.request.estimate.source,'leader');assert.equal(typeof h.request.estimate.planSignature,'string');
+ const original=structuredClone(h.request.estimate);
+ h.report('backend','reported','Evidence');
+ assert.deepEqual(h.request.estimate,original);
+ const invalid={...decision([assignment('unknown')]),estimate:{lowSeconds:1,highSeconds:5}};
+ assert.throws(()=>h.decide(invalid,['backend','frontend']));assert.deepEqual(h.request.estimate,original);
+ h.decide({...decision([assignment('frontend')],[review('backend')]),estimate:{lowSeconds:90,highSeconds:200}},['backend','frontend']);
+ assert.equal(h.request.estimate.lowSeconds,90);assert.notEqual(h.request.estimate.planSignature,original.planSignature);
+ assert.equal(h.request.estimateScopeChanged,true);
+ const resumed=createTeamHarness(job,h.snapshot);
+ assert.equal(resumed.request.estimate,undefined);assert.equal(resumed.request.tasks.find(task=>task.id==='frontend').status,'interrupted');
+ h.invalidateEstimate();
+ assert.equal(h.request.estimate,undefined);assert.equal(h.request.tasks[0].status,'accepted');
+});
+test('malformed and missing estimates do not block work or preserve an old plan estimate when expanding scope',t=>{
+ const job=fixture(t), h=createTeamHarness(job);
+ h.decide({...decision([assignment()]),estimate:{lowSeconds:10,highSeconds:20}},['backend','frontend']);
+ h.report('backend','reported','Evidence');
+ h.decide({...decision([assignment('frontend')],[review('backend')]),estimate:{lowSeconds:999999,highSeconds:10}},['backend','frontend']);
+ assert.equal(h.request.estimate,undefined);
+ h.report('frontend','reported','Evidence');
+ h.decide(decision([],[review('frontend')],'finish'),['backend','frontend']);
+ assert.equal(h.request.status,'completed');
+});
+
+test('no-history first Leader delegation persists actual estimate before Worker runs and no extra model call',async t=>{
+ const job=fixture(t);let leaderCalls=0,workerCalls=0;
+ const state=await runTeam(job,[],runtime(async(member,build,cursor,structured,schema)=>{
+  const prompt=JSON.parse(build({}));
+  if(member.id==='leader'){
+   assert.ok(schema.required.includes('estimate'));
+   assert.ok(prompt.currentTurn.timing.elapsedSeconds>=0);
+   if(++leaderCalls===1)return JSON.stringify({...decision([assignment()]),estimate:{lowSeconds:60,highSeconds:120}});
+   return JSON.stringify({...decision([],[review('backend')],'finish'),estimate:null});
+  }
+  workerCalls++;
+  const running=JSON.parse(readFileSync(join(job.path,'state.json')));
+  assert.deepEqual(running.harness.requests[0].estimate.lowSeconds,60);
+  assert.equal(running.harness.requests[0].estimate.highSeconds,120);
+  assert.equal(running.harness.requests.length,1);
+  assert.ok(!prompt.currentTurn.timing);
+  return workerResult('backend','Verified');
+ }));
+ assert.equal(state.status,'completed');assert.equal(leaderCalls,2);assert.equal(workerCalls,1);
+});

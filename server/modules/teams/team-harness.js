@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
 
 export const harnessVersion = 1;
 export const harnessRoundLimit = 12;
@@ -8,6 +9,10 @@ const missingReportStatuses = new Set(['failed', 'interrupted', 'blocked']);
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit;
 const taskId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
 const now = () => new Date().toISOString();
+const planSignature = request => createHash('sha256').update(JSON.stringify([
+  request.prompt, request.tasks.map(task=>[task.id,task.memberId,task.task,task.acceptance,task.attempts.length]).sort((a,b)=>a[0].localeCompare(b[0]))
+])).digest('hex');
+const elapsedSeconds = request => Math.max(0,Math.floor((Date.now()-Date.parse(request.startedAt))/1000)) || 0;
 
 export { default as harnessSchema } from '../../../conversation-team/leader-response.schema.json' with { type: 'json' };
 
@@ -26,6 +31,13 @@ export function createTeamHarness(job, saved) {
   // Server-owned flag: recover old checkpoints and never trust a model/client override.
   request.requiresWorkerAcceptance = request.tasks.length > 0 || request.rounds > 0;
   // A process can disappear after dispatch. Never infer success or replay a task.
+  // A paused/lost process invalidates the previous timing envelope. The next
+  // valid delegation can establish a revised plan without replaying work.
+  if (request.status === 'paused' || request.tasks.some(task=>task.status==='running')) {
+    delete request.estimate;
+    request.estimateScopeChanged = true;
+  }
+  if (request.estimate && request.estimate.planSignature !== planSignature(request)) delete request.estimate;
   for (const task of request.tasks) if (task.status === 'running') {
     task.status = 'interrupted';
     Object.assign(task.attempts.at(-1), { status: 'interrupted', finishedAt: now(), error: 'Runner đã dừng trước khi lưu kết quả.' });
@@ -67,7 +79,12 @@ export function createTeamHarness(job, saved) {
         task.attempts.push({ memberId: item.memberId, task: item.task, status: 'running', startedAt: now(), report: null, error: null });
       }
       next.rounds++;
+      if(next.rounds>1)next.estimateScopeChanged=true;
       next.requiresWorkerAcceptance = true;
+      const estimate = sanitizeTeamEstimate(decision.estimate);
+      const signature = planSignature(next);
+      if (estimate) next.estimate = {...estimate,source:'leader',estimatedAt:now(),elapsedSecondsAtEstimate:elapsedSeconds(next),planSignature:signature};
+      else if(next.estimate?.planSignature !== signature) delete next.estimate;
     } else {
       if (assignments.length || !text(result, 64000)) throw new Error('Kết thúc harness cần kết quả và không được giao thêm việc.');
       if (action === 'finish' && (!next.requiresWorkerAcceptance || !next.tasks.length || next.tasks.some(task => task.status !== 'accepted'))) throw Object.assign(new Error('Chưa thể hoàn tất: mọi nhiệm vụ phải được trưởng nhóm nghiệm thu kèm bằng chứng.'), { code: 'WORKER_ACCEPTANCE_REQUIRED' });
@@ -76,7 +93,12 @@ export function createTeamHarness(job, saved) {
       if (action === 'leader_result' || action === 'finish') next.resultVerification = action === 'leader_result' ? 'leader-unverified' : 'worker-accepted';
       next.result = result; next.finishedAt = now();
     }
+    if(!Object.hasOwn(next,"estimate"))delete request.estimate;
     Object.assign(request, next);
+  }
+  function invalidateEstimate() {
+    delete request.estimate;
+    request.estimateScopeChanged = true;
   }
   function report(id, status, answer) {
     const task = request.tasks.find(task => task.id === id), attempt = task.attempts.at(-1);
@@ -119,5 +141,5 @@ export function createTeamHarness(job, saved) {
     if (status !== 'running') request.finishedAt = now();
     for (const task of request.tasks) if (task.status === 'running') report(task.id, 'interrupted', reason || status);
   }
-  return { snapshot, request, decide, report, end, recoveryEvidence, unresolvedFailures, correction, deny, denialEvidence };
+  return { snapshot, request, decide, report, invalidateEstimate, end, recoveryEvidence, unresolvedFailures, correction, deny, denialEvidence };
 }

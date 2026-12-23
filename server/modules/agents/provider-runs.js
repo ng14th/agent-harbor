@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
 
 const plainObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const exactKeys = (v, keys) => plainObject(v) && Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v,key));
@@ -68,7 +69,7 @@ export function coordinatorDecision(answer, {strict=false}={}) {
   const value = answer.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1');
   let result;
   try { result = parseUnique(value); } catch { throw new Error('Trưởng nhóm không trả JSON điều phối hợp lệ.'); }
-  if (strict && (!exactKeys(result,['action','assignments','reviews','result']) ||
+  if (strict && (!(exactKeys(result,['action','assignments','reviews','result']) || exactKeys(result,['action','assignments','reviews','result','estimate'])) ||
       !Array.isArray(result.assignments) || !Array.isArray(result.reviews) ||
       result.assignments.some(item=>!exactKeys(item,['taskId','memberId','task','acceptance']) || ['taskId','memberId','task','acceptance'].some(key=>typeof item[key]!=='string')) ||
       result.reviews.some(item=>!exactKeys(item,['taskId','passed','evidence']) || typeof item.taskId!=='string' || typeof item.passed!=='boolean' || typeof item.evidence!=='string'))) {
@@ -76,6 +77,8 @@ export function coordinatorDecision(answer, {strict=false}={}) {
   }
   const assignments = result?.assignments ?? [{ memberId: result?.memberId, task: result?.task }];
   if (!result || !['delegate', 'finish', 'leader_result', 'incomplete'].includes(result.action) || typeof result.result !== 'string' || (result.action === 'delegate' && (!Array.isArray(assignments) || !assignments.length || assignments.some(item => !item || typeof item.memberId !== 'string' || !item.memberId.trim() || typeof item.task !== 'string' || !item.task.trim())))) throw new Error('Phản hồi điều phối của trưởng nhóm không hợp lệ.');
+  // Estimate metadata cannot invalidate otherwise valid orchestration.
+  if (Object.hasOwn(result,'estimate')) result.estimate = sanitizeTeamEstimate(result.estimate);
   return result;
 }
 

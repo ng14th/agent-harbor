@@ -114,7 +114,7 @@ export function teamJsonPrompt(job, member, coordination, checkpoint, harness, s
     delete payload.instruction;
     delete payload.currentTurn.instruction;
     delete payload.currentTurn.checkpoint.instruction;
-    if(leader)delete payload.currentTurn.directResult;
+    if(leader){delete payload.currentTurn.directResult;delete payload.currentTurn.timing.instruction;}
     if(payload.userTask)delete payload.userTask.instruction;
   }
   if (!leader) {

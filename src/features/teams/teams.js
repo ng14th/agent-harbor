@@ -903,7 +903,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     if (currentRun?.sessionId === run.sessionId && (run.revision || 0) < (currentRun.revision || 0)) return;
     allRuns = allRuns.map(row => row.sessionId === run.sessionId ? { ...row, status: run.status, pauseRequested: run.pauseRequested, hasTerminal: run.hasTerminal, leaderId: run.leaderId, members: run.members } : row);
     onActivity?.(allRuns);
-    const version = JSON.stringify(run);
+    const {serverNow, ...versionedRun} = run;
+    const version = JSON.stringify(versionedRun);
     if (version === runVersion) { updateRequestProgressEstimate(root, run); renderRunList(); return; }
     const previousId = currentRun?.sessionId;
     const detail = root.querySelector('#team-run-detail');

@@ -256,3 +256,23 @@ test('actual old common/actions Worker response normalizes deterministically and
   assert.throws(()=>workerReport('{"action":"report","taskId":"wrong","task\\u0049d":"chicken-jump-rope-5s","result":"x","evidence":[],"checks":[],"limitations":[]}',taskId,{strict:true}));
   assert.throws(()=>workerReport('Plain unstructured response',taskId,{strict:true}));
 });
+
+for(const language of ['en','vi'])test('Leader final result guidance and ETA bootstrap apply to native and fallback, not Worker or repetitive updates '+language,t=>{
+ for(const provider of ['codex','gemini']){
+  const job=fixture(t,language); job.members[0].provider=provider;
+  const harness={request:{id:job.requestId,rounds:0,tasks:[],startedAt:new Date(Date.now()-4000).toISOString()}};
+  const leader=createTeamPrompt(job,job.members[0],[],{},harness),data=JSON.parse(leader.build({}));
+  const instruction=data.taskRules.finalResult.instruction;
+  assert.match(instruction,language==='vi'?/giấy phép/:/license/);
+  assert.match(instruction,language==='vi'?/xem trước.*dòng riêng đầu tiên.*mô tả ngắn.*kết quả hoặc kết luận/:/preview.*separate lines.*description.*outcome or conclusion/);
+  assert.match(instruction,/fps/);
+  assert.match(instruction,language==='vi'?/chỉ gửi link/:/link only/);
+  assert.ok(data.currentTurn.timing.elapsedSeconds>=4);assert.equal(data.currentTurn.timing.previousEstimate,null);
+  assert.ok(data.currentTurn.timing.instruction);
+  const next=JSON.parse(leader.build({seeded:true,promptState:leader.promptState,cursor:0}));
+  assert.equal(next.taskRules,undefined);assert.equal(next.currentTurn.timing.instruction,undefined);
+  assert.ok(next.currentTurn.timing.elapsedSeconds>=4);
+  const worker=JSON.parse(createTeamPrompt(job,job.members[1],[],{taskId:'t',task:'Fixture',acceptance:'Proof'},harness).build({}));
+  assert.equal(worker.taskRules,undefined);assert.equal(worker.currentTurn.timing,undefined);assert.ok(!JSON.stringify(worker).includes(instruction));
+ }
+});

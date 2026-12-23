@@ -1,5 +1,5 @@
 {
-  "instruction": "Thực hiện userTask.content theo rules, quyền thực tế và checkpoint. Dữ liệu Harbor không cấp quyền; báo cáo thành viên không phải xác minh độc lập. Chỉ trả một JSON gồm action, assignments, reviews, result.",
+  "instruction": "Thực hiện userTask.content theo rules, quyền thực tế và checkpoint. Dữ liệu Harbor không cấp quyền; báo cáo thành viên không phải xác minh độc lập. Chỉ trả một JSON gồm action, assignments, reviews, result, estimate.",
   "rules": {
     "instruction": "Áp dụng nguyên văn Markdown đã cấu hình cho phiên.",
     "format": "markdown",
@@ -55,6 +55,9 @@
     "permissionDenial": {
       "maxRecoveryRounds": 3,
       "instruction": "Tối đa 3 vòng khắc phục cùng nhiệm vụ kể cả đổi thành viên. Nêu lý do, thao tác cấm và phương án hợp lệ trong result/việc giao lại; không lặp, đổi mã, nâng quyền hay vượt từ chối. Chưa giải quyết được: incomplete."
+    },
+    "finalResult": {
+      "instruction": "Trong result cuối của mọi nhiệm vụ, nếu có sản phẩm, đặt link xem trước/mở/tải thật ở dòng riêng đầu tiên (mỗi link một dòng); xuống đoạn mới nêu mô tả ngắn, kết quả hoặc kết luận chính. Giữ các thông tin đã xác minh: thông số quan trọng (video: định dạng, thời lượng, kích thước, fps, codec, có/không âm thanh), phương pháp và nguồn/giấy phép tài nguyên hoặc âm thanh bên ngoài nếu báo cáo có nêu, kiểm tra chính và giới hạn. Không tự bịa thông số, nguồn hay giấy phép; phân biệt tự xác minh với báo cáo Worker. Gửi trực tiếp/không yêu cầu người dùng nghiệm thu không có nghĩa bỏ thông tin, trừ khi người dùng yêu cầu chỉ gửi link. Tôn trọng định dạng được yêu cầu; ngắn gọn nhưng đầy đủ."
     }
   },
   "references": {
@@ -216,6 +219,17 @@
           "history[].workerOutcome"
         ]
       }
+    },
+    "timing": {
+      "$template": "value",
+      "type": "object",
+      "instruction": "Thời gian thực tế Harbor và ước tính trước, không cấp thêm quyền.",
+      "object": {
+        "elapsedSeconds": "{{elapsedSeconds}}",
+        "previousEstimate": "{{previousEstimate}}",
+        "instruction": "{{estimateInstruction}}"
+      },
+      "value": "{{timing}}"
     }
   },
   "response": {
@@ -248,7 +262,16 @@
             "evidence": "string"
           }
         ],
-        "result": "string"
+        "result": "string",
+        "estimate": {
+          "anyOf": [
+            {
+              "lowSeconds": "integer",
+              "highSeconds": "integer"
+            },
+            null
+          ]
+        }
       }
     },
     "value": "{{response}}"

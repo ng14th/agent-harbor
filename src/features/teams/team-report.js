@@ -1,4 +1,5 @@
 import { ui, locale } from '../../app/i18n.js';
+import { layoutHarborResultLinks } from './team-result-links.js';
 
 const providerName = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' };
 const actor = id => typeof id === 'string' && id && !['system', 'user', 'harbor'].includes(id);
@@ -185,7 +186,7 @@ function renderTeamReportContent(report, { esc, text, badge, expanded = new Set(
   const quote = (citation, plain) => `<div class="team-report-evidence">${text(citation.text, plain)}${citation.permission ? '' : renderSource(citation)}</div>`;
   const statsMarkup = includeStatistics ? renderTeamReportStatistics(report, { esc, badge, expanded }) : '';
   const result = report.resultContent;
-  const main = result ? text(report.outcome === 'failure' ? shortSystemDiagnostic(result.text) : result.text, report.outcome === 'failure') : '';
+  const main = result ? text(report.outcome === 'failure' ? shortSystemDiagnostic(result.text) : layoutHarborResultLinks(result.text), report.outcome === 'failure') : '';
   const debate = report.debate;
   const oneLine = value => {
     const clean = String(value || '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*_`]/g, '').replace(/\s+/g, ' ').trim();

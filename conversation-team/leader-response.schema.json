@@ -5,7 +5,8 @@
     "action",
     "assignments",
     "reviews",
-    "result"
+    "result",
+    "estimate"
   ],
   "properties": {
     "action": {
@@ -69,6 +70,30 @@
     },
     "result": {
       "type": "string"
+    },
+    "estimate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lowSeconds",
+            "highSeconds"
+          ],
+          "properties": {
+            "lowSeconds": {
+              "type": "integer"
+            },
+            "highSeconds": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Estimated total wall-clock seconds from request start (not remaining), including elapsed time; null when unknown or final."
     }
   }
 }

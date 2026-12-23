@@ -44,3 +44,13 @@ test('strict Leader rejects duplicate keys, malformed fields and wrappers; valid
   assert.throws(()=>coordinatorDecision('{"action":"delegate","action":"finish","assignments":[],"reviews":[],"result":"x"}',{strict:true}));
   assert.throws(()=>coordinatorDecision('{"action":"delegate","assignments":[{"taskId":"one","taskId":"two","memberId":"worker","task":"Read","acceptance":"Cite"}],"reviews":[],"result":""}',{strict:true}));
 });
+
+test('optional Leader estimate never rejects an otherwise valid old or malformed estimate decision',()=>{
+ const valid={action:'delegate',assignments:[{taskId:'task',memberId:'worker',task:'Read',acceptance:'Cite'}],reviews:[],result:''};
+ assert.deepEqual(coordinatorDecision(JSON.stringify(valid),{strict:true}),valid);
+ for(const estimate of [null,{},[],{lowSeconds:0,highSeconds:10},{lowSeconds:20,highSeconds:10},{lowSeconds:1,highSeconds:86401},{lowSeconds:2.5,highSeconds:20},{lowSeconds:'1',highSeconds:20}]){
+  assert.deepEqual(coordinatorDecision(JSON.stringify({...valid,estimate}),{strict:true}),{...valid,estimate:null});
+ }
+ assert.deepEqual(coordinatorDecision(JSON.stringify({...valid,estimate:{lowSeconds:30,highSeconds:90}}),{strict:true}).estimate,{lowSeconds:30,highSeconds:90});
+ assert.throws(()=>coordinatorDecision(JSON.stringify({...valid,estimate:{lowSeconds:30,highSeconds:90},approval:true}),{strict:true}));
+});

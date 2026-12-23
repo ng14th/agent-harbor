@@ -1305,7 +1305,7 @@ export async function createMonitor(options = {}) {
   app.get('/api/team-runs/:id', (req, res) => {
     const run = teams.get(req.params.id);
     if (!run) return res.status(404).json({ error: 'Không tìm thấy phiên team.' });
-    res.json(run);
+    res.json({...run, serverNow:Date.now()});
   });
   app.get('/api/team-runs/:id/configuration', (req, res) => {
     try { const run = teams.get(req.params.id); res.json({ ...teams.configuration(req.params.id), sudoAuthorized: sudoSessions.has(run?.terminalId || run?.sessionId) && terminals.list().some(session => session.id === (run?.terminalId || run?.sessionId) && session.status === 'running') }); }
