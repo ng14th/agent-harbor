@@ -15,8 +15,9 @@
   .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"] span{display:none}
   .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"]:is(:hover,:focus-visible){background:var(--control-hover);color:var(--control-ink)}
   :root .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"][aria-selected="true"]{
-    background:var(--control-primary,var(--mint));color:var(--control-primary-ink);border-color:var(--mint)
+    background:var(--mint-bg);color:var(--mint);border-color:transparent
   }
+  :root[data-theme="light"] .main[data-view="teams"] .team-layout>.team-tab-sidebar .team-tabs [role="tab"][aria-selected="true"]{color:#075e47}
   .main[data-view="teams"] .team-tab-sidebar>.team-desktop-expand{display:grid;place-items:center;width:36px;height:36px;margin-top:4px}
   .main[data-view="teams"] .team-tab-sidebar>.team-desktop-expand:not([hidden]){border:1px solid var(--line)}
   @media(hover:hover) and (pointer:fine){

@@ -174,7 +174,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   root.prepend(root.querySelector('.team-selector'));
   renderEmptyRun();
   const layout = document.createElement('div'); layout.className = 'team-layout';
-  layout.innerHTML = ui`<aside class="team-tab-sidebar"><nav id="team-tab-list" class="team-tabs" role="tablist" aria-label="Agent team" aria-orientation="vertical"><button type="button" id="team-tab-sessions" role="tab" data-team-tab="sessions" aria-controls="team-panel-sessions" aria-label="Phiên làm việc">${icon('message', 18)}<span>Phiên làm việc</span></button><button type="button" id="team-tab-flow" role="tab" data-team-tab="flow" aria-controls="team-panel-flow" aria-label="Luồng Agent · điều phối realtime">${icon('workflow', 18)}<span>Luồng Agent · điều phối realtime</span></button><button type="button" id="team-tab-usage" role="tab" data-team-tab="usage" aria-controls="team-panel-usage" aria-label="Usage">${icon('chart', 18)}<span>Usage</span></button><button type="button" id="team-tab-settings" role="tab" data-team-tab="settings" aria-controls="team-panel-settings" aria-label="Cấu hình team & agent">${icon('settings', 18)}<span>Cấu hình team & agent</span></button></nav></aside><div class="team-panels"></div>`;
+  layout.innerHTML = ui`<aside class="team-tab-sidebar"><nav id="team-tab-list" class="team-tabs" role="tablist" aria-label="Agent team" aria-orientation="vertical"><button type="button" id="team-tab-sessions" role="tab" data-team-tab="sessions" aria-controls="team-panel-sessions" aria-label="Phiên làm việc">${icon('message', 18)}<span>Phiên làm việc</span></button><button type="button" id="team-tab-flow" role="tab" data-team-tab="flow" aria-controls="team-panel-flow" aria-label="Luồng Agent · điều phối realtime">${icon('workflow', 18)}<span>Luồng Agent · điều phối realtime</span></button><button type="button" id="team-tab-usage" role="tab" data-team-tab="usage" aria-controls="team-panel-usage" aria-label="Usage">${icon('chart', 18)}<span>Usage</span></button><button type="button" id="team-tab-settings" role="tab" data-team-tab="settings" aria-controls="team-panel-settings" aria-label="Cấu hình team & agent">${icon('sliders', 18)}<span>Cấu hình team & agent</span></button></nav></aside><div class="team-panels"></div>`;
   const expandSessions = document.createElement('button');
   expandSessions.type = 'button';
   expandSessions.id = 'team-expand-sessions';
@@ -196,7 +196,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   settings.querySelector('.team-library').prepend(teamActions);
   const teamSelector = root.querySelector('.team-selector');
   const newTeam = teamSelector.querySelector('#new-team-folder');
-  newTeam.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2 21v-2a6 6 0 0 1 12 0v2M14 4a3 3 0 0 1 0 6M19 13v8m-4-4h8"/></svg>'; newTeam.setAttribute('aria-label', ui('Tạo team mới')); newTeam.title = ui('Tạo team mới');
+  newTeam.innerHTML = icon('team-plus', 20); newTeam.setAttribute('aria-label', ui('Tạo team mới')); newTeam.title = ui('Tạo team mới');
   const configuration = document.createElement('div'); configuration.className = 'team-configuration-grid';
   const skillsForm = settings.querySelector('#agent-skills-form');
   skillsForm.before(configuration);
@@ -1183,7 +1183,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   function renderEmptyRun() {
     const detail = root.querySelector('#team-run-detail');
     if (detail.querySelector('#team-create-first-session')) return;
-    detail.innerHTML = ui`<div class="team-empty-state"><div class="terminal-heading workspace-empty-header"><span class="terminal-label">${icon('users', 17)} AGENT TEAMS</span><span class="workspace-empty-status">Chưa chọn phiên ${icon('info',15)}</span></div><div class="workspace-empty-surface"><div class="terminal-empty"><div class="empty-terminal-icon" aria-hidden="true">${icon('users', 38)}</div><h2>Một không gian cho cả team.</h2><p>Chọn một phiên có sẵn hoặc tạo phiên team để bắt đầu.</p><button type="button" class="primary" id="team-create-first-session">${icon('plus', 17)}Tạo phiên team</button></div></div></div>`;
+    detail.innerHTML = ui`<div class="team-empty-state"><div class="terminal-heading workspace-empty-header"><span class="terminal-label">${icon('team', 17)} AGENT TEAMS</span><span class="workspace-empty-status">Chưa chọn phiên ${icon('info',15)}</span></div><div class="workspace-empty-surface"><div class="terminal-empty"><div class="empty-terminal-icon" aria-hidden="true">${icon('users', 38)}</div><h2>Một không gian cho cả team.</h2><p>Chọn một phiên có sẵn hoặc tạo phiên team để bắt đầu.</p><button type="button" class="primary" id="team-create-first-session">${icon('plus', 17)}Tạo phiên team</button></div></div></div>`;
     detail.querySelector('#team-create-first-session').onclick = create;
   }
   function listRunGroups(query = '', teamId = null) {
@@ -1217,7 +1217,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const renderFolder = folder => `<details class="session-folder" data-team-run-group="${esc(folder.key)}" ${query ? '' : 'data-track-expansion'} ${folder.collapsed && !query ? '' : 'open'} aria-label="${esc(folder.path || folder.name)}">${renderSessionFolderSummary(folder.path, { esc, icon, ...pins.folderSummary(folder.path, folder.name, esc) })}<div class="session-folder-runs">${folder.runs.map(renderSession).join('')}</div></details>`;
     list.innerHTML = folders.map(renderFolder).join('') || (query && selectedTeamId
       ? ui('<p class="directory-help">Không tìm thấy phiên phù hợp.</p>')
-      : ui`<div class="team-session-empty"><div class="team-session-empty-desktop"><span class="workspace-empty-mark">${icon('users', 26)}</span><strong>Team sẵn sàng</strong><p>Tạo phiên team đầu tiên để bắt đầu.</p><button type="button" class="secondary workspace-empty-action" id="team-empty-create">${icon('plus', 16)}Tạo phiên team</button></div><p class="directory-help team-session-empty-mobile">Chưa có phiên team.</p></div>`);
+      : ui`<div class="team-session-empty"><div class="team-session-empty-desktop"><span class="workspace-empty-mark">${icon('team', 26)}</span><strong>Team sẵn sàng</strong><p>Tạo phiên team đầu tiên để bắt đầu.</p><button type="button" class="secondary workspace-empty-action" id="team-empty-create">${icon('plus', 16)}Tạo phiên team</button></div><p class="directory-help team-session-empty-mobile">Chưa có phiên team.</p></div>`);
     pins.bindFolders(list, redrawPins, toast);
     root.querySelector('#team-empty-create')?.addEventListener('click', create);
     root.querySelectorAll('details[data-team-run-group]').forEach(group => {

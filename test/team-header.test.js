@@ -170,7 +170,7 @@ test('desktop session list searches current names and opens one session without 
   vm.runInContext(section('  function listRunGroups(', '  async function refresh(') + '\nrenderRunList();', context);
   assert.equal((list.innerHTML.match(/data-team-run=/g) || []).length, 1);
   assert.match(list.innerHTML, /rrr &lt;title&gt;/); assert.match(list.innerHTML, /Tạm dừng/);
-  assert.doesNotMatch(list.innerHTML, /team-session-group|data-icon="users"|Team &lt;Alpha&gt;|data-team-run="two"/);
+  assert.doesNotMatch(list.innerHTML, /team-session-group|data-icon="team"|Team &lt;Alpha&gt;|data-team-run="two"/);
   assert.match(list.innerHTML, /session-folder"[^>]*aria-label="\/work\/Project &amp; docs"><summary title="\/work\/Project &amp; docs"><svg data-icon="folder"><\/svg><span class="session-folder-label"><strong>Project &amp; docs<\/strong><em>\/work\/Project &amp; docs<\/em><\/span><button[^>]*data-folder-pin="[^"]*"[^>]*>.*?<\/button><\/summary><div class="session-folder-runs">.*data-team-run="one"/);
   assert.doesNotMatch(list.innerHTML, /team-question|ggg &lt;question&gt;/);
   button.onclick(); button.onclick(); assert.deepEqual(opened, ['one', 'one']);
@@ -225,7 +225,7 @@ test('mobile session list opens the saved conversation directly and closes navig
   await button.onclick(); assert.deepEqual(opened, ['one']); assert.equal(closed, 1);
   assert.match(list.innerHTML, /data-mobile-team-actions="one"[^>]*aria-haspopup="true"[^>]*><svg/);
   assert.match(list.innerHTML, /class="mobile-nav-run" data-session-state="hibernated">[\s\S]*data-mobile-run="one"[\s\S]*data-mobile-team-actions="one"/);
-  assert.match(list.innerHTML, /<summary><svg data-icon="users"/);
+  assert.match(list.innerHTML, /<summary><svg data-icon="team"/);
   assert.match(list.innerHTML, /data-mobile-run="one"[^>]*><svg data-icon="message"/);
   assert.doesNotMatch(list.innerHTML, /data-icon="trash"/);
   remove.onclick(); assert.deepEqual(deleted, ['one']); assert.equal(closed, 2); assert.deepEqual(opened, ['one']);
