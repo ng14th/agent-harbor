@@ -386,7 +386,7 @@ export function installEmployeeWorkspace(
     getAdmin = () => null,
     clearAdmin = () => {},
     requireSessionSudo = () => {},
-    startEmployeeTeam, remapTeamGrant = () => {},
+    startEmployeeTeam, remapTeamGrant = () => {}, probeTeamAgent,
     archiveTeamTask, stopTeamTask, removeTeamTask, restoreTeamTask, lifecycleBusy = () => false,
     allowExecution = true,
     now = Date.now,
@@ -624,6 +624,24 @@ export function installEmployeeWorkspace(
     res.json({ ok: true });
   });
   router.use(auth);
+  // The client selects only a published Team member. Never accept account IDs,
+  // models, cwd, prompts or execution permissions from an employee probe request.
+  router.post('/teams/:teamId/agents/:agentId/probe', wrap(async (req,res) => {
+    const {teamId,agentId}=req.params;
+    const grant=allowedTeam(req.employee,teamId);
+    if(!probeTeamAgent||!allowExecution||grant.allowExecution!==true)throw safeError(403,'Team chưa được cấp quyền kiểm tra agent.');
+    const resolveAgent=()=>teams.library(teamId,false,{resources:false,diagnostics:false}).agents.find(a=>a.id===agentId&&providers.has(a.provider)&&a.accountId&&!a.metadataPending);
+    const agent=resolveAgent();
+    if(!agent)throw safeError(404,'Không tìm thấy agent được cấp quyền.');
+    const authorized=()=>{
+      try{
+        const user=session(req);
+        if(!user||user.id!==req.employee.id||allowedTeam(user,teamId).allowExecution!==true)return false;
+        return resolveAgent()?.accountId===agent.accountId;
+      }catch{return false;}
+    };
+    return probeTeamAgent(req,res,agent,authorized,req.employee.id);
+  }));
   router.get(
     '/teams',
     wrap(async (req, res) => {
@@ -654,6 +672,7 @@ export function installEmployeeWorkspace(
                   members.length >= 1 && members.length <= 10 &&
                   Boolean(leaderId) &&
                   Boolean(workspace),
+                canProbe: Boolean(probeTeamAgent && allowExecution && g.allowExecution === true),
                 workspace, ...(req.employee.adminView ? { workspaces } : {}),
                 leaderSupport: { enabled: support.enabled, maxConcurrent: support.settings.maxConcurrent },
                 members: lib.agents
@@ -662,6 +681,7 @@ export function installEmployeeWorkspace(
                     id: String(a.id),
                     name: approvedName(a.name, 'Agent'),
                     provider: a.provider,
+                    canProbe: Boolean(a.accountId && !a.metadataPending),
                     role: a.id === leaderId ? 'leader' : 'worker',
                     roleMd: employeeText(
                       (req.employee.adminView ? a.instructions : g.roles?.[a.id]) ||

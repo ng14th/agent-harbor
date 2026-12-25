@@ -441,7 +441,7 @@ export async function createMonitor(options = {}) {
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
-  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, startEmployeeTeam, remapTeamGrant, archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
+  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, startEmployeeTeam, remapTeamGrant, probeTeamAgent: (req,res,agent,authorized,employeeId) => runAgentProbe(req,res,accounts.get(agent.accountId),agent,{authorized,employeeId}), archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
   app.use('/api', requireLogin);
   // Sudo secrets must never cross plaintext LAN or an unverified TLS hop.
   // Requests without passwords still use the normal authenticated transport.
@@ -901,20 +901,35 @@ export async function createMonitor(options = {}) {
     }
     finally { accountLocks.delete(account.id); }
   });
-  // Explicit Admin-only health probe, separate from cached sign-in checks.
+  // Explicit health probe, separate from cached sign-in checks. Employee calls
+  // enter only through the scoped workspace route and receive a redacted result.
   // The per-account lock prevents simultaneous login/logout/config writes.
   let activeProbes=0;
-  async function runAgentProbe(req,res,account,agent=null) {
+  const employeeProbeUsers=new Map(), employeeProbeAccounts=new Map();
+  async function runAgentProbe(req,res,account,agent=null,{authorized=()=>loggedIn(req),employeeId=null}={}) {
     if(!account||account.archivedAt)return res.status(404).json({error:'Không tìm thấy tài khoản.'});
     if(activeProbes>=3||operationLocks().has(account.id)||terminals.list().some(row=>row.accountId===account.id&&['login','logout','install','check'].includes(row.kind)&&row.status==='running'))
       return res.status(409).json({error:'Agent đang được xử lý. Thử lại sau.'});
+    if(!authorized())return res.status(403).json({error:'Không được cấp quyền kiểm tra agent.'});
+    if(employeeId){
+      const now=Date.now();
+      for(const [id,row] of employeeProbeUsers)if(row.until<=now)employeeProbeUsers.delete(id);
+      for(const [id,until] of employeeProbeAccounts)if(until<=now)employeeProbeAccounts.delete(id);
+      const budget=employeeProbeUsers.get(employeeId)||{count:0,until:now+60_000};
+      if(budget.count>=10||employeeProbeAccounts.has(account.id))return res.status(429).json({error:'Vừa kiểm tra agent. Vui lòng thử lại sau ít giây.'});
+      budget.count++;employeeProbeUsers.set(employeeId,budget);employeeProbeAccounts.set(account.id,now+15_000);
+    }
     const abort=new AbortController(),onClose=()=>{if(!res.writableEnded)abort.abort();};
     res.on('close',onClose);activeProbes++;accountLocks.add(account.id);
     try {
       if(!agent)await accounts.check(account);
-      if(abort.signal.aborted||!loggedIn(req))return;
+      if(abort.signal.aborted)return;
+      if(!authorized())return res.status(403).json({error:'Không được cấp quyền kiểm tra agent.'});
       const probe=await probeAgent({account,agent,accounts,apiFetch:options.apiFetch,runtimeFactory:options.probeRuntimeFactory,signal:abort.signal});
-      if(!res.destroyed&&loggedIn(req))res.json({probe,...(!agent?{account:accounts.snapshot(account)}:{})});
+      if(res.destroyed)return;
+      if(!authorized())return res.status(403).json({error:'Không được cấp quyền kiểm tra agent.'});
+      if(employeeId){const {status,verified,reason,latencyMs,checkedAt}=probe;return res.json({probe:{status,verified,reason,latencyMs,checkedAt}});}
+      res.json({probe,...(!agent?{account:accounts.snapshot(account)}:{})});
     }catch(error){if(!res.destroyed)res.status(error.status||400).json({error:error.status?error.message:'Không kiểm tra được agent.'});}
     finally {res.off('close',onClose);accountLocks.delete(account.id);activeProbes--;}
   }

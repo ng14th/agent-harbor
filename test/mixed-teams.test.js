@@ -16,6 +16,7 @@ const directory = mkdtempSync('/tmp/tm-mixed-');
 const bin = join(directory, 'bin'), savedPath = process.env.PATH;
 let monitor, base, cookie, port, team, agents, sources;
 const employeeSudoGrants=[];
+const probeJobs=[];
 async function request(path, method = 'GET', body) {
   const response = await fetch(`${base}/api${path}`, { method, headers: { Origin: base, Cookie: cookie || '', 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, body: await response.json() };
@@ -27,6 +28,7 @@ async function start() {
     port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
   }
   monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory,
+    probeRuntimeFactory:job=>{probeJobs.push(job);return {request:async(member,prompt)=>{assert.equal(member.accessMode,'default');assert.equal(job.fullServerAccess,false);assert.match(prompt(),/Connection health check only/);await delay(100);return '{"status":"HARBOR_OK"}';},close(){}};},
     verifyServerSudoPassword: async password => password==='employee-sudo-fixture',
     createSudoSession: async (password, options) => {
       assert.equal(password,'employee-sudo-fixture');assert.equal(await options.verify(password),true);
@@ -168,6 +170,38 @@ test('create and append native providers with independent credentials, editable 
   await monitor.close(); await start();
   assert.equal((await request('/teams/import', 'POST', { path: team.path })).body.members.length, 3);
   agents = (await request(`/agents?teamId=${team.id}`)).body.agents;
+});
+
+test('employee agent probe is assigned-team-only, execution gated, redacted and rate limited',async()=>{
+  const password='probe-fixture-password';
+  const cwd=join(directory,'probe-project');mkdirSync(cwd,{recursive:true});
+  const provision=async(username,allowExecution)=>{
+    const created=await request('/employee-admin/accounts','POST',{username,password,assignment:[{teamId:team.id,cwd,allowExecution,roles:{}}]});assert.equal(created.status,201,JSON.stringify(created.body));
+    const r=await fetch(base+'/api/employee/login',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({username,password})});assert.equal(r.status,200);return r.headers.getSetCookie().find(c=>c.startsWith('harbor_employee_session=')).split(';')[0];
+  };
+  const allowed=await provision('probe-executor',true),readonly=await provision('probe-readonly',false);
+  const member=agents.find(a=>a.provider==='claude'),other=agents.find(a=>a.provider==='codex');
+  const endpoint='/employee/teams/'+team.id+'/agents/'+member.id+'/probe';
+  const call=async(path,token,method='POST',payload)=>{const r=await fetch(base+'/api'+path,{method,headers:{Origin:base,Cookie:token,'Content-Type':'application/json',Connection:'close'},...(payload?{body:JSON.stringify(payload)}:{})});return {status:r.status,body:await r.json()};};
+  const catalog=(await call('/employee/teams',allowed,'GET')).body.find(t=>t.id===team.id);
+  assert.equal(catalog.canProbe,true);assert.equal(catalog.members.find(m=>m.id===member.id).canProbe,true);
+  assert.equal((await call('/employee/teams',readonly,'GET')).body.find(t=>t.id===team.id).canProbe,false);
+  assert.equal((await call(endpoint,'')).status,401);
+  assert.equal((await call(endpoint,readonly)).status,403);
+  assert.equal((await call('/employee/teams/not-granted/agents/'+member.id+'/probe',allowed)).status,404);
+  assert.equal((await call('/employee/teams/'+team.id+'/agents/not-a-member/probe',allowed)).status,404);
+  assert.equal((await call('/agents/'+member.id+'/probe?teamId='+team.id,allowed)).status,401);
+  assert.equal(probeJobs.length,0);
+  const prior=(await request('/team-runs')).body.length;
+  const pending=call(endpoint,allowed,'POST',{accountId:other.accountId,model:'forged',accessMode:'full-access',prompt:'write files'});
+  await until(()=>probeJobs.length===1);
+  const concurrent=await call(endpoint,allowed);assert.ok([409,429].includes(concurrent.status));
+  const reply=await pending;assert.equal(reply.status,200,JSON.stringify(reply.body));assert.equal(reply.body.probe.status,'responded');assert.equal(reply.body.probe.verified,true);
+  assert.equal(reply.body.probe.model,undefined);assert.equal(reply.body.probe.effort,undefined);assert.equal(reply.body.probe.connectionMode,undefined);assert.ok(!JSON.stringify(reply.body).includes('PRIVATE_SECRET'));
+  const actual=(await request('/agents?teamId='+team.id)).body.agents.find(a=>a.id===member.id);
+  assert.equal(probeJobs[0].members[0].accountId,actual.accountId);assert.equal(probeJobs[0].members[0].model,actual.model);assert.equal(probeJobs[0].members[0].effort,actual.effort);assert.equal(probeJobs[0].probe,true);
+  assert.equal((await call(endpoint,allowed)).status,429);assert.equal(probeJobs.length,1);
+  assert.equal((await request('/team-runs')).body.length,prior);
 });
 
 async function launch(provider, prompt = 'Complete mixed fixture', cwd = directory) {

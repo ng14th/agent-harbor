@@ -3,6 +3,7 @@ import { employeeNeedsUserAcceptance } from './team-request-review.js';
 import { bindTeamCommands } from './team-command-input.js';
 const $ = (id) => document.querySelector(id);
 const draftImageUrls = new Map();
+const agentProbes = new Map();
 const teamCommands = bindTeamCommands($('#msg'),{showExact:true});
 const esc = (value) =>
   String(value ?? '').replace(
@@ -163,6 +164,7 @@ function renderLogin() {
   clearInterval(liveTimer);
   timer = liveTimer = null;
   taskDrafts.clear();
+  agentProbes.clear();
   attachmentDrafts.clear();
   releaseDraftImageUrls([]);
   $('#employeeDraftImageDialog')?.close();
@@ -2438,6 +2440,45 @@ $('#chatForm').onsubmit = async (e) => {
     updateComposer();
   }
 };
+// One shared state per selected Team/member, so the creation and MD dialogs
+// reflect the same probe without creating a task or launching on render.
+const probeKey=(teamId,agentId)=>JSON.stringify([teamId,agentId]);
+const probeHeartbeat='<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>';
+function probePresentation(probe) {
+  if(!probe)return {tone:'neutral',label:'Kiểm tra phản hồi agent',short:''};
+  if(probe.pending)return {tone:'processing',label:'Đang kiểm tra agent…',short:'Đang kiểm tra…'};
+  if(probe.error)return {tone:'warning',label:probe.error,short:probe.error};
+  const duration=Number.isFinite(probe.latencyMs)?' · '+new Intl.NumberFormat('vi-VN',{maximumFractionDigits:1}).format(probe.latencyMs/1000)+' giây':'';
+  const labels={timeout:'Hết thời gian chờ',cancelled:'Đã hủy kiểm tra',quota:'Hết quota / giới hạn lượt gọi',auth:'Lỗi xác thực',model:'Model không khả dụng',unavailable:'CLI chưa sẵn sàng',empty:'Phản hồi trống',failed:'Agent không phản hồi'};
+  const short=probe.status==='responded'?(probe.verified?'Phản hồi OK':'Có phản hồi')+duration:(labels[probe.reason]||labels.failed)+duration;
+  return {tone:probe.status==='responded'?(probe.verified?'complete':'warning'):'error',label:short,short};
+}
+function agentProbeButton(team,member) {
+  const allowed=team?.canProbe===true&&member.canProbe!==false;
+  const probe=agentProbes.get(probeKey(team?.id,member.id));
+  const view=probePresentation(probe),label=allowed?view.label+' · '+member.name:'Chưa được cấp quyền kiểm tra agent';
+  return `<button type="button" class="employee-agent-probe" data-probe-team="${esc(team?.id)}" data-probe-agent="${esc(member.id)}" data-probe-name="${esc(member.name)}" data-probe-allowed="${allowed}" data-tone="${view.tone}" aria-label="${esc(label)}" title="${esc(label)}" aria-busy="${Boolean(probe?.pending)}" ${!allowed||probe?.pending?'disabled':''}>${probeHeartbeat}</button>`;
+}
+function agentProbeResult(team,member){const view=probePresentation(agentProbes.get(probeKey(team?.id,member.id)));return `<span class="employee-agent-probe-result" data-probe-result-team="${esc(team?.id)}" data-probe-result-agent="${esc(member.id)}" data-tone="${view.tone}" role="status" title="${esc(view.short)}" ${view.short?'':'hidden'}>${esc(view.short)}</span>`;}
+function paintAgentProbe(teamId,agentId){
+  const probe=agentProbes.get(probeKey(teamId,agentId)),view=probePresentation(probe);
+  for(const b of document.querySelectorAll('[data-probe-team][data-probe-agent]'))if(b.dataset.probeTeam===teamId&&b.dataset.probeAgent===agentId){
+    const allowed=b.dataset.probeAllowed==='true';const label=allowed?view.label+' · '+b.dataset.probeName:'Chưa được cấp quyền kiểm tra agent';
+    b.dataset.tone=view.tone;b.title=label;b.setAttribute('aria-label',label);b.setAttribute('aria-busy',String(Boolean(probe?.pending)));b.disabled=!allowed||Boolean(probe?.pending);
+  }
+  for(const r of document.querySelectorAll('[data-probe-result-team][data-probe-result-agent]'))if(r.dataset.probeResultTeam===teamId&&r.dataset.probeResultAgent===agentId){r.dataset.tone=view.tone;r.textContent=r.title=view.short;r.hidden=!view.short;}
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('.employee-agent-probe');if(!b)return;e.preventDefault();e.stopPropagation();
+  const {probeTeam:teamId,probeAgent:agentId}=b.dataset,key=probeKey(teamId,agentId);
+  if(b.disabled||agentProbes.get(key)?.pending)return;
+  const pending={pending:true};agentProbes.set(key,pending);paintAgentProbe(teamId,agentId);
+  let result;
+  try{result=(await api('/teams/'+urlId(teamId)+'/agents/'+urlId(agentId)+'/probe',{method:'POST'})).probe;}
+  catch(error){result={error:error.message};}
+  if(agentProbes.get(key)!==pending)return;
+  agentProbes.set(key,result||{error:'Không nhận được kết quả kiểm tra.'});paintAgentProbe(teamId,agentId);
+},true);
 const memberDialog = $('#teamMembersDialog');
 let activeMemberId = null;
 function membersDialog(id, { single = false } = {}) {
@@ -2460,25 +2501,7 @@ function membersDialog(id, { single = false } = {}) {
         .map((member) => {
           const role = member.role === 'leader' ? 'Leader' : 'Worker';
           const pressed = member.id === activeMemberId;
-          return (
-            '<button type="button" class="team-member-choice ' +
-            (pressed ? 'selected' : '') +
-            '" data-member-id="' +
-            esc(member.id) +
-            '" aria-pressed="' +
-            pressed +
-            '"><img src="' +
-            (logos[member.provider] || logos.harbor) +
-            '" alt=""><span class="team-member-label"><strong>' +
-            esc(member.name) +
-            '</strong><small class="' +
-            (role === 'Leader' ? 'team-member-role leader' : '') +
-            '">' +
-            role +
-            '</small></span>' +
-            icon('chevron') +
-            '</button>'
-          );
+          return `<div class="team-member-choice ${pressed?'selected':''}" data-member-row="${esc(member.id)}"><img src="${logos[member.provider]||logos.harbor}" alt=""><span class="team-member-label"><span class="employee-agent-name-row"><button type="button" class="employee-agent-name-select" data-member-id="${esc(member.id)}" aria-pressed="${pressed}"><strong>${esc(member.name)}</strong></button>${agentProbeButton(team,member)}</span><small class="${role==='Leader'?'team-member-role leader':''}">${role}</small>${agentProbeResult(team,member)}</span>${icon('chevron')}</div>`;
         })
         .join('')
     : '<p class="team-members-empty">Chưa có thành viên được chia sẻ.</p>';
@@ -2492,16 +2515,17 @@ function membersDialog(id, { single = false } = {}) {
       (logos[selectedMember.provider] || logos.harbor) +
       '" alt=""><h3>' +
       esc(selectedMember.name) +
-      '</h3><span class="team-member-role ' +
+      '</h3>' + agentProbeButton(team,selectedMember) + '<span class="team-member-role ' +
       (isLeader ? 'leader' : 'worker') +
       '">' +
       (isLeader ? 'Leader' : 'Worker') +
       '</span></div><div class="team-members-notice">' +
       icon('lock') +
-      ' Chỉ đọc</div></div><div class="team-member-role-card"><h4>Vai trò MD</h4><pre>' +
+      ' Chỉ đọc</div>' + agentProbeResult(team,selectedMember) + '</div><div class="team-member-role-card"><h4>Vai trò MD</h4><pre>' +
       esc(selectedMember.roleMd || 'Chưa có mô tả vai trò được chia sẻ.') +
       '</pre></div>';
   } else detail.innerHTML = '<div class="team-members-empty">' + (single ? 'Không có Agent.md được chia sẻ cho thành viên này.' : 'Chọn thành viên để xem vai trò.') + '</div>';
+  list.querySelectorAll('[data-member-row]').forEach(row=>row.onclick=e=>{if(!e.target.closest('button'))row.querySelector('[data-member-id]').click();});
   list.querySelectorAll('[data-member-id]').forEach((b) => {
     b.onclick = () => {
       membersDialog(b.dataset.memberId);
@@ -2563,7 +2587,7 @@ $('#sideNew').onclick = async () => {
   const members = [...team.members].sort((a,b) => Number(b.role === 'leader') - Number(a.role === 'leader'));
   const workspace = team.workspace || (adminView ? (team.workspaces || [])[0] : null);
   const initialSupport = team.leaderSupport || { enabled: false, maxConcurrent: 3 };
-  const roster = members.map(m => `<div class="new-task-member"><button type="button" class="new-task-member-preview" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span></button>${m.role === 'leader' ? '<span class="new-task-leader-lock" title="Leader bắt buộc">' + icon('lock') + '</span>' : ''}<input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
+  const roster = members.map(m => `<div class="new-task-member"><div class="new-task-member-preview" data-preview-row="${esc(m.id)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><span class="employee-agent-name-row"><button type="button" class="employee-agent-name-select" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><strong>${esc(m.name)}</strong></button>${agentProbeButton(team,m)}</span><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small>${agentProbeResult(team,m)}</span></div>${m.role === 'leader' ? '<span class="new-task-leader-lock" title="Leader bắt buộc">' + icon('lock') + '</span>' : ''}<input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
   $('#dialogContent').innerHTML = `<form id="newTaskForm" class="new-task-form" novalidate>
     <div class="new-task-tabs" role="tablist" aria-label="Cấu hình task">
       <button type="button" role="tab" id="new-task-tab-info" aria-controls="new-task-info" aria-selected="true" data-new-task-tab="info">${icon('briefcase')}<span>Thông tin Task</span></button>
@@ -2598,6 +2622,7 @@ $('#sideNew').onclick = async () => {
     tab.onkeydown = e => { if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); const j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length; tabs[j].click();tabs[j].focus(); };
   });
   form.querySelectorAll('[name="employeeMember"]').forEach(input => input.onchange = updateCount);
+  form.querySelectorAll('[data-preview-row]').forEach(row=>row.onclick=e=>{if(!e.target.closest('button'))row.querySelector('[data-preview-member]').click();});
   form.querySelectorAll('[data-preview-member]').forEach(button => button.onclick = () => membersDialog(button.dataset.previewMember, { single: true }));
   const enabled=form.elements.supportEnabled, limit=form.elements.maxConcurrent, steppers=[...form.querySelectorAll('[data-new-step]')];
   const syncSupport=()=>{limit.disabled=!enabled.checked;steppers.forEach(b=>b.disabled=!enabled.checked||(Number(b.dataset.newStep)<0?Number(limit.value)<=1:Number(limit.value)>=10));};
