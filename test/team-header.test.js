@@ -611,3 +611,12 @@ test('desktop Team sidebar keeps archive immediately before create and no manual
   assert.match(source, /id="team-refresh-usage"/);
   assert.match(source, /session-footer team-session-footer/);
 });
+
+test('Leader agent defaults render editable helper settings with no enable switch', () => {
+  const body=renderSubagentSettings({leaderSubagentSettings:{maxConcurrent:6,model:'fixture',effort:'high'}},esc,{defaultsOnly:true});
+  assert.doesNotMatch(body,/name="leaderSubagentsEnabled"/);
+  assert.match(body,/data-subagent-options aria-disabled="false"/);
+  assert.match(body,/value="6"/);
+  assert.match(body,/value="fixture" selected/);
+  assert.match(body,/value="high" selected/);
+});

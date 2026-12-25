@@ -13,6 +13,7 @@ import { sanitizeTeamEstimate } from '../../../common/team-estimate.js';
 import { attachmentPrompt, attachmentLink } from '../../../common/attachment-prompt.js';
 import { workerAcceptanceRequired } from '../../../common/team-worker-acceptance.js';
 import { hostAttachmentPicker } from './employee-host-attachments.js';
+import { subagentSettings } from '../../../common/leader-subagent-settings.js';
 import { requestOwnedMedia } from '../../../common/team-request-media.js';
 import { createTeamReply, appendTeamReply, readTeamReply } from '../../../common/team-message-reply.js';
 import {
@@ -240,6 +241,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     status: current,
     requestStatus: rstatus,
     requestId: request?.id || null,
+    awaitingFirstRequest: run.startEmpty === true && !request && !run.directPrompt && !(record.messages || []).length,
     directPrompt: run.directPrompt?{id:run.directPrompt.id,text:employeeText(readTeamReply(run.directPrompt.text).text,6000),at:safeDate(run.directPrompt.at)}:null,
     previewFiles,
     directResult: Boolean(direct && completed),
@@ -466,6 +468,15 @@ export function installEmployeeWorkspace(
     }
     return [...result.values()];
   }
+  function employeeWorkspace(teamId, group) {
+    const cwd = validateCwd(group.cwd);
+    return { id: stableId(JSON.stringify([teamId, cwd])), name: approvedName(basename(cwd), 'Phạm vi được cấp'), cwd };
+  }
+  // Defaults live on the Admin-configured Leader, not in any previous session.
+  function leaderSupportDefaults(catalog, leaderId) {
+    const leader = catalog.agents.find(a => a.id === leaderId);
+    return { enabled: false, settings: subagentSettings(leader?.leaderSubagentSettings) };
+  }
   function teamLeader(catalog, teamId) {
     const ids = new Set(catalog.agents.filter((a) => providers.has(a.provider)).map((a) => a.id));
     if (catalog.leaderId && ids.has(catalog.leaderId)) return catalog.leaderId;
@@ -584,6 +595,12 @@ export function installEmployeeWorkspace(
             const lib = teams.library(t.id, false, { resources: false, diagnostics: false });
             const leaderId = teamLeader(lib, t.id);
             const workspaces = req.employee.adminView ? adminWorkspaceChoices(t.id) : [];
+            let workspace = null;
+            if (!req.employee.adminView && g.allowExecution) {
+              try { const { cwd, ...visible } = employeeWorkspace(t.id, g); workspace = visible; } catch {}
+            }
+            const support = leaderSupportDefaults(lib, leaderId);
+            const members = lib.agents.filter(a => providers.has(a.provider));
             return [
               {
                 id: t.id,
@@ -591,10 +608,11 @@ export function installEmployeeWorkspace(
                 canCreate:
                   allowExecution &&
                   g.allowExecution === true &&
-                  lib.agents.length >= 2 &&
+                  members.length >= 1 && members.length <= 10 &&
                   Boolean(leaderId) &&
-                  (!req.employee.adminView || workspaces.length > 0),
-                ...(req.employee.adminView ? { workspaces: workspaces.map(({ cwd, ...w }) => w) } : {}),
+                  (req.employee.adminView ? workspaces.length > 0 : Boolean(workspace)),
+                ...(req.employee.adminView ? { workspaces: workspaces.map(({ cwd, ...w }) => w) } : { workspace }),
+                leaderSupport: { enabled: support.enabled, maxConcurrent: support.settings.maxConcurrent },
                 members: lib.agents
                   .filter((a) => providers.has(a.provider))
                   .map((a) => ({
@@ -713,37 +731,60 @@ export function installEmployeeWorkspace(
     '/tasks',
     wrap(async (req, res) => {
       if (!allowExecution) throw safeError(409, 'Máy chủ chưa hỗ trợ Employee task.');
-      const { teamId, name, prompt, workspaceId } = req.body || {};
+      const { teamId, name, prompt, workspaceId, agentIds, leaderSupport } = req.body || {};
       const group = allowedTeam(req.employee, teamId);
       if (!group.allowExecution) throw safeError(403, 'Quản trị viên chưa cấp quyền thực thi cho team này.');
       const title = approvedName(validateText(name, 80, 'Tên task')),
-        message = validateText(prompt, 6000, 'Yêu cầu');
+        message = prompt === undefined || prompt === '' ? '' : validateText(prompt, 6000, 'Yêu cầu');
       const catalog = teams.library(teamId, false, { resources: false, diagnostics: false });
       const agents = catalog.agents.filter((a) => providers.has(a.provider));
       const leaderId = teamLeader(catalog, teamId);
-      if (agents.length < 2 || agents.length > 10 || !leaderId)
+      if (agents.length < 1 || agents.length > 10 || !leaderId)
         throw safeError(409, 'Team chưa có cấu hình hợp lệ.');
+      const ids = agentIds === undefined ? agents.map(a => a.id) : agentIds;
+      if (!Array.isArray(ids) || ids.length < 1 || ids.length > 10 || new Set(ids).size !== ids.length ||
+          !ids.includes(leaderId) || ids.some(id => typeof id !== 'string' || !agents.some(a => a.id === id)))
+        throw safeError(400, 'Chọn Leader và các nhân viên thuộc Team đã cấp.');
       const selectedWorkspace = req.employee.adminView
         ? adminWorkspaceChoices(teamId).find((w) => w.id === workspaceId)
-        : null;
-      if (req.employee.adminView && !selectedWorkspace) throw safeError(400, 'Chọn dự án làm việc.');
-      const cwd = validateCwd(req.employee.adminView ? selectedWorkspace.cwd : group.cwd);
+        : employeeWorkspace(teamId, group);
+      if (!selectedWorkspace || (!req.employee.adminView && workspaceId !== undefined && workspaceId !== selectedWorkspace.id))
+        throw safeError(400, 'Chọn phạm vi làm việc được cấp.');
+      const cwd = selectedWorkspace.cwd;
+      const defaults = leaderSupportDefaults(catalog, leaderId);
+      // New client may change only the support switch/count. A legacy client
+      // continues to create a restricted task with helpers disabled.
+      if (leaderSupport !== undefined && (!leaderSupport || typeof leaderSupport !== 'object' ||
+          Array.isArray(leaderSupport) || Object.keys(leaderSupport).some(k => !['enabled','maxConcurrent'].includes(k)) ||
+          typeof leaderSupport.enabled !== 'boolean' || !Number.isInteger(leaderSupport.maxConcurrent) ||
+          leaderSupport.maxConcurrent < 1 || leaderSupport.maxConcurrent > 10))
+        throw safeError(400, 'Cấu hình hỗ trợ Leader không hợp lệ.');
+      const enabled = leaderSupport?.enabled === true;
+      const settings = subagentSettings({ maxConcurrent: leaderSupport?.maxConcurrent ?? defaults.settings.maxConcurrent }, defaults.settings);
+      let models = [];
+      if (enabled) {
+        try { models = await teams.leaderSubagentModels(leaderId, teamId, settings); }
+        catch { throw safeError(409, 'Model/effort hỗ trợ Leader chưa phù hợp. Liên hệ quản trị viên cập nhật Team.'); }
+      }
+      // Recheck the authenticated assignment after asynchronous catalog work.
+      const user = session(req);
+      if (!user || user.id !== req.employee.id) throw safeError(401, 'Vui lòng đăng nhập nhân viên.');
+      const latestGroup = allowedTeam(user, teamId);
+      if (!latestGroup.allowExecution || (!user.adminView && employeeWorkspace(teamId, latestGroup).cwd !== cwd))
+        throw safeError(403, 'Phạm vi hoặc quyền thực thi đã thay đổi. Tải lại Team.');
       const input = {
-        teamId,
-        name: title,
-        cwd,
-        prompt: message,
+        teamId, name: title, cwd, prompt: message,
         coordinationPrompt: catalog.coordinationPrompt,
-        agentIds: agents.map((a) => a.id),
-        leaderId,
-        memberSettings: Object.fromEntries(agents.map((a) => [a.id, { accessMode: 'default' }])),
+        agentIds: ids, leaderId,
         fullServerAccess: false,
-        leaderSubagentsEnabled: false,
+        leaderSubagentsEnabled: enabled,
+        leaderSubagentSettings: settings,
+        leaderSubagentModels: models,
         promptLanguage: 'vi',
       };
       let r;
       try {
-        r = teams.start(input, operationLocks(), null, null, { employeeRestricted: true });
+        r = teams.start(input, operationLocks(), null, null, { employeeRestricted: true, allowLeaderSupport: enabled });
       } catch {
         throw safeError(409, 'Không tạo được task; kiểm tra trạng thái Team với quản trị viên.');
       }
@@ -752,7 +793,7 @@ export function installEmployeeWorkspace(
         req.employee.id,
         teamId,
         title,
-        JSON.stringify([{ text: message, at: new Date(now()).toISOString() }]),
+        JSON.stringify(message ? [{ text: message, at: new Date(now()).toISOString() }] : []),
       );
       res.status(201).json({ id: r.session.id, name: title });
     }),

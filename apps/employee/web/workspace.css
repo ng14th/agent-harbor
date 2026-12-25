@@ -4526,7 +4526,7 @@ body {
 :root {
   --employee-state-complete: #087858;
   --employee-state-processing: #255da8;
-  --employee-state-warning: #85520c;
+  --employee-state-warning: #756019;
   --employee-state-error: #a12828;
   --employee-state-neutral: #52647a;
 }
@@ -4542,8 +4542,8 @@ body {
 }
 [data-tone='warning'] {
   --tone-ink: var(--employee-state-warning);
-  --tone-surface: #f9edda;
-  --tone-border: #ead7b8;
+  --tone-surface: #f8f0d3;
+  --tone-border: #eac575;
 }
 [data-tone='error'] {
   --tone-ink: var(--employee-state-error);
@@ -6035,13 +6035,13 @@ body {
 
 /* The whole task row reflects the lifecycle tone, not just its badge. */
 .task-sidebar .task-row[data-tone='warning'] {
-  background: #fbf3e3;
-  border-color: #e0bd76;
+  background: #fcf8e1;
+  border-color: #eac575;
 }
 .task-sidebar .task-row[data-tone='warning']:hover,
 .task-sidebar .task-row[data-tone='warning'].is-active {
-  background: #f7ecd3;
-  border-color: #bd8a32;
+  background: #f7f0d1;
+  border-color: #d4b548;
 }
 .task-sidebar .task-row[data-tone='processing'].is-active {
   background: var(--tone-surface);
@@ -6062,11 +6062,11 @@ body {
   background: var(--tone-ink);
 }
 .task-sidebar .task-row[data-tone='warning'] + .task-row-more {
-  color: #85520c;
+  color: #756019;
 }
 .task-sidebar .task-row[data-tone='warning'] + .task-row-more:is(:hover, [aria-expanded='true']) {
-  background: #f0dfbc;
-  border-color: #e0bd76;
+  background: #f3e6ab;
+  border-color: #eac575;
 }
 
 
@@ -6267,3 +6267,73 @@ button.flow-tree-node:hover { background: var(--tone-surface); border-color: var
   #flow-card[data-flow-mode='tree'] .small-flow { margin-left: auto; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .flow-tree .edge.active { animation: none; } }
+
+/* Employee Task creation mirrors the Admin session tabs without exposing execution settings. */
+.new-task-form { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+.new-task-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; border-bottom: 1px solid #dce4d5; padding-bottom: 10px; }
+.new-task-tabs button { min-width: 0; display:flex; align-items:center; justify-content:center; gap:5px; padding: 9px 4px; border:1px solid transparent; border-radius:8px; background:#edf2e7; color:#586953; font-weight:700; font-size:.8125rem; }
+.new-task-tabs button[aria-selected='true'] { border-color:#8fb587; background:#deedd8; color:#285f35; }
+.new-task-tabs .icon { width:17px;height:17px; flex:none; }
+.new-task-panel[hidden] { display:none; }
+.new-task-card { padding:14px; border:1px solid #d7e2cf; border-radius:11px; background:#f5f7ed; }
+.new-task-card > label { font-weight:700; color:#30452e; }
+.new-task-card > label:first-child { margin-top:0; }
+.new-task-card .small { line-height:1.45; margin:10px 0 0; }
+.new-task-folder { position:relative; margin-top:3px; display:flex; align-items:center; }
+.new-task-folder > .icon { position:absolute; left:10px; z-index:1; width:18px; pointer-events:none; color:#577651; }
+#dialogContent .new-task-folder select { padding-left:36px; background:#fffef9; }
+.new-task-card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#30452e; margin-bottom:10px; }
+#newTaskMemberCount { font-size:.75rem; font-weight:700; color:#567451; }
+.new-task-roster { display:grid; gap:7px; max-height: min(40dvh, 340px); overflow:auto; }
+.drawer .dialog .new-task-member { display:flex; align-items:center; gap:10px; margin:0; padding:9px 10px; border:1px solid #d7e2cf; border-radius:9px; background:#fffef9; cursor:pointer; }
+.new-task-member:has(input:checked) { background:#eaf2e4; border-color:#b9d0ae; }
+.new-task-member-avatar { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:#e4ebdb; flex:none; }
+.new-task-member-avatar img, .new-task-member-avatar .icon { width:25px; height:25px; object-fit:contain; }
+.new-task-member-name { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.new-task-member-name strong { font-weight:750; font-size:.875rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.new-task-member-name small { font-size:.75rem; color:#61745d; }
+.new-task-member-name small.leader { width:max-content; max-width:100%; padding:2px 6px; border-radius:5px; background:#d8e9cc; color:#315d34; font-weight:700; }
+.drawer .dialog .new-task-switch { appearance:none; width:36px; height:22px; min-width:36px; padding:0; border:1px solid #b3c0aa; border-radius:99px; background:#cbd3c5; position:relative; transition:background .15s; cursor:pointer; }
+.new-task-switch::after { content:''; position:absolute; width:16px; height:16px; border-radius:50%; background:white; left:2px; top:2px; box-shadow:0 1px 3px #233a2940; }
+.drawer .dialog .new-task-switch:checked { background:#42874e; border-color:#42874e; }
+.new-task-switch:checked::after { left:16px; }
+.new-task-switch:disabled { opacity:.7; cursor:not-allowed; }
+.new-task-count { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:12px; }
+.drawer .dialog .new-task-count label { margin:0; font-weight:700; }
+.new-task-stepper { display:flex; align-items:center; gap:5px; }
+.new-task-stepper button { width:32px; padding:4px; height:34px; background:#e9f0e2; border-color:#d1dfc8; font-size:1rem; color:#385f39; }
+.drawer .dialog .new-task-stepper input { width:54px; height:34px; padding:4px; text-align:center; }
+.new-task-footer { display:flex; justify-content:flex-end; align-items:center; gap:8px; border-top:1px solid #dce4d5; padding-top:12px; }
+.new-task-footer button { min-height:38px; padding:7px 14px; border-radius:8px; }
+.new-task-footer .side-new { width:auto; margin:0; display:flex; align-items:center; gap:6px; }
+.new-task-form #taskError:empty { display:none; }
+@media(max-width:480px) {
+  .new-task-tabs { gap:4px; }
+  .new-task-tabs button { flex-direction:column; font-size:.72rem; padding:6px 2px; }
+  .new-task-card { padding:10px; }
+}
+
+/* Review uses amber/gold rather than a salmon-red tint. Media itself is untouched. */
+#results-card {
+  background: #fbefd9;
+  border-color: #e8c789;
+}
+#results-card:has(#reviewPane:not([hidden])) .results-heading {
+  background: #fff5e3;
+  border-bottom-color: #e8c789;
+}
+#results-card .review-pane { background: #fbefd9; }
+#results-card .review-file-header { border-bottom-color: #e7ca94; }
+#results-card .review-file-icon { background: #f5e1bb; color: #946020; }
+#results-card .review-file-info p { color: #795823; }
+#results-card .workspace-toggle,
+#results-card .review-file-actions .review-action {
+  background: #fff4df;
+  border-color: #e1b76d;
+  color: #946020;
+}
+#results-card .workspace-toggle:hover,
+#results-card .review-file-actions .review-action:hover:not(:disabled) {
+  background: #f6dfb2;
+  border-color: #d1a14d;
+}

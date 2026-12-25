@@ -1546,7 +1546,8 @@ export async function createMonitor(options = {}) {
       const enabled=desiredServerAccess();assertClientAccess(input.fullServerAccess,enabled);input.fullServerAccess=enabled;
       if(enabled)grant=await newTeamGrant(()=>sessionId);
       if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
-      input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings);
+      const leaderDefaults = teams.library(input.teamId, false, { resources: false, diagnostics: false }).agents.find(a => a.id === input.leaderId)?.leaderSubagentSettings;
+      input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings, leaderDefaults);
       input.leaderSubagentModels = input.leaderSubagentsEnabled ? await teams.leaderSubagentModels(input.leaderId, input.teamId, input.leaderSubagentSettings) : [];
       if(desiredServerAccess()!==input.fullServerAccess)throw serverAccessError('Quyền máy chủ đã thay đổi. Tạo lại phiên.','SUDO_POLICY_CHANGED');
       const result = teams.start(input, operationLocks(), grant?.environment, modelOverrides);

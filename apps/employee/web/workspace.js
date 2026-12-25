@@ -828,6 +828,7 @@ function renderRun() {
     run.history,
     run.requestId,
     run.directPrompt,
+    run.awaitingFirstRequest,
     run.steps,
     run.result,
     run.previewFiles,
@@ -845,7 +846,7 @@ function renderRun() {
     const chat = $('#chat'),
       wasBottom = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 24;
     const history = run.history || [];
-    chat.innerHTML =
+    chat.innerHTML = run.awaitingFirstRequest ? '<div class="empty-state"><strong>Task đã sẵn sàng</strong><span>Gửi tin nhắn đầu tiên để Team bắt đầu thực hiện.</span></div>' :
       history.map((view) => questionBubble(view) + reportCard(view, false)).join('') +
       (run.question ? questionBubble(run) : run.messages.map((m) => questionBubble(m)).join('')) +
       reportCard(run, true) + (run.directPrompt?questionBubble({question:run.directPrompt.text,questionAt:run.directPrompt.at}):'');
@@ -859,8 +860,8 @@ function renderRun() {
           esc(new Date(snapshot.at).toLocaleTimeString('vi-VN')) +
           ' · Không gửi tới agent</small></article>',
       );
-    $('#resultTab').onclick = () => setTab('result');
-    $('#errorTab').onclick = issue ? () => setTab('error') : null;
+    if ($('#resultTab')) $('#resultTab').onclick = () => setTab('result');
+    if ($('#errorTab')) $('#errorTab').onclick = issue ? () => setTab('error') : null;
     chat.querySelectorAll('[data-report-key]').forEach((card) => {
       if (card.querySelector('#resultTab')) return;
       card.querySelectorAll('[data-report-tab]').forEach(
@@ -2258,40 +2259,83 @@ $('#drawer').onclick = (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('#drawer').classList.remove('open');
 });
-$('#sideNew').onclick = () => {
+$('#sideNew').onclick = async () => {
+  const teamId = $('#team').value;
+  const button = $('#sideNew');
+  if (!teamId || button.disabled) return;
+  button.disabled = true;
+  let team;
+  try {
+    // Refresh the published roster and safe defaults each time the dialog opens.
+    teams = await api('/teams');
+    if ($('#team').value !== teamId) return;
+    team = teams.find(t => t.id === teamId);
+    if (!team?.canCreate) return toast('Team chưa được cấp quyền tạo task.');
+  } catch (error) { toast(error.message); return; }
+  finally { teamHeader(); }
   $('#dialogTitle').textContent = 'Tạo task mới';
-  $('#dialogSubtitle').textContent = 'Gửi yêu cầu mới tới Team';
-  const team = selectedTeam(),
-    choices = adminView
-      ? '<label>Dự án làm việc<select name="workspaceId" required>' +
-        (team?.workspaces || [])
-          .map((w) => '<option value="' + esc(w.id) + '">' + esc(w.name) + '</option>')
-          .join('') +
-        '</select></label>'
-      : '';
-  $('#dialogContent').innerHTML =
-    '<form id="newTaskForm"><label>Tên task<input name="name" maxlength="80" required></label>' +
-    choices +
-    '<label>Yêu cầu<textarea name="prompt" maxlength="6000" rows="5" required></textarea></label><p class="small">Task chạy trong Team và dự án được cấp, không cần nhập đường dẫn.</p><button type="submit" class="side-new" style="margin-top:12px">Tạo task</button><p role="alert" class="error" id="taskError"></p></form>';
+  $('#dialogSubtitle').textContent = team.name + ' · Chờ yêu cầu đầu tiên';
+  const members = [...team.members].sort((a,b) => Number(b.role === 'leader') - Number(a.role === 'leader'));
+  const workspaces = adminView ? team.workspaces || [] : team.workspace ? [team.workspace] : [];
+  const initialSupport = team.leaderSupport || { enabled: false, maxConcurrent: 3 };
+  const options = workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
+  const roster = members.map(m => `<label class="new-task-member"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span><input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}></label>`).join('');
+  $('#dialogContent').innerHTML = `<form id="newTaskForm" class="new-task-form" novalidate>
+    <div class="new-task-tabs" role="tablist" aria-label="Cấu hình task">
+      <button type="button" role="tab" id="new-task-tab-info" aria-controls="new-task-info" aria-selected="true" data-new-task-tab="info">${icon('briefcase')}<span>Thông tin Task</span></button>
+      <button type="button" role="tab" id="new-task-tab-members" aria-controls="new-task-members" aria-selected="false" data-new-task-tab="members">${icon('user')}<span>Nhân viên</span></button>
+      <button type="button" role="tab" id="new-task-tab-support" aria-controls="new-task-support" aria-selected="false" data-new-task-tab="support">${icon('flow-tree')}<span>Hỗ trợ Leader</span></button>
+    </div>
+    <section role="tabpanel" id="new-task-info" aria-labelledby="new-task-tab-info" class="new-task-panel">
+      <div class="new-task-card"><label for="new-task-name">Tên task</label><input id="new-task-name" name="name" maxlength="80" placeholder="Nhập tên task" required>
+      <label for="new-task-workspace">Phạm vi làm việc (folder)</label><div class="new-task-folder">${icon('folder')}<select id="new-task-workspace" name="workspaceId" required>${options}</select></div>
+      <p class="small">Chỉ chọn thư mục được quản trị viên cấp. Task bắt đầu khi bạn gửi tin nhắn đầu tiên.</p></div>
+    </section>
+    <section role="tabpanel" id="new-task-members" aria-labelledby="new-task-tab-members" class="new-task-panel" hidden>
+      <div class="new-task-card"><div class="new-task-card-head"><strong>Thành viên tham gia</strong><span id="newTaskMemberCount"></span></div><div class="new-task-roster">${roster}</div><p class="small">Leader luôn tham gia. Model, effort và quyền thực thi do quản trị viên cấu hình; task Nhân viên giữ giới hạn đã cấp.</p></div>
+    </section>
+    <section role="tabpanel" id="new-task-support" aria-labelledby="new-task-tab-support" class="new-task-panel" hidden>
+      <div class="new-task-card"><label class="new-task-member new-task-support-toggle"><span class="new-task-member-avatar">${icon('flow-tree')}</span><span class="new-task-member-name"><strong>Hỗ trợ Leader</strong><small>Cho phép Leader sử dụng subagents</small></span><input type="checkbox" role="switch" class="new-task-switch" name="supportEnabled" aria-label="Bật hỗ trợ Leader"></label>
+      <div class="new-task-count"><label for="new-task-limit">Số subagent tối đa</label><div class="new-task-stepper"><button type="button" data-new-step="-1" aria-label="Giảm số subagent">−</button><input type="number" id="new-task-limit" name="maxConcurrent" min="1" max="10" step="1" value="${esc(initialSupport.maxConcurrent)}"><button type="button" data-new-step="1" aria-label="Tăng số subagent">+</button></div></div>
+      <p class="small">Model và effort tự động lấy từ cấu hình Leader ở Admin. Chỉ áp dụng khi bật cho task này.</p></div>
+    </section>
+    <p role="alert" class="error" id="taskError"></p>
+    <div class="new-task-footer"><button type="button" id="cancelNewTask">Hủy</button><button type="submit" class="side-new">${icon('plus')} Tạo task</button></div>
+  </form>`;
   $('#drawer').classList.add('open');
-  $('#newTaskForm').onsubmit = async (e) => {
+  const form = $('#newTaskForm'), tabs = [...form.querySelectorAll('[data-new-task-tab]')];
+  const selectedIds = () => [...form.querySelectorAll('[name="employeeMember"]:checked')].map(input => input.value);
+  const updateCount = () => { $('#newTaskMemberCount').textContent = selectedIds().length + '/' + members.length + ' đã chọn'; };
+  function activate(key) {
+    for (const tab of tabs) { const active = tab.dataset.newTaskTab === key; tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1; }
+    form.querySelectorAll('[role="tabpanel"]').forEach(panel => panel.hidden = panel.id !== 'new-task-' + key);
+  }
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => activate(tab.dataset.newTaskTab);
+    tab.onkeydown = e => { if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); const j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length; tabs[j].click();tabs[j].focus(); };
+  });
+  form.querySelectorAll('[name="employeeMember"]').forEach(input => input.onchange = updateCount);
+  const enabled=form.elements.supportEnabled, limit=form.elements.maxConcurrent, steppers=[...form.querySelectorAll('[data-new-step]')];
+  const syncSupport=()=>{limit.disabled=!enabled.checked;steppers.forEach(b=>b.disabled=!enabled.checked||(Number(b.dataset.newStep)<0?Number(limit.value)<=1:Number(limit.value)>=10));};
+  enabled.onchange=syncSupport;limit.oninput=syncSupport;
+  steppers.forEach(b=>b.onclick=()=>{limit.value=String(Math.min(10,Math.max(1,(Number(limit.value)||3)+Number(b.dataset.newStep))));syncSupport();});
+  updateCount();syncSupport();activate('info');form.elements.name.focus();
+  $('#cancelNewTask').onclick = () => $('#drawer').classList.remove('open');
+  form.onsubmit = async e => {
     e.preventDefault();
-    const f = e.currentTarget,
-      b = f.querySelector('button');
-    b.disabled = true;
+    const name=form.elements.name.value.trim(), workspaceId=form.elements.workspaceId.value, ids=selectedIds(), count=Number(limit.value);
+    const error=$('#taskError'); error.textContent='';
+    if (!name || !workspaceId) {activate('info');error.textContent='Nhập tên task và chọn phạm vi làm việc.';return;}
+    if (!ids.length || !ids.includes(members.find(m=>m.role==='leader')?.id)) {activate('members');error.textContent='Leader phải tham gia task.';return;}
+    if (!Number.isInteger(count)||count<1||count>10) {activate('support');error.textContent='Số subagent tối đa từ 1 đến 10.';return;}
+    const submit=form.querySelector('[type="submit"]'); submit.disabled=true;
     try {
-      const result = await api('/tasks', {
-        method: 'POST',
-        body: JSON.stringify({ teamId: $('#team').value, ...Object.fromEntries(new FormData(f)) }),
-      });
+      const result = await api('/tasks', { method: 'POST', body: JSON.stringify({ teamId, name, workspaceId, agentIds: ids, leaderSupport:{enabled:enabled.checked,maxConcurrent:count} }) });
       $('#drawer').classList.remove('open');
       tasks = await api('/tasks');
       await selectTask(result.id);
-    } catch (e) {
-      $('#taskError').textContent = e.message;
-    } finally {
-      b.disabled = false;
-    }
+    } catch(e) {error.textContent=e.message;}
+    finally {submit.disabled=false;}
   };
 };
 const shell = $('#workspaceShell');

@@ -65,7 +65,7 @@ function respond(id,text,leader,done){
  const conversation=[...input.matchAll(/SHARED CONVERSATION[^\\n]*\\n([^\\n]+)/g)].flatMap(match=>JSON.parse(match[1]));
  const history=conversation.slice(conversation.findLastIndex(m=>m.kind==='task'));
  const next=roster.find(m=>m.id!==ownId&&!history.some(reply=>reply.kind==='reply'&&reply.agentId===m.id));
- result=harnessDecision(next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'},input);
+ result=!roster.some(m=>m.id!==ownId)?{action:'leader_result',assignments:[],reviews:[],result:provider+'_DIRECT_OK'}:harnessDecision(next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'},input);
  }
  if((task==='LIVE_FLOW'||task==='EMPLOYEE_QUEUE_FLOW')&&!leader)setTimeout(()=>done(result,false),task==='LIVE_FLOW'?350:1200);else done(result,false);
 }
@@ -509,6 +509,33 @@ test('employee workspace executes a real team runner with isolated account/task 
   const employee=await login('employee-fixture'),other=await login('employee-other');
   const adminView=await call('/employee/auth','GET',undefined,adminCookie);assert.equal(adminView.body.adminView,true);assert.equal(adminView.body.username,'fixture-admin');const adminCatalog=(await call('/employee/teams','GET',undefined,adminCookie)).body;
   assert.equal(adminCatalog[0].canCreate,true);assert.ok(adminCatalog[0].workspaces.length);assert.ok(adminCatalog[0].workspaces.every(w=>!('cwd'in w)));
+  const currentLeader=(await request('/agents?teamId='+team.id)).body.agents.find(a=>a.id===leader.id);
+  const defaults={maxConcurrent:4,model:currentLeader.model,effort:currentLeader.effort};
+  const savedDefaults=await request('/agents/'+leader.id+'?teamId='+team.id,'PUT',{revision:currentLeader.revision,name:currentLeader.name,model:currentLeader.model,effort:currentLeader.effort,instructions:currentLeader.instructions,accessMode:currentLeader.accessMode,leaderSubagentSettings:defaults});
+  assert.equal(savedDefaults.status,200,JSON.stringify(savedDefaults.body));assert.deepEqual(savedDefaults.body.leaderSubagentSettings,defaults);
+  assert.equal(savedDefaults.body.leaderSubagentsEnabled,undefined);
+  const employeeCatalog=(await call('/employee/teams','GET',undefined,employee)).body[0];
+  assert.deepEqual(employeeCatalog.leaderSupport,{enabled:false,maxConcurrent:4});assert.ok(employeeCatalog.workspace.id);
+  assert.ok(!JSON.stringify(employeeCatalog).includes('leaderSubagentSettings'));assert.ok(!JSON.stringify(employeeCatalog).includes(cwd));
+  const blankData={name:'Blank employee task',teamId:team.id,workspaceId:employeeCatalog.workspace.id,agentIds:[leader.id],leaderSupport:{enabled:true,maxConcurrent:2}};
+  for (const bad of [{agentIds:[agents.find(a=>a.id!==leader.id).id]},{agentIds:[leader.id,'forged']},{workspaceId:'forged'},{leaderSupport:{enabled:true,maxConcurrent:2,model:'forged'}},{leaderSupport:{enabled:true,maxConcurrent:11}}]){
+    assert.equal((await call('/employee/tasks','POST',{...blankData,...bad},employee)).r.status,400);
+  }
+  const blank=await call('/employee/tasks','POST',{...blankData,fullServerAccess:true,memberSettings:{[leader.id]:{accessMode:'full-access'}}},employee);
+  assert.equal(blank.r.status,201,JSON.stringify(blank.body));const blankId=blank.body.id;
+  const empty=(await request('/team-runs/'+blankId)).body;
+  assert.equal(empty.status,'idle');assert.equal(empty.employeeRestricted,true);assert.equal(empty.fullServerAccess,false);
+  assert.equal(empty.firstQuestion,null);assert.equal(empty.members.length,1);assert.equal(empty.members[0].id,leader.id);assert.equal(empty.members[0].accessMode,'default');
+  assert.equal(empty.leaderSubagentsEnabled,true);assert.deepEqual(empty.leaderSubagentSettings,{...defaults,maxConcurrent:2});
+  const blankView=(await call('/employee/tasks/'+blankId,'GET',undefined,employee)).body;
+  assert.equal(blankView.awaitingFirstRequest,true);assert.equal(blankView.question,'');assert.equal(blankView.messages.length,0);assert.equal(blankView.canSend,true);
+  assert.ok(!existsSync(join(cwd,'mixed-calls.jsonl')),'no provider turn before first input');
+  const firstSend=await call('/employee/tasks/'+blankId+'/messages','POST',{prompt:'Blank first input'},employee);
+  assert.equal(firstSend.r.status,202,JSON.stringify(firstSend.body));
+  await until(async()=>{const d=(await call('/employee/tasks/'+blankId+'/live','GET',undefined,employee)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null&&d.question==='Blank first input';});
+  const blankDone=(await request('/team-runs/'+blankId)).body;assert.equal(blankDone.result,'codex_DIRECT_OK',JSON.stringify({status:blankDone.status,lastStatus:blankDone.lastStatus,error:blankDone.error,harness:blankDone.harness}));assert.equal(blankDone.harness.requests.length,1);
+  assert.equal((await call('/employee/tasks/'+blankId,'DELETE',{confirmName:'Blank employee task'},employee)).r.status,200);
+
   const adminWorkspace=adminCatalog[0].workspaces[0].id;
   const adminMade=await call('/employee/tasks','POST',{name:'Admin switched task',teamId:team.id,prompt:'Admin switched fixture',workspaceId:adminWorkspace},adminCookie);
   assert.equal(adminMade.r.status,201,JSON.stringify(adminMade.body));const adminTask=adminMade.body.id;await idle(adminTask);

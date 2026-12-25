@@ -204,7 +204,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         const sharedSource = { [sharedField]: config[sharedField] ? (resources ? directory(config[sharedField]) : config[sharedField]) : '' };
         const effort = parseEffort(selection.effort, account.provider);
         if (account.provider === 'claude' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
-        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, ...(account.id !== config.accountId ? { metadataAccountId: config.accountId } : {}), ...(sharedProfile ? { sharedProfile: true, profilePath: accounts.configPath(account), modelRevision: sharedSelection.revision } : {}), model, effort, accessMode: accessMode(config.accessMode), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || '') + '\0' + (sharedSelection?.revision || ''), instructions) });
+        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, ...(account.id !== config.accountId ? { metadataAccountId: config.accountId } : {}), ...(sharedProfile ? { sharedProfile: true, profilePath: accounts.configPath(account), modelRevision: sharedSelection.revision } : {}), model, effort, accessMode: accessMode(config.accessMode), leaderSubagentSettings: subagentSettings(config.leaderSubagentSettings), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || '') + '\0' + (sharedSelection?.revision || ''), instructions) });
         legacySkills.set(entry.name, { rawSkills, appliedSkills });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
@@ -375,6 +375,17 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const syncModel = agent.sharedProfile && (model !== agent.model || effort !== agent.effort);
     if (syncModel || agent.provider === 'claude' && agent.connectionMode !== 'api' && (model !== agent.model || effort !== agent.effort)) await accountModels.validate(accounts.get(agent.accountId), { model, effort });
     const mode = accessMode(input.accessMode === undefined ? agent.accessMode : input.accessMode);
+    let helperDefaults = agent.leaderSubagentSettings;
+    if (input.leaderSubagentSettings !== undefined) {
+      if (library(teamId, false, { resources: false, diagnostics: false }).leaderId !== id)
+        throw new Error('Chỉ lưu cấu hình subagents cho Leader của Team.');
+      helperDefaults = subagentSettings(input.leaderSubagentSettings, agent.leaderSubagentSettings);
+      if (JSON.stringify(helperDefaults) !== JSON.stringify(agent.leaderSubagentSettings) &&
+          (helperDefaults.model || helperDefaults.effort))
+        await leaderSubagentModels(id, teamId, helperDefaults);
+    }
+    const helperChanged = JSON.stringify(helperDefaults) !== JSON.stringify(agent.leaderSubagentSettings);
+
     if (agent.provider === 'claude' && effort && !providerEfforts[agent.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
     text(input.instructions, 'agent.md', 64 * 1024);
     if (Buffer.byteLength(input.instructions, 'utf8') > 64 * 1024) throw new Error('agent.md phải nhỏ hơn hoặc bằng 64 KiB UTF-8.');
@@ -401,7 +412,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     // rewrite agent.md/native model configuration or refresh resources here.
     // The original complete agent and model/role revision must still match.
     if (metadataOnly && nativeReady) {
-      if (name === agent.name && mode === agent.accessMode) return verified;
+      if (name === agent.name && mode === agent.accessMode && !helperChanged) return verified;
       progress('apply-config');
       const configFile = realpathSync(join(agent.path, 'config.json')), roleFile = realpathSync(join(agent.path, 'agent.md'));
       const configText = readSmall(configFile), role = readSmall(roleFile);
@@ -412,6 +423,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const config = JSON.parse(configText);
       if (name !== agent.name) config.name = name;
       if (mode !== agent.accessMode) config.accessMode = mode;
+      if (helperChanged) config.leaderSubagentSettings = helperDefaults;
       const updates = [{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: role, content: role }];
       if (profile) {
         const exists = existsSync(profile.file), content = exists ? profile.content : null;
@@ -425,7 +437,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const configFile = realpathSync(join(agent.path, 'config.json'));
     const roleFile = realpathSync(join(agent.path, 'agent.md'));
     const configText = readSmall(configFile), instructions = readSmall(roleFile);
-    const config = { ...JSON.parse(configText), name, model, effort, accessMode: mode };
+    const config = { ...JSON.parse(configText), name, model, effort, accessMode: mode, ...(helperChanged ? { leaderSubagentSettings: helperDefaults } : {}) };
     const updates = [{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: instructions, content: input.instructions }];
     if (agent.provider === 'codex' && agent.connectionMode !== 'api') {
       const profile = codexProfile(accounts.configPath(accounts.get(agent.accountId)));
@@ -737,15 +749,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun({
       ...record, agentIds: sourceIds, leaderId: sourceIds[payload.job.members.findIndex(member => member.id === record.leaderId)],
       fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt, promptLanguage: payload.job.promptLanguage,
-    }, accountLocks, true);
+    }, accountLocks, true, null, record.employeeRestricted === true);
     for (const member of members) bindMemberProfile(member);
     const rebound = members.map((member, index) => {
       const saved = payload.job.members[index], same = original.has(saved.id);
       return { ...member, timeoutSeconds: agentTimeoutSeconds(saved.timeoutSeconds),
-        ...(same ? { accessMode: accessMode(saved.accessMode), ...(saved.sessionModelOverride === true ? { model: saved.model, effort: saved.effort, sessionModelOverride: true } : {}) } : {}),
+        ...(same ? { accessMode: record.employeeRestricted ? 'default' : accessMode(saved.accessMode), ...(saved.sessionModelOverride === true ? { model: saved.model, effort: saved.effort, sessionModelOverride: true } : {}) } : {}),
         id: saved.id, archiveSourceId: member.id };
     });
     const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, promptLanguage, members: rebound, command,
+      ...(record.employeeRestricted ? { employeeRestricted: true } : {}),
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
       prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission, ...(payload.job.startEmpty ? { startEmpty: true } : {}),
@@ -861,7 +874,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const coordinationPrompt = validateCoordinationRule(input.coordinationPrompt);
     const promptLanguage = input.promptLanguage ?? 'vi';
     if (!['vi', 'en'].includes(promptLanguage)) throw new Error('Ngôn ngữ prompt phải là vi hoặc en.');
-    if (!Array.isArray(input.agentIds) || input.agentIds.length < 2 || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error('Chọn từ 2 đến 10 folder agent khác nhau.');
+    if (!Array.isArray(input.agentIds) || input.agentIds.length < (employeeRestricted ? 1 : 2) || input.agentIds.length > 10 || new Set(input.agentIds).size !== input.agentIds.length) throw new Error(employeeRestricted ? 'Chọn Leader và tối đa 9 nhân viên khác.' : 'Chọn từ 2 đến 10 folder agent khác nhau.');
     const catalog = library(input.teamId, false, { resources: false });
     if (catalog.leaderId && input.leaderId !== catalog.leaderId)
       throw Object.assign(new Error('Leader của team đã thay đổi. Mở lại cấu hình phiên.'), { status: 409 });
@@ -900,11 +913,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function start(input, accountLocks, sudoEnvironment = null, modelOverrides = null, policy = null) {
     const employeeRestricted = policy?.employeeRestricted === true;
-    if (employeeRestricted && (input.fullServerAccess || input.leaderSubagentsEnabled || sudoEnvironment)) throw new Error('Employee task không được cấp quyền nâng cao.');
+    if (employeeRestricted && (input.fullServerAccess || sudoEnvironment || (input.leaderSubagentsEnabled && policy?.allowLeaderSupport !== true))) throw new Error('Employee task không được cấp quyền nâng cao.');
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
-    // The Admin can open a session without dispatching a first turn. Keep the
-    // legacy/employee path for callers that explicitly supply an initial task.
-    const startEmpty = !employeeRestricted && (input.prompt === undefined || input.prompt === '');
+    // All sessions can wait for their first message; legacy clients may still send a prompt.
+    const startEmpty = input.prompt === undefined || input.prompt === '';
     if (startEmpty && (input.attachments?.length || input.mediaAttachments !== undefined &&
       (!Array.isArray(input.mediaAttachments) || input.mediaAttachments.length))) throw new Error('Gửi tệp đính kèm trong tin nhắn đầu tiên của phiên.');
     const missionPrompt = startEmpty ? '' : text(input.prompt, 'Nhiệm vụ', 6000);

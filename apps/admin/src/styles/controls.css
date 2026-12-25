@@ -346,3 +346,23 @@ button.primary{font-weight:700}
   background:var(--control-hover);color:var(--control-ink);
   box-shadow:inset 0 0 0 1px var(--control-border)
 }
+
+/* Leader defaults are a compact settings card, not a second session switch. */
+#dialog-form .agent-info-card .subagent-settings [data-subagent-options] {
+  display:grid;grid-template-columns:minmax(0,.9fr) repeat(2,minmax(0,1fr));align-items:end;gap:10px;
+}
+#dialog-form .agent-info-card .subagent-model-options { display:contents; }
+#dialog-form .agent-info-card .subagent-model-options > label { min-width:0; }
+#dialog-form .agent-info-card .session-config-field-label {
+  display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:5px;white-space:nowrap;font-weight:650;font-size:.78rem;
+}
+#dialog-form .agent-info-card .subagent-default-card,
+#dialog-form .agent-info-card [data-subagent-catalog] { grid-column:1/-1; }
+#dialog-form .agent-info-card .subagent-default-card { padding:8px; }
+#dialog-form .agent-info-card .subagent-stepper { min-height:40px; }
+#dialog-form .agent-info-card .subagent-stepper > :is(button,input) { height:40px;min-height:40px; }
+@media(max-width:600px) {
+  #dialog-form .agent-info-card .subagent-settings [data-subagent-options] { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+  #dialog-form .agent-info-card .subagent-limit-field { grid-column:1/-1; }
+  #dialog-form .agent-info-card .subagent-stepper { max-width:190px; }
+}
