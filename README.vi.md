@@ -39,6 +39,7 @@ Agent Harbor gom terminal và coding agent trên các máy của bạn vào mộ
 | --- | --- |
 | Thêm agent bằng nhiều cách | Thêm agent Codex, Claude và Antigravity bằng đăng nhập tài khoản CLI hoặc lệnh cài đặt tùy chọn; nhập cấu hình cho Codex/Claude, dùng hồ sơ riêng hoặc hồ sơ mặc định có sẵn trên máy chủ. **Sắp hỗ trợ agent local.** |
 | Team đa provider | Phối hợp 2–10 agent Codex, Claude và Antigravity, có trưởng nhóm cùng vai trò, model, quyền và skills cho từng thành viên. |
+| Workspace nhân viên | Giao diện task và media riêng, tối ưu mobile; Admin quản lý tài khoản, quyền Team và phạm vi task. [Cấu hình và giới hạn bảo mật](docs/employee-workspace.md) |
 | Điều phối trực tiếp | Theo dõi giao việc và phản hồi trên sơ đồ, tiếp tục hội thoại team bằng yêu cầu bổ sung. |
 | Tiến độ theo phiên | Theo dõi nhiệm vụ và nghiệm thu của trưởng nhóm theo từng yêu cầu. Gửi `/status` trong chat Team để xem tiến độ ngay khi agents vẫn đang làm việc. [Chi tiết](docs/team-session-harness.md) |
 | Workspace local và SSH | Chuyển máy thực thi, kết nối lại terminal agent hoặc shell chạy qua tmux sau khi đóng trình duyệt. |
@@ -161,7 +162,7 @@ agent-harbor update
 
 ## Phiên bản và cập nhật
 
-Bản hiện tại: [v1.2.4](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.4) · [Ghi chú phát hành](docs/release/v1.2.4.md)
+Bản hiện tại: [v1.3.0](https://github.com/ng14th/agent-harbor/releases/tag/v1.3.0) · [Ghi chú phát hành](docs/release/v1.3.0.md)
 
 Chạy `agent-harbor update` từ checkout sạch có nhánh theo dõi. Lệnh fast-forward Git, cài native runtime đúng phiên bản, build app và **tự khởi động lại dịch vụ đang chạy** thuộc checkout đó trên macOS (launchd) hoặc Linux (systemd user). Hỗ trợ tên service tùy chỉnh khi thư mục làm việc và lệnh chạy Node trực tiếp xác định đúng checkout. Giữ nguyên cấu hình dịch vụ, cổng và dữ liệu. Nếu dịch vụ đang dừng, lệnh update không tự bật lại; nếu không tìm thấy dịch vụ khớp, hãy đăng ký service hoặc tự khởi động lại tiến trình chạy thủ công. Lệnh `agent-harbor restart` cũng nhận diện được dịch vụ tùy chỉnh phù hợp. Build lỗi thì không restart. Nếu đã bật Full access + sudo, xác thực lại một lần trong Thông tin máy chủ sau khi restart dịch vụ; tạm dừng và tiếp tục từng phiên không cần mật khẩu riêng. App kiểm tra bản mới nhưng chỉ cài khi bạn chạy lệnh update. Nếu updater cũ vẫn báo restart thủ công trong lần nâng cấp đầu tiên, chạy lại lệnh để dùng updater vừa được cập nhật.
 

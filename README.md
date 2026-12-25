@@ -39,6 +39,7 @@ Agent Harbor gives you one place to work with terminals and coding agents across
 | --- | --- |
 | Flexible agent setup | Add Codex, Claude, and Antigravity agents through CLI account login or a custom install command; import configurations for Codex/Claude, use separate profiles, or reuse the host's default profile. **Local agent support coming soon.** |
 | Mixed-provider teams | Coordinate 2–10 Codex, Claude, and Antigravity agents, with a leader, per-agent roles, models, permissions, and skills. |
+| Employee Workspace | A separate, mobile-friendly task and media workspace with administrator-managed accounts, Team assignments, and per-task visibility. [Setup and security boundaries](docs/employee-workspace.md) |
 | Live coordination | Follow delegation and replies in a visual flow, then continue the team conversation with follow-up requests. |
 | Session task progress | Track tasks and leader acceptance per request. Send `/status` in Team chat for an immediate progress snapshot while agents keep working. [Details](docs/team-session-harness.md) |
 | Local and SSH workspaces | Switch execution hosts and reconnect to tmux-backed agent or shell terminals after closing the browser. |
@@ -161,7 +162,7 @@ For development, use `npm ci`, then `npm run install:native` (or `npm run build:
 
 ## Versions and updates
 
-Current release: [v1.2.4](https://github.com/ng14th/agent-harbor/releases/tag/v1.2.4) · [Release notes](docs/release/v1.2.4.md)
+Current release: [v1.3.0](https://github.com/ng14th/agent-harbor/releases/tag/v1.3.0) · [Release notes](docs/release/v1.3.0.md)
 
 Run `agent-harbor update` from a clean checkout with a tracking branch. It fast-forwards Git, installs the matching native runtimes, rebuilds the app, and **automatically restarts the running service** for that checkout on macOS (launchd) or Linux (systemd user). Custom labels/unit names are supported when their working directory and direct Node entrypoint identify this checkout. The service configuration, port and data are left unchanged. If the service is stopped, update leaves it stopped; if no matching user service is found, register one for this checkout or restart a manual process yourself. `agent-harbor restart` also recognizes a matching custom service. A failed build never triggers a restart. If server-wide Full access + sudo is enabled, reauthorize it once in Server information after the web service restarts; individual pause/resume does not require a password. The app checks for updates but does not install them until you run the command. When upgrading from an older updater that did not recognize custom services, run the updated command again if the first run still reports a manual restart.
 
