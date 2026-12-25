@@ -18,3 +18,8 @@ test('workspace gallery uses references from its own session, not every new imag
     assert.deepEqual(sessionWorkspaceImages(cwd, cached).map(row => row.name), ['with spaces.png']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('image reference scanning handles long tokens and keeps file URI and Markdown paths',()=>{
+  const output='z'.repeat(128*1024)+' /tmp/demo.png file:///tmp/photo.jpg ![Image](<with spaces.webp>)';
+  assert.deepEqual(imageReferences(output),['/tmp/demo.png','file:///tmp/photo.jpg','with spaces.webp']);
+});
