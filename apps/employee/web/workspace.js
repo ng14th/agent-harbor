@@ -1567,6 +1567,21 @@ function openAssetDetails(file,taskId){
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-view]').onclick=()=>{dialog.close();if(run?.id===taskId)openMediaViewer(file.id);};dialog.querySelector('[data-copy]').onclick=async()=>{try{await navigator.clipboard.writeText(file.name);dialog.close();toast('Đã sao chép tên tệp.');}catch{const range=document.createRange();range.selectNodeContents(dialog.querySelector('.media-detail-filename'));getSelection()?.removeAllRanges();getSelection()?.addRange(range);}};
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
 }
+// Mirror the server's send permission, including queue pauses, rather than
+// inferring readiness from a file's existence. Keep preview/download available.
+function canReplyToMedia(taskId = selected) {
+  return Boolean(run && run.id === selected && run.id === taskId && run.canSend && !run.composerPaused && !sending);
+}
+function syncMediaReplyControls() {
+  const enabled = canReplyToMedia();
+  const title = enabled ? 'Phản hồi cho agent'
+    : run?.composerPaused ? 'Tiếp tục phiên để phản hồi cho agent' : 'Chưa thể phản hồi cho agent';
+  const buttons = [...$('#assetList').querySelectorAll('[data-action="reply"]'), $('#review'), $('#mediaDialogReply')];
+  for (const button of buttons) {
+    button.disabled = !enabled || (button.id === 'review' && !chosen);
+    button.title = button.disabled ? title : 'Phản hồi cho agent';
+  }
+}
 function assetAction(action, label) {
   return (
     '<button type="button" class="media-action" data-action="' +
@@ -1638,6 +1653,7 @@ function renderAssets() {
     sort,
   ]);
   if (signature === assetSignature) {
+    syncMediaReplyControls();
     if (resultPane === 'workspace') setupAssetThumbs();
     return;
   }
@@ -1725,6 +1741,7 @@ function renderAssets() {
       tile.querySelector('[data-action="external"]').onclick = () => openAssetTab(file, run.id);
       tile.querySelector('[data-action="more"]').onclick=()=>openAssetDetails(file,run.id);
     });
+  syncMediaReplyControls();
   if (resultPane === 'workspace') setupAssetThumbs();
 }
 function releaseMedia(container) {
@@ -1903,7 +1920,7 @@ function choose(id, focusPane = true) {
     $('#previewTitle').textContent = f.name;
     $('#previewMeta').textContent = fileMeta(f);
     $('#download').disabled = f.format === 'web';
-    $('#review').disabled = false;
+    $('#review').disabled = !canReplyToMedia();
     $('#openExternal').disabled = false;
     $('#expand').disabled = !['image', 'video', 'audio', 'web'].includes(f.format);
     $('#screen').append(createMedia(f, run.id));
@@ -1931,7 +1948,9 @@ function openMediaViewer(id = chosen, preservePlayback = false) {
   $('#mediaDialogMeta').textContent = fileMeta(f);
   $('#mediaDialogDownload').disabled = f.format === 'web';
   $('#mediaDialogDownload').onclick = () => downloadAsset(f, taskId);
+  syncMediaReplyControls();
   $('#mediaDialogReply').onclick = () => {
+    if (!canReplyToMedia(taskId)) return;
     mediaDialog.close();
     replyToAsset(f, taskId);
   };
@@ -2058,9 +2077,9 @@ function renderFileReplyDrafts() {
   });
 }
 function replyToAsset(f, taskId) {
+  if (!f || !canReplyToMedia(taskId)) return;
   if(mobilePanel==='media')setMobilePanel(null,{focus:false});
   if (resultsFullscreen) setResultsFullscreen(false);
-  if (!f || run?.id !== taskId || sending) return;
   const files=fileReplyDrafts.get(taskId)||[];
   if(!files.some(file=>file.id===f.id)){
     if(files.length>=12)return toast('Mỗi lượt phản hồi hỗ trợ tối đa 12 tệp.');
@@ -2206,6 +2225,7 @@ function updateComposer() {
   q.hidden = !run?.queueCount && !run?.canceling;
   q.textContent = run?.canceling ? 'Đang hủy yêu cầu…' : (run?.queueCount || 0) + ' yêu cầu trong hàng đợi';
   $('#employeeAttachments').querySelectorAll('[data-remove-file]').forEach(button=>button.disabled=sending);
+  syncMediaReplyControls();
   teamCommands.update();
 }
 // Draft thumbnails use browser-owned object URLs; no upload or server access
