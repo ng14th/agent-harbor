@@ -698,7 +698,15 @@ test('employee workspace executes a real team runner with isolated account/task 
   assert.ok(history.history.every(h=>h.questionAt&&h.resultAt));assert.ok(history.questionAt&&history.resultAt);
   assert.equal(history.question,'Second employee fixture');
   assert.equal(history.questionImages.length,1);assert.equal(history.questionImages[0].name,'pasted.png');
-  assert.ok(history.files.every(f=>f.name!=='pasted.png'),'input remains outside result gallery');
+  const galleryImage=history.files.find(f=>f.name==='pasted.png');
+  const galleryText=history.files.find(f=>f.name==='test.txt');
+  assert.equal(galleryImage?.origin,'user');assert.equal(galleryText?.origin,'user');assert.equal(galleryText?.format,'download');
+  assert.ok(history.previewFiles.every(f=>f.fileId!==galleryImage.id),'user input must not become an AI result');
+  const textDownload=await call('/employee/tasks/'+id+'/files/'+galleryText.id+'/chunk?offset=0','GET',undefined,employee);
+  assert.equal(textDownload.r.status,200);assert.equal(Buffer.from(textDownload.body.data,'base64').toString(),'fixture');
+  assert.equal((await call('/employee/tasks/'+id+'/files/'+galleryText.id+'/chunk?offset=0','GET',undefined,other)).r.status,404);
+  const galleryStream=await fetch(base+'/api/employee/tasks/'+id+'/files/'+galleryImage.id+'/stream',{headers:{Cookie:employee,Origin:base}});
+  assert.equal(galleryStream.status,200);assert.deepEqual(Buffer.from(await galleryStream.arrayBuffer()),png);
   const imageRoute=base+'/api/employee/tasks/'+id+'/questions/'+history.requestId+'/images/'+history.questionImages[0].id;
   const imageResponse=await fetch(imageRoute+'/stream',{headers:{Cookie:employee,Origin:base}});
   assert.equal(imageResponse.status,200);assert.match(imageResponse.headers.get('content-type'),/^image\/png/);assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()),png);
@@ -707,7 +715,7 @@ test('employee workspace executes a real team runner with isolated account/task 
   assert.equal((await fetch(imageRoute+'/stream',{headers:{Cookie:other,Origin:base}})).status,404);
   assert.equal((await fetch(imageRoute.replace(history.requestId,history.history[0].requestId)+'/stream',{headers:{Cookie:employee,Origin:base}})).status,404);
   const adminImages=(await call('/employee/tasks/'+id,'GET',undefined,adminCookie)).body;
-  assert.deepEqual(adminImages.questionImages,history.questionImages);
+  assert.deepEqual(adminImages.questionImages,history.questionImages);assert.equal(adminImages.files.find(f=>f.name==='pasted.png')?.id,galleryImage.id);
 
   const replyTarget=history.history[0].requestId;
   const invalidReply=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Bad reply',reply:{requestId:'invalid-request',author:'user'}},employee);assert.equal(invalidReply.r.status,404);

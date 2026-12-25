@@ -89,16 +89,18 @@ function validateCwd(value) {
 }
 const stableId = (data) => createHash('sha256').update(data).digest('hex');
 const mediaFormats = new Set(['image', 'video', 'audio', 'pdf']);
-// Explicit output namespace only. No workspace-discovered files, source paths, uploads or arbitrary keys.
-export function employeeArtifacts(runId, rows, adminView = false) {
+// Results remain output-scoped for normal employees. Managed user uploads are
+// projected separately only when authorized by the task's recorded send.
+export function employeeArtifacts(runId, rows, adminView = false, allowedInputs = new Set()) {
   return (rows || [])
     .filter(
       (row) =>
         typeof row.key === 'string' &&
-        (row.key.startsWith('output:') || adminView) &&
-        row.origin === 'agent' &&
-        (mediaFormats.has(row.format) ||
-          (['code', 'text'].includes(row.format) && /\.html?$/i.test(row.name) && row.size <= 512 * 1024)) &&
+        ((row.origin === 'agent' && (row.key.startsWith('output:') || adminView) &&
+          (mediaFormats.has(row.format) ||
+            (['code', 'text'].includes(row.format) && /\.html?$/i.test(row.name) && row.size <= 512 * 1024))) ||
+         (row.origin === 'user' && /^harbor-file:[a-f0-9-]{36}$/.test(row.key) &&
+           (adminView || allowedInputs.has(row.key)) && row.format !== 'folder')) &&
         Number.isFinite(row.size) &&
         row.size > 0 &&
         row.size <= 64 * 1024 * 1024 &&
@@ -106,13 +108,14 @@ export function employeeArtifacts(runId, rows, adminView = false) {
     )
     .map((row) => ({
       id: stableId(JSON.stringify([runId, row.key, row.version])),
-      origin: 'agent',
+      origin: row.origin,
       key: row.key,
       path: row.path,
       outputKey: row.outputKey,
       version: row.version,
       name: approvedName(basename(row.name || 'artifact'), 'Tệp kết quả'),
-      format: /\.html?$/i.test(row.name) && ['code', 'text'].includes(row.format) ? 'web' : row.format,
+      format: row.origin === 'user' && !mediaFormats.has(row.format) ? 'download'
+        : /\.html?$/i.test(row.name) && ['code', 'text'].includes(row.format) ? 'web' : row.format,
       mime: row.mime,
       size: row.size,
       updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
@@ -298,12 +301,34 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     changeCount,
   };
 }
-// Employee inputs stay out of the result gallery. Only exact images referenced
-// by a user's recorded request in this owned task can be previewed in chat.
+// Only exact images referenced by a user's recorded request in this owned task
+// can be previewed in chat; inputs never enter automatic AI result previews.
 function employeeQuestionSource(run,record,request,adminView) {
   if(!request?.id || (!adminView && !(record.messages||[]).some(m=>m.requestId===request.id)))return '';
   const matched=(run.messages||[]).find(m=>m.kind==='task'&&m.requestId===request.id);
   return [request.prompt,matched?.text,request.userText].filter(v=>typeof v==='string').join('\n');
+}
+export function employeeOwnedInputSources(run,record) {
+  const owned=new Set();
+  for(const message of record.messages||[]) {
+    if(Array.isArray(message.attachmentSources))
+      for(const source of message.attachmentSources) if(/^harbor-file:[a-f0-9-]{36}$/.test(source)) owned.add(source);
+  }
+  // Older records predate persisted send IDs. Reuse the existing exact,
+  // owner-matched request attachment scope; never scan arbitrary directories.
+  for(const request of run.harness?.requests||[]) {
+    const message=(record.messages||[]).find(m=>m.requestId===request.id);
+    if(!message||Array.isArray(message.attachmentSources))continue;
+    for(const source of questionAttachmentSources(employeeQuestionSource(run,record,request,false))) owned.add(source);
+  }
+  return owned;
+}
+async function employeeTaskMedia(media,own,run,adminView) {
+  if(adminView)return employeeArtifacts(own.id,(await media.list(own.id)).items,true);
+  const permitted=employeeOwnedInputSources(run,own);
+  const results=(await media.listOutput(own.id)).items;
+  const inputs=permitted.size?(await media.listInputs(own.id)).items:[];
+  return employeeArtifacts(own.id,[...results,...inputs],false,permitted);
 }
 export function employeeQuestionImageRows(run,record,request,adminView,inputs) {
   const source=employeeQuestionSource(run,record,request,adminView);
@@ -923,11 +948,7 @@ export function installEmployeeWorkspace(
       const { own, run } = safeTask(req);
       let files = [];
       try {
-        files = employeeArtifacts(
-          own.id,
-          (await (req.employee.adminView ? media.list(own.id) : media.listOutput(own.id))).items,
-          req.employee.adminView,
-        );
+        files = await employeeTaskMedia(media,own,run,req.employee.adminView);
       } catch {}
       const request = (run.harness?.requests || []).at(-1);
       let inputs=[];
@@ -1110,7 +1131,7 @@ export function installEmployeeWorkspace(
       }
       const replyIds=req.body?.assetReplyIds||[];
       if(!Array.isArray(replyIds)||replyIds.length>12||new Set(replyIds).size!==replyIds.length||replyIds.some(id=>typeof id!=='string'))throw safeError(400,'Tệp phản hồi không hợp lệ.');
-      const authorizedReplies=replyIds.length?employeeArtifacts(own.id,(await (req.employee.adminView?media.list(own.id):media.listOutput(own.id))).items,req.employee.adminView):[];
+      const authorizedReplies=replyIds.length?await employeeTaskMedia(media,own,run,req.employee.adminView):[];
       const refsForReply=replyIds.map(id=>{
         const file=authorizedReplies.find(row=>row.id===id);
         if(!file)throw safeError(404,'Không tìm thấy tệp phản hồi.');
@@ -1129,10 +1150,11 @@ export function installEmployeeWorkspace(
       const access = await requireSessionSudo(own.id);
       const latestUser=session(req);
       if (!latestUser || latestUser.id!==req.employee.id || !canExecuteTask(latestUser, own, teams.get(own.id))) throw safeError(403,'Quyền task đã thay đổi.');
-      let published;
+      let published, sentSources=[];
       try {
         if (ids.length) published = attachments.publish(run.id, ids);
         const refs = published?.items || [];
+        sentSources=refs.map(file=>file.source).filter(source=>/^harbor-file:[a-f0-9-]{36}$/.test(source));
         const prompt = appendTeamReply(attachmentPrompt(replyText, refs), quote);
         if (controls.queueSupported)
           teams.addPrompt(own.id, { id: requestId, text: displayText, prompt, attachments: refs });
@@ -1151,7 +1173,7 @@ export function installEmployeeWorkspace(
       if (taskRow(own.id, req.employee.id))
         db.prepare('UPDATE employee_tasks SET messages=? WHERE id=? AND owner=?').run(
           JSON.stringify(
-            [...own.messages, { text: displayText, requestId, at: new Date(now()).toISOString() }].slice(
+            [...own.messages, { text: displayText, requestId, attachmentSources:sentSources, at: new Date(now()).toISOString() }].slice(
               -100,
             ),
           ),
@@ -1231,12 +1253,8 @@ export function installEmployeeWorkspace(
     }
   }));
   async function findFile(req) {
-    const { own } = safeTask(req);
-    const row = employeeArtifacts(
-      own.id,
-      (await (req.employee.adminView ? media.list(own.id) : media.listOutput(own.id))).items,
-      req.employee.adminView,
-    ).find((x) => x.id === req.params.file);
+    const { own,run } = safeTask(req);
+    const row = (await employeeTaskMedia(media,own,run,req.employee.adminView)).find((x) => x.id === req.params.file);
     if (!row) throw safeError(404, 'Không tìm thấy tệp được phép xem.');
     return { own, row };
   }
@@ -1247,7 +1265,7 @@ export function installEmployeeWorkspace(
       if (row.format === 'web') throw safeError(415, 'Web preview chỉ hỗ trợ xem.');
       const offset = Number(req.query.offset || 0);
       if (!Number.isSafeInteger(offset) || offset < 0) throw safeError(400, 'Vị trí không hợp lệ.');
-      const got = await media.read(own.id, row.key, row.version, 'preview', offset);
+      const got = await media.read(own.id, row.key, row.version, row.origin==='user'?'download':'preview', offset);
       if (typeof got.data !== 'string') throw safeError(415, 'Tệp không hỗ trợ xem.');
       res.json({ data: got.data, next: got.next, size: got.size });
     }),

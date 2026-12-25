@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {employeeArtifacts,employeeResultParts,employeeRunView} from '../apps/employee/server/employee-workspace.js';
+import {employeeArtifacts,employeeResultParts,employeeRunView,employeeOwnedInputSources} from '../apps/employee/server/employee-workspace.js';
 
 const files=employeeArtifacts('run-a',[
  {key:'output:one/video.mp4',outputKey:'one/video.mp4',path:'/private/demo/one/video.mp4',name:'video.mp4',format:'video',mime:'video/mp4',origin:'agent',size:100,version:'v1'},
@@ -80,4 +80,22 @@ test('Employee projection separates delivered but unaccepted work from execution
   const invalid=employeeRunView({...run,harness:{requests:[req]}},record);
   assert.equal(invalid.reviewRequired,false);assert.equal(invalid.hasError,true);assert.ok(invalid.error);
  }
+});
+
+test('Employee gallery includes its sent media and download-only documents without exposing unrelated inputs',()=>{
+ const file=(n)=>'harbor-file:'+String(n).padStart(8,'0')+'-1111-2222-3333-444444444444';
+ const names=['sent.png','sent.mp3','notes.txt','other.png','unowned.mp3'];
+ const inputs=names.map((name,i)=>({key:file(i+1),name,origin:'user',format:['image','audio','text','image','audio'][i],mime:'application/octet-stream',version:'1',size:100,updatedAt:100}));
+ const run={harness:{requests:[{id:'legacy',prompt:'[audio]('+file(2)+')'},{id:'someone-else',prompt:'[other]('+file(4)+')'},{id:'new',prompt:'[forged]('+file(5)+')'}]}};
+ const record={id:'run-a',messages:[{requestId:'legacy'},{requestId:'new',attachmentSources:[file(1),file(3)]}]};
+ const allowed=employeeOwnedInputSources(run,record);
+ assert.deepEqual([...allowed].sort(),[file(1),file(2),file(3)].sort());
+ const output={key:'output:generated.mp4',name:'generated.mp4',origin:'agent',format:'video',size:100,version:'1'};
+ const rows=[output,...inputs,{...output,key:'private.mp4'}];
+ const included=employeeArtifacts('run-a',rows,false,allowed);
+ assert.deepEqual(included.map(f=>[f.name,f.origin,f.format]),[['generated.mp4','agent','video'],['sent.png','user','image'],['sent.mp3','user','audio'],['notes.txt','user','download']]);
+ assert.equal(employeeArtifacts('run-a',rows,true).length,7);
+ const publicView=employeeRunView({status:'idle'},record,included);
+ assert.equal(publicView.files.length,4);assert.ok(publicView.files.every(f=>!('key' in f)));
+ assert.equal(publicView.previewFiles.length,0);
 });
