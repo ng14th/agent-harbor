@@ -431,6 +431,14 @@ export function employeeArchiveMessages(messages, record, adminView = false) {
   });
 }
 
+// Unknown or disabled usernames must incur the same password verification
+// work as an existing account. A dummy verification can never authenticate.
+export function employeeLoginPasswordValid(user, password, dummyRecord, verify = checkPassword) {
+  if (typeof password !== 'string' || password.length > 256) return false;
+  const valid = verify(password, user ? JSON.parse(user.password) : dummyRecord);
+  return Boolean(user && valid);
+}
+
 export function installEmployeeWorkspace(
   app,
   {
@@ -461,6 +469,8 @@ export function installEmployeeWorkspace(
     router = express.Router(),
     admin = express.Router(),
     rate = new Map();
+  // Use the same salt/hash format and scrypt parameters as real accounts.
+  const dummyPasswordRecord = passwordRecord(randomBytes(32).toString('hex'));
   let streams = 0,
     questionThumbnailRequests = 0,
     uploading = 0;
@@ -658,7 +668,7 @@ export function installEmployeeWorkspace(
       }
       if (attempt.count >= 10) throw safeError(429, 'Quá nhiều lần thử.');
       const u = byUsername(n);
-      if (!u || typeof p !== 'string' || p.length > 256 || !checkPassword(p, JSON.parse(u.password))) {
+      if (!employeeLoginPasswordValid(u, p, dummyPasswordRecord)) {
         attempt.count++;
         rate.set(key, attempt);
         throw safeError(401, 'Tên đăng nhập hoặc mật khẩu không đúng.');
