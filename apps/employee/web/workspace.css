@@ -6521,3 +6521,19 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
   .new-task-card { padding:10px; }
   .new-task-card > label:not(:first-child) { margin-top:10px; }
 }
+
+/* Give the conversation the 20% released from the right-side workspace.
+   Keep a practical minimum on smaller desktop windows; phones stay stacked. */
+@media (min-width:1151px) {
+  #workspaceShell:not(.results-column-collapsed) .grid {
+    grid-template-columns:minmax(0,69.6fr) minmax(300px,30.4fr);
+  }
+  #workspaceShell.tasks-collapsed:not(.results-column-collapsed) .grid {
+    grid-template-columns:minmax(0,72fr) minmax(300px,28fr);
+  }
+}
+@media (min-width:1024px) and (max-width:1150px) {
+  #workspaceShell:not(.results-column-collapsed) .grid {
+    grid-template-columns:minmax(0,68fr) minmax(280px,32fr);
+  }
+}
