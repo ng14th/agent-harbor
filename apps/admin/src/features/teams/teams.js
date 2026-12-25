@@ -1039,7 +1039,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     }
     function questionBody(value) {
       const saved = readTeamReply(value), quote = saved.quote, attachments=teamQuestionImages(saved.text,resultMedia,esc);
-      return (quote ? `<blockquote class="team-reply-quote"><strong>${quote.author === 'user' ? ui('Trả lời bạn') : ui('Trả lời Agent Harbor')}</strong><span>${esc(quote.excerpt)}</span></blockquote>` : '') + text(attachments.text) + attachments.markup;
+      const content=(quote ? `<blockquote class="team-reply-quote"><strong>${quote.author === 'user' ? ui('Trả lời bạn') : ui('Trả lời Agent Harbor')}</strong><span>${esc(quote.excerpt)}</span></blockquote>` : '') + (attachments.text ? text(attachments.text) : '');
+      return attachments.markup + (content ? `<div class="team-question-content">${content}</div>` : '');
     }
     const memberIdentity = (id, suffix = '') => { const member = run.members?.find(member => member.id === id); return `<span class="team-message-agent">${member ? badge(member.provider) : ''}<span>${esc(memberName(id) + suffix)}</span></span>`; };
     const cards = teamProgressCards(run, timeline);

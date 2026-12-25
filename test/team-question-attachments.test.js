@@ -16,7 +16,7 @@ test('extract only actual managed question links and preserve non-image text',()
  assert.doesNotMatch(withoutQuestionImageLinks(prompt,[source]),/test \[1/);
  assert.deepEqual(questionAttachmentSources('[spoof](https://example.test/x.png) /tmp/test.png '+source),[]);
  const admin=teamQuestionImages(prompt,[image,file],String);
- assert.match(admin.markup,/data-question-media-key/);assert.match(admin.markup,/test \[1\]\.png/);
+ assert.match(admin.markup,/data-question-media-key/);assert.doesNotMatch(admin.markup,/test \[1\]\.png|<span>/);
  assert.equal(teamQuestionImages(prompt,[{...image,origin:'agent'},file],String).markup,'');
 });
 test('Employee receives only image metadata for its own exact request; cannot borrow another question or path',()=>{

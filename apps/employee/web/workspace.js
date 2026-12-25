@@ -926,7 +926,7 @@ function questionImageMarkup(view) {
   if(!view.requestId||!images.length||!selected)return '';
   return `<div class="employee-question-images">${images.map(file=>{
     const endpoint=questionImagePath(selected,view.requestId,file.id);
-    return `<button type="button" class="employee-question-image" data-question-preview="${esc(endpoint)}" data-question-name="${esc(file.name)}" data-question-size="${esc(file.size)}" title="Xem trước ${esc(file.name)}"><img src="${esc(endpoint)}/thumbnail" alt="${esc(file.name)}" loading="lazy" decoding="async"><span>${esc(file.name)}</span></button>`;
+    return `<button type="button" class="employee-question-image" data-question-preview="${esc(endpoint)}" data-question-name="${esc(file.name)}" data-question-size="${esc(file.size)}" title="Xem ảnh" aria-label="Xem ảnh đính kèm"><img src="${esc(endpoint)}/thumbnail" alt="Ảnh đính kèm" loading="lazy" decoding="async"></button>`;
   }).join('')}</div>`;
 }
 function openQuestionImage(endpoint,name) {
@@ -944,6 +944,7 @@ function questionBubble(view) {
     '<div class="message user employee-question"><div class="employee-question-meta"><strong>Bạn</strong>' +
     messageTime(view.questionAt || view.at) +
     '</div><div class="bubble">' +
+    questionImageMarkup(view) +
     (quote
       ? '<div class="employee-question-quote"><strong>' +
         esc(quote.author === 'user' ? 'Bạn' : 'Agent Harbor') +
@@ -951,7 +952,7 @@ function questionBubble(view) {
         esc(quote.excerpt) +
         '</span></div>'
       : '') +
-    esc(text) + questionImageMarkup(view) +
+    (text ? `<div class="employee-question-content">${esc(text)}</div>` : '') +
     '</div>' +
     replyButton(view, 'user') +
     '</div>'

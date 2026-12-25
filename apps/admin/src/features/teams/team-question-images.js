@@ -4,7 +4,7 @@ export function teamQuestionImages(value, items, esc) {
   const images=questionImageItems(value,items);
   return {
     text:withoutQuestionImageLinks(value,images.map(row=>row.key)),
-    markup:images.length?`<div class="team-question-images">${images.map(row=>`<a href="#session-media" data-media-source="${esc(encodeURIComponent(row.key))}" title="${esc(row.name)}" class="team-question-image"><img data-question-media-key="${esc(row.key)}" data-question-media-version="${esc(row.version||'')}" data-question-media-format="${esc(row.format)}" data-question-media-size="${esc(row.size||0)}" data-question-media-mime="${esc(row.mime||'')}" alt="${esc(row.name)}" loading="lazy" decoding="async"><span>${esc(row.name)}</span></a>`).join('')}</div>`:''
+    markup:images.length?`<div class="team-question-images">${images.map(row=>`<a href="#session-media" data-media-source="${esc(encodeURIComponent(row.key))}" title="Xem ảnh" aria-label="Xem ảnh đính kèm" class="team-question-image"><img data-question-media-key="${esc(row.key)}" data-question-media-version="${esc(row.version||'')}" data-question-media-format="${esc(row.format)}" data-question-media-size="${esc(row.size||0)}" data-question-media-mime="${esc(row.mime||'')}" alt="Ảnh đính kèm" loading="lazy" decoding="async"></a>`).join('')}</div>`:''
   };
 }
 const max=16*1024*1024;
