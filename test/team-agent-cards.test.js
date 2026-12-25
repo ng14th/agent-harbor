@@ -81,3 +81,9 @@ test('team card groups account, model and effort on the left; personal, shared a
   assert.ok(right.indexOf('Rules/skills riêng')<right.indexOf('Rules/skills chung')&&right.indexOf('Rules/skills chung')<right.indexOf('Codex dùng chung'));
   assert.match(right,/\/tmp\/local/);assert.match(right,/\/tmp\/skills/);assert.match(right,/\/tmp\/shared/);
 });
+
+test('team agent probe displays heartbeat and preserves independent busy/result states',()=>{
+  const idle=renderTeamAgentCard(agent,opts);assert.match(idle,/data-team-agent-probe="member-a"[^>]*data-probe-tone="neutral"[^>]*><i>activity<\/i>/);
+  const busy=renderTeamAgentCard(agent,{...opts,probeBusy:true});assert.match(busy,/data-team-agent-probe="member-a"[^>]*data-probe-tone="processing"[^>]*aria-busy="true"[^>]*disabled[^>]*><i>activity<\/i>/);
+  const success=renderTeamAgentCard(agent,{...opts,probe:{status:'responded',verified:true}});assert.match(success,/data-team-agent-probe="member-a"[^>]*data-probe-tone="complete"/);
+});

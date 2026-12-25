@@ -6603,9 +6603,14 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .team-member-choice{cursor:pointer;}
 .new-task-member-preview .new-task-member-avatar{cursor:pointer;}
 .new-task-member-preview:hover .new-task-member-name strong{text-decoration:none;}
-.employee-agent-probe{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;min-width:24px;min-height:24px;padding:2px;border:1px solid transparent;border-radius:6px;background:transparent;color:#70806d;box-shadow:none;cursor:pointer;}
+.employee-agent-probe{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;min-width:28px;min-height:28px;padding:3px;border:1px solid #a9bfa4;border-radius:7px;background:#eef4e8;color:#396445;box-shadow:none;cursor:pointer;}
 .employee-agent-probe .icon{width:16px;height:16px;stroke-width:1.8;}
-.employee-agent-probe:hover:not(:disabled){background:#e7eee0;border-color:#c9dac3;}
+.employee-agent-probe:hover:not(:disabled){background:#d9ead3;border-color:#699b6b;}
+.employee-agent-probe:focus-visible{outline:2px solid #397744;outline-offset:2px;}
+.employee-agent-probe[data-tone="complete"]{background:#e0f2e7;border-color:#9bcdb1;}
+.employee-agent-probe[data-tone="error"]{background:#fbe9e6;border-color:#e5b4ad;}
+.employee-agent-probe[data-tone="warning"]{background:#faf0d9;border-color:#e1cb96;}
+.employee-agent-probe[data-tone="processing"]{background:#e5effa;border-color:#a8c6e6;}
 .employee-agent-probe[data-tone="complete"],.employee-agent-probe-result[data-tone="complete"]{color:#078063;}
 .employee-agent-probe[data-tone="error"],.employee-agent-probe-result[data-tone="error"]{color:#b3423d;}
 .employee-agent-probe[data-tone="warning"],.employee-agent-probe-result[data-tone="warning"]{color:#957121;}
@@ -6616,4 +6621,4 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .team-member-detail-head>.employee-agent-probe-result:not([hidden]){margin-top:5px;}
 @keyframes employee-probe-pulse{50%{opacity:.35;transform:scale(.88)}}
 @media(prefers-reduced-motion:no-preference){.employee-agent-probe[data-tone="processing"] .icon{animation:employee-probe-pulse 1s ease-in-out infinite;}}
-@media(max-width:720px){.team-member-choice{flex-basis:190px;}.employee-agent-probe{width:25px;height:25px;}}
+@media(max-width:720px){.team-member-choice{flex-basis:190px;}.employee-agent-probe{width:30px;height:30px;min-width:30px;min-height:30px;}}
