@@ -5910,6 +5910,8 @@ body {
   margin: 0;
 }
 #chat-card .employee-report .employee-result-summary.direct {
+  font-size: 0.74rem;
+  line-height: 1.45;
   font-weight: 700;
   color: #34472e;
 }

@@ -13,6 +13,7 @@
 .team-report-main{min-width:0;overflow-wrap:anywhere}
 .team-report-conclusion{margin:10px 0 4px;font-size:.82rem;color:var(--muted);line-height:1.5}
 .team-report-conclusion strong{color:var(--control-ink)}
+.team-report-conclusion-direct{font-size:.74rem;line-height:1.45}
 .team-report-debate{border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--panel) 95%,var(--bg));min-width:0}
 .team-report-debate>summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;font-size:.8rem;font-weight:650;list-style:none}
 .team-report-debate>summary::-webkit-details-marker{display:none}
