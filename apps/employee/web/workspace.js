@@ -803,7 +803,8 @@ function setMobilePanel(next,{focus=true}={}){
   mobilePanel=next;
   const shell=$('#workspaceShell'),sidebar=$('#taskSidebar'),media=$('#results-card'),header=$('.workspace-header'),chat=$('#chat-card');
   shell.dataset.mobilePanel=next||'';
-  $('#mobilePanelBackdrop').hidden=!next;
+  $('#mobilePanelBackdrop').hidden=next!=='tasks';
+  $('#employeeThemeColor')?.setAttribute('content',mobile&&next==='media'?'#fbefd9':'#f8faf2');
   $('#mobileTaskToggle').setAttribute('aria-expanded',String(next==='tasks'));
   $('#mobileMediaToggle').setAttribute('aria-expanded',String(next==='media'));
   sidebar.inert=mobile&&next!=='tasks';media.inert=mobile&&next!=='media';
