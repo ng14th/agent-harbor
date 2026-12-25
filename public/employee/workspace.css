@@ -5256,3 +5256,160 @@ body {
     height: 23px;
   }
 }
+
+/* Compact, even peach results gallery; quick actions overlay instead of adding a card row. */
+#results-card:has(#workspacePane:not([hidden])) .results-heading {
+  min-height: 47px;
+  padding-block: 8px;
+}
+#results-card .workspace-pane .asset-tools {
+  gap: 6px;
+  padding: 9px 10px 8px;
+}
+#results-card .asset-categories {
+  gap: 4px;
+}
+#results-card .asset-categories button {
+  border: 1px solid #e5cbb6;
+  background: #faecdf;
+  min-height: 28px;
+  padding: 4px 7px;
+  color: #775038;
+}
+#results-card .asset-categories button.active {
+  color: #fff8ef;
+  background: #a4572d;
+  border-color: #a4572d;
+}
+#results-card .asset-categories .asset-web-row button:not(.active) {
+  background: transparent;
+  border-color: transparent;
+}
+#results-card .asset-web-row .icon {
+  width: 16px;
+  height: 16px;
+}
+#results-card .asset-search-row {
+  gap: 6px;
+}
+#results-card .asset-search,
+#results-card .asset-folder-button {
+  min-height: 34px;
+  height: 34px;
+}
+#results-card .asset-folder-button {
+  width: 34px;
+}
+#results-card .asset-refine {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: stretch;
+}
+#results-card .asset-refine label {
+  min-height: 34px;
+  padding: 4px 6px;
+  gap: 4px;
+  white-space: nowrap;
+}
+#results-card .asset-refine select {
+  flex: 1 1 0;
+  width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 0;
+}
+#results-card #assetList {
+  padding: 0 10px 10px;
+  gap: 6px;
+}
+#results-card .gallery-asset {
+  position: relative;
+  min-height: 0;
+  padding: 3px;
+  gap: 0;
+  border: 1px solid #e5cbb6;
+  background: #fbefe5;
+  box-shadow: none;
+}
+#results-card .gallery-asset:hover {
+  border-color: #e5cbb6;
+  background: #fbefe5;
+}
+#results-card .gallery-asset.selected {
+  border-color: #ea791c;
+  box-shadow: inset 0 0 0 1px #ea791c;
+  background: #fbefe5;
+}
+#results-card .gallery-asset .asset-open {
+  min-height: 0;
+  gap: 0;
+}
+#results-card .gallery-asset .asset-meta {
+  padding: 4px 3px 3px;
+}
+#results-card .gallery-asset .asset-title {
+  color: #513a2a;
+  line-height: 1.25;
+}
+#results-card .gallery-asset .asset-sub {
+  margin-top: 2px;
+  min-height: 17px;
+  gap: 3px;
+  line-height: 1.2;
+}
+#results-card .asset-file-detail {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#results-card .gallery-asset .asset-origin {
+  flex: none;
+  padding: 2px 4px;
+}
+#results-card .gallery-actions {
+  position: absolute;
+  z-index: 3;
+  top: 6px;
+  right: 6px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+#results-card .gallery-asset:hover .gallery-actions,
+#results-card .gallery-asset:focus-within .gallery-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+#results-card .gallery-actions .media-action {
+  background: #faf2e9f2;
+}
+@media (hover: none) {
+  #results-card .gallery-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (max-width: 720px) {
+  #results-card .asset-refine label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px 6px;
+  }
+  #results-card .asset-refine select {
+    flex: none;
+    width: 100%;
+  }
+  #results-card .asset-categories button {
+    padding: 4px 6px;
+    gap: 3px;
+  }
+  #results-card .gallery-actions {
+    top: 5px;
+    right: 5px;
+    gap: 2px;
+  }
+}

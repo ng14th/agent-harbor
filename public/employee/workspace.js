@@ -298,7 +298,8 @@ function setResultPane(value) {
   $('#workspacePane').hidden = value !== 'workspace';
   const workspace = value === 'workspace';
   $('#resultsHeadingTitle').textContent = workspace ? 'Danh sách kết quả' : 'Review kết quả gần nhất';
-  $('#resultsHeadingSubtitle').textContent = workspace ? 'Tất cả sản phẩm của phiên' : 'Media · Web preview';
+  $('#resultsHeadingSubtitle').hidden = workspace;
+  $('#resultsHeadingSubtitle').textContent = 'Media · Web preview';
   $('#reviewHeaderStatus').hidden = workspace;
   $('#workspaceHeaderStatus').hidden = !workspace;
   const toggle = $('#workspacePaneTab');
@@ -425,6 +426,7 @@ function renderFlow() {
 // Browser-decoded thumbnails use only the existing authenticated Range endpoint.
 // Decode visible media in at most three jobs; retain bounded JPEGs by opaque file ID.
 let assetSignature = '',
+  gallerySelection = null,
   thumbState = null;
 const thumbCache = new Map();
 function stopAssetThumbs() {
@@ -435,6 +437,7 @@ function stopAssetThumbs() {
 function resetAssetThumbs() {
   stopAssetThumbs();
   assetSignature = '';
+  gallerySelection = null;
   for (const url of thumbCache.values()) URL.revokeObjectURL(url);
   thumbCache.clear();
 }
@@ -656,6 +659,7 @@ function renderAssets() {
     if (sort === 'name-desc') return b.name.localeCompare(a.name, 'vi');
     return (b.updatedAt || 0) - (a.updatedAt || 0);
   });
+  if (gallerySelection && !files.some((f) => f.id === gallerySelection)) gallerySelection = null;
   const filtering = query || filter !== 'all' || format || creator;
   $('#workspaceTabCount').textContent = files.length;
   $('#allAssetCount').textContent = files.length;
@@ -697,7 +701,7 @@ function renderAssets() {
                 : 'file';
       return (
         '<div class="asset gallery-asset ' +
-        (a.id === chosen ? 'selected' : '') +
+        (a.id === (gallerySelection || chosen) ? 'selected' : '') +
         '" data-file="' +
         esc(a.id) +
         '" title="' +
@@ -714,11 +718,11 @@ function renderAssets() {
         icon(glyph) +
         '</span></span><span class="asset-meta"><strong class="asset-title">' +
         esc(a.name) +
-        '</strong><span class="asset-sub">.' +
+        '</strong><span class="asset-sub"><span class="asset-file-detail">.' +
         esc(assetExtension(a)) +
         ' · ' +
         Math.max(1, Math.round(a.size / 1024)) +
-        ' KB <span class="asset-origin">' +
+        ' KB</span><span class="asset-origin">' +
         ((a.origin || 'agent') === 'agent' ? 'AI' : 'Bạn') +
         '</span></span></span></button></div>'
       );
@@ -953,6 +957,12 @@ function openMediaViewer(id = chosen, preservePlayback = false) {
   const f = run?.files.find((x) => x.id === id);
   if (!f) return;
   const taskId = run.id;
+  if (resultPane === 'workspace') {
+    gallerySelection = id;
+    $('#assetList')
+      .querySelectorAll('[data-file]')
+      .forEach((tile) => tile.classList.toggle('selected', tile.dataset.file === id));
+  }
   const inline = resultPane === 'review' && chosen === id ? $('#screen').querySelector('video,audio') : null;
   const saved = playbackState(inline);
   inline?.pause();
