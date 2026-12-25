@@ -48,6 +48,11 @@ test('document link parsing preserves Markdown destinations and never claims ext
   assert.deepEqual(links.map(link => link.source), ['/tmp/report with spaces.md', 'docs/next.md:12']);
 });
 
+test('document link parser handles long extension-free output and preserves supported destinations',()=>{
+  const links=documentLinks('z'.repeat(128*1024)+' docs/report.md:12 file:///tmp/next.markdown [Report](</tmp/report with spaces.md>) https://example.test/private.md');
+  assert.deepEqual(links.map(link=>link.source),['docs/report.md:12','file:///tmp/next.markdown','/tmp/report with spaces.md']);
+});
+
 test('phone terminal links span wrapped rows and account for wide characters before a path', () => {
   const source = '/workspace/docs/native-runtimes.md';
   const text = '🦀 ' + source, cols = 12, cells = [];

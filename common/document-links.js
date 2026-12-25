@@ -22,7 +22,9 @@ export function documentLinks(text) {
     const start = match.index + match[0].indexOf(match[1]) + Number(match[1].startsWith('<'));
     add(source, start, start + source.length);
   }
-  for (const match of text.matchAll(/(?:file:\/\/\/|[a-z]:[\\/]|\.?\.?\/)?[^\s<>"'`()[\]]+\.(?:md|markdown)(?::\d+(?::\d+)?)?(?:#[^\s<>"'`()[\]]*)?/gi)) {
+  // A bare destination begins at a token boundary. Do not retry the
+  // same extension-free terminal word at every character.
+  for (const match of text.matchAll(/(?<![^\s<>"'`()[\]])(?:file:\/\/\/|[a-z]:[\\/]|\.?\.?\/)?[^\s<>"'`()[\]]+\.(?:md|markdown)(?::\d+(?::\d+)?)?(?:#[^\s<>"'`()[\]]*)?/gi)) {
     add(match[0], match.index, match.index + match[0].length);
   }
   return links.sort((a, b) => a.start - b.start);
