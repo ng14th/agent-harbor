@@ -452,7 +452,8 @@ test('Team configuration never displays per-session Full access or a sudo passwo
     assert.doesNotMatch(body, /name="sudoPassword"|name="fullServerAccess"|team-sudo-settings/);
     assert.match(body, /data-provider="codex"/); assert.match(body, /data-provider="gemini"/);
     assert.ok(body.indexOf('<h3>Session details</h3>') < body.indexOf('name="coordinationPrompt"'));
-    assert.ok(body.indexOf('name="coordinationPrompt"') < body.indexOf('<h3>Task</h3>'));
+    assert.doesNotMatch(body, /<h3>Task<\/h3>|name="taskPrompt"/);
+    assert.ok(body.indexOf('name="coordinationPrompt"') < body.indexOf('<h3>Members</h3>'));
   }
 });
 
@@ -471,7 +472,7 @@ test('empty Team uses the Terminal welcome layout and the create action, without
   assert.equal(creates, 1);
 });
 
-test('running configuration exposes task and subagent sections and submits only changed tasks', async () => {
+test('running configuration omits the legacy mission and changes only session settings', async () => {
   setLanguage('vi');
   let dialog, fileOptions;
   const calls = [], previews = [];
@@ -484,33 +485,23 @@ test('running configuration exposes task and subagent sections and submits only 
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, taskPrompt: 'Existing task', taskRevision: 'task-one', taskAttachments: [photo, note, { name: 'private', source: '/secret/path' }], leaderSubagentsEnabled: true, leaderSubagentsRevision: 'revision-one', revision: 'config-one', coordinationPrompt: 'Prior rule' }, 'team/session');`, context);
   assert.match(dialog.body, /name="leaderSubagentsEnabled" checked/);
-  assert.ok(dialog.body.indexOf('<h3>Thông tin phiên</h3>') < dialog.body.indexOf('<h3>Nhiệm vụ</h3>'));
+  assert.ok(dialog.body.indexOf('<h3>Thông tin phiên</h3>') < dialog.body.indexOf('<h3>Thành viên</h3>'));
   assert.match(dialog.body, /name="coordinationPrompt"[^>]*required/);
   assert.match(dialog.body, /Rule điều phối chung/);
   assert.match(dialog.body, /data-agent-md-device/);
   assert.match(dialog.body, /data-agent-md-host/);
-  assert.match(dialog.body, /<h3>Nhiệm vụ<\/h3>.*name="taskPrompt".*>Existing task<\/textarea>/);
+  assert.doesNotMatch(dialog.body, /<h3>Nhiệm vụ|name="taskPrompt"|Existing task|team-task-attachments/);
   assert.doesNotMatch(dialog.body, /name="name"|name="cwd"|name="sudoPassword"|name="leaderId"/);
   await dialog.submit({ leaderSubagentsEnabled: 'on' });
   await dialog.submit({});
   assert.deepEqual(calls, [true, false].map(enabled => ({ path: '/team-runs/team%2Fsession/leader-subagents', body: { enabled, settings, revision: 'revision-one' } })));
   await dialog.submit({ leaderSubagentsEnabled: 'on', taskPrompt: 'Updated task' });
-  assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', taskPrompt: 'Updated task', taskRevision: 'task-one' });
+  assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one' });
   await dialog.submit({ leaderSubagentsEnabled: 'on', coordinationPrompt: '# New rule\n' });
   assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', coordinationPrompt: '# New rule\n', memberRevision: 'config-one' });
-  assert.deepEqual(Array.from(fileOptions.getSavedItems()), [photo, note]);
-  fileOptions.onOpenSaved(photo, {});
-  assert.equal(previews[0][0].id, 'team/session');
-  assert.equal(previews[0][1], photo.source);
-  assert.equal(previews[0][0].canMediaReply, false);
-  fileOptions.onRemoveSaved(photo);
-  await dialog.submit({ leaderSubagentsEnabled: 'on', taskPrompt: 'Existing task' });
-  assert.deepEqual(calls.at(-1).body, { enabled: true, settings, revision: 'revision-one', taskPrompt: 'Existing task', taskRevision: 'task-one', taskAttachmentSources: [note.source] });
-  fileOptions.onRemoveSaved(note);
-  await dialog.submit({ leaderSubagentsEnabled: 'on', taskPrompt: 'Existing task' });
-  assert.deepEqual(calls.at(-1).body.taskAttachmentSources, []);
+  assert.equal(fileOptions, undefined);
+  assert.equal(previews.length, 0);
   assert.ok(!Object.hasOwn(calls.at(-1).body, 'mediaAttachments'));
-
 });
 
 test('locked Team roster saves selected runtime policies without sending removed agents', async () => {
@@ -527,7 +518,7 @@ test('locked Team roster saves selected runtime policies without sending removed
   let dialog;
   const context = vm.createContext({ icon: () => '', ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, icon: () => '', badge: () => '', providerNames: {}, library: { agents: [] }, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }), taskImages: null, createImageInput: () => ({ bind() {}, setSending() {}, stage: () => [], snapshot: () => [] }), document: { querySelector: selector => selector === '#dialog-form' ? form : { addEventListener() {} }, querySelectorAll: queryMembers }, openDialog: (_title, body, _button, submit, options) => { dialog = { body, submit, options }; }, api: async (path, request) => { calls.push([path, JSON.parse(request.body)]); return {}; }, refreshWorkspace: async () => {}, toast() {} });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ configurationLocked: true, name: 'test', cwd: '/project', leaderId: 'lead', agentIds: ['lead','worker','remove'], members: [{ id:'lead', name:'Lead', timeoutSeconds:120 }, { id:'worker', name:'Worker', timeoutSeconds:90 }, { id:'remove', name:'Remove', timeoutSeconds:60 }], memberRevision: 'test', revision:'member-r1', taskPrompt:'Task', taskRevision:'task-r1', leaderSubagentsRevision:'sub-r1' }, 'running-team');`, context);
-  assert.match(dialog.body, /<h3>Nhiệm vụ<\/h3>[\s\S]*?<h3>Thành viên<\/h3>[\s\S]*?data-session-member-timeout[\s\S]*?<h3>Subagents<\/h3>/);
+  assert.match(dialog.body, /<h3>Thông tin phiên<\/h3>[\s\S]*?<h3>Thành viên<\/h3>[\s\S]*?data-session-member-timeout[\s\S]*?<h3>Subagents<\/h3>/);
   assert.equal(dialog.options.canSubmit({}, form), true);
   rows[2].checkbox.checked = false;
   assert.equal(dialog.options.canSubmit({}, form), true);
@@ -586,11 +577,11 @@ test('new Team setup opens idle without a mission or staged attachments, with co
 
 test('Team setup starts with session details and embeds common coordination before the other tabs', () => {
   const setup = section('    openDialog(configuration ?', '      const agentIds =');
-  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{coordinationField\}[\s\S]*?<\/section>\$\{taskField\}[\s\S]*?Thành viên/);
+  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{coordinationField\}[\s\S]*?<\/section>[\s\S]*?Thành viên/);
   assert.doesNotMatch(setup, /name="coordinationPrompt"/);
   const task = section('    const coordinationField =', '    let subagents;');
   assert.match(task, /name="coordinationPrompt"/);
-  assert.doesNotMatch(task.slice(task.indexOf('const taskField')), /\$\{coordinationField\}/);
+  assert.doesNotMatch(task, /const taskField|name="taskPrompt"/);
 });
 
 test('opening a session from the flow keeps the flow tab active', async () => {

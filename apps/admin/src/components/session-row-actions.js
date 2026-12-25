@@ -1,3 +1,4 @@
+import { renderUiIcon, uiGlyph } from '../../../../common/ui-icons.js';
 import { getLanguage, ui } from '../app/i18n.js';
 import { pulseMobile } from './mobile-haptics.js';
 
@@ -19,20 +20,8 @@ export function rowActionLabel(label) {
   return getLanguage() === 'en' && Object.hasOwn(compactEnglish, label) ? compactEnglish[label] : ui(label);
 }
 
-const glyphs = {
-  pin: '<path d="m16 3 5 5-3 1-3 4v3l-2 2-7-7 2-2h3l4-3 1-3ZM9.5 14.5 4 20"/>',
-  unpin: '<path d="m16 3 5 5-3 1-2 3m-1 4-2 2-7-7 2-2h2m-.5 5.5L4 20M3 3l18 18"/>',
-  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8h.01"/>',
-  pause: '<path d="M9 6v12m6-12v12"/>',
-  resume: '<path d="M9 5.5 18 12l-9 6.5z"/>',
-  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8m-9 5h4"/>',
-  restore: '<path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M3 9h18M8.5 6.5 12 3l3.5 3.5M12 3v11"/>',
-  delete: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
-  retry: '<path d="M20 11a8 8 0 1 0-2 6m2-10v4h-4"/>',
-};
-
 export function rowActionIcon(id, size) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${Object.hasOwn(glyphs, id) ? glyphs[id] : glyphs.info}</svg>`;
+  return renderUiIcon(uiGlyph(id) ? id : 'info', size);
 }
 
 export function closeRowActions(restoreFocus = false) {
@@ -51,7 +40,7 @@ export function rowActionsAttributes(key, label, attrs, esc, actionLabel = 'Thao
 }
 
 export function rowActionsTrigger(key, label, attrs, esc, actionLabel = 'Thao tác phiên') {
-  return `<button type="button" class="session-row-actions-trigger" ${rowActionsAttributes(key, label, attrs, esc, actionLabel)}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>`;
+  return `<button type="button" class="session-row-actions-trigger" ${rowActionsAttributes(key, label, attrs, esc, actionLabel)}>${renderUiIcon('more',18)}</button>`;
 }
 
 export function mobileSessionTitle(key, name, esc) {

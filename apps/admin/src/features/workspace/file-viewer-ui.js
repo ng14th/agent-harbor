@@ -1,3 +1,4 @@
+import { renderUiIcon } from '../../../../../common/ui-icons.js';
 import { locale, ui } from '../../app/i18n.js';
 
 export function viewerElement(tag, className, value) {
@@ -6,13 +7,6 @@ export function viewerElement(tag, className, value) {
   if (value !== undefined) node.textContent = value;
   return node;
 }
-
-const icons = {
-  download: '<path d="M12 3v11m-4-4 4 4 4-4M5 15v5h14v-5"/>',
-  reply: '<path d="m10 7-5 5 5 5m-5-5h8a5 5 0 0 1 5 5v2"/>',
-  external: '<path d="M13 5h6v6m0-6-8 8m-2-7H5v13h13v-4"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
-};
 
 export function viewerAction(action, label, href) {
   const node = viewerElement(href ? 'a' : 'button', 'session-media-icon session-file-action');
@@ -24,7 +18,7 @@ export function viewerAction(action, label, href) {
   node.setAttribute('aria-label', text);
   const icon = viewerElement('span', 'session-media-glyph');
   icon.setAttribute('aria-hidden', 'true');
-  icon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + icons[action] + '</svg>';
+  icon.innerHTML = renderUiIcon(action, 20);
   const tooltip = viewerElement('span', 'session-file-tooltip', text);
   tooltip.setAttribute('aria-hidden', 'true');
   node.append(icon, tooltip);

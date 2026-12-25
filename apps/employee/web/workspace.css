@@ -6337,3 +6337,38 @@ button.flow-tree-node:hover { background: var(--tone-surface); border-color: var
   background: #f6dfb2;
   border-color: #d1a14d;
 }
+
+/* Match chat and review header baselines even with a subtitle on one side. */
+#chat-card > .card-head,
+#results-card > .results-heading,
+#results-card:has(#reviewPane:not([hidden])) > .results-heading,
+#results-card:has(#workspacePane:not([hidden])) > .results-heading {
+  height:64px;
+  min-height:64px;
+  flex:none;
+  padding-block:8px;
+  align-items:center;
+  box-sizing:border-box;
+}
+@media(max-width:720px) {
+  #chat-card > .card-head,
+  #results-card > .results-heading,
+  #results-card:has(#reviewPane:not([hidden])) > .results-heading,
+  #results-card:has(#workspacePane:not([hidden])) > .results-heading { height:60px; min-height:60px; }
+}
+
+/* Free-flow nodes must move synchronously with their SVG connectors.
+   The global button transition otherwise animates top/left after measurement. */
+#flow-card .flow-network .flow-node {
+  transition-property: background-color, color, border-color, box-shadow;
+}
+.task-action-menu button .icon { width:16px; height:16px; stroke-width:1.65; }
+
+/* Preview member metadata independently from membership selection. */
+.drawer .dialog .new-task-roster .new-task-member { cursor:default; }
+.new-task-member-preview {
+  display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:10px;
+  min-width:0;flex:1;padding:0;border:0;background:transparent;color:inherit;
+}
+.new-task-member-preview:hover,.new-task-member-preview:focus-visible { background:transparent;border:0;color:#2d6936; }
+.new-task-member-preview:hover .new-task-member-name strong { text-decoration:underline;text-underline-offset:2px; }

@@ -1,4 +1,5 @@
-import { cpSync, mkdirSync, copyFileSync } from 'node:fs';
+import { employeeIconSprite } from '../common/ui-icons.js';
+import { cpSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export const projectRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -12,6 +13,8 @@ export function copyCommonWeb(outDir) {
 export function copyEmployeeWeb(outDir) {
   const dest=join(outDir,'employee');mkdirSync(dest,{recursive:true});
   cpSync(employeeRoot,dest,{recursive:true});
+  const index=join(dest,'index.html');
+  writeFileSync(index,readFileSync(index,'utf8').replace('<!-- shared-ui-icon-sprite -->',employeeIconSprite()));
   copyFileSync(join(commonRoot,'zip-store.js'),join(dest,'zip-store.js'));
   copyFileSync(join(commonRoot,'assets/ai/codex.svg'),join(dest,'codex.svg'));
   copyFileSync(join(commonRoot,'assets/ai/antigravity-color.png'),join(dest,'antigravity.png'));

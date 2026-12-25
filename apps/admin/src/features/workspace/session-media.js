@@ -1,3 +1,4 @@
+import { renderUiIcon } from '../../../../../common/ui-icons.js';
 import { locale, ui } from '../../app/i18n.js';
 import DOMPurify from 'dompurify';
 import { findSessionMedia, sessionMediaSource } from '../../../../../common/session-media-links.js';
@@ -49,38 +50,10 @@ function button(label) {
   node.type = 'button';
   return node;
 }
-const strokes = {
-  filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
-  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
-  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
-  format: '<path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm8 9-8 4.5L4 12m16 4.5L12 21l-8-4.5"/>',
-  creator: '<circle cx="12" cy="8" r="3"/><path d="M5 20a7 7 0 0 1 14 0"/>',
-  sort: '<path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/>',
-  ai: '<rect x="3.5" y="8.5" width="14" height="11" rx="4"/><path d="M10.5 5v3.5M8 13v.7m5-0.7v.7m-5 2.5h5M19 3v6m-3-3h6"/>',
-  play: '<path d="m9 5 11 7-11 7z" fill="currentColor" stroke-linejoin="round"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/>',
-  audio: '<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/>',
-  video: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4z"/>',
-  folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-  file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
-  pdf: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M8 16c3-1 5-5 4-6s-2 5 1 6c5 1 3-3-2-1"/>',
-  sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M4 14h16M10 9v11"/>',
-  document: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 4 1 5 2-3 2 3 1-5"/>',
-  markdown: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 15v-6l3 3 3-3v6m6-6v6m-2-2 2 2 2-2"/>',
-  slides: '<path d="M3 4h18v12H3zM12 16v5m-3 0h6m-6-13h6m-4 3h4"/>',
-  code: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/>',
-  text: '<path d="M5 5h14M12 5v14m-4 0h8"/>',
-  download: '<path d="M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4"/>',
-  external: '<path d="M13 5h6v6m0-6-8 8m-2-7H5v13h13v-4"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  user: '<circle cx="12" cy="8" r="3"/><path d="M5 20a7 7 0 0 1 14 0"/>',
-  agent: '<rect x="5" y="8" width="14" height="12" rx="3"/><path d="M12 4v4m-3 5h.01m6 0h.01m-6 4h6"/>',
-  reply: '<path d="m10 7-5 5 5 5m-5-5h10a4 4 0 0 1 4 4v2"/>',
-};
 function icon(name, size = 18) {
   const node = element('span', 'session-media-glyph');
   node.setAttribute('aria-hidden', 'true');
-  node.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${strokes[name]}</svg>`;
+  node.innerHTML = renderUiIcon(name === 'play' ? 'media-play' : name, size);
   return node;
 }
 function mediaChoice(label, symbol, choices, onChange) {

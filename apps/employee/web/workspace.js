@@ -303,10 +303,10 @@ function openTaskMenu(anchor) {
   if (!task) return;
   const resumable = ['paused','stopped','hibernated','failed','completed'].includes(task.status);
   const items = [
-    ['pin', 'pin', taskPins.has(task.id) ? 'Bỏ ghim' : 'Ghim', false],
-    [resumable ? 'resume' : 'pause', resumable ? 'play' : 'pause', resumable ? 'Tiếp tục' : 'Tạm dừng', resumable ? !task.canResume : !task.canPause],
+    ['pin', taskPins.has(task.id) ? 'unpin' : 'pin', taskPins.has(task.id) ? 'Bỏ ghim' : 'Ghim', false],
+    [resumable ? 'resume' : 'pause', resumable ? 'resume' : 'pause', resumable ? 'Tiếp tục' : 'Tạm dừng', resumable ? !task.canResume : !task.canPause],
     ['archive', 'archive', 'Lưu trữ', !task.canArchive],
-    ['delete', 'trash', 'Xóa', !task.canManage],
+    ['delete', 'delete', 'Xóa', !task.canManage],
   ];
   const menu = $('#employeeTaskMenu');
   menu.innerHTML = items.map(([action,glyph,label,disabled]) => `<button type="button" role="menuitem" data-action="${action}" ${action === 'delete' ? 'class="task-delete-action"' : ''} ${disabled ? 'disabled' : ''}>${icon(glyph)}<span>${label}</span></button>`).join('');
@@ -333,7 +333,12 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('#employeeTaskMenu').hidden && !$('#employeeTaskMenu').contains(e.target) && !employeeTaskMenuAnchor?.contains(e.target)) closeTaskMenu();
 });
 window.addEventListener('resize', () => closeTaskMenu());
-document.addEventListener('scroll', () => closeTaskMenu(), true);
+document.addEventListener('scroll', () => {
+  if ($('#employeeTaskMenu').hidden || !employeeTaskMenuAnchor?.isConnected) return;
+  const box = employeeTaskMenuAnchor.getBoundingClientRect();
+  if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) closeTaskMenu();
+  else positionTaskMenu();
+}, true);
 async function reloadTaskList() {
   tasks = await api('/tasks');
   updateTasks();
@@ -917,6 +922,8 @@ function setTab(v) {
 const flowLayoutKey = 'harbor.employee.flowLayouts.v1';
 const flowModeKey = 'harbor.employee.flowMode.v1';
 let flowMode = 'network';
+const flowScrolls = new Map();
+const flowScrollKey = (mode, id) => mode + ':' + id;
 try { if (localStorage.getItem(flowModeKey) === 'tree') flowMode = 'tree'; } catch {}
 function syncFlowMode() {
   const tree = flowMode === 'tree';
@@ -930,6 +937,10 @@ function syncFlowMode() {
 }
 syncFlowMode();
 $('#flowMode').onclick = () => {
+  if (run) {
+    flowScrolls.set(flowScrollKey(flowMode, run.id), $('#flow').scrollLeft);
+    while (flowScrolls.size > 80) flowScrolls.delete(flowScrolls.keys().next().value);
+  }
   flowMode = flowMode === 'tree' ? 'network' : 'tree';
   try { localStorage.setItem(flowModeKey, flowMode); } catch {}
   resetFlowLayout();
@@ -967,7 +978,7 @@ function persistFlowLayout(taskId, layout) {
 function drawFlowEdges(network) {
   const svg = network.querySelector('.flow-lines');
   const bounds = network.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return;
+  if (!network.isConnected || !bounds.width || !bounds.height) return;
   svg.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
   const centers = [...network.querySelectorAll('.flow-node .head')].map((head) => {
     const rect = head.getBoundingClientRect();
@@ -1096,7 +1107,7 @@ function renderFlowTree(members) {
   }).join('');
   const scene = $('#flow');
   const wasTree = Boolean(scene.querySelector('.flow-tree'));
-  const scroll = scene.scrollLeft;
+  const scroll = wasTree ? scene.scrollLeft : flowScrolls.get(flowScrollKey('tree', run.id));
   scene.innerHTML = `<div class="flow-tree" aria-label="Sơ đồ tổ chức Team" style="--tree-columns:${Math.max(1, workers.length)}"><svg class="flow-lines" aria-hidden="true" preserveAspectRatio="none">${edges.join('')}</svg>${rows}</div>`;
   const tree = scene.querySelector('.flow-tree');
   tree.querySelectorAll('button[data-role]').forEach((node) => node.onclick = () => membersDialog(node.dataset.role));
@@ -1105,7 +1116,7 @@ function renderFlowTree(members) {
   flowResizeObserver = new ResizeObserver(redraw);
   flowResizeObserver.observe(tree);
   tree.querySelectorAll('.flow-tree-node').forEach((node) => flowResizeObserver.observe(node));
-  scene.scrollLeft = wasTree ? scroll : (scene.scrollWidth - scene.clientWidth) / 2;
+  scene.scrollLeft = scroll ?? Math.max(0, (scene.scrollWidth - scene.clientWidth) / 2);
 }
 function renderFlow() {
   if (flowDrag?.taskId === run.id) {
@@ -1136,7 +1147,8 @@ function renderFlow() {
     const activity = i === 1 ? run.status === 'running' : ['running', 'reported'].includes(nodes[i].status);
     edges += `<path class="edge ${anim && activity ? 'active' : ''}"/>`;
   }
-  const scroll = $('#flow').scrollLeft;
+  const scene = $('#flow');
+  const scroll = scene.querySelector('.flow-network') ? scene.scrollLeft : flowScrolls.get(flowScrollKey('network', taskId)) || 0;
   $('#flow').innerHTML =
     `<div class="flow-network" style="min-width:${Math.max(320, n * 80)}px"><div class="floor"></div><svg class="flow-lines" aria-hidden="true" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button type="button" class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" data-tone="${sessionTone(m.status)}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" title="${esc(m.name)} · Kéo để di chuyển${i > 1 ? ' · Nhấn để xem thành viên' : ''}" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="" draggable="false">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(m.provider === 'harbor' ? sessionLabels[m.status] || 'Chờ lệnh' : labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}</div>`;
   $('#flow').scrollLeft = scroll;
@@ -1144,12 +1156,17 @@ function renderFlow() {
   const reposition = [...network.querySelectorAll('.flow-node')].map((node, i) =>
     bindFlowNode(network, node, nodes[i].key, { x: x(i) / 100, y: 0.52 }, taskId, layout));
   const redraw = () => {
+    if (!network.isConnected) return;
     reposition.forEach((fn) => fn());
     drawFlowEdges(network);
   };
   redraw();
+  // A mode change also changes the parent grid height. Measure again after the
+  // new layout paints, and when node content or container dimensions change.
+  requestAnimationFrame(redraw);
   flowResizeObserver = new ResizeObserver(redraw);
   flowResizeObserver.observe(network);
+  network.querySelectorAll('.flow-node .head').forEach(head => flowResizeObserver.observe(head));
 }
 // Browser-decoded thumbnails use only the existing authenticated Range endpoint.
 // Decode visible media in at most three jobs; retain bounded JPEGs by opaque file ID.
@@ -2257,7 +2274,7 @@ $('#drawer').onclick = (e) => {
   if (e.target.id === 'drawer') e.currentTarget.classList.remove('open');
 };
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') $('#drawer').classList.remove('open');
+  if (e.key === 'Escape' && !memberDialog.open) $('#drawer').classList.remove('open');
 });
 $('#sideNew').onclick = async () => {
   const teamId = $('#team').value;
@@ -2279,7 +2296,7 @@ $('#sideNew').onclick = async () => {
   const workspaces = adminView ? team.workspaces || [] : team.workspace ? [team.workspace] : [];
   const initialSupport = team.leaderSupport || { enabled: false, maxConcurrent: 3 };
   const options = workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
-  const roster = members.map(m => `<label class="new-task-member"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span><input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}></label>`).join('');
+  const roster = members.map(m => `<div class="new-task-member"><button type="button" class="new-task-member-preview" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span></button><input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
   $('#dialogContent').innerHTML = `<form id="newTaskForm" class="new-task-form" novalidate>
     <div class="new-task-tabs" role="tablist" aria-label="Cấu hình task">
       <button type="button" role="tab" id="new-task-tab-info" aria-controls="new-task-info" aria-selected="true" data-new-task-tab="info">${icon('briefcase')}<span>Thông tin Task</span></button>
@@ -2315,6 +2332,7 @@ $('#sideNew').onclick = async () => {
     tab.onkeydown = e => { if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); const j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length; tabs[j].click();tabs[j].focus(); };
   });
   form.querySelectorAll('[name="employeeMember"]').forEach(input => input.onchange = updateCount);
+  form.querySelectorAll('[data-preview-member]').forEach(button => button.onclick = () => membersDialog(button.dataset.previewMember));
   const enabled=form.elements.supportEnabled, limit=form.elements.maxConcurrent, steppers=[...form.querySelectorAll('[data-new-step]')];
   const syncSupport=()=>{limit.disabled=!enabled.checked;steppers.forEach(b=>b.disabled=!enabled.checked||(Number(b.dataset.newStep)<0?Number(limit.value)<=1:Number(limit.value)>=10));};
   enabled.onchange=syncSupport;limit.oninput=syncSupport;
