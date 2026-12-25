@@ -1388,7 +1388,7 @@ function resetAssetThumbs() {
   stopAssetThumbs();
   assetSignature = '';
   gallerySelection = null;
-  for (const url of thumbCache.values()) URL.revokeObjectURL(url);
+  for (const item of thumbCache.values()) URL.revokeObjectURL(item.url);
   thumbCache.clear();
 }
 function thumbnailJPEG(source, format, signal) {
@@ -1433,7 +1433,8 @@ function thumbnailJPEG(source, format, signal) {
         canvas.width = Math.max(1, Math.round(w * scale));
         canvas.height = Math.max(1, Math.round(h * scale));
         canvas.getContext('2d').drawImage(media, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => finish(blob?.size <= 65536 ? blob : null), 'image/jpeg', 0.72);
+        const duration=format==='video'&&Number.isFinite(media.duration)&&media.duration>=0?media.duration:null;
+        canvas.toBlob((blob) => finish(blob?.size <= 65536 ? {blob,width:w,height:h,duration} : null), 'image/jpeg', 0.72);
       } catch {
         cancel();
       }
@@ -1474,16 +1475,19 @@ function thumbnailJPEG(source, format, signal) {
     }
   });
 }
-function attachAssetThumb(tile, url) {
-  if (!tile?.isConnected || !url) return;
-  const thumb = tile.querySelector('.thumb');
-  if (!thumb || thumb.querySelector('img')) return;
-  const img = new Image();
-  img.alt = '';
-  img.className = 'asset-thumbnail';
-  img.src = url;
-  thumb.prepend(img);
-  thumb.classList.add('has-thumbnail');
+const thumbKey=file=>JSON.stringify([file.id,file.size,file.updatedAt||0]);
+function metadataLabel(file,item){
+  if(!item)return '';
+  if(file.format==='image'&&item.width>0&&item.height>0)return item.width+' × '+item.height;
+  if(file.format==='video'&&Number.isFinite(item.duration)&&item.duration>=0){const seconds=Math.floor(item.duration),hours=Math.floor(seconds/3600),mins=Math.floor(seconds%3600/60),secs=seconds%60;return (hours?String(hours).padStart(2,'0')+':':'')+String(mins).padStart(2,'0')+':'+String(secs).padStart(2,'0');}
+  return '';
+}
+function attachAssetThumb(tile,item,file) {
+  if(!tile?.isConnected||!item?.url)return;
+  const thumb=tile.querySelector('.thumb');if(!thumb)return;
+  if(!thumb.querySelector('img')){const img=new Image();img.alt='';img.className='asset-thumbnail';img.src=item.url;thumb.prepend(img);thumb.classList.add('has-thumbnail');}
+  const badge=tile.querySelector('.asset-media-spec'),label=metadataLabel(file,item);
+  if(badge){badge.textContent=label;badge.hidden=!label;}
 }
 function setupAssetThumbs() {
   if (thumbState || (mobileWorkspace.matches?mobilePanel!=='media':resultsColumnCollapsed) || resultPane !== 'workspace' || !run) return;
@@ -1501,23 +1505,15 @@ function setupAssetThumbs() {
     if (!tile.isConnected) return next();
     state.working++;
     try {
-      let url = thumbCache.get(file.id);
-      if (!url) {
-        const blob = await thumbnailJPEG(
-          fileEndpoint(state.taskId, file.id) + '/stream',
-          file.format,
-          state.controller.signal,
-        );
-        if (thumbState !== state || !blob || !tile.isConnected) return;
-        url = URL.createObjectURL(blob);
-        if (thumbCache.size >= 64) {
-          const first = thumbCache.keys().next().value;
-          URL.revokeObjectURL(thumbCache.get(first));
-          thumbCache.delete(first);
-        }
-        thumbCache.set(file.id, url);
+      const key=thumbKey(file);let item=thumbCache.get(key);
+      if(!item){
+        const decoded=await thumbnailJPEG(fileEndpoint(state.taskId,file.id)+'/stream',file.format,state.controller.signal);
+        if(thumbState!==state||!decoded||!tile.isConnected)return;
+        item={url:URL.createObjectURL(decoded.blob),width:decoded.width,height:decoded.height,duration:decoded.duration};
+        if(thumbCache.size>=64){const first=thumbCache.keys().next().value;URL.revokeObjectURL(thumbCache.get(first).url);thumbCache.delete(first);}
+        thumbCache.set(key,item);
       }
-      if (thumbState === state) attachAssetThumb(tile, url);
+      if(thumbState===state)attachAssetThumb(tile,item,file);
     } finally {
       state.working--;
       void next();
@@ -1534,9 +1530,9 @@ function setupAssetThumbs() {
       file.size > (file.format === 'image' ? 16 : 64) * 1024 * 1024
     )
       continue;
-    const cached = thumbCache.get(file.id);
+    const cached = thumbCache.get(thumbKey(file));
     if (cached) {
-      attachAssetThumb(tile, cached);
+      attachAssetThumb(tile, cached,file);
       continue;
     }
     byTile.set(tile, file);
@@ -1562,6 +1558,15 @@ function setupAssetThumbs() {
 }
 const assetExtension = (f) => (f.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || f.format).toLowerCase();
 const assetGroup = (f) => (['image', 'video', 'audio', 'web'].includes(f.format) ? f.format : 'other');
+const assetTypeIcon=f=>({image:'preview',video:'film',audio:'audio',web:'globe'}[assetGroup(f)]||'file');
+function openAssetDetails(file,taskId){
+  if(!file||run?.id!==taskId)return;
+  const details=metadataLabel(file,thumbCache.get(thumbKey(file)));
+  const dialog=document.createElement('dialog');dialog.className='employee-media-detail-dialog';dialog.setAttribute('aria-label','Thông tin tệp');
+  dialog.innerHTML=`<header><strong>Thông tin tệp</strong><button type="button" data-close aria-label="Đóng">${icon('close')}</button></header><div class="employee-media-detail-body"><strong class="media-detail-filename">${esc(file.name)}</strong><dl><dt>Định dạng</dt><dd>${esc(assetExtension(file).toUpperCase())}</dd><dt>Kích thước tệp</dt><dd>${esc(fileMeta(file))}</dd><dt>Tạo bởi</dt><dd>${(file.origin||'agent')==='agent'?'AI':'Bạn'}</dd>${details?`<dt>${file.format==='video'?'Thời lượng':'Kích thước ảnh'}</dt><dd>${esc(details)}</dd>`:''}</dl></div><footer><button type="button" data-copy>Sao chép tên</button><button type="button" data-view>Xem kết quả</button></footer>`;
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-view]').onclick=()=>{dialog.close();if(run?.id===taskId)openMediaViewer(file.id);};dialog.querySelector('[data-copy]').onclick=async()=>{try{await navigator.clipboard.writeText(file.name);dialog.close();toast('Đã sao chép tên tệp.');}catch{const range=document.createRange();range.selectNodeContents(dialog.querySelector('.media-detail-filename'));getSelection()?.removeAllRanges();getSelection()?.addRange(range);}};
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+}
 function assetAction(action, label) {
   return (
     '<button type="button" class="media-action" data-action="' +
@@ -1624,7 +1629,7 @@ function renderAssets() {
     : files.length + ' tệp kết quả';
   const signature = JSON.stringify([
     run.id,
-    rows.map((f) => [f.id, f.name, f.size, f.format]),
+    rows.map((f) => [f.id, f.name, f.size, f.format,f.updatedAt]),
     chosen,
     query,
     filter,
@@ -1653,7 +1658,7 @@ function renderAssets() {
       return (
         '<div class="asset gallery-asset ' +
         (a.id === (gallerySelection || chosen) ? 'selected' : '') +
-        '" data-file="' +
+        '" data-file-group="' + esc(assetGroup(a)) + '" data-file="' +
         esc(a.id) +
         '" title="' +
         esc(a.name) +
@@ -1661,14 +1666,15 @@ function renderAssets() {
         (a.format === 'web' ? '' : assetAction('download', 'Tải xuống')) +
         assetAction('reply', 'Phản hồi cho agent') +
         assetAction('external', 'Mở trong tab mới') +
+        assetAction('more','Thông tin tệp') +
         '</div><button type="button" class="asset-open" aria-label="Xem ' +
         esc(a.name) +
         '"><span class="thumb ' +
         esc(a.format) +
         '"><span class="asset-thumb-icon">' +
         icon(glyph) +
-        '</span></span><span class="asset-meta"><strong class="asset-title">' +
-        esc(a.name) +
+        '</span><span class="asset-media-format">' + icon(assetTypeIcon(a)) + '<span>'+esc(assetExtension(a).toUpperCase())+'</span></span><span class="asset-media-spec" hidden></span></span><span class="asset-meta"><strong class="asset-title"><span class="asset-title-type">'+icon(assetTypeIcon(a))+'</span><span class="asset-title-name">' +
+        esc(a.name) + '</span>' +
         '</strong><span class="asset-sub"><span class="asset-file-detail">.' +
         esc(assetExtension(a)) +
         ' · ' +
@@ -1717,6 +1723,7 @@ function renderAssets() {
         ?.addEventListener('click', () => downloadAsset(file, run.id));
       tile.querySelector('[data-action="reply"]').onclick = () => replyToAsset(file, run.id);
       tile.querySelector('[data-action="external"]').onclick = () => openAssetTab(file, run.id);
+      tile.querySelector('[data-action="more"]').onclick=()=>openAssetDetails(file,run.id);
     });
   if (resultPane === 'workspace') setupAssetThumbs();
 }

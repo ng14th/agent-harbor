@@ -6703,3 +6703,67 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 
 /* Desktop gallery header: keep the controls, omit the redundant total badge. */
 @media(min-width:721px){#results-card #workspaceHeaderStatus{display:none!important;}}
+
+/* Mobile media list detail cards. Desktop keeps its existing gallery density. */
+#results-card .media-filter-icon,#results-card .asset-media-format,#results-card .asset-media-spec,#results-card .asset-title-type,#results-card .gallery-actions [data-action="more"]{display:none;}
+.employee-media-detail-dialog{width:min(420px,calc(100vw - 24px));padding:0;border:1px solid #ddbd99;border-radius:15px;background:#fff9ef;color:#513726;box-shadow:0 12px 45px #3e2a2380;}
+.employee-media-detail-dialog::backdrop{background:#2d292060;}
+.employee-media-detail-dialog header,.employee-media-detail-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;}
+.employee-media-detail-dialog header{border-bottom:1px solid #ead5bc;}
+.employee-media-detail-dialog header strong{font-size:1rem;font-weight:750;}
+.employee-media-detail-dialog header button{width:34px;min-height:34px;padding:0;}
+.employee-media-detail-dialog footer{border-top:1px solid #ead5bc;justify-content:flex-end;}
+.employee-media-detail-dialog button{border-color:#dfbd98;background:#fff4e4;color:#785025;font-weight:650;}
+.employee-media-detail-body{padding:14px;}
+.media-detail-filename{display:block;overflow-wrap:anywhere;color:#35271f;font-size:.95rem;}
+.employee-media-detail-body dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin:14px 0 0;font-size:.85rem;}
+.employee-media-detail-body dt{font-weight:650;color:#865f40;}
+.employee-media-detail-body dd{margin:0;overflow-wrap:anywhere;text-align:right;}
+@media(max-width:720px){
+ #workspaceShell #results-card .results-heading{padding:10px 11px;background:#fdf4e8;border-color:#e5c8a8;}
+ #workspaceShell #results-card .results-heading h2{font-size:1.02rem;font-weight:800;color:#2d211b;}
+ #workspaceShell #results-card #workspaceHeaderStatus{border:1px solid #e0c29f;background:#fff6e9;color:#654229;font-weight:750;padding:6px 8px;}
+ #workspaceShell #results-card #mobileMediaClose{width:36px;height:36px;border-color:#dfbc96;background:#fff6e9;color:#704824;}
+ #workspaceShell #results-card .asset-tools{padding:8px 8px 9px;gap:7px;}
+ #workspaceShell #results-card .asset-categories{grid-template-columns:1.02fr 1.28fr 1.02fr 1.02fr .98fr;gap:4px;}
+ #workspaceShell #results-card .asset-categories>button{min-height:31px;padding:3px 2px;gap:2px;background:#fff5e8;border:1px solid #dec1a0;color:#5c3b23;border-radius:999px;font-size:.66rem;}
+ #workspaceShell #results-card .asset-categories>button.active{background:#985023;border-color:#985023;color:#fff9ec;}
+ #workspaceShell #results-card .asset-categories>button .asset-filter-count{background:#f1d6b7;color:#784b2b;}
+ #workspaceShell #results-card .asset-categories>button.active .asset-filter-count{background:#fff0d9;color:#74431d;}
+ #workspaceShell #results-card .media-filter-icon{display:inline-block;flex:none;width:12px;height:12px;color:currentColor;stroke-width:1.85;}
+ #workspaceShell #results-card .media-filter-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+ #workspaceShell #results-card .asset-categories .asset-web-row button{border:1px solid #e0c2a0;border-radius:999px;background:#fff5e8;min-height:29px;padding:3px 8px;color:#5d3d25;font-weight:750;}
+ #workspaceShell #results-card .asset-categories .asset-web-row button.active{background:#985023;color:#fff9ec;border-color:#985023;}
+ #workspaceShell #results-card .asset-search{border:1px solid #dcc19f;background:#fff9ee;min-height:38px;box-shadow:0 1px 3px #7c4e261a;}
+ #workspaceShell #results-card .asset-search .icon{color:#76512e;width:18px;height:18px;}
+ #workspaceShell #results-card #assetSearch{color:#3e2b23;font-size:.84rem;}
+ #workspaceShell #results-card #viewAll{min-width:38px;width:38px;height:38px;border:1px solid #dcc19f;background:#fff9ee;color:#76512e;}
+ #workspaceShell #results-card .asset-refine-control{border:1px solid #d9bb99;background:#fff7ea;border-radius:11px;padding:6px 7px;min-height:48px;box-shadow:0 1px 3px #7d502416;}
+ #workspaceShell #results-card .asset-refine-control strong{font-size:.76rem;color:#3f2c21;font-weight:750;}
+ #workspaceShell #results-card .asset-option-trigger{font-size:.76rem;color:#5a3a23;min-height:21px;}
+ #workspaceShell #results-card #assetList{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px 7px 13px;}
+ #workspaceShell #results-card .gallery-asset{padding:5px;gap:0;border:1px solid #e2c9ab;border-radius:12px;background:#fff8ed;box-shadow:0 2px 6px #79502420;}
+ #workspaceShell #results-card .gallery-asset.selected{border-color:#ed832d;box-shadow:inset 0 0 0 1px #ed832d,0 2px 6px #79502420;}
+ #workspaceShell #results-card .gallery-actions{padding:1px 0 7px;gap:4px;}
+ #workspaceShell #results-card .gallery-actions .media-action{display:inline-flex;width:100%;height:32px;min-height:32px;border:1px solid #dfc29f;border-radius:8px;background:#fff8ed;color:#644229;box-shadow:0 1px 3px #78502418;}
+ #workspaceShell #results-card .gallery-actions .media-action .icon{width:16px;height:16px;color:inherit;stroke-width:1.9;}
+ #workspaceShell #results-card .gallery-actions [data-action="more"]{display:inline-flex;}
+ #workspaceShell #results-card .gallery-asset .thumb{aspect-ratio:5/4;border-radius:8px;background:#e5d8c6;}
+ #workspaceShell #results-card .gallery-asset[data-file-group="video"] .thumb,#workspaceShell #results-card .gallery-asset[data-file-group="audio"] .thumb{background:#26252b;}
+ #workspaceShell #results-card .asset-media-format,#workspaceShell #results-card .asset-media-spec:not([hidden]){display:inline-flex;align-items:center;gap:3px;position:absolute;top:6px;z-index:2;padding:4px 5px;max-width:calc(100% - 12px);border-radius:6px;background:#171719d6;color:#fff8ee;font-size:.65rem;font-weight:750;line-height:1.2;white-space:nowrap;}
+ #workspaceShell #results-card .asset-media-format{left:5px;}
+ #workspaceShell #results-card .asset-media-format .icon{width:11px;height:11px;stroke-width:1.8;color:inherit;}
+ #workspaceShell #results-card .asset-media-spec{right:5px;}
+ #workspaceShell #results-card .gallery-asset .asset-meta{padding:7px 3px 3px;}
+ #workspaceShell #results-card .gallery-asset .asset-title{display:flex;align-items:center;gap:4px;color:#33251f;font-size:.79rem;font-weight:780;line-height:1.3;min-width:0;}
+ #workspaceShell #results-card .asset-title-name{display:block;min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+ #workspaceShell #results-card .asset-title-type{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;flex:none;border-radius:4px;background:#a47b53;color:white;}
+ #workspaceShell #results-card .asset-title-type .icon{width:12px;height:12px;color:inherit;stroke-width:1.75;}
+ #workspaceShell #results-card [data-file-group="image"] .asset-title-type{background:#169653;}
+ #workspaceShell #results-card [data-file-group="video"] .asset-title-type{background:#8656c5;}
+ #workspaceShell #results-card [data-file-group="audio"] .asset-title-type{background:#427bb8;}
+ #workspaceShell #results-card .gallery-asset .asset-sub{color:#735d4b;font-size:.72rem;line-height:1.3;}
+ #workspaceShell #results-card .gallery-asset .asset-origin{background:#cbedcf;border:1px solid #a5d9a9;color:#176139;padding:2px 6px;font-weight:750;}
+ @media(max-width:370px){#workspaceShell #results-card .asset-categories{gap:3px;}#workspaceShell #results-card .asset-categories>button{font-size:.61rem;padding:3px 1px;gap:1px;}#workspaceShell #results-card .media-filter-icon{width:10px;height:10px;}#workspaceShell #results-card .asset-media-format,#workspaceShell #results-card .asset-media-spec:not([hidden]){font-size:.58rem;padding:3px 4px;}#workspaceShell #results-card .gallery-actions{gap:3px;}#workspaceShell #results-card .gallery-actions .media-action{height:30px;min-height:30px;}#workspaceShell #results-card .gallery-actions .media-action .icon{width:15px;height:15px;}}
+ @media(max-width:340px){#workspaceShell #results-card .media-filter-icon{display:none;}#workspaceShell #results-card .asset-title-type{width:15px;height:15px;}}
+}
