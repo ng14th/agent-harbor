@@ -4462,3 +4462,79 @@ body {
     display: none;
   }
 }
+
+/* Region 02: warm peach result surface, independent of chat and Team flow. */
+#results-card {
+  background: #f7e8dc;
+  border-color: #e6cdb8;
+}
+#results-card .results-tabbar {
+  background: #fbefe5;
+  border-bottom-color: #e9cdb9;
+}
+#results-card .results-tabbar button {
+  color: #86634b;
+}
+#results-card .results-tabbar button[aria-selected='true'] {
+  color: #704426;
+  background: #f2d7bd;
+  border-color: #e4bd9e;
+}
+#results-card .results-tabbar .tab-count,
+#results-card .asset-filter-count {
+  color: #805732;
+  background: #f0d4b9;
+}
+#results-card .review-pane,
+#results-card .workspace-pane {
+  background: #f7e8dc;
+}
+#results-card .review-file-icon {
+  color: #9a6d48;
+  background: #f0dacc;
+}
+#results-card .review-file-info p {
+  color: #8e7461;
+}
+#results-card .review-expand {
+  color: #8d6749;
+}
+#results-card .review-pane .preview-actions .thin-btn {
+  background: #fbf0e7;
+  border-color: #e7cdb9;
+  color: #84583a;
+}
+#results-card .workspace-pane .tabs button {
+  color: #846651;
+}
+#results-card .workspace-pane .tabs button.active {
+  background: #925b37;
+  color: #fff8ed;
+}
+#results-card .asset-search,
+#results-card .asset-folder-button {
+  background: #fbf0e7;
+  color: #946849;
+  border-color: #e4c9b3;
+}
+#results-card .asset-search:focus-within {
+  border-color: #cd9874;
+  box-shadow: 0 0 0 2px #ce98712a;
+}
+#results-card .asset {
+  background: #fbf0e7;
+  border-color: #e8ceba;
+}
+#results-card .asset:hover,
+#results-card .asset.selected {
+  background: #f1d9c0;
+  border-color: #d7ad8b;
+}
+#results-card .asset-empty-icon {
+  color: #aa8668;
+}
+#results-card .asset-empty-state button {
+  background: #f2d7bd;
+  border-color: #e4bd9e;
+  color: #704426;
+}
