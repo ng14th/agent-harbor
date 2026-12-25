@@ -252,3 +252,12 @@
   :root #mobile-nav-sessions .mobile-nav-run>button.session-row-actions-trigger:is(:hover,:active,[aria-expanded=true]){color:var(--muted);background:transparent;border:0;box-shadow:none;-webkit-tap-highlight-color:transparent}
   #mobile-nav-sessions .mobile-nav-run>.session-row-actions-trigger:not(:focus-visible){outline:none}
 }
+
+@media(max-width:720px){
+ #mobile-nav .mobile-site-control{display:flex;align-items:center;justify-content:space-between;gap:9px;border-top:1px solid var(--line);padding:10px 8px;color:var(--muted);font-size:.8125rem;font-weight:650;}
+ #mobile-nav .mobile-site-toggle{display:flex;align-items:center;gap:3px;min-height:36px;min-width:0;padding:3px;background:var(--control-input,var(--panel));border:1px solid var(--control-border,var(--line));border-radius:9px;box-shadow:none;color:var(--muted);}
+ #mobile-nav .mobile-site-toggle>span{display:flex;align-items:center;justify-content:center;min-height:28px;padding:4px 10px;border-radius:6px;font-size:.75rem;font-weight:700;white-space:nowrap;}
+ #mobile-nav .mobile-site-toggle>span[data-current="true"]{background:var(--mint-bg);color:var(--mint);}
+ #mobile-nav .mobile-site-toggle:hover,#mobile-nav .mobile-site-toggle:focus-visible{border-color:var(--mint);}
+ @media(max-width:340px){#mobile-nav .mobile-site-control{flex-wrap:wrap;justify-content:space-between;}#mobile-nav .mobile-site-toggle{flex:1;}#mobile-nav .mobile-site-toggle>span{flex:1;padding-inline:6px;}}
+}

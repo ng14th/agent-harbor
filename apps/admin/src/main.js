@@ -460,9 +460,9 @@ function renderShell(preserveUI = false) {
   document.querySelector('#mobile-nav-close').onclick = closeMobileNavigation;
   document.querySelector('#mobile-nav-backdrop').onclick = closeMobileNavigation;
   if(auth.employeeWorkspace!==false){
-    for(const [id,glyph,label,href] of [['mobile-switch-employee-site','team','Chuyển site','/employee/'],['mobile-manage-employees','users','Quản lý nhân viên','/employee/admin.html']]){
-      const button=document.createElement('button');button.id=id;button.type='button';button.className='mobile-site-action';button.innerHTML=icon(glyph,17)+'<span>'+ui(label)+'</span>';button.onclick=()=>location.assign(href);document.querySelector('#mobile-nav-logout').before(button);
-    }
+    document.querySelector('#mobile-nav-logout').insertAdjacentHTML('beforebegin',ui`<div class="mobile-site-control"><span>Chuyển site</span><button type="button" id="mobile-switch-employee-site" class="mobile-site-toggle" role="switch" aria-label="Site Nhân viên" aria-checked="false"><span data-current="true">Admin</span><span>Nhân viên</span></button></div><button type="button" id="mobile-manage-employees" class="mobile-site-action">${icon('users',17)}<span>Quản lý nhân viên</span></button>`);
+    document.querySelector('#mobile-switch-employee-site').onclick=()=>location.assign('/employee/');
+    document.querySelector('#mobile-manage-employees').onclick=()=>location.assign('/employee/admin.html');
   }
   document.querySelector('#mobile-nav-logout').onclick = () => { closeMobileNavigation(); document.querySelector('#logout').click(); };
   root.onkeydown = event => { if (!event.defaultPrevented && event.key === 'Escape' && !document.querySelector('#mobile-nav')?.hidden) closeMobileNavigation(); };

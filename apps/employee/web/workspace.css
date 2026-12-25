@@ -6625,3 +6625,12 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .employee-agent-check-row{display:flex;align-items:center;gap:6px;min-width:0;align-self:stretch;margin-top:2px;}
 .employee-agent-check-row .employee-agent-probe-result{flex:1;min-width:0;}
 @media(max-width:720px){.employee-agent-probe{height:30px;min-height:30px;}.team-member-detail-name{gap:6px;}.team-member-detail-name h3{flex:0 1 auto;}}
+
+.employee-mobile-site-toggle{display:none;}
+@media(max-width:720px){
+ #employeeAccountMenu #adminReturn .employee-site-desktop-label{display:none;}
+ #employeeAccountMenu #adminReturn:not([hidden]){padding:5px;min-height:42px;}
+ #employeeAccountMenu #adminReturn .employee-mobile-site-toggle{display:flex;align-items:center;gap:3px;width:100%;padding:3px;background:#e8eee2;border:1px solid #c3d2b8;border-radius:9px;}
+ .employee-mobile-site-toggle>span{flex:1;display:flex;justify-content:center;align-items:center;min-height:28px;padding:4px 7px;font-size:.75rem;font-weight:700;color:#66745f;border-radius:6px;white-space:nowrap;}
+ .employee-mobile-site-toggle>span[data-current="true"]{background:#d2e7c8;color:#2b6331;}
+}

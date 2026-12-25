@@ -1319,6 +1319,7 @@ export const english = {
   "Nút mở terminal chạy trên máy chủ; hệ điều hành ở trên chỉ áp dụng cho lệnh sao chép. Đăng nhập xong, bấm Kiểm tra đăng nhập để cập nhật trạng thái trên web.": "Open terminal runs on the server; the operating system above only applies to the copied command. After signing in, click Check login to update the status in the web app.",
   "Đăng xuất": "Sign out",
   "Chuyển site": "Switch site",
+  "Site Nhân viên": "Employee site",
   "Nhân viên": "Employees",
   "Quản lý tài khoản nhân viên": "Manage employee accounts",
   "Quản lý nhân viên": "Manage employees",
