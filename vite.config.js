@@ -14,6 +14,7 @@ export default defineConfig({
     configureServer(server) {
       const files={
         '/employee/zip-store.js':join(commonRoot,'zip-store.js'),
+        '/employee/mobile-session-swipe.js':join(commonRoot,'mobile-session-swipe.js'),
         '/employee/codex.svg':join(commonRoot,'assets/ai/codex.svg'),
         '/employee/antigravity.png':join(commonRoot,'assets/ai/antigravity-color.png'),
       };

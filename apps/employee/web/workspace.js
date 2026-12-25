@@ -1,7 +1,10 @@
 import { storedZip } from './zip-store.js';
 import { employeeNeedsUserAcceptance } from './team-request-review.js';
 import { bindTeamCommands } from './team-command-input.js';
+import { bindMobileSessionSwipe } from './mobile-session-swipe.js';
 const $ = (id) => document.querySelector(id);
+const mobileWorkspace = matchMedia('(max-width:720px)');
+let mobilePanel = null;
 const draftImageUrls = new Map();
 const agentProbes = new Map();
 const teamCommands = bindTeamCommands($('#msg'),{showExact:true});
@@ -148,6 +151,7 @@ function toast(text) {
   t.timer = setTimeout(() => t.classList.remove('on'), 2800);
 }
 function renderLogin() {
+  setMobilePanel(null,{focus:false});
   setTaskHeader(null, null);
   closeTaskMenu();
   closeAttachmentMenu();
@@ -420,6 +424,7 @@ async function handleTaskAction(id, action) {
   } finally { taskActionsInFlight.delete(id); updateTasks(); }
 }
 async function openTaskArchives() {
+  if(mobilePanel==='tasks')setMobilePanel(null,{focus:false});
   closeTaskMenu();
   const teamId = $('#team').value;
   $('#dialogTitle').textContent = 'Task lưu trữ';
@@ -602,6 +607,7 @@ function setTaskHeader(name, state, createdAt = null) {
   stamp.textContent = created ? ' · Tạo lúc ' + created : '';
 }
 async function selectTask(id) {
+  if(mobilePanel==='tasks')setMobilePanel(null,{focus:false});
   if (selected) taskDrafts.set(selected, $('#msg').value);
   selected = id;
   $('#msg').value = taskDrafts.get(id) || '';
@@ -724,7 +730,7 @@ function setResultPane(value) {
   toggle.setAttribute('aria-controls', workspace ? 'reviewPane' : 'workspacePane');
   toggle.setAttribute('aria-label', toggle.title);
   if (workspace) setupAssetThumbs();
-  else stopAssetThumbs();
+  else {stopAssetThumbs();if(mobileWorkspace.matches&&mobilePanel==='media'&&!chosen&&run?.files.length)choose(run.files[0].id,false);}
 }
 $('#workspacePaneTab').onclick = () => setResultPane(resultPane === 'workspace' ? 'review' : 'workspace');
 let resultsColumnCollapsed = false, resultsFullscreen = false, previousResultPane = 'review';
@@ -739,7 +745,7 @@ function syncResultsColumn(focus = false) {
     $('#screen').querySelectorAll('video,audio').forEach(node => node.pause());
     stopAssetThumbs();
   } else if (run) {
-    requestAnimationFrame(() => { if (!resultsColumnCollapsed && run) { flowSignature = ''; renderFlow(); if (resultPane === 'workspace') setupAssetThumbs(); } });
+    requestAnimationFrame(() => { if (!resultsColumnCollapsed && run&&!mobileWorkspace.matches) { flowSignature = ''; renderFlow(); if (resultPane === 'workspace') setupAssetThumbs(); } });
   }
   if (focus) (resultsColumnCollapsed ? $('#showResultColumn') : $('#collapseResultColumn')).focus({preventScroll:true});
 }
@@ -785,8 +791,49 @@ document.addEventListener('keydown',e=>{
   if (!resultsFullscreen || e.defaultPrevented || document.querySelector('dialog[open]')) return;
   if(e.key==='Escape'){e.preventDefault();setResultsFullscreen(false);}
 });
-// Apply the stored state after the module has initialized the thumbnail state.
-requestAnimationFrame(()=>syncResultsColumn());
+// Mobile keeps the chat in one viewport; task and media are mutually exclusive
+// off-canvas drawers. The independent desktop collapse preference is untouched.
+function setMobilePanel(next,{focus=true}={}){
+  const mobile=mobileWorkspace.matches;
+  if(!mobile)next=null;
+  const previous=mobilePanel;
+  if(previous==='tasks'&&next!=='tasks'){closeTaskMenu();setEmployeeAccountMenu(false);}
+  if(previous==='media'&&next!=='media'){closeAssetDropdown();stopAssetThumbs();$('#screen').querySelectorAll('video,audio').forEach(n=>n.pause());}
+  if(next){hideTeamPicker();closeAttachmentMenu();}
+  mobilePanel=next;
+  const shell=$('#workspaceShell'),sidebar=$('#taskSidebar'),media=$('#results-card'),header=$('.workspace-header'),chat=$('#chat-card');
+  shell.dataset.mobilePanel=next||'';
+  $('#mobilePanelBackdrop').hidden=!next;
+  $('#mobileTaskToggle').setAttribute('aria-expanded',String(next==='tasks'));
+  $('#mobileMediaToggle').setAttribute('aria-expanded',String(next==='media'));
+  sidebar.inert=mobile&&next!=='tasks';media.inert=mobile&&next!=='media';
+  if(!resultsFullscreen){header.inert=mobile&&Boolean(next);chat.inert=mobile&&Boolean(next);$('#flow-card').inert=mobile;}
+  for(const [panel,open] of [[sidebar,next==='tasks'],[media,next==='media']]){
+    if(open){panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');if(panel===media)panel.setAttribute('aria-labelledby','resultsHeadingTitle');}
+    else if(panel!==media||!resultsFullscreen){panel.removeAttribute('role');panel.removeAttribute('aria-modal');if(panel===media)panel.removeAttribute('aria-labelledby');}
+  }
+  if(next==='media'&&previous!=='media'){setResultPane('workspace');if(run)renderAssets();else{$('#assetList').classList.add('is-empty');$('#assetList').innerHTML='<div class="empty-state">Chọn task để xem kết quả.</div>';}requestAnimationFrame(setupAssetThumbs);}
+  if(focus&&next!==previous){const target=next==='tasks'?'#mobileTaskClose':next==='media'?'#mobileMediaClose':previous==='tasks'?'#mobileTaskToggle':'#mobileMediaToggle';$(target)?.focus({preventScroll:true});}
+}
+function syncMobileViewport(){
+  if(mobileWorkspace.matches){const viewport=window.visualViewport;document.documentElement.style.setProperty('--employee-mobile-height',Math.round(viewport&&viewport.scale===1?viewport.height:innerHeight)+'px');}
+  else document.documentElement.style.removeProperty('--employee-mobile-height');
+}
+function syncMobileLayout(){
+  if(resultsFullscreen&&mobileWorkspace.matches)setResultsFullscreen(false);
+  setMobilePanel(null,{focus:false});syncMobileViewport();
+  if(mobileWorkspace.matches){stopAssetThumbs();resetFlowLayout();flowSignature='';}
+  else {syncResultsColumn();if(run){flowSignature='';renderFlow();if(!chosen&&run.files.length)choose(run.files[0].id,false);if(resultPane==='workspace')setupAssetThumbs();}}
+}
+$('#mobileTaskToggle').onclick=()=>setMobilePanel('tasks');
+$('#mobileMediaToggle').onclick=()=>setMobilePanel('media');
+$('#mobileTaskClose').onclick=$('#mobileMediaClose').onclick=$('#mobilePanelBackdrop').onclick=()=>setMobilePanel(null);
+mobileWorkspace.addEventListener('change',syncMobileLayout);
+window.addEventListener('resize',syncMobileViewport,{passive:true});window.visualViewport?.addEventListener('resize',syncMobileViewport,{passive:true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mobilePanel&&!e.defaultPrevented&&!document.querySelector('dialog[open],#drawer.open')){e.preventDefault();setMobilePanel(null);}});
+bindMobileSessionSwipe($('#employeeApp'),{canOpen:()=>mobileWorkspace.matches&&!$('#employeeApp').hidden&&!mobilePanel&&!document.querySelector('dialog[open],#drawer.open')&&$('#teamPickerList').hidden,open:()=>setMobilePanel('tasks')});
+// Apply stored state after thumbnail and flow functions have initialized.
+requestAnimationFrame(()=>{syncResultsColumn();syncMobileLayout();});
 function resultMarkup(view = run) {
   const parts = view.adminResultParts || [];
   if (!parts.length)
@@ -1058,13 +1105,13 @@ function renderRun() {
   }
   if ($('#reportTiming')) $('#reportTiming').textContent = reportTiming(run);
   const nextFlow = JSON.stringify([run.status, run.members, anim, flowMode]);
-  if (nextFlow !== flowSignature) {
+  if (!mobileWorkspace.matches&&nextFlow !== flowSignature) {
     flowSignature = nextFlow;
     renderFlow();
   }
   if (chosen && !run.files.some((f) => f.id === chosen)) clearPreview();
   renderAssets();
-  if (!chosen && run.files.length) choose(run.files[0].id, false);
+  if (!chosen && run.files.length && (!mobileWorkspace.matches||mobilePanel==='media'&&resultPane==='review')) choose(run.files[0].id, false);
   updateComposer();
 }
 function setTab(v) {
@@ -1275,6 +1322,7 @@ function renderFlowTree(members) {
   scene.scrollLeft = scroll ?? Math.max(0, (scene.scrollWidth - scene.clientWidth) / 2);
 }
 function renderFlow() {
+  if(mobileWorkspace.matches||!run)return;
   if (flowDrag?.taskId === run.id) {
     // Realtime updates must not replace a button while it owns the pointer.
     flowSignature = '';
@@ -1437,7 +1485,7 @@ function attachAssetThumb(tile, url) {
   thumb.classList.add('has-thumbnail');
 }
 function setupAssetThumbs() {
-  if (thumbState || resultsColumnCollapsed || resultPane !== 'workspace' || !run) return;
+  if (thumbState || (mobileWorkspace.matches?mobilePanel!=='media':resultsColumnCollapsed) || resultPane !== 'workspace' || !run) return;
   const state = {
     controller: new AbortController(),
     pending: [],
@@ -1730,7 +1778,7 @@ mediaDialog.addEventListener('close', () => {
     chosen === transfer.fileId &&
     transfer.inline?.isConnected
   )
-    applyPlayback(transfer.inline, state, state.playing);
+    applyPlayback(transfer.inline, state, state.playing&&(!mobileWorkspace.matches||mobilePanel==='media'));
 });
 $('#mediaDialogClose').onclick = () => mediaDialog.close();
 function clearPreview() {
@@ -2002,6 +2050,7 @@ function renderFileReplyDrafts() {
   });
 }
 function replyToAsset(f, taskId) {
+  if(mobilePanel==='media')setMobilePanel(null,{focus:false});
   if (resultsFullscreen) setResultsFullscreen(false);
   if (!f || run?.id !== taskId || sending) return;
   const files=fileReplyDrafts.get(taskId)||[];
@@ -2569,6 +2618,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !memberDialog.open) $('#drawer').classList.remove('open');
 });
 $('#sideNew').onclick = async () => {
+  if(mobilePanel==='tasks')setMobilePanel(null,{focus:false});
   const teamId = $('#team').value;
   const button = $('#sideNew');
   if (!teamId || button.disabled) return;
