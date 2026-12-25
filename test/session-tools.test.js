@@ -20,13 +20,17 @@ test('deleting session memory removes only its review references and metadata wi
   const root = mkdtempSync('/tmp/tm-review-clear-');
   try {
     const cwd = join(root, 'repo'); repository(cwd);
-    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value), db: { prepare: () => ({ run: key => saved.delete(key) }) } };
-    for (const key of ['deleted', 'kept']) { captureSessionReview(store, { key, cwd }); store.set('workspaceReview:' + key, { note: key }); }
+    const saved = new Map(), store = { get: key => saved.get(key), set: (key, value) => saved.set(key, value), settings: {
+      delete: key => saved.delete(key),
+      deletePrefix: prefix => { for (const key of saved.keys()) if (key.startsWith(prefix)) saved.delete(key); },
+    } };
+    for (const key of ['deleted', 'kept']) { captureSessionReview(store, { key, cwd }); store.set('workspaceReview:' + key, { note: key }); store.set('workspaceReview:' + key + ':question', { note: key }); }
     const index = readFileSync(join(cwd, '.git', 'index')), references = git(cwd, 'for-each-ref', '--format=%(refname)', 'refs/harbor/reviews').trim().split('\n');
     assert.equal(references.length, 2);
     clearSessionReviews(store, ['deleted']);
     assert.equal(store.get('workspaceReviewBaseline:deleted'), undefined); assert.equal(store.get('workspaceReview:deleted'), undefined);
     assert.ok(store.get('workspaceReviewBaseline:kept')); assert.ok(store.get('workspaceReview:kept'));
+    assert.equal(store.get('workspaceReview:deleted:question'), undefined); assert.ok(store.get('workspaceReview:kept:question'));
     assert.equal(git(cwd, 'for-each-ref', '--format=%(refname)', 'refs/harbor/reviews').trim().split('\n').length, 1);
     assert.equal(readFileSync(join(cwd, 'file.txt'), 'utf8'), 'before\n'); assert.deepEqual(readFileSync(join(cwd, '.git', 'index')), index);
     rmSync(cwd, { recursive: true, force: true });
