@@ -40,6 +40,7 @@ let teams = [],
   epoch = 0,
   tab = 'result',
   currentSignature = '';
+let resultPane = 'review';
 let anim = true,
   adminView = false,
   sending = false;
@@ -136,6 +137,7 @@ function teamHeader() {
 }
 async function selectTask(id) {
   selected = id;
+  $('#assetSearch').value = '';
   run = null;
   chosen = null;
   currentSignature = '';
@@ -158,6 +160,39 @@ async function refreshRun() {
     if (version === epoch) $('#chat').innerHTML = `<div class="empty-state">${esc(e.message)}</div>`;
   }
 }
+function setResultPane(value) {
+  resultPane = value;
+  $('#reviewPane').hidden = value !== 'review';
+  $('#workspacePane').hidden = value !== 'workspace';
+  document
+    .querySelectorAll('[data-result-pane]')
+    .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.resultPane === value)));
+}
+document
+  .querySelectorAll('[data-result-pane]')
+  .forEach((b) => (b.onclick = () => setResultPane(b.dataset.resultPane)));
+function resultMarkup() {
+  const parts = run.adminResultParts || [];
+  if (!parts.length)
+    return run.adminResult ? '<div class="admin-result-text">' + esc(run.adminResult) + '</div>' : '';
+  return (
+    '<div class="admin-result-text">' +
+    parts
+      .map((p) =>
+        p.fileId
+          ? '<button type="button" class="result-open inline-result" data-result-file="' +
+            esc(p.fileId) +
+            '" title="' +
+            esc(p.name) +
+            '">' +
+            icon('play') +
+            ' Xem kết quả</button>'
+          : esc(p.text || ''),
+      )
+      .join('') +
+    '</div>'
+  );
+}
 function renderRun() {
   if (!run) return;
   $('#selectedTaskHeading').textContent = run.name;
@@ -169,6 +204,7 @@ function renderRun() {
     run.steps,
     run.result,
     run.adminResult,
+    run.adminResultParts,
     run.error,
     run.requestStatus,
     run.elapsed,
@@ -183,16 +219,28 @@ function renderRun() {
       run.messages
         .map((m) => `<div class="message user"><div class="bubble">${esc(m.text)}</div></div>`)
         .join('') +
-      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status">${esc(labels[run.requestStatus] || labels[run.status] || 'Chờ lệnh')}</span></div><span class="report-time">${run.elapsed === null ? '' : '◷ ' + esc(run.elapsed) + ' giây đã chạy'}</span></div><div class="overview-heading"><div><strong>Tổng quan</strong><span class="view-only">Thông tin cần thiết</span></div><span>${completed}/${run.steps.length} mốc hoàn tất</span></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div><span class="${s.status === 'completed' ? 'milestone-check' : 'milestone-wait'}">${s.status === 'completed' ? '✓' : '●'}</span><span>${esc(s.title)}</span><small class="${s.status === 'completed' ? 'done' : 'ongoing'}">${esc(labels[s.status] || 'Chờ lệnh')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}">Chi tiết lỗi ${run.hasError ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${run.adminResult ? '<div class="admin-result-text">' + esc(run.adminResult) + '</div>' : ''}${run.files.length ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status">${esc(labels[run.requestStatus] || labels[run.status] || 'Chờ lệnh')}</span></div><span class="report-time">${run.elapsed === null ? '' : '◷ ' + esc(run.elapsed) + ' giây đã chạy'}</span></div><div class="overview-heading"><div><strong>Tổng quan</strong><span class="view-only">Thông tin cần thiết</span></div><span>${completed}/${run.steps.length} mốc hoàn tất</span></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div><span class="${s.status === 'completed' ? 'milestone-check' : 'milestone-wait'}">${s.status === 'completed' ? '✓' : '●'}</span><span>${esc(s.title)}</span><small class="${s.status === 'completed' ? 'done' : 'ongoing'}">${esc(labels[s.status] || 'Chờ lệnh')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}">Chi tiết lỗi ${run.hasError ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${resultMarkup()}${run.files.length && !(run.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
     $('#resultTab').onclick = () => setTab('result');
     $('#errorTab').onclick = () => setTab('error');
-    if ($('#openLatest')) $('#openLatest').onclick = () => choose(run.files[0]?.id);
+    if ($('#openLatest'))
+      $('#openLatest').onclick = () => {
+        const id = run.files[0]?.id;
+        choose(id);
+        openMediaViewer(id);
+      };
+    chat.querySelectorAll('[data-result-file]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          choose(b.dataset.resultFile);
+          openMediaViewer(b.dataset.resultFile);
+        }),
+    );
     if (wasBottom) chat.scrollTop = chat.scrollHeight;
   }
   renderFlow();
-  if (chosen && !run.files.some((f) => f.id === chosen)) clearPreview();
+  if (chosen && chosen !== 'code-summary' && !run.files.some((f) => f.id === chosen)) clearPreview();
   renderAssets();
-  if (!chosen && run.files.length) choose(run.files[0].id);
+  if (!chosen && run.files.length) choose(run.files[0].id, false);
   $('#msg').disabled = sending || !run.canSend || ['running', 'paused', 'pausing'].includes(run.status);
   $('#resumeTask').hidden = !run.canResume;
   $('.send').disabled = $('#msg').disabled;
@@ -212,16 +260,18 @@ function renderFlow() {
     ...members,
   ];
   const n = nodes.length,
-    step = 84 / Math.max(1, n - 1),
-    x = (i) => 8 + i * step;
+    step = 78 / Math.max(1, n - 1),
+    x = (i) => 11 + i * step;
   let edges = '';
   for (let i = 1; i < n; i++) {
     const from = i === 1 ? 0 : 1;
     const activity = i === 1 ? run.status === 'running' : ['running', 'reported'].includes(nodes[i].status);
     edges += `<path class="edge ${anim && activity ? 'active' : ''}" d="M${x(from) * 6} 120 Q${(x(from) + x(i)) * 3} ${i % 2 ? 35 : 205} ${x(i) * 6} 120"/>`;
   }
+  const scroll = $('#flow').scrollLeft;
   $('#flow').innerHTML =
-    `<div class="floor"></div><svg class="flow-lines" viewBox="0 0 600 240" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}`;
+    `<div class="flow-network" style="min-width:${Math.max(320, n * 80)}px"><div class="floor"></div><svg class="flow-lines" viewBox="0 0 600 240" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}</div>`;
+  $('#flow').scrollLeft = scroll;
   $('#flow')
     .querySelectorAll('[data-role]')
     .forEach((b) => (b.onclick = () => membersDialog(b.dataset.role)));
@@ -231,13 +281,25 @@ function renderFlow() {
 function renderAssets() {
   if (!run) return;
   let files = run.files || [];
-  $('#assetCount').textContent = files.length + ' mục';
-  $('#assetSummary').textContent = files.length + ' tệp kết quả';
+  const normalized = (v) =>
+    String(v || '')
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '')
+      .toLocaleLowerCase();
+  const query = normalized($('#assetSearch').value.trim());
+  const match = (f) => normalized(f.name).includes(query);
+  const count = files.filter(match).length;
+  $('#workspaceTabCount').textContent = files.length;
+  $('#assetCount').textContent = (query ? count + '/' + files.length : files.length) + ' mục';
+  $('#assetSummary').textContent = query
+    ? 'Tìm thấy ' + count + '/' + files.length + ' tệp'
+    : files.length + ' tệp kết quả';
   const rows = files.filter(
     (f) =>
-      filter === 'all' ||
-      (filter === 'media' && f.format !== 'web') ||
-      (filter === 'web' && f.format === 'web'),
+      match(f) &&
+      (filter === 'all' ||
+        (filter === 'media' && f.format !== 'web') ||
+        (filter === 'web' && f.format === 'web')),
   );
   $('#assetList').innerHTML = rows
     .map(
@@ -245,19 +307,35 @@ function renderAssets() {
         `<button class="asset ${a.id === chosen ? 'selected' : ''}" data-file="${esc(a.id)}"><span class="thumb ${esc(a.format)}">${icon(a.format === 'video' ? 'play' : 'preview')}</span><span class="asset-meta"><span class="asset-title" style="display:block">${esc(a.name)}</span><span class="asset-sub" style="display:block">${esc(a.format.toUpperCase())} · ${Math.round(a.size / 1024)} KB</span></span></button>`,
     )
     .join('');
-  if ((filter === 'code' || filter === 'all') && Number.isInteger(run.changeCount) && run.changeCount > 0)
+  if (
+    (filter === 'code' || filter === 'all') &&
+    (!query || normalized('Thay đổi mã nguồn code changes').includes(query)) &&
+    Number.isInteger(run.changeCount) &&
+    run.changeCount > 0
+  )
     $('#assetList').insertAdjacentHTML(
       'beforeend',
       `<button class="asset" id="codeSummary"><span class="thumb code">${icon('code')}</span><span class="asset-meta"><span class="asset-title">Thay đổi mã nguồn</span><span class="asset-sub">${run.changeCount} tệp thay đổi · chỉ tóm tắt</span></span></button>`,
     );
   if (!$('#assetList').children.length)
-    $('#assetList').innerHTML = '<div class="empty-state">Chưa có kết quả thuộc nhóm này.</div>';
+    $('#assetList').innerHTML = '<div class="empty-state">Không tìm thấy kết quả phù hợp.</div>';
   $('#assetList')
     .querySelectorAll('[data-file]')
-    .forEach((b) => (b.onclick = () => choose(b.dataset.file)));
+    .forEach((b) => {
+      b.onclick = (e) => {
+        choose(b.dataset.file);
+        if (e.target.closest('.thumb.video,.thumb.audio')) openMediaViewer(b.dataset.file);
+      };
+      b.ondblclick = () => {
+        choose(b.dataset.file);
+        openMediaViewer(b.dataset.file);
+      };
+    });
   if ($('#codeSummary'))
     $('#codeSummary').onclick = () => {
       clearPreview();
+      chosen = 'code-summary';
+      setResultPane('review');
       $('#typeLabel').textContent = 'CODE';
       $('#previewName').textContent = 'Tóm tắt thay đổi';
       $('#previewTitle').textContent = `${run.changeCount} tệp có thay đổi`;
@@ -266,56 +344,136 @@ function renderAssets() {
         `<div class="filtered-preview"><strong>${run.changeCount} tệp thay đổi</strong><p>Chỉ tóm tắt thay đổi được phép.</p></div>`;
     };
 }
+function releaseMedia(container) {
+  container.querySelectorAll('video,audio').forEach((node) => {
+    node.pause();
+    node.removeAttribute('src');
+    node.load();
+  });
+  container.querySelectorAll('iframe').forEach((node) => node.removeAttribute('src'));
+  container.replaceChildren();
+}
+const mediaDialog = $('#mediaDialog');
+mediaDialog.addEventListener('close', () => {
+  if (!mediaDialog.open) releaseMedia($('#mediaDialogStage'));
+});
+$('#mediaDialogClose').onclick = () => mediaDialog.close();
 function clearPreview() {
+  if (mediaDialog.open) {
+    releaseMedia($('#mediaDialogStage'));
+    mediaDialog.close();
+  }
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = null;
   chosen = null;
   $('#download').disabled = true;
-  $('#screen').replaceChildren();
+  $('#expand').disabled = true;
+  releaseMedia($('#screen'));
   $('#previewName').textContent = 'Chưa chọn tệp';
   $('#previewTitle').textContent = 'Chưa có kết quả';
   $('#previewMeta').textContent = 'Chọn tệp được chia sẻ.';
   $('#typeLabel').textContent = 'KẾT QUẢ';
 }
-async function choose(id) {
-  if (!run) return;
-  const f = run.files.find((x) => x.id === id);
-  if (!f) return;
-  clearPreview();
-  chosen = id;
-  const path = '/api/employee/tasks/' + urlId(run.id) + '/files/' + urlId(id),
-    screen = $('#screen');
-  $('#typeLabel').textContent = f.format.toUpperCase();
-  $('#previewName').textContent = f.name;
-  $('#previewTitle').textContent = f.name;
-  $('#previewMeta').textContent = f.format.toUpperCase() + ' · ' + Math.round(f.size / 1024) + ' KB';
-  $('#download').disabled = f.format === 'web';
+const fileEndpoint = (taskId, fileId) => '/api/employee/tasks/' + urlId(taskId) + '/files/' + urlId(fileId);
+const fileMeta = (f) => f.format.toUpperCase() + ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' KB';
+function updateVideoMeta(node, target, f) {
+  if (node.videoWidth && node.videoHeight)
+    target.textContent =
+      fileMeta(f) +
+      ' · ' +
+      node.videoWidth +
+      ' × ' +
+      node.videoHeight +
+      ' px' +
+      (Number.isFinite(node.duration) ? ' · ' + Math.round(node.duration * 10) / 10 + ' giây' : '');
+}
+function createMedia(f, taskId, { modal = false } = {}) {
+  const path = fileEndpoint(taskId, f.id),
+    container = document.createElement('div');
+  container.className = modal ? 'media-full-frame' : 'inline-frame';
   if (f.format === 'web') {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', '');
     frame.title = f.name;
     frame.src = path + '/web';
-    screen.append(frame);
-  } else if (f.format === 'video' || f.format === 'audio') {
-    const node = document.createElement(f.format);
-    node.controls = true;
-    node.preload = 'metadata';
-    node.src = path + '/stream';
-    screen.append(node);
+    container.append(frame);
   } else if (f.format === 'image') {
     const img = new Image();
     img.alt = f.name;
     img.src = path + '/stream';
-    screen.append(img);
+    container.append(img);
+  } else if (f.format === 'video' || f.format === 'audio') {
+    const node = document.createElement(f.format);
+    node.controls = modal || f.format === 'audio';
+    node.preload = !modal && f.format === 'video' ? 'auto' : 'metadata';
+    if (!modal && f.format === 'video') node.muted = true;
+    node.playsInline = true;
+    node.src = path + '/stream';
+    node.className = 'native-media';
+    node.addEventListener('loadedmetadata', () =>
+      updateVideoMeta(node, modal ? $('#mediaDialogMeta') : $('#previewMeta'), f),
+    );
+    node.addEventListener('error', () => {
+      const note = document.createElement('div');
+      note.className = 'media-error';
+      note.textContent = 'Trình duyệt không phát được tệp này. Thử tải xuống để mở.';
+      container.append(note);
+    });
+    container.append(node);
   } else {
-    screen.innerHTML = '<div class="empty-state">Tải xuống để mở tài liệu.</div>';
+    container.textContent = 'Tải xuống để mở tài liệu.';
+    container.classList.add('empty-state');
   }
+  if (!modal && ['video', 'image'].includes(f.format)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'media-open-overlay';
+    button.setAttribute('aria-label', 'Mở ' + f.name);
+    button.innerHTML =
+      '<span class="media-open-pill">' +
+      icon(f.format === 'video' ? 'play' : 'expand') +
+      (f.format === 'video' ? ' Phát video' : ' Xem ảnh') +
+      '</span>';
+    button.onclick = () => openMediaViewer(f.id);
+    container.append(button);
+  }
+  return container;
+}
+function choose(id, focusPane = true) {
+  if (!run) return;
+  const f = run.files.find((x) => x.id === id);
+  if (!f) return;
+  if (chosen !== id) {
+    clearPreview();
+    chosen = id;
+    $('#typeLabel').textContent = f.format.toUpperCase();
+    $('#previewName').textContent = f.name;
+    $('#previewTitle').textContent = f.name;
+    $('#previewMeta').textContent = fileMeta(f);
+    $('#download').disabled = f.format === 'web';
+    $('#expand').disabled = !['image', 'video', 'audio', 'web'].includes(f.format);
+    $('#screen').append(createMedia(f, run.id));
+  }
+  if (focusPane) setResultPane('review');
   renderAssets();
 }
-$('#download').onclick = async () => {
-  const f = run?.files.find((x) => x.id === chosen);
+function openMediaViewer(id = chosen) {
+  const f = run?.files.find((x) => x.id === id);
+  if (!f || !['image', 'video', 'audio', 'web'].includes(f.format)) return;
+  const taskId = run.id;
+  releaseMedia($('#mediaDialogStage'));
+  if (!mediaDialog.open) mediaDialog.showModal();
+  $('#mediaDialogTitle').textContent = f.name;
+  $('#mediaDialogMeta').textContent = fileMeta(f);
+  $('#mediaDialogDownload').hidden = f.format === 'web';
+  $('#mediaDialogDownload').onclick = () => downloadAsset(f, taskId);
+  const stage = $('#mediaDialogStage');
+  stage.append(createMedia(f, taskId, { modal: true }));
+  const video = stage.querySelector('video');
+  if (video) video.play().catch(() => {});
+}
+async function downloadAsset(f, id) {
   if (!f || f.format === 'web') return;
-  const id = run.id;
   try {
     const parts = [];
     let offset = 0;
@@ -334,14 +492,17 @@ $('#download').onclick = async () => {
   } catch (e) {
     toast(e.message);
   }
-};
+}
+$('#download').onclick = () =>
+  downloadAsset(
+    run?.files.find((x) => x.id === chosen),
+    run?.id,
+  );
+$('#assetSearch').oninput = renderAssets;
 $('#review').onclick = () => {
   $('#msg').focus();
 };
-$('#expand').onclick = () =>
-  $('#screen')
-    .requestFullscreen?.()
-    .catch(() => {});
+$('#expand').onclick = () => openMediaViewer();
 $('#motion').onclick = () => {
   anim = !anim;
   if (run) renderFlow();
@@ -359,7 +520,10 @@ $('#tabs')
       renderAssets();
     };
   });
-$('#viewAll').onclick = () => $('#tabs [data-filter=all]').click();
+$('#viewAll').onclick = () => {
+  $('#assetSearch').value = '';
+  $('#tabs [data-filter=all]').click();
+};
 $('#history').onclick = () => $('#chat').scrollTo({ top: 0, behavior: 'smooth' });
 $('#attach').hidden = true;
 function requestAdminResume(taskId) {

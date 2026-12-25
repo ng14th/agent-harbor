@@ -190,46 +190,118 @@
                 </div>
               </div>
             </section>
-            <section class="card">
-              <div class="card-head">
+            <section class="card results-card" id="results-card">
+              <div class="results-tabbar" role="tablist" aria-label="Kết quả của task">
                 <span class="number">02</span>
-                <div>
-                  <h2>Review kết quả gần nhất</h2>
-                  <div class="subhead">Media · Code · Web preview</div>
-                </div>
-                <div class="head-right">
-                  <span class="status" style="background: #233e36; color: var(--green); padding: 5px 8px"
-                    ><svg class="icon" style="width: 13px; height: 13px"><use href="#i-check" /></svg>Sẵn sàng
-                    xem</span
-                  ><button class="ghost" id="expand" title="Mở rộng">
-                    <svg class="icon"><use href="#i-expand" /></svg>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  role="tab"
+                  id="reviewPaneTab"
+                  data-result-pane="review"
+                  aria-controls="reviewPane"
+                  aria-selected="true"
+                >
+                  Review kết quả
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="workspacePaneTab"
+                  data-result-pane="workspace"
+                  aria-controls="workspacePane"
+                  aria-selected="false"
+                >
+                  Workspace kết quả <span id="workspaceTabCount" class="tab-count">0</span>
+                </button>
               </div>
-              <div class="preview-tabs">
-                <span class="pill" id="typeLabel">KẾT QUẢ</span
-                ><span class="preview-name" id="previewName">Chưa chọn tệp</span>
-              </div>
-              <div class="preview-area">
-                <div class="screen" id="screen"></div>
-                <div class="preview-desc">
+              <div
+                class="results-pane review-pane"
+                id="reviewPane"
+                role="tabpanel"
+                aria-labelledby="reviewPaneTab"
+              >
+                <div class="card-head">
+                  <span class="number">02</span>
                   <div>
-                    <strong id="previewTitle">Chưa có kết quả</strong>
-                    <p id="previewMeta">Chọn tệp được chia sẻ của task.</p>
+                    <h2>Review kết quả gần nhất</h2>
+                    <div class="subhead">Media · Code · Web preview</div>
                   </div>
-                  <div class="preview-actions">
-                    <button class="thin-btn" id="download">
-                      <svg class="icon"><use href="#i-download" /></svg>Tải xuống</button
-                    ><button class="thin-btn" id="review">
-                      <svg class="icon"><use href="#i-chat" /></svg>Phản hồi
+                  <div class="head-right">
+                    <span class="status" style="background: #233e36; color: var(--green); padding: 5px 8px"
+                      ><svg class="icon" style="width: 13px; height: 13px"><use href="#i-check" /></svg>Sẵn
+                      sàng xem</span
+                    ><button class="ghost" id="expand" title="Mở rộng">
+                      <svg class="icon"><use href="#i-expand" /></svg>
                     </button>
                   </div>
                 </div>
+                <div class="preview-tabs">
+                  <span class="pill" id="typeLabel">KẾT QUẢ</span
+                  ><span class="preview-name" id="previewName">Chưa chọn tệp</span>
+                </div>
+                <div class="preview-area">
+                  <div class="screen" id="screen"></div>
+                  <div class="preview-desc">
+                    <div>
+                      <strong id="previewTitle">Chưa có kết quả</strong>
+                      <p id="previewMeta">Chọn tệp được chia sẻ của task.</p>
+                    </div>
+                    <div class="preview-actions">
+                      <button class="thin-btn" id="download">
+                        <svg class="icon"><use href="#i-download" /></svg>Tải xuống</button
+                      ><button class="thin-btn" id="review">
+                        <svg class="icon"><use href="#i-chat" /></svg>Phản hồi
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div
+                class="results-pane workspace-pane"
+                id="workspacePane"
+                role="tabpanel"
+                aria-labelledby="workspacePaneTab"
+                hidden
+              >
+                <div class="card-head">
+                  <span class="number">04</span>
+                  <div>
+                    <h2>Workspace kết quả</h2>
+                    <div class="subhead">Tất cả sản phẩm của phiên</div>
+                  </div>
+                  <div class="head-right">
+                    <span class="small"><span id="assetCount">0 mục</span></span
+                    ><button class="ghost" id="viewAll" title="Tất cả">
+                      <svg class="icon"><use href="#i-folder" /></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="asset-tools">
+                  <div class="tabs" id="tabs">
+                    <button class="active" data-filter="all">Tất cả <span class="count">6</span></button
+                    ><button data-filter="media">Media <span class="count">3</span></button
+                    ><button data-filter="code">Code changes <span class="count">2</span></button
+                    ><button data-filter="web">Web preview <span class="count">1</span></button>
+                  </div>
+                  <label class="asset-search"
+                    ><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg
+                    ><input
+                      id="assetSearch"
+                      type="search"
+                      placeholder="Tìm tệp..."
+                      aria-label="Tìm tệp kết quả"
+                  /></label>
+                </div>
+                <div class="asset-list" id="assetList"></div>
+                <div class="asset-footer">
+                  <span><i class="mini-dot"></i><span id="assetSummary">Chưa có tệp</span></span
+                  ><span>Chọn một mục để xem ở vùng 02</span>
+                </div>
               </div>
             </section>
-            <section class="card">
+            <section class="card" id="flow-card">
               <div class="card-head">
-                <span class="number">03</span>
+                <span class="number">04</span>
                 <div>
                   <h2>Luồng Team</h2>
                   <div class="subhead">Agent ↔ Harness · Realtime flow</div>
@@ -253,35 +325,6 @@
                 </div>
               </div>
             </section>
-            <section class="card">
-              <div class="card-head">
-                <span class="number">04</span>
-                <div>
-                  <h2>Workspace kết quả</h2>
-                  <div class="subhead">Tất cả sản phẩm của phiên</div>
-                </div>
-                <div class="head-right">
-                  <span class="small"><span id="assetCount">0 mục</span></span
-                  ><button class="ghost" id="viewAll" title="Tất cả">
-                    <svg class="icon"><use href="#i-folder" /></svg>
-                  </button>
-                </div>
-              </div>
-              <div class="asset-tools">
-                <div class="tabs" id="tabs">
-                  <button class="active" data-filter="all">Tất cả <span class="count">6</span></button
-                  ><button data-filter="media">Media <span class="count">3</span></button
-                  ><button data-filter="code">Code changes <span class="count">2</span></button
-                  ><button data-filter="web">Web preview <span class="count">1</span></button>
-                </div>
-                <span class="asset-label">Mới nhất trước</span>
-              </div>
-              <div class="asset-list" id="assetList"></div>
-              <div class="asset-footer">
-                <span><i class="mini-dot"></i><span id="assetSummary">Chưa có tệp</span></span
-                ><span>Chọn một mục để xem ở vùng 02</span>
-              </div>
-            </section>
           </main>
           <div class="footer">
             <span>Agent Harbor • Employee Workspace</span
@@ -290,6 +333,21 @@
         </div>
       </div>
     </div>
+    <dialog id="mediaDialog" class="media-dialog" aria-labelledby="mediaDialogTitle">
+      <header class="media-dialog-head">
+        <div>
+          <h2 id="mediaDialogTitle">Xem kết quả</h2>
+          <p id="mediaDialogMeta"></p>
+        </div>
+        <button type="button" class="ghost" id="mediaDialogDownload" title="Tải xuống">
+          <svg class="icon"><use href="#i-download" /></svg>Tải xuống
+        </button>
+        <button type="button" class="ghost" id="mediaDialogClose" aria-label="Đóng">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </header>
+      <div class="media-dialog-stage" id="mediaDialogStage"></div>
+    </dialog>
     <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Thành viên Team">
       <div class="dialog" id="dialog">
         <div class="dialog-head">

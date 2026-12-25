@@ -1,4 +1,6 @@
 import express from 'express';
+import { marked } from 'marked';
+import { findSessionMedia } from '../../../shared/session-media-links.js';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { realpathSync, statSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -89,6 +91,8 @@ export function employeeArtifacts(runId, rows, adminView = false) {
     .map((row) => ({
       id: stableId(JSON.stringify([runId, row.key, row.version])),
       key: row.key,
+      path: row.path,
+      outputKey: row.outputKey,
       version: row.version,
       name: approvedName(basename(row.name || 'artifact'), 'Tệp kết quả'),
       format: /\.html?$/i.test(row.name) && ['code', 'text'].includes(row.format) ? 'web' : row.format,
@@ -97,7 +101,40 @@ export function employeeArtifacts(runId, rows, adminView = false) {
       updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
     }));
 }
-const artifactPublic = ({ key, version, ...row }) => row;
+const artifactPublic = ({ key, path, outputKey, version, ...row }) => row;
+// Map only genuine Markdown links to this run's already-authorized artifacts.
+// Send opaque IDs and sanitized text, never the destination or storage path.
+export function employeeResultParts(value, files) {
+  const source = String(value ?? '').slice(0, 6000),
+    links = [];
+  try {
+    marked.walkTokens(marked.lexer(source), (token) => {
+      if (
+        ['link', 'image'].includes(token.type) &&
+        typeof token.raw === 'string' &&
+        typeof token.href === 'string'
+      )
+        links.push(token);
+    });
+  } catch {}
+  const parts = [];
+  let cursor = 0;
+  const addText = (text) => {
+    if (text) parts.push({ text: employeeText(text, 6000) });
+  };
+  for (const link of links) {
+    const at = source.indexOf(link.raw, cursor);
+    if (at < 0) continue;
+    addText(source.slice(cursor, at));
+    const file = findSessionMedia(files, link.href);
+    if (file) parts.push({ fileId: file.id, name: file.name });
+    else addText(link.text || 'Tệp chưa được chia sẻ');
+    cursor = at + link.raw.length;
+  }
+  addText(source.slice(cursor));
+  return parts;
+}
+
 export function employeeRunView(run, record, files = [], changeCount = null) {
   const requests = Array.isArray(run.harness?.requests) ? run.harness.requests : [];
   const request = requests.at(-1);
@@ -538,10 +575,16 @@ export function installEmployeeWorkspace(
         // final text in the switched site, never raw worker/provider logs.
         ...(req.employee.adminView
           ? {
-              adminResult: employeeText(
-                (run.harness?.requests || []).at(-1)?.result || run.result || '',
-                6000,
-              ),
+              ...(() => {
+                const adminResultParts = employeeResultParts(
+                  (run.harness?.requests || []).at(-1)?.result || run.result || '',
+                  files,
+                );
+                return {
+                  adminResultParts,
+                  adminResult: adminResultParts.map((p) => p.text ?? 'Xem kết quả').join(''),
+                };
+              })(),
             }
           : {}),
       });
