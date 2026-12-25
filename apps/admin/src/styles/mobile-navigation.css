@@ -75,7 +75,7 @@
   :root[data-theme="light"] #mobile-nav-sessions :is(.mobile-team-run-delete,.mobile-terminal-run-delete){color:#a12828}
   .mobile-nav-questions{margin:0 0 5px 35px;padding-left:8px;border-left:1px solid var(--line)}
   #mobile-nav-sessions .mobile-nav-questions button{align-items:flex-start;min-height:38px;color:#a9b9ca;font-size:.8125rem;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
-  #mobile-nav-logout{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 12px;background:transparent;border-top:1px solid var(--line);color:var(--muted);text-align:left}
+  #mobile-nav-logout,#mobile-nav .mobile-site-action{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 12px;background:transparent;border-top:1px solid var(--line);color:var(--muted);text-align:left}
   body:has(#mobile-nav:not([hidden])){overflow:hidden}
   :root[data-theme="light"] #mobile-nav{background:#fff;color:#243247}
   :root[data-theme="light"] :is(#mobile-nav-apps button,#mobile-nav-sessions button){color:#33465d}

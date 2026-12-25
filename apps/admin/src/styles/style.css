@@ -677,6 +677,6 @@ dialog.server-folder-dialog[open]{display:flex;flex-direction:column;gap:12px;an
 .harbor-brand-tagline{display:block;font-size:.52rem;font-weight:600;letter-spacing:.045em;line-height:1.15;white-space:nowrap;color:var(--muted)}
 @media(max-width:720px){.mobile-drawer-brand .harbor-brand-tagline{font-size:.53rem}.mobile-drawer-brand .harbor-brand-name{gap:7px}}
 
-.sidebar-bottom{position:relative}.admin-site-menu{position:absolute;bottom:52px;left:calc(100% - 10px);width:174px;z-index:1100;padding:5px;background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 22px #0003;border-radius:9px}.admin-site-menu[hidden]{display:none}.admin-site-menu button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:var(--text);border-radius:5px;white-space:nowrap}.admin-site-menu button:hover{background:var(--mint-bg);color:var(--mint)}
+.sidebar-bottom{position:relative}.admin-site-menu{position:absolute;bottom:52px;left:calc(100% - 10px);width:194px;z-index:1100;padding:5px;background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 22px #0003;border-radius:9px}.admin-site-menu[hidden]{display:none}.admin-site-menu button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:10px;border:0;background:transparent;color:var(--text);border-radius:5px;white-space:nowrap}.admin-site-menu button:hover{background:var(--mint-bg);color:var(--mint)}
 
 .admin-site-menu button[hidden]{display:none}

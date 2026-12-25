@@ -1321,6 +1321,7 @@ export const english = {
   "Chuyển site": "Switch site",
   "Nhân viên": "Employees",
   "Quản lý tài khoản nhân viên": "Manage employee accounts",
+  "Quản lý nhân viên": "Manage employees",
   "Đăng xuất & gỡ hồ sơ": "Sign out & remove profile",
   "Đăng xuất sẽ xóa vĩnh viễn tài khoản, các bản clone và folder hồ sơ khỏi mọi team. Lịch sử team được giữ.": "Signing out permanently deletes the account, its clones and profile folders from every team. Team history is kept.",
   "Đăng xuất ·": "Sign out ·",
