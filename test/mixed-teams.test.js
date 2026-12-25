@@ -523,7 +523,7 @@ test('employee workspace executes a real team runner with isolated account/task 
   monitor.store.set('teamRuns',originalRuns.map(r=>r.sessionId===adminTask?{...r,fullServerAccess:true}:r));
   try{
     const blocked=await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Must not execute without grant'},adminCookie);
-    assert.equal(blocked.r.status,409);assert.equal(blocked.body.code,'SUDO_PASSWORD_REQUIRED');
+    assert.equal(blocked.r.status,409);assert.equal(blocked.body.code,'SUDO_POLICY_RESTRICTED');
   }finally{monitor.store.set('teamRuns',originalRuns);}
 
 

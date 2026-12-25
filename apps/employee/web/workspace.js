@@ -369,7 +369,7 @@ async function handleTaskAction(id, action) {
     toast({ pause: 'Đã tạm dừng task.', resume: 'Đã yêu cầu tiếp tục task.', archive: 'Đã lưu trữ task.', delete: 'Đã xóa task.' }[action]);
     await reloadTaskList();
   } catch (error) {
-    if (action === 'resume' && error.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    if (action === 'resume' && error.code === 'SUDO_PASSWORD_REQUIRED' && adminView) toast('Xác thực Full access + sudo tại Thông tin máy chủ (Admin).');
     else toast(error.message);
   } finally { taskActionsInFlight.delete(id); updateTasks(); }
 }
@@ -1746,39 +1746,6 @@ $('#viewAll').onclick = () => {
   $('#tabs [data-filter=all]').click();
 };
 
-function requestAdminResume(taskId) {
-  if (!adminView) return;
-  $('#dialogTitle').textContent = 'Xác thực để tiếp tục';
-  $('#dialogSubtitle').textContent = 'Xác thực quyền của phiên Team';
-  $('#dialogContent').innerHTML =
-    '<form id="resumeAuthForm"><p class="small">Phiên này cần xác thực lại quyền quản trị. Yêu cầu đang soạn sẽ được giữ nguyên.</p><label>Mật khẩu máy chủ<input name="password" type="password" autocomplete="off" maxlength="1024" required></label><button class="side-new" type="submit">Tiếp tục phiên</button><p id="resumeError" role="alert" class="error"></p></form>';
-  $('#drawer').classList.add('open');
-  $('#resumeAuthForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const f = e.currentTarget,
-      b = f.querySelector('button'),
-      password = f.elements.password;
-    b.disabled = true;
-    try {
-      const res = await fetch('/api/team-runs/' + urlId(taskId) + '/resume', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sudoPassword: password.value }),
-        cache: 'no-store',
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Không thể xác thực.');
-      $('#drawer').classList.remove('open');
-      toast('Đã tiếp tục phiên. Bạn có thể gửi yêu cầu khi Team sẵn sàng.');
-      await refreshRun();
-    } catch (err) {
-      $('#resumeError').textContent = err.message;
-    } finally {
-      password.value = '';
-      b.disabled = false;
-    }
-  };
-}
 $('#resumeTask').onclick = async () => {
   if (!selected || !run?.canResume) return;
   const id = selected;
@@ -1787,7 +1754,7 @@ $('#resumeTask').onclick = async () => {
     toast('Đã yêu cầu tiếp tục phiên.');
     await refreshRun();
   } catch (e) {
-    if (e.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    if (e.code === 'SUDO_PASSWORD_REQUIRED' && adminView) toast('Xác thực Full access + sudo tại Thông tin máy chủ (Admin).');
     else toast(e.message);
   }
 };
@@ -2110,7 +2077,7 @@ $('#chatForm').onsubmit = async (e) => {
   } catch (err) {
     for (const stage of staged)
       api('/tasks/' + urlId(id) + '/attachments/' + urlId(stage), { method: 'DELETE' }).catch(() => {});
-    if (err.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    if (err.code === 'SUDO_PASSWORD_REQUIRED' && adminView) toast('Xác thực Full access + sudo tại Thông tin máy chủ (Admin).');
     else showComposerError(err.message);
   } finally {
     sending = false;

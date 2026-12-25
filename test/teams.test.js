@@ -20,12 +20,14 @@ const skills = join(directory, 'shared skills');
 const bin = join(directory, 'bin');
 const savedPath = process.env.PATH;
 let monitor, base, port, cookie, leader, worker, session, folderTeam, secondFolderTeam, sudoFactory;
+let serverSudoChecks = 0;
+const fixturePassword = 'fixture-password';
 async function request(path, method = 'GET', body, anonymous = false) {
   const response = await fetch(`${base}/api${path}`, { method, headers: { Origin: base, Cookie: anonymous ? '' : cookie || '', 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, body: await response.json() };
 }
 async function start() {
-  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory, createSudoSession: sudoFactory, verifyArchiveSudoPassword: async password => password === 'archive-fixture-password' });
+  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory, createSudoSession: sudoFactory, verifyServerSudoPassword: async password => { serverSudoChecks++; return password === fixturePassword; }, verifyArchiveSudoPassword: async password => password === 'archive-fixture-password' });
   await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
 }
 async function until(predicate) {
@@ -145,6 +147,47 @@ test('agent library requires login, validates files and isolates invalid folders
   assert.equal((await request('/team-runs', 'POST', { ...payload(), leaderId: 'unknown' })).status, 400);
   assert.equal((await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', 'planner'] })).status, 400);
   assert.equal((await request('/team-runs', 'POST', { ...payload(), agentIds: ['planner', '../builder'] })).status, 400);
+});
+
+test('Admin blank Team waits idle through stop and reopen, then dispatches only the first submitted request', async () => {
+  const cwd = join(directory, 'blank-admin-workspace');
+  mkdirSync(cwd);
+  assert.equal((await request('/agent-library', 'PUT', { path: library })).status, 200);
+  const { prompt: initialPrompt, ...details } = payload();
+  const input = { ...details, cwd, name: 'Blank Admin Team' };
+  const created = await request('/team-runs', 'POST', input);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.run.status, 'idle');
+  assert.equal(created.body.run.firstQuestion, null);
+  const id = created.body.session.id, endpoint = '/team-runs/' + id, callsFile = join(cwd, 'calls.jsonl');
+  try {
+    await until(async () => { const row=(await request(endpoint)).body; return row.status==='idle' && Number.isInteger(row.runnerPid); });
+    const before = (await request(endpoint)).body;
+    assert.equal(before.firstQuestion, null); assert.deepEqual(before.messages, []);
+    assert.equal(before.harness, undefined); assert.equal(before.requestId, undefined);
+    assert.ok(before.agentSessions.every(agent => agent.status==='not-started' && agent.sessionId===null));
+    const queue = (await request(endpoint+'/prompts')).body;
+    assert.equal(queue.processing, false); assert.equal(queue.active, null); assert.deepEqual(queue.items, []);
+    const configuration = (await request(endpoint+'/configuration')).body;
+    assert.equal(configuration.startEmpty, true); assert.equal(configuration.taskPrompt, '');
+    assert.equal(configuration.coordinationPrompt, input.coordinationPrompt);
+    await delay(600); assert.equal(existsSync(callsFile), false);
+    assert.equal((await request(endpoint+'/stop','POST')).status,200);
+    assert.equal((await request(endpoint+'/resume','POST',{})).status,200);
+    await until(async()=>{const row=(await request(endpoint)).body; return row.status==='idle'&&row.runnerPid!==before.runnerPid; });
+    assert.deepEqual((await request(endpoint)).body.messages,[]);
+    assert.equal(existsSync(callsFile),false);
+    const first = 'First request from the composer';
+    const sent = await request(endpoint+'/prompts','POST',{id:randomUUID(),text:first,prompt:first});
+    assert.equal(sent.status,202,JSON.stringify(sent.body));
+    await until(async()=>{const row=(await request(endpoint)).body;return row.status==='idle'&&row.messages.some(m=>m.kind==='result'||m.kind==='leader_result');});
+    const finished=(await request(endpoint)).body;
+    assert.deepEqual(finished.messages.filter(row=>row.kind==='task').map(row=>row.text),[first]);
+    assert.equal(finished.firstQuestion,first);
+    assert.equal(finished.harness.requests.length,1);
+    assert.ok(readFileSync(callsFile,'utf8').includes(first));
+    assert.equal((await request(endpoint+'/configuration')).body.startEmpty,true);
+  } finally { await request(endpoint,'DELETE'); }
 });
 
 test('team archive checkpoints native history without replay and requires a compatible replacement after a role edit', async () => {
@@ -1590,184 +1633,167 @@ test('old idle runners upgrade before resume or follow-up without replaying or r
   } finally { await request(`/sessions/${id}`, 'DELETE'); }
 });
 
-test('full-access team sessions verify passwords, keep them out of saved state, and revoke sudo on stop or restart', async () => {
-  let closed = 0, checked = 0, active;
-  sudoFactory = async (password, options) => {
-    checked++; if (password !== 'fixture-password') throw new Error('Rejected fixture-password');
-    active = options.isActive;
-    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token' }, close() { closed++; } };
+async function enableServerAccess() {
+  await until(async()=> (await request('/team-runs')).body.every(run=>run.employeeRestricted || !['running','pausing'].includes(run.status)));
+  const response = await request('/server-access','PUT',{ enabled:true, sudoPassword:fixturePassword });
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  assert.equal(response.body.enabled,true);
+  assert.ok(!JSON.stringify(response.body).includes(fixturePassword));
+  return response.body;
+}
+async function disableServerAccess() {
+  const response = await request('/server-access','PUT',{enabled:false});
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  assert.equal(response.body.enabled,false);
+  return response.body;
+}
+function fakeServerGrantFactory(grants) {
+  return async (password,options)=>{
+    assert.equal(password,fixturePassword);
+    assert.equal(await options.verify(password),true);
+    const token='fixture-token-'+(grants.length+1);
+    const grant={token,active:options.isActive,teamRunnerPid:options.teamRunnerPid,closed:false};
+    grants.push(grant);
+    return {environment:{SUDO_ASKPASS:'/fixture/askpass',HARBOR_SUDO_WRAPPER:'/fixture/sudo',HARBOR_SUDO_SOCKET:'/fixture/socket',HARBOR_SUDO_TOKEN:token},close(){grant.closed=true;}};
   };
+}
+function nativeIds(run) { return Object.fromEntries(run.agentSessions.map(row=>[row.id,row.sessionId])); }
+
+test('server-wide sudo verifies centrally, creates Team grants without session passwords, and reopens after authentication',async()=>{
+  const grants=[];sudoFactory=fakeServerGrantFactory(grants);
+  const cwd=join(directory,'server-sudo-created-team');mkdirSync(cwd);
   let id;
   try {
-    await monitor.close(); await start();
-    folder('builder', worker.id); folder('planner', leader.id);
-    await request('/agent-library', 'PUT', { path: library });
-    assert.equal((await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'bad-password' })).status, 400);
-    const created = await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'fixture-password' });
-    assert.equal(created.status, 201); id = created.body.session.id;
-    assert.equal(created.body.run.fullServerAccess, true); assert.ok(!JSON.stringify(created.body).includes('fixture-password'));
-    const job = readFileSync(join(directory, 'team-runs', created.body.run.id, 'job.json'), 'utf8');
-    assert.ok(!job.includes('fixture-password')); assert.equal(active(), true);
-    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
-    const state = (await request(`/team-runs/${id}`)).body;
-    assert.equal(state.result, 'TEAM_FIXTURE_OK reviewed twice');
-    assert.ok(!JSON.stringify(state).includes('fixture-password')); assert.ok(!JSON.stringify(state).includes('fixture-token'));
-    const fullCalls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(call => call.sandbox === 'danger-full-access');
-    assert.ok(fullCalls.length);
-    assert.ok(fullCalls.every(call => call.turnSandbox === 'dangerFullAccess' && call.turnApproval === 'never'));
-    const stateFile = join(directory, 'team-runs', created.body.run.id, 'state.json');
-    const oldState = JSON.parse(readFileSync(stateFile, 'utf8')); delete oldState.accessPolicyVersion; writeFileSync(stateFile, JSON.stringify(oldState));
-    const pid = state.runnerPid;
-    assert.equal((await request(`/team-runs/${id}/resume`, 'POST', {})).status, 200);
-    await until(async () => { const updated = (await request(`/team-runs/${id}`)).body; return updated.status === 'idle' && updated.accessPolicyVersion === teamAccessVersion; });
-    const upgraded = (await request(`/team-runs/${id}`)).body;
-    assert.notEqual(upgraded.runnerPid, pid); assert.deepEqual(upgraded.messages, state.messages);
-    const before = closed;
-    await request(`/sessions/${id}`, 'DELETE'); assert.equal(closed, before + 1); assert.equal(active(), false); id = null;
-    const next = await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'fixture-password' });
-    assert.equal(next.status, 201); id = next.body.session.id;
-    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
-    await monitor.close(); await start();
-    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue' })).status, 409);
-    assert.ok(checked >= 3);
-  } finally { if (id) await request(`/sessions/${id}`, 'DELETE'); sudoFactory = undefined; }
+    await monitor.close();await start();
+    folder('builder',worker.id);folder('planner',leader.id);assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+    await until(async()=> (await request('/team-runs')).body.every(run=>run.employeeRestricted||!['running','pausing'].includes(run.status)));
+    const initialChecks=serverSudoChecks;
+    assert.equal((await request('/server-access','PUT',{enabled:true,sudoPassword:'bad-password'})).status,403);
+    assert.equal((await request('/team-runs','POST',{...payload(),cwd,fullServerAccess:true,sudoPassword:fixturePassword})).status,409);
+    assert.equal(serverSudoChecks,initialChecks+1);
+    await enableServerAccess();const verified=serverSudoChecks;assert.equal(verified,initialChecks+2);
+    const created=await request('/team-runs','POST',{...payload(),cwd});
+    assert.equal(created.status,201,JSON.stringify(created.body));id=created.body.session.id;
+    const endpoint='/team-runs/'+id, jobFile=join(directory,'team-runs',created.body.run.id,'job.json');
+    assert.equal(created.body.run.fullServerAccess,true);
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    const original=(await request(endpoint)).body, originalNative=nativeIds(original);
+    assert.match(original.result,/TEAM_FIXTURE_OK/);
+    assert.ok(!JSON.stringify(original).includes(fixturePassword));
+    assert.ok(!readFileSync(jobFile,'utf8').includes(fixturePassword));
+    const calls=readFileSync(join(cwd,'calls.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(calls.some(call=>call.leader&&call.sudoConfigured&&call.turnSandbox==='dangerFullAccess'&&call.turnApproval==='never'));
+    const grant=grants.findLast(row=>row.teamRunnerPid?.()===original.runnerPid);
+    assert.ok(grant&&grant.active()&&!grant.closed);
+    assert.equal((await request(endpoint+'/stop','POST',{})).status,200);
+    await until(()=>grant.closed&&!grant.active());
+    assert.equal((await request(endpoint+'/resume','POST',{})).status,200);
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    const reopened=(await request(endpoint)).body;
+    assert.deepEqual(reopened.messages,original.messages);assert.deepEqual(nativeIds(reopened),originalNative);
+    assert.equal(serverSudoChecks,verified,'session resume must not verify a second password');
+    await monitor.close();await start();
+    const expired=(await request('/server-access')).body;
+    assert.equal(expired.enabled,false);assert.equal(expired.needsAuthorization,true);
+    assert.equal((await request(endpoint+'/resume','POST',{})).status,409);
+    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:fixturePassword})).status,409);
+    await enableServerAccess();assert.equal(serverSudoChecks,verified+1);
+    assert.equal((await request(endpoint+'/resume','POST',{})).status,200);
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    assert.deepEqual((await request(endpoint)).body.messages,original.messages);
+    assert.deepEqual(nativeIds((await request(endpoint)).body),originalNative);
+  }finally{if(id)await request('/team-runs/'+id,'DELETE');await disableServerAccess();sudoFactory=undefined;}
 });
 
-test('session configuration grants, renews and revokes sudo without replaying history or storing passwords', async () => {
-  let checks = 0, closed = 0, active;
-  sudoFactory = async (password, options) => {
-    checks++; if (password !== 'fixture-password') throw new Error('Invalid fixture-password');
-    active = options.isActive;
-    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token-' + checks }, close() { closed++; } };
-  };
-  let id;
-  try {
-    await monitor.close(); await start();
-    folder('builder', worker.id); folder('planner', leader.id);
-    await request('/agent-library', 'PUT', { path: library });
-    const created = await request('/team-runs', 'POST', payload());
-    assert.equal(created.status, 201); id = created.body.session.id;
-    const endpoint = `/team-runs/${id}/configuration`;
-    let configuration = (await request(endpoint)).body;
-    assert.equal((await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'fixture-password' })).status, 409);
-    assert.equal(checks, 0);
-    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
-    const history = (await request(`/team-runs/${id}`)).body.messages;
-    const jobFile = join(directory, 'team-runs', created.body.run.id, 'job.json');
-    const original = readFileSync(jobFile, 'utf8');
-    assert.equal((await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'wrong-password' })).status, 400);
-    assert.equal(readFileSync(jobFile, 'utf8'), original);
-    const enabled = await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'fixture-password' });
-    assert.equal(enabled.status, 200); assert.equal(enabled.body.fullServerAccess, true); assert.equal(enabled.body.sudoAuthorized, true); assert.equal(active(), true);
-    assert.ok(!JSON.stringify(enabled.body).includes('fixture-password'));
-    assert.ok(!readFileSync(jobFile, 'utf8').includes('fixture-password'));
-    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, history);
-    const count = checks;
-    const kept = await request(endpoint, 'PUT', { ...enabled.body, name: 'Keep sudo' });
-    assert.equal(kept.status, 200); assert.equal(checks, count); assert.equal(kept.body.sudoAuthorized, true);
-    await monitor.close(); await start();
-    configuration = (await request(endpoint)).body;
-    assert.equal(configuration.fullServerAccess, true); assert.equal(configuration.sudoAuthorized, false);
-    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Not yet authorized' })).status, 409);
-    const renewed = await request(endpoint, 'PUT', { ...configuration, sudoPassword: 'fixture-password' });
-    assert.equal(renewed.status, 200); assert.equal(renewed.body.sudoAuthorized, true);
-    assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, history);
-    const before = closed;
-    const disabled = await request(endpoint, 'PUT', { ...renewed.body, fullServerAccess: false });
-    assert.equal(disabled.status, 200); assert.equal(disabled.body.fullServerAccess, false); assert.equal(disabled.body.sudoAuthorized, false); assert.equal(closed, before + 1);
-    assert.equal(JSON.parse(readFileSync(jobFile, 'utf8')).sudoEnvironment, undefined);
-    assert.equal((await request(`/team-runs/${id}`)).body.fullServerAccess, false);
-    const state = (await request(`/team-runs/${id}`)).body;
-    await request(`/sessions/${state.terminalId || id}`, 'DELETE');
-    configuration = (await request(endpoint)).body;
-    const stopped = await request(endpoint, 'PUT', { ...configuration, fullServerAccess: true, sudoPassword: 'fixture-password' });
-    assert.equal(stopped.status, 200); assert.equal(stopped.body.sudoAuthorized, true);
-    await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
-    assert.equal(active(), true); assert.deepEqual((await request(`/team-runs/${id}`)).body.messages, history);
-    assert.equal((await request(`/team-runs/${id}/messages`, 'POST', { prompt: 'Continue after reauthorization' })).status, 202);
-    await until(async () => { const run = (await request(`/team-runs/${id}`)).body; return run.status === 'idle' && run.messages.filter(message => message.kind === 'task').length === 2; });
-  } finally {
-    if (id) { const run = (await request(`/team-runs/${id}`)).body; await request(`/sessions/${run.terminalId || id}`, 'DELETE'); }
-    sudoFactory = undefined;
-  }
+test('server-wide sudo toggles existing blank and completed Teams without replay, preserves context, and revokes grants',async()=>{
+  const grants=[];sudoFactory=fakeServerGrantFactory(grants);
+  const cwd=join(directory,'server-sudo-blank-team');mkdirSync(cwd);
+  const historyDir=join(directory,'server-sudo-existing-history');mkdirSync(historyDir);
+  const ids=[];
+  try{
+    await monitor.close();await start();folder('builder',worker.id);folder('planner',leader.id);assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+    assert.equal((await request('/server-access')).body.enabled,false);
+    const {prompt:initialPrompt,...details}=payload();
+    const blank=await request('/team-runs','POST',{...details,cwd,name:'Blank before server policy'});
+    assert.equal(blank.status,201,JSON.stringify(blank.body));ids.push(blank.body.session.id);
+    const completed=await request('/team-runs','POST',{...payload(),cwd:historyDir});
+    assert.equal(completed.status,201,JSON.stringify(completed.body));ids.push(completed.body.session.id);
+    const blankEndpoint='/team-runs/'+ids[0], historyEndpoint='/team-runs/'+ids[1];
+    await until(async()=>{const b=(await request(blankEndpoint)).body,h=(await request(historyEndpoint)).body;return b.status==='idle'&&Number.isInteger(b.runnerPid)&&h.status==='idle';});
+    const before=(await request(historyEndpoint)).body,beforeNative=nativeIds(before),checks=serverSudoChecks;
+    assert.equal(existsSync(join(cwd,'calls.jsonl')),false);
+    await enableServerAccess();assert.equal(serverSudoChecks,checks+1);
+    for(const endpoint of [blankEndpoint,historyEndpoint]){
+      const configuration=(await request(endpoint+'/configuration')).body;
+      assert.equal(configuration.fullServerAccess,true);assert.equal(configuration.sudoAuthorized,true);
+      assert.equal((await request(endpoint+'/configuration','PUT',{...configuration,sudoPassword:fixturePassword})).status,409);
+    }
+    assert.deepEqual((await request(blankEndpoint)).body.messages,[]);
+    assert.deepEqual((await request(historyEndpoint)).body.messages,before.messages);
+    assert.ok(!existsSync(join(cwd,'calls.jsonl')));
+    const submitted=await request(blankEndpoint+'/prompts','POST',{text:'First message after central enable',prompt:'First message after central enable'});
+    assert.equal(submitted.status,202,JSON.stringify(submitted.body));
+    await until(async()=>{const run=(await request(blankEndpoint)).body;return run.status==='idle'&&run.messages.some(row=>row.kind==='result'||row.kind==='leader_result');});
+    const blankHistory=(await request(blankEndpoint)).body,blankNative=nativeIds(blankHistory);
+    const callsFile=join(cwd,'calls.jsonl'),beforeCalls=readFileSync(callsFile,'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(beforeCalls.some(row=>row.leader&&row.sudoConfigured));
+    const openGrants=grants.filter(row=>!row.closed);
+    assert.ok(openGrants.length>=2);
+    await disableServerAccess();
+    assert.ok(openGrants.every(row=>row.closed&&!row.active()));
+    for(const endpoint of [blankEndpoint,historyEndpoint]){
+      const config=(await request(endpoint+'/configuration')).body;
+      assert.equal(config.fullServerAccess,false);assert.equal(config.sudoAuthorized,false);
+    }
+    assert.equal((await request(historyEndpoint)).body.fullServerAccess,false);
+    assert.deepEqual((await request(historyEndpoint)).body.messages,before.messages);
+    assert.deepEqual(nativeIds((await request(historyEndpoint)).body),beforeNative);
+    assert.deepEqual((await request(blankEndpoint)).body.messages,blankHistory.messages);
+    const next=await request(blankEndpoint+'/messages','POST',{prompt:'Second message after central disable'});
+    assert.equal(next.status,202,JSON.stringify(next.body));
+    await until(async()=>{const run=(await request(blankEndpoint)).body;return run.status==='idle'&&run.messages.filter(row=>row.kind==='task').length===2;});
+    const newCalls=readFileSync(callsFile,'utf8').trim().split('\n').map(JSON.parse).slice(beforeCalls.length);
+    assert.ok(newCalls.some(row=>row.leader));assert.ok(newCalls.every(row=>!row.sudoConfigured));
+    const after=(await request(blankEndpoint)).body;
+    assert.deepEqual(nativeIds(after),blankNative);assert.deepEqual(after.messages.slice(0,blankHistory.messages.length),blankHistory.messages);
+    assert.equal(serverSudoChecks,checks+1);
+  }finally{for(const id of ids)await request('/team-runs/'+id,'DELETE');await disableServerAccess();sudoFactory=undefined;}
 });
 
-test('paused and legacy hibernated sessions renew expired sudo into waiting for a new request', async () => {
-  let issue=0, closed=0, delayGrant=null, entered=null, lastCallbacks;
-  sudoFactory = async (password,callbacks) => {
-    if (password !== 'fixture-password') throw new Error('Invalid password');
-    if(delayGrant){entered();await delayGrant;}
-    assert.equal(typeof callbacks.teamRunnerPid,'function');lastCallbacks=callbacks;
-    return { environment: { SUDO_ASKPASS: '/fixture/askpass', HARBOR_SUDO_WRAPPER: '/fixture/sudo', HARBOR_SUDO_SOCKET: '/fixture/socket', HARBOR_SUDO_TOKEN: 'fixture-token-'+(++issue) }, close(){closed++;} };
-  };
+test('server-wide sudo paused and hibernated Team resume preserves held requests and native context without re-verification',async()=>{
+  const grants=[];sudoFactory=fakeServerGrantFactory(grants);
+  const cwd=join(directory,'server-sudo-paused-team');mkdirSync(cwd);
   let id;
-  try {
-    await monitor.close(); await start();
-    folder('builder', worker.id); folder('planner', leader.id); await request('/agent-library', 'PUT', { path: library });
-    const created = await request('/team-runs', 'POST', { ...payload(), fullServerAccess: true, sudoPassword: 'fixture-password' });
-    assert.equal(created.status, 201); id = created.body.session.id;
-    const endpoint = `/team-runs/${id}`, path = join(directory, 'team-runs', created.body.run.id);
-    await until(async () => (await request(endpoint)).body.status === 'idle');
-    let history = (await request(endpoint)).body.messages;
-    const nativeIds=Object.fromEntries((await request(endpoint)).body.agentSessions.map(row=>[row.id,row.sessionId]));
-    assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
-    await until(async () => (await request(endpoint)).body.status === 'paused');
-    await monitor.close(); await start();
-    assert.equal((await request(endpoint)).body.configurationLocked, false);
-    const expired = (await request(endpoint + '/configuration')).body;
-    assert.equal(expired.sudoAuthorized, false);
-    const jobFile=join(path,'job.json'), originalJob=readFileSync(jobFile,'utf8'), sidecar=join(path,'sudo-resume-grant.json');
-    const missing=await request(endpoint+'/resume','POST',{});assert.equal(missing.status,409);assert.equal(missing.body.code,'SUDO_PASSWORD_REQUIRED');
-    const wrong=await request(endpoint+'/resume','POST',{sudoPassword:'wrong'});assert.equal(wrong.status,403);assert.equal(wrong.body.code,'SUDO_PASSWORD_INVALID');
-    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'},true)).status,401);
-    assert.equal(existsSync(sidecar),false);assert.equal(readFileSync(jobFile,'utf8'),originalJob);
-    const originalRestart=monitor.terminals.restart;monitor.terminals.restart=()=>{throw new Error('Fixture launch failure');};
-    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'})).status,400);
-    monitor.terminals.restart=originalRestart;
-    assert.equal(existsSync(sidecar),false);assert.equal(readFileSync(jobFile,'utf8'),originalJob);
-    let finishGrant, grantEntered;
-    delayGrant=new Promise(resolve=>finishGrant=resolve);grantEntered=new Promise(resolve=>entered=resolve);
-    const pending=request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'});await grantEntered;
-    assert.equal((await request(endpoint+'/resume','POST',{sudoPassword:'fixture-password'})).status,409);
-    finishGrant();const reauthorized=await pending;delayGrant=null;
-    assert.equal(reauthorized.status,200,JSON.stringify(reauthorized.body));
-    assert.equal((await request(endpoint+'/configuration')).body.sudoAuthorized,true);
-    assert.equal((await request(endpoint+'/configuration')).body.revision,expired.revision);
-    assert.equal(readFileSync(jobFile,'utf8'),originalJob);assert.ok(existsSync(sidecar));assert.ok(!readFileSync(sidecar,'utf8').includes('fixture-password'));
-    assert.equal(lastCallbacks.isActive(),true);assert.equal(lastCallbacks.teamRunnerPid(),monitor.terminals.list().find(row=>row.id===id).pid);
-    await until(async () => (await request(endpoint)).body.status === 'idle');
-    assert.deepEqual((await request(endpoint)).body.messages, history);
-    assert.deepEqual(Object.fromEntries((await request(endpoint)).body.agentSessions.map(row=>[row.id,row.sessionId])),nativeIds);
-    const waiting = (await request(endpoint + '/prompts')).body;
-    assert.equal(waiting.paused, false); assert.equal(waiting.waiting, true);
-    assert.equal((await request(endpoint + '/pause', 'POST', {})).status, 202);
-    await until(async () => (await request(endpoint)).body.status === 'paused');
-    assert.equal((await request(endpoint + '/stop', 'POST', {})).status, 200);
-    await until(() => JSON.parse(readFileSync(join(path, 'state.json'), 'utf8')).status === 'stopped');
-    writeFileSync(join(path, 'next-prompt.json'), JSON.stringify({ prompt: 'Held pending request' }));
-    const inactiveAt = Date.now() - 60 * 60_000 - 1000;
-    monitor.store.set('teamRuns', monitor.store.get('teamRuns').map(run => run.id === created.body.run.id ? { ...run, phase: 'hibernated', phaseChangedAt: Date.now(), lastActiveAt: inactiveAt } : run));
-    for (const file of ['job.json', 'state.json']) utimesSync(join(path, file), inactiveAt / 1000, inactiveAt / 1000);
-    monitor.sweepTerminals();
-    const asleep = (await request(endpoint)).body;
-    assert.equal(asleep.status, 'stopped'); assert.equal(asleep.pending, true); assert.equal(asleep.pauseRequested, true); assert.equal(asleep.configurationLocked, false);
-    assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 409);
-    const configuration = (await request(endpoint + '/configuration')).body;
-    assert.equal(configuration.sudoAuthorized, false);
-    const job = readFileSync(join(path, 'job.json'), 'utf8');
-    const denied = await request(endpoint + '/resume', 'POST', { sudoPassword: 'wrong-password' });
-    assert.equal(denied.status, 403);assert.equal(denied.body.code,'SUDO_PASSWORD_INVALID'); assert.equal(readFileSync(join(path, 'job.json'), 'utf8'), job);
-    const renewed = await request(endpoint + '/resume', 'POST', { sudoPassword: 'fixture-password' });
-    assert.equal(renewed.status, 200, JSON.stringify(renewed.body));assert.equal((await request(endpoint+'/configuration')).body.sudoAuthorized,true);assert.equal(readFileSync(jobFile,'utf8'),job);
-    await until(async () => (await request(endpoint)).body.status === 'idle');
-    assert.deepEqual((await request(endpoint)).body.messages, history);
-    assert.equal((await request(endpoint + '/resume', 'POST', {})).status, 200);
-    assert.equal(readFileSync(join(path, 'job.json'), 'utf8').includes('fixture-password'), false);
-    assert.equal(readFileSync(join(path, 'state.json'), 'utf8').includes('fixture-password'), false);
-  } finally {
-    if (id) await request(`/team-runs/${id}/stop`, 'POST', {});
-    sudoFactory = undefined;
-  }
+  try{
+    await monitor.close();await start();folder('builder',worker.id);folder('planner',leader.id);assert.equal((await request('/agent-library','PUT',{path:library})).status,200);
+    await enableServerAccess();const checks=serverSudoChecks;
+    const created=await request('/team-runs','POST',{...payload(),cwd});assert.equal(created.status,201,JSON.stringify(created.body));id=created.body.session.id;
+    const endpoint='/team-runs/'+id,path=join(directory,'team-runs',created.body.run.id);
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    const original=(await request(endpoint)).body,ids=nativeIds(original);
+    assert.equal((await request(endpoint+'/pause','POST',{})).status,202);
+    await until(async()=> (await request(endpoint)).body.status==='paused');
+    assert.equal((await request(endpoint+'/resume','POST',{})).status,200);
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    assert.deepEqual((await request(endpoint)).body.messages,original.messages);
+    assert.deepEqual(nativeIds((await request(endpoint)).body),ids);
+    assert.equal(serverSudoChecks,checks);
+    assert.equal((await request(endpoint+'/pause','POST',{})).status,202);
+    await until(async()=> (await request(endpoint)).body.status==='paused');
+    assert.equal((await request(endpoint+'/stop','POST',{})).status,200);
+    await until(()=>JSON.parse(readFileSync(join(path,'state.json'),'utf8')).status==='stopped');
+    writeFileSync(join(path,'next-prompt.json'),JSON.stringify({prompt:'Held pending request'}));
+    monitor.store.set('teamRuns',monitor.store.get('teamRuns').map(run=>run.id===created.body.run.id?{...run,phase:'hibernated',phaseChangedAt:Date.now()}:run));
+    assert.equal((await request(endpoint)).body.status,'stopped');
+    assert.equal((await request(endpoint+'/resume','POST',{})).status,200);
+    await until(async()=> (await request(endpoint)).body.status==='idle');
+    const waiting=(await request(endpoint+'/prompts')).body;
+    assert.equal(waiting.waiting,true);assert.equal(waiting.paused,false);assert.ok(waiting.items.some(row=>row.text==='Held pending request'));
+    assert.deepEqual((await request(endpoint)).body.messages,original.messages);
+    assert.deepEqual(nativeIds((await request(endpoint)).body),ids);
+    assert.equal(serverSudoChecks,checks);
+    for(const file of ['job.json','state.json'])assert.ok(!readFileSync(join(path,file),'utf8').includes(fixturePassword));
+  }finally{if(id)await request('/team-runs/'+id,'DELETE');await disableServerAccess();sudoFactory=undefined;}
 });
 
 test('resuming an already paused session waits for a new request and retains queued work', async () => {
@@ -1807,7 +1833,8 @@ test('workers send privileged work to the leader and never inherit the parent su
     await monitor.close(); await start();
     folder('builder', worker.id); folder('planner', leader.id);
     await request('/agent-library', 'PUT', { path: library });
-    const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'PRIVILEGED_FLOW_FIXTURE', fullServerAccess: true, sudoPassword: 'fixture-password' });
+    await enableServerAccess();
+    const created = await request('/team-runs', 'POST', { ...payload(), prompt: 'PRIVILEGED_FLOW_FIXTURE' });
     assert.equal(created.status, 201); id = created.body.session.id;
     await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle');
     const run = (await request(`/team-runs/${id}`)).body;
@@ -1820,7 +1847,7 @@ test('workers send privileged work to the leader and never inherit the parent su
     const calls = readFileSync(join(directory, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(call => call.prompt.includes('PRIVILEGED_FLOW_FIXTURE'));
     assert.ok(calls.some(call => call.leader && call.sudoConfigured && call.turnSandbox === 'dangerFullAccess'));
     assert.ok(calls.some(call => !call.leader && !call.sudoConfigured && call.turnSandbox === 'workspaceWrite'));
-  } finally { if (id) await request(`/sessions/${id}`, 'DELETE'); sudoFactory = undefined; }
+  } finally { if (id) await request(`/sessions/${id}`, 'DELETE'); await disableServerAccess(); sudoFactory = undefined; }
 });
 
 test('one account runs independent interactive and team processes while still being selectable for a team', async () => {
@@ -1970,13 +1997,14 @@ test('a live coordination rule edit reaches only Leader on the next request, nev
 test('real Team runner binds sudo only to Leader while full-access Worker uses own policy', { skip: process.platform === 'win32' }, async () => {
   const project=join(directory,'bound-sudo-flow'); mkdirSync(project);
   const fake=join(directory,'fake-bound-sudo'); writeFileSync(fake,'#!/bin/sh\n[ "$1" = "-A" ] && [ "$2" = "-k" ] || exit 9\nexec "$SUDO_ASKPASS"\n',{mode:0o700});
-  sudoFactory=(password, opts)=>createSudoSession(password,{...opts,uid:1000,verify:async value=>value==='fixture-password',sudoCommand:fake,peerBinary:process.env.HARBOR_PEER_TEST_BINARY});
+  sudoFactory=(password, opts)=>createSudoSession(password,{...opts,uid:1000,sudoCommand:fake,peerBinary:process.env.HARBOR_PEER_TEST_BINARY});
   let id;
   try {
     await monitor.close(); await start();
     folder('planner',leader.id); folder('builder',worker.id);
     await request('/agent-library','PUT',{path:library});
-    const created=await request('/team-runs','POST',{...payload(),cwd:project,prompt:'BOUND_SUDO_FIXTURE',fullServerAccess:true,sudoPassword:'fixture-password',memberSettings:{builder:{accessMode:'full-access',timeoutSeconds:90}}});
+    await enableServerAccess();
+    const created=await request('/team-runs','POST',{...payload(),cwd:project,prompt:'BOUND_SUDO_FIXTURE',memberSettings:{builder:{accessMode:'full-access',timeoutSeconds:90}}});
     assert.equal(created.status,201,JSON.stringify(created.body));id=created.body.session.id;
     await until(async()=>['idle','failed'].includes((await request('/team-runs/'+id)).body.status));
     const state=(await request('/team-runs/'+id)).body;
@@ -1986,7 +2014,7 @@ test('real Team runner binds sudo only to Leader while full-access Worker uses o
     assert.ok(traces.some(row=>row.leader && row.sudoConfigured));
     assert.ok(traces.some(row=>!row.leader && row.sandbox==='danger-full-access' && row.turnApproval==='never' && !row.sudoConfigured));
     assert.ok(!JSON.stringify(state).includes('fixture-password'));
-  } finally {if(id) await request('/team-runs/'+id,'DELETE');sudoFactory=undefined;}
+  } finally {if(id) await request('/team-runs/'+id,'DELETE');await disableServerAccess();sudoFactory=undefined;}
 });
 
 test('team cancel stops only the targeted request and holds the pending queue in idle without replay', async () => {

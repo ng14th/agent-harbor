@@ -28,6 +28,7 @@ import { chooseNativeFile } from './runtime/native-file.js';
 import { startCliInstaller } from './modules/accounts/cli-installer.js';
 import { sendSetupProgress } from './modules/accounts/setup-progress.js';
 import { createSudoSession, verifySudoPassword } from './modules/teams/team-sudo.js';
+import { createServerAccessPolicy } from './modules/servers/server-access-policy.js';
 import { createServers } from './modules/servers/servers.js';
 import { createWorkspaceReview } from './modules/workspace/workspace-review.js';
 import { installWebPreview, readPreviewResource } from './modules/workspace/web-preview.js';
@@ -121,36 +122,103 @@ export async function createMonitor(options = {}) {
   const reviews = createWorkspaceReview(store, sessionForTools);
   const codexDocumentLink = createCodexDocumentLinks();
   const sudoSessions = new Map(), sudoResumePending = new Set();
+  const hostAccess = createServerAccessPolicy({
+    platform: windowsEnabled ? 'win32' : process.platform,
+    verifyPassword: options.verifyServerSudoPassword || verifySudoPassword,
+    createGrant: options.createSudoSession || createSudoSession,
+  });
+  const hostAccessKey = 'server-full-access-requested';
+  let hostAccessTransition = false;
+  const teamAccessSync = new Map();
+  const serverAccessError = (message, code = 'SUDO_SERVER_AUTH_REQUIRED') => Object.assign(new Error(message), {status:409,code});
+  const serverAccessStatus = (rows = null) => {
+    const policy=hostAccess.snapshot(), requested=store.get(hostAccessKey)===true;
+    let pendingCount=0,unsupportedCount=0;
+    if(rows)for(const row of rows.filter(row=>row.kind==='agent'&&row.status==='running')){
+      try { const status=terminals.serverAccess(row.id); if(!status.supported){if(policy.enabled)unsupportedCount++;}else if(status.pending||policy.enabled&&!status.grantConfigured)pendingCount++; } catch{}
+    }
+    return {...policy, requested, needsAuthorization:requested&&!policy.enabled, updating:hostAccessTransition,pendingCount,unsupportedCount};
+  };
+  function desiredServerAccess(restricted = false) {
+    if (restricted) return false;
+    if(hostAccessTransition) throw serverAccessError('Đang cập nhật quyền máy chủ. Thử lại sau.','SUDO_POLICY_BUSY');
+    const policy=serverAccessStatus();
+    if(policy.needsAuthorization)throw serverAccessError('Cần xác thực lại Full access + sudo tại Thông tin máy chủ hoặc tắt chế độ này.');
+    return policy.enabled;
+  }
+  function rejectSessionPassword(password) {
+    if(password!==undefined&&password!=='') throw serverAccessError('Mật khẩu sudo chỉ cấu hình tại Thông tin máy chủ.','SUDO_SERVER_AUTH_REQUIRED');
+  }
+  function assertClientAccess(requested, enabled) {
+    if(requested!==undefined&&typeof requested!=='boolean')throw Object.assign(new Error('Tùy chọn toàn quyền không hợp lệ.'),{status:400});
+    if(requested===true&&!enabled)throw serverAccessError('Bật Full access + sudo tại Thông tin máy chủ trước.');
+  }
+  function resolveTeamTerminalId(id) { const run=teams.get(id); return run?.terminalId || run?.sessionId || id; }
+  async function newTeamGrant(idFor) {
+    return hostAccess.grant({
+      isActive: () => !idFor() || terminals.list().some(row=>row.id===resolveTeamTerminalId(idFor())&&row.status==='running'),
+      teamRunnerPid: () => idFor() ? terminals.list().find(row=>row.id===resolveTeamTerminalId(idFor())&&row.kind==='team'&&row.status==='running')?.pid : undefined,
+    });
+  }
+  async function newTerminalGrant(idFor) {
+    return hostAccess.grant({isActive:()=>!idFor() || terminals.list().some(row=>row.id===idFor()&&row.kind==='agent'&&row.status==='running'),terminalPid:()=>idFor()?terminals.list().find(row=>row.id===idFor()&&row.kind==='agent'&&row.status==='running')?.pid:undefined});
+  }
+  function remapTeamGrant(sessionId, previous) {
+    const next=resolveTeamTerminalId(sessionId);
+    if(next!==previous&&sudoSessions.has(previous)){
+      const grant=sudoSessions.get(previous);sudoSessions.delete(previous);sudoSessions.set(next,grant);
+    }
+  }
+  async function syncTeamAccess(id, forced) {
+    const run=teams.get(id);
+    if(!run)return {enabled:false};
+    if(run.employeeRestricted===true){if(run.fullServerAccess===true)throw serverAccessError('Cấu hình task Nhân viên không được cấp quyền sudo.','SUDO_POLICY_RESTRICTED');return {enabled:false};}
+    const access=teams.serverAccess(id);
+    if(access.restricted)return {enabled:false};
+    const enabled=forced??desiredServerAccess();
+    const key=run.terminalId||run.sessionId;
+    if(enabled&&!access.supported)throw serverAccessError('Team dùng API trực tiếp chưa hỗ trợ sudo máy chủ. Chọn CLI hoặc tắt chế độ này.','SUDO_UNSUPPORTED');
+    if(!enabled){
+      if(access.enabled||run.fullServerAccess===true||sudoSessions.has(key)){revokeSudo(key);teams.applyServerAccess(id,false);}
+      return {enabled:false,key};
+    }
+    if(access.enabled&&sudoSessions.has(key))return {enabled:true,key};
+    if(['running','pausing'].includes(run.status))throw serverAccessError('Đợi lượt Team hiện tại kết thúc để nhận quyền mới.','SUDO_POLICY_BUSY');
+    if(teamAccessSync.has(id))return teamAccessSync.get(id);
+    let promise;
+    promise=(async()=>{
+      const grant=await newTeamGrant(()=>id);
+      try {
+        const latest=teams.get(id),currentKey=resolveTeamTerminalId(id);
+        if(!latest||latest.employeeRestricted||!hostAccess.snapshot().enabled||['running','pausing'].includes(latest.status))throw serverAccessError('Phiên đã thay đổi, thử lại.','SUDO_POLICY_CHANGED');
+        teams.applyServerAccess(id,true,grant.environment);
+        sudoSessions.get(currentKey)?.close();sudoSessions.set(currentKey,grant);
+        return {enabled:true,key:currentKey,newGrant:true};
+      }catch(error){grant.close();throw error;}
+      finally{teamAccessSync.delete(id);}
+    })();
+    teamAccessSync.set(id,promise);
+    return promise;
+  }
+
   teams.clearResumeSudoGrants();
   function revokeSudo(id) { sudoSessions.get(id)?.close(); sudoSessions.delete(id); terminals.setSudoGrant(id, null); teams.setResumeSudoGrant(id,null); }
-  const sudoResumeError = (status, code, message) => Object.assign(new Error(message), {status,code});
-  const sudoRequired = () => sudoResumeError(409,'SUDO_PASSWORD_REQUIRED','Quyền sudo của phiên đã hết hiệu lực. Nhập lại mật khẩu máy chủ để tiếp tục.');
-  let resumeFailures = 0, resumeResetAt = 0, resumeVerifyInFlight = false;
-  async function resumeGrant(password, callbacks) {
-    if (password === undefined || password === '') throw sudoRequired();
-    if (typeof password !== 'string' || !password || password.length>1024 || /[\r\n\0]/.test(password))
-      throw sudoResumeError(403,'SUDO_PASSWORD_INVALID','Mật khẩu máy chủ không hợp lệ.');
-    const now=Date.now();
-    if(now>=resumeResetAt){resumeFailures=0;resumeResetAt=now+15*60_000;}
-    if(resumeFailures>=5)throw sudoResumeError(429,'SUDO_PASSWORD_RATE_LIMITED','Quá nhiều lần thử. Vui lòng thử lại sau 15 phút.');
-    if(resumeVerifyInFlight)throw sudoResumeError(409,'SUDO_VERIFY_BUSY','Đang xác thực sudo. Thử lại sau.');
-    resumeVerifyInFlight=true;
-    try { const grant=await (options.createSudoSession||createSudoSession)(password,callbacks); resumeFailures=0; return grant; }
-    catch(error) {
-      if(error.code==='SUDO_SETUP_REQUIRED')throw sudoResumeError(409,'SUDO_SETUP_REQUIRED',error.message);
-      if(error.code)throw sudoResumeError(503,'SUDO_GRANT_FAILED','Không cấp được quyền sudo. Thử lại sau.');
-      resumeFailures++;
-      throw sudoResumeError(403,'SUDO_PASSWORD_INVALID','Mật khẩu máy chủ không đúng hoặc tài khoản thực thi không có quyền sudo.');
-    } finally {resumeVerifyInFlight=false;}
-  }
   function resumeResponseError(res,error,terminal=false) {
     const message=error.message.startsWith('Command failed')?(terminal?'Không khôi phục được terminal. Kiểm tra CLI và thư mục làm việc.':'Không tiếp tục được phiên team.'):error.message;
     return res.status(error.status||400).json({error:message,...(typeof error.code==='string'&&error.code.startsWith('SUDO_')?{code:error.code}:{})});
   }
-  function requireSessionSudo(id) {
-    const run = teams.get(id);
-    if (run?.fullServerAccess && !sudoSessions.has(run.terminalId || run.sessionId)) throw sudoRequired();
+  async function requireSessionSudo(id) { return syncTeamAccess(id); }
+  // Existing saved per-session sudo permissions are not inherited on migration
+  // when the central host preference is off. No process is stopped or resumed.
+  if (store.get(hostAccessKey)!==true && hostAccess.snapshot().supported) {
+    for (const run of teams.list().filter(run=>!run.employeeRestricted&&run.canContinue&&run.fullServerAccess===true)) {
+      try{teams.applyServerAccess(run.sessionId,false);}catch{}
+    }
+    for (const row of terminals.records().filter(row=>row.kind==='agent')) {
+      try{const access=terminals.serverAccess(row.id);if(access.supported&&(access.enabled||!access.managed))terminals.applyServerAccess(row.id,false);}catch{}
+    }
   }
+
   accounts.archiveRemovedTeamClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
   accounts.archiveDetachedAntigravityClones(account => teams.busy(account.id) || terminals.list().some(session => session.accountId === account.id && (session.status === 'running' || session.statusKnown === false)));
   const images = createImageStore(dataDir, id => {
@@ -385,6 +453,12 @@ export async function createMonitor(options = {}) {
     }
     next();
   });
+  app.put('/api/server-access', (req,res,next)=>{
+    if(Object.hasOwn(req.body||{},'sudoPassword')&&!resumePasswordTransport(req)){
+      delete req.body.sudoPassword;return res.status(403).json({error:archivePasswordTransportError,code:'SUDO_TRANSPORT_REQUIRED'});
+    }
+    next();
+  });
   app.get('/api/version', async (_req, res) => res.json(await readVersion()));
   app.get('/api/notifications/completions', async (req, res) => {
     res.json({ events: await completionEvents(req.query.language) });
@@ -438,7 +512,64 @@ export async function createMonitor(options = {}) {
     } catch (error) {
       res.status(error.status || (forwardHost ? 400 : 502))
         .json({ error: forwardHost && error.code ? 'Không lưu được tệp hoặc thư mục.' : error.message });
-    } finally { if (req.method==='POST' && /^\/(?:sessions|team-runs)\/[^/]+\/resume\/?$/.test(req.path) && req.body) delete req.body.sudoPassword; }
+    } finally { if (req.body && (req.path==='/server-access' || req.method==='POST' && /^\/(?:sessions|team-runs)\/[^/]+\/resume\/?$/.test(req.path))) delete req.body.sudoPassword; }
+  });
+  app.get('/api/server-access', (_req,res)=>res.json(serverAccessStatus(terminals.list())));
+  app.put('/api/server-access', async(req,res)=>{
+    let password=req.body?.sudoPassword;
+    if(req.body)delete req.body.sudoPassword;
+    if(typeof req.body?.enabled!=='boolean')return res.status(400).json({error:'Tùy chọn quyền máy chủ không hợp lệ.'});
+    if(hostAccessTransition)return res.status(409).json({error:'Đang cập nhật quyền máy chủ.',code:'SUDO_POLICY_BUSY'});
+    hostAccessTransition=true;
+    const requestedBefore=store.get(hostAccessKey)===true;let enabledHere=false;
+    try {
+      if(req.body.enabled) {
+        if(hostAccess.snapshot().enabled)return res.json({...serverAccessStatus(),updating:false});
+        const candidates=teams.list().filter(run=>!run.employeeRestricted&&run.canContinue);
+        // Never inject or change privileges during a real in-flight request.
+        if(candidates.some(run=>['running','pausing'].includes(run.status)||teams.promptQueue(run.sessionId).read().active))throw serverAccessError('Đợi các phiên Team đang xử lý xong rồi bật quyền máy chủ.','SUDO_POLICY_BUSY');
+        await hostAccess.enable(password,{isAuthorized:()=>loggedIn(req)&&!closing});
+        enabledHere=true;password=null;
+        if(candidates.some(run=>{const latest=teams.get(run.sessionId);return latest&&(['running','pausing'].includes(latest.status)||teams.promptQueue(run.sessionId).read().active);}))throw serverAccessError('Team vừa bắt đầu một yêu cầu. Thử bật quyền sau.','SUDO_POLICY_BUSY');
+        const pending=[], unsupported=[];
+        for(const run of candidates){
+          const entry=teams.serverAccess(run.sessionId);
+          if(!entry.supported){unsupported.push(run.name);continue;}
+          if(['idle','paused'].includes(run.status)&&run.hasTerminal)await syncTeamAccess(run.sessionId,true);
+          // Saved sessions acquire a fresh broker automatically when reopened.
+        }
+        for(const row of terminals.list().filter(row=>row.kind==='agent'&&row.status==='running')){
+          const entry=terminals.serverAccess(row.id);
+          if(!entry.supported){unsupported.push(row.name);continue;}
+          if(!entry.bridge){terminals.applyServerAccess(row.id,true);pending.push(row.name);continue;}
+          const grant=await newTerminalGrant(()=>row.id);
+          try{const applied=terminals.applyServerAccess(row.id,true,grant.environment);sudoSessions.get(row.id)?.close();sudoSessions.set(row.id,grant);if(applied.pending)pending.push(row.name);}
+          catch(error){grant.close();throw error;}
+        }
+        store.set(hostAccessKey,true);
+        return res.json({...serverAccessStatus(),updating:false,pendingCount:pending.length,unsupportedCount:unsupported.length});
+      }
+      hostAccess.disable();
+      store.set(hostAccessKey,false);
+      for(const [id] of [...sudoSessions])revokeSudo(id);
+      for(const run of teams.list().filter(run=>!run.employeeRestricted&&run.canContinue)) {
+        try{teams.applyServerAccess(run.sessionId,false);}catch{}
+      }
+      let pendingCount=0;
+      for(const row of terminals.list().filter(row=>row.kind==='agent')){
+        try{if(terminals.applyServerAccess(row.id,false).pending)pendingCount++;}catch{}
+      }
+      res.json({...serverAccessStatus(),updating:false,pendingCount});
+    }catch(error){
+      if(req.body.enabled&&enabledHere){
+        hostAccess.disable();
+        store.set(hostAccessKey,requestedBefore);
+        for(const [id] of [...sudoSessions])revokeSudo(id);
+        for(const run of teams.list().filter(run=>!run.employeeRestricted&&run.canContinue))try{teams.applyServerAccess(run.sessionId,false);}catch{}
+        for(const row of terminals.list().filter(row=>row.kind==='agent'))try{terminals.applyServerAccess(row.id,false);}catch{}
+      } else if(req.body.enabled&&!hostAccess.snapshot().enabled) { /* desired intent remains for explicit reauthentication */ }
+      resumeResponseError(res,error);
+    }finally{password=null;hostAccessTransition=false;}
   });
   const pendingRemovals = () => store.get('pendingAccountRemovals') || [];
   function operationLocks() {
@@ -575,7 +706,7 @@ export async function createMonitor(options = {}) {
       app.get(prefix + '/restore-archive', (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
-          res.json(team ? teams.archiveRestoreOptions(req.params.id) : { requiresSudo: terminals.archiveRequiresSudo(req.params.id) });
+          const result=team?teams.archiveRestoreOptions(req.params.id):{requiresSudo:terminals.archiveRequiresSudo(req.params.id)};res.json({...result,requiresSudo:result.requiresSudo&&!hostAccess.snapshot().enabled});
         }
         catch (error) { archiveResponseError(res, error); }
       });
@@ -594,7 +725,7 @@ export async function createMonitor(options = {}) {
           try {
             // This policy is derived from saved server state, not client input.
             const requiresSudo = team ? teams.archiveRequiresSudo(id) : terminals.archiveRequiresSudo(id);
-            if (requiresSudo) {
+            if (requiresSudo && !hostAccess.snapshot().enabled) {
               if (!archivePasswordTransport(req)) throw archiveError(403, archivePasswordTransportError);
               await verifyArchivePassword(req);
             }
@@ -603,10 +734,21 @@ export async function createMonitor(options = {}) {
             for (const active of terminals.list()) if (active.accountId && active.status === 'running' && ['login', 'logout', 'check', 'install'].includes(active.kind)) locks.add(active.accountId);
             if (terminals.list().filter(item => item.status === 'running').length >= 32) throw archiveError(409, 'Tối đa 32 phiên đang chạy.');
             if (!team && locks.has(row.accountId)) throw archiveError(409, 'Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
-            const result = team
-              ? await teams.restoreArchive(id, { replacements: replacements || {}, accountLocks: locks })
-              : await terminals.restoreArchive(id, { accountLocks: locks });
-            res.json(result?.session ? result : { session: result });
+            const enabled=desiredServerAccess(team&&row.employeeRestricted===true);
+            let grant;
+            try{
+              if(enabled&&!team){
+                if(row.provider!=='shell'&&accounts.get(row.accountId||`mac-${row.provider}`)?.connectionMode==='api')throw serverAccessError('Agent API trực tiếp chưa hỗ trợ sudo máy chủ.','SUDO_UNSUPPORTED');
+                grant=await newTerminalGrant(()=>id);
+              }
+              if(enabled&&team&&row.members?.some(member=>member.connectionMode==='api'))throw serverAccessError('Team API trực tiếp chưa hỗ trợ sudo máy chủ.','SUDO_UNSUPPORTED');
+              const result = team
+                ? await teams.restoreArchive(id, { replacements: replacements || {}, accountLocks: locks })
+                : await terminals.restoreArchive(id, { accountLocks: locks,serverAccess:enabled,sudoEnvironment:grant?.environment });
+              if(grant){sudoSessions.set(id,grant);grant=null;}
+              if(enabled&&team)await syncTeamAccess(id,true);
+              res.json(result?.session ? result : { session: result });
+            }finally{grant?.close();}
           } finally { archivePending.delete(id); }
         } catch (error) { archiveResponseError(res, error); }
         finally { if (req.body) delete req.body.sudoPassword; }
@@ -777,7 +919,7 @@ export async function createMonitor(options = {}) {
       if (run.terminalId) scopes.set(run.terminalId, run.sessionId);
     }
     res.json({
-      hostname: hostname(), platform: process.platform,
+      hostname: hostname(), platform: process.platform, serverAccess: serverAccessStatus(sessions),
       accessUrl: origin, vpnOnly: process.env.VPN_ONLY === '1',
       ...(windowsEnabled ? { windowsSessions: { available: windows.reachable, shells: ['powershell', 'cmd'], ...(!windowsSessions?.available && { compatible: false }) } } : {}),
       sessions: [...windows.rows, ...sessions].map(session => {
@@ -1037,12 +1179,15 @@ export async function createMonitor(options = {}) {
     if (req.body) delete req.body.sudoPassword;
     let grant, created, published;
     try {
-      if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
-      if (input.fullServerAccess && (!accountId || accounts.get(accountId)?.connectionMode === 'api')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
+      rejectSessionPassword(sudoPassword);
+      const enabled=desiredServerAccess();assertClientAccess(input.fullServerAccess,enabled);
+      if(enabled&&accountId&&accounts.get(accountId)?.connectionMode==='api')throw serverAccessError('Agent API trực tiếp chưa hỗ trợ sudo máy chủ.','SUDO_UNSUPPORTED');
+      input.fullServerAccess=enabled;input.serverAccess=enabled;
       if (input.subagentsEnabled !== undefined || input.subagentSettings !== undefined) {
         input.subagentSettings = await validateTerminalSubagents({ enabled: input.subagentsEnabled ?? false, settings: input.subagentSettings }, input.subagentsEnabled ? await terminalSubagentOptions(accountId) : {});
       }
-      if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !created || terminals.list().some(row => row.id === created.id && row.status === 'running') });
+      if (input.fullServerAccess) grant = await newTerminalGrant(()=>created?.id);
+      if(desiredServerAccess()!==input.fullServerAccess)throw serverAccessError('Quyền máy chủ đã thay đổi. Tạo lại phiên.','SUDO_POLICY_CHANGED');
       created = terminals.create(input);
       published = attachments.publish(created.id, input.mediaAttachments);
       if (grant) { terminals.setSudoGrant(created.id, grant.environment); sudoSessions.set(created.id, grant); }
@@ -1062,39 +1207,19 @@ export async function createMonitor(options = {}) {
   app.put('/api/sessions/:id/configuration', async (req, res) => {
     const { sudoPassword, mediaAttachments, ...input } = req.body || {};
     if (req.body) delete req.body.sudoPassword;
-    let grant, previousGrant, published, installed = false, saved = false;
+    let published;
     try {
-      const current = terminals.configuration(req.params.id);
-      if (input.revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
-      if (Object.keys(input).some(key => !['enabled', 'settings', 'revision', 'fullServerAccess'].includes(key))) throw new Error('Cấu hình phiên không hợp lệ.');
-      const access = input.fullServerAccess ?? current.fullServerAccess;
-      if (typeof access !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
-      if (access && !current.sudoSupported) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
-      const session = terminals.records().find(row => row.id === req.params.id);
-      const settings = subagentSettings(input.settings, current.settings);
-      await validateTerminalSubagents({ enabled: input.enabled, settings }, input.enabled ? await terminalSubagentOptions(session.accountId || `mac-${session.provider}`) : {});
-      if (access && (sudoPassword || !sudoSessions.has(req.params.id))) {
-        grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(row => row.id === req.params.id && row.status === 'running') });
-      }
-      // The revision is rechecked after asynchronous authentication/catalog work.
-      if (terminals.configuration(req.params.id).revision !== current.revision) throw Object.assign(new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'), { status: 409 });
-      if (access) terminals.ensureSudoBridge(req.params.id);
-      previousGrant = sudoSessions.get(req.params.id);
-      if (grant) { terminals.setSudoGrant(req.params.id, grant.environment); installed = true; }
-      published = attachments.publish(req.params.id, mediaAttachments);
-      const result = terminals.setConfiguration(req.params.id, { ...input, settings, fullServerAccess: access }); saved = true;
-      if (grant) { previousGrant?.close(); sudoSessions.set(req.params.id, grant); }
-      else if (!access) revokeSudo(req.params.id);
-      published.release();
-      res.json({ ...result, sudoAuthorized: access && sudoSessions.has(req.params.id) });
-    } catch (error) {
-      grant?.close();
-      if (!saved) published?.rollback();
-      if (installed && !saved) {
-        try { terminals.setSudoGrant(req.params.id, previousGrant?.environment); } catch { revokeSudo(req.params.id); }
-      }
-      res.status(error.status || 400).json({ error: error.code === 'SUDO_SETUP_REQUIRED' ? error.message : error.code ? 'Không lưu được cấu hình phiên.' : error.message });
-    }
+      rejectSessionPassword(sudoPassword);
+      const current=terminals.configuration(req.params.id), enabled=desiredServerAccess();
+      assertClientAccess(input.fullServerAccess,enabled);
+      if(input.revision!==current.revision)throw archiveError(409,'Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.');
+      if(Object.keys(input).some(key=>!['enabled','settings','revision','fullServerAccess'].includes(key)))throw archiveError(400,'Cấu hình phiên không hợp lệ.');
+      const session=terminals.records().find(row=>row.id===req.params.id),settings=subagentSettings(input.settings,current.settings);
+      await validateTerminalSubagents({enabled:input.enabled,settings},input.enabled?await terminalSubagentOptions(session.accountId||`mac-${session.provider}`):{});
+      published=attachments.publish(req.params.id,mediaAttachments);
+      const result=terminals.setConfiguration(req.params.id,{...input,settings,fullServerAccess:current.fullServerAccess});
+      published.release();res.json({...result,sudoAuthorized:sudoSessions.has(req.params.id)});
+    }catch(error){published?.rollback();resumeResponseError(res,error,true);}
   });
   app.get('/api/sessions/:id/subagents', (req, res) => {
     try { res.json(terminals.subagentConfiguration(req.params.id)); }
@@ -1121,7 +1246,7 @@ export async function createMonitor(options = {}) {
       res.json((await usage(accountId, refresh))[0] || { windows: [] });
     } catch (error) { res.status(400).json({ error: error.message }); }
   });
-  function promptError(res, error) { res.status(error.status || 400).json({ error: error.message, ...(error.code==='SUDO_PASSWORD_REQUIRED'?{code:error.code}:{}) }); }
+  function promptError(res, error) { res.status(error.status || 400).json({ error: error.message, ...(String(error.code||'').startsWith('SUDO_')?{code:error.code}:{}) }); }
   for (const [prefix, team] of [['/api/sessions', false], ['/api/team-runs', true]]) {
     app.get(prefix + '/:id/prompts', (req, res) => {
       try { res.json(team ? teams.promptState(req.params.id) : terminalPrompts.get(req.params.id)); } catch (error) { promptError(res, error); }
@@ -1129,14 +1254,16 @@ export async function createMonitor(options = {}) {
     app.post(prefix + '/:id/prompts', async (req, res) => {
       try {
         const input = { ...req.body, attachments: images.attachments(req.params.id, req.body.attachments) };
-        res.status(202).json(team ? teams.addPrompt(req.params.id, input) : await terminalPrompts.add(req.params.id, input));
+        const access=team?await requireSessionSudo(req.params.id):null;
+        const result=team?teams.addPrompt(req.params.id,input):await terminalPrompts.add(req.params.id,input);
+        if(access?.key)remapTeamGrant(req.params.id,access.key);res.status(202).json(result);
       } catch (error) { promptError(res, error); }
     });
     app.post(prefix + '/:id/prompts/control', async (req, res) => {
       try {
         const { action } = req.body;
         if (!['pause', 'edit-current', 'resume', 'cancel'].includes(action)) throw new Error('Thao tác prompt không hợp lệ.');
-        if(team&&action==='resume')requireSessionSudo(req.params.id);
+        if(team&&action==='resume')await requireSessionSudo(req.params.id);
         const state = team ? action === 'resume' ? teams.resumePrompt(req.params.id) : action === 'cancel' ? teams.cancelPrompt(req.params.id, req.body.expectedId) : teams.pausePrompt(req.params.id, action === 'edit-current') : action === 'resume' ? await terminalPrompts.resume(req.params.id) : await terminalPrompts.pause(req.params.id, action === 'edit-current', action === 'cancel');
         res.json(state);
       } catch (error) { promptError(res, error); }
@@ -1207,32 +1334,26 @@ export async function createMonitor(options = {}) {
     if(all.filter(row=>row.status==='running').length>=32)throw archiveError(409,'Tối đa 32 phiên đang chạy.');
     if(operationLocks().has(session.accountId)||all.some(row=>row.accountId===session.accountId&&['login','logout','check','install'].includes(row.kind)&&row.status==='running'))throw archiveError(409,'Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
     terminals.validateResume(id);
-    const configuration=session.provider==='shell'?{fullServerAccess:false}:terminals.configuration(id);
-    if(configuration.fullServerAccess&&!configuration.sudoSupported)throw archiveError(409,'Phiên này không hỗ trợ cấp sudo.');
+    const configuration=terminals.serverAccess(id);
     return {session,configuration};
   }
   app.post('/api/sessions/:id/resume',async(req,res)=>{
-    const id=req.params.id; let password=req.body?.sudoPassword,grant,installed=false,locked=false;
+    const id=req.params.id,password=req.body?.sudoPassword;let grant,locked=false;
     if(req.body)delete req.body.sudoPassword;
     try {
-      if(sudoResumePending.has(id))throw archiveBusy();
-      const target=terminalResumeTarget(id);
-      if(!target.configuration.fullServerAccess&&password!==undefined)throw archiveError(400,'Phiên không yêu cầu xác thực sudo.');
-      if(!target.configuration.fullServerAccess||sudoSessions.has(id))return res.json(terminals.resume(id));
+      rejectSessionPassword(password);if(sudoResumePending.has(id))throw archiveBusy();
+      const target=terminalResumeTarget(id),enabled=desiredServerAccess();
+      if(enabled&&!target.configuration.supported)throw serverAccessError('Phiên này chưa hỗ trợ sudo máy chủ.','SUDO_UNSUPPORTED');
       sudoResumePending.add(id);locked=true;
-      grant=await resumeGrant(password,{isActive:()=>terminals.list().some(row=>row.id===id&&row.status==='running')});
-      password=null;
+      if(enabled)grant=await newTerminalGrant(()=>id);
       if(!loggedIn(req))throw archiveError(401,'Vui lòng đăng nhập.');
-      const latest=terminalResumeTarget(id);
-      if(!latest.configuration.fullServerAccess||latest.configuration.revision!==target.configuration.revision||latest.session.accountId!==target.session.accountId||sudoSessions.has(id))throw archiveBusy();
-      installed=true;terminals.setSudoGrant(id,grant.environment);
-      const result=terminals.resume(id);
-      sudoSessions.set(id,grant);grant=null;installed=false;
-      return res.json(result);
-    }catch(error){
-      if(installed)try{terminals.setSudoGrant(id,null);}catch{}
-      grant?.close();return resumeResponseError(res,error,true);
-    }finally{password=null;if(locked)sudoResumePending.delete(id);}
+      terminalResumeTarget(id);
+      revokeSudo(id);
+      const result=terminals.resume(id,{serverAccess:enabled,sudoEnvironment:grant?.environment});
+      if(grant){sudoSessions.set(id,grant);grant=null;}
+      res.json(result);
+    }catch(error){grant?.close();return resumeResponseError(res,error,true);}
+    finally{if(locked)sudoResumePending.delete(id);}
   });
   app.get('/api/teams', (req, res) => res.json(teams.folders.list().map(team => ({ ...team, sharedAccountIds: teams.library(team.id).agents.filter(agent => agent.sharedProfile).map(agent => agent.accountId) }))));
   app.post('/api/teams', (req, res) => {
@@ -1381,8 +1502,8 @@ export async function createMonitor(options = {}) {
       if (run.configurationLocked) { const error = new Error('Đợi phiên xử lý xong trước khi đổi cấu hình.'); error.status = 409; throw error; }
       if (input.revision !== configuration.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
       const configuredLeader = teams.validateLeader(input, run.teamId || 'legacy');
-      const fullAccess = input.fullServerAccess ?? configuration.fullServerAccess;
-      if (typeof fullAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
+      rejectSessionPassword(sudoPassword);
+      const fullAccess=desiredServerAccess(run.employeeRestricted===true);assertClientAccess(input.fullServerAccess,fullAccess);input.fullServerAccess=fullAccess;
       previousGrant = sudoSessions.get(key);
       const running = terminals.list().some(session => session.id === key && session.status === 'running');
       let boundSession = key;
@@ -1397,20 +1518,20 @@ export async function createMonitor(options = {}) {
         return res.json({ ...teams.configuration(req.params.id), sudoAuthorized: fullAccess && sudoSessions.has(key) });
       }
       const modelOverrides = await teams.validateSessionModelOverrides(input, req.params.id);
-      if (fullAccess && (sudoPassword || !previousGrant || !running || input.leaderId !== configuration.leaderId)) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => terminals.list().some(session => session.id === boundSession && session.status === 'running'), teamRunnerPid: () => terminals.list().find(session => session.id === boundSession && session.kind === 'team' && session.status === 'running')?.pid });
+      if(fullAccess&&(!previousGrant||!running||input.leaderId!==configuration.leaderId))grant=await newTeamGrant(()=>req.params.id);
       input.leaderSubagentModels = (input.leaderSubagentsEnabled ?? configuration.leaderSubagentsEnabled) ? await teams.leaderSubagentModels(input.leaderId, run.teamId, input.leaderSubagentSettings) : [];
+      if(desiredServerAccess(run.employeeRestricted===true)!==fullAccess)throw serverAccessError('Quyền máy chủ đã thay đổi. Lưu lại cấu hình.','SUDO_POLICY_CHANGED');
       const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null), modelOverrides);
       saved = true;
       teams.setResumeSudoGrant(req.params.id,null);
-      // Reauthorization returns saved or paused teams to waiting for a new request.
-      if (fullAccess && (run.status === 'paused' || !terminals.list().some(session => session.id === key && session.status === 'running'))) boundSession = teams.reopen(req.params.id).session.id;
+      // Permission configuration never starts a stopped/paused session. Resume binds a fresh host grant automatically.
       if (grant || !fullAccess) { previousGrant?.close(); sudoSessions.delete(key); }
       if (grant) sudoSessions.set(boundSession, grant);
       res.json({ ...result, sudoAuthorized: fullAccess && sudoSessions.has(boundSession) });
     } catch (error) {
       grant?.close();
       if (saved) { previousGrant?.close(); sudoSessions.delete(key); }
-      res.status(error.status || 400).json({ error: error.code === 'SUDO_SETUP_REQUIRED' ? error.message : sudoPassword && !error.status ? 'Không lưu được cấu hình phiên. Kiểm tra mật khẩu máy chủ, quyền sudo và cấu hình team.' : error.code ? 'Không lưu được cấu hình phiên.' : error.message });
+      res.status(error.status || 400).json({ error: String(error.code||'').startsWith('SUDO_') ? error.message : sudoPassword && !error.status ? 'Không lưu được cấu hình phiên. Kiểm tra mật khẩu máy chủ, quyền sudo và cấu hình team.' : error.code ? 'Không lưu được cấu hình phiên.' : error.message });
     }
   });
   app.post('/api/team-runs', async (req, res) => {
@@ -1421,66 +1542,44 @@ export async function createMonitor(options = {}) {
     try {
       teams.validateLeader(input, input.teamId || 'legacy');
       const modelOverrides = await teams.validateSessionModelOverrides(input);
-      if (input.fullServerAccess !== undefined && typeof input.fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
-      if (input.fullServerAccess) grant = await (options.createSudoSession || createSudoSession)(sudoPassword, { isActive: () => !sessionId || terminals.list().some(session => session.id === sessionId && session.status === 'running'), teamRunnerPid: () => terminals.list().find(session => session.id === sessionId && session.kind === 'team' && session.status === 'running')?.pid });
+      rejectSessionPassword(sudoPassword);
+      const enabled=desiredServerAccess();assertClientAccess(input.fullServerAccess,enabled);input.fullServerAccess=enabled;
+      if(enabled)grant=await newTeamGrant(()=>sessionId);
       if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings);
       input.leaderSubagentModels = input.leaderSubagentsEnabled ? await teams.leaderSubagentModels(input.leaderId, input.teamId, input.leaderSubagentSettings) : [];
+      if(desiredServerAccess()!==input.fullServerAccess)throw serverAccessError('Quyền máy chủ đã thay đổi. Tạo lại phiên.','SUDO_POLICY_CHANGED');
       const result = teams.start(input, operationLocks(), grant?.environment, modelOverrides);
       sessionId = result.session.id;
       if (grant) sudoSessions.set(sessionId, grant);
       res.status(201).json(result);
     } catch (error) {
       grant?.close();
-      res.status(error.status || 400).json({ error: input.fullServerAccess ? error.code === 'SUDO_SETUP_REQUIRED' ? error.message : 'Không tạo được phiên toàn quyền. Kiểm tra mật khẩu của tài khoản trên máy chủ đang thực thi, quyền sudo và cấu hình team.' : error.message.startsWith('Command failed') ? 'Không khởi tạo được phiên team.' : error.message });
+      res.status(error.status || 400).json({ error: input.fullServerAccess ? String(error.code||'').startsWith('SUDO_') ? error.message : 'Không tạo được phiên toàn quyền. Kiểm tra mật khẩu của tài khoản trên máy chủ đang thực thi, quyền sudo và cấu hình team.' : error.message.startsWith('Command failed') ? 'Không khởi tạo được phiên team.' : error.message });
     }
   });
-  app.post('/api/team-runs/:id/messages', (req, res) => {
-    try { requireSessionSudo(req.params.id); res.status(202).json(teams.followup(req.params.id, req.body || {}, operationLocks())); }
+  app.post('/api/team-runs/:id/messages', async (req, res) => {
+    try { const access=await requireSessionSudo(req.params.id);const result=teams.followup(req.params.id,req.body||{},operationLocks());if(access?.key)remapTeamGrant(req.params.id,access.key);res.status(202).json(result); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
-  function teamResumeTarget(id) {
-    if(archiveBlocked(id))throw archiveBusy();
-    const target=teams.validateResume(id,operationLocks());
-    if(Boolean(target.record.fullServerAccess)!==Boolean(target.job.fullServerAccess))throw archiveError(409,'Cấu hình quyền sudo của phiên không khớp.');
-    if(target.record.fullServerAccess!==true)return target;
-    if(!target.job.fullServerAccess||target.job.members.some(member=>member.connectionMode==='api'))throw archiveError(409,'Phiên này không hỗ trợ cấp sudo.');
-    return target;
-  }
-  function teamSudoResumeSafe(id,current) {
-    if(!['paused','stopped','hibernated','failed','completed','idle'].includes(current.status)||current.agentSessions?.some(agent=>agent.status==='running'))return false;
-    if(current.status!=='idle')return true;
-    const queue=teams.promptQueue(id).read();
-    return !current.pending&&!current.pauseRequested&&!queue.active&&(queue.waiting||queue.paused||!queue.items.some(item=>!item.editing&&!item.error));
-  }
   app.post('/api/team-runs/:id/resume',async(req,res)=>{
-    const id=req.params.id;let password=req.body?.sudoPassword,grant,installed=false,key,locked=false,boundSession;
+    const id=req.params.id,password=req.body?.sudoPassword;
     if(req.body)delete req.body.sudoPassword;
     try{
-      const target=teamResumeTarget(id);
-      key=target.record.sessionId;boundSession=target.current.terminalId||key;
-      if(sudoResumePending.has(key))throw archiveBusy();
-      if(target.record.fullServerAccess!==true&&password!==undefined)throw archiveError(400,'Phiên không yêu cầu xác thực sudo.');
-      if(target.record.fullServerAccess!==true||sudoSessions.has(boundSession))return res.json(teams.reopen(id));
-      if(!teamSudoResumeSafe(id,target.current))throw archiveError(409,'Đợi lượt hiện tại hoàn tất hoặc tạm dừng phiên trước khi cấp lại sudo.');
-      sudoResumePending.add(key);locked=true;
-      grant=await resumeGrant(password,{isActive:()=>terminals.list().some(row=>row.id===boundSession&&row.kind==='team'&&row.status==='running'),teamRunnerPid:()=>terminals.list().find(row=>row.id===boundSession&&row.kind==='team'&&row.status==='running')?.pid});
-      password=null;
-      if(!loggedIn(req))throw archiveError(401,'Vui lòng đăng nhập.');
-      const latest=teamResumeTarget(id);
-      if(latest.original!==target.original||latest.current.status!==target.current.status||latest.current.terminalId!==target.current.terminalId||sudoSessions.has(boundSession)||!teamSudoResumeSafe(id,latest.current))throw archiveBusy();
-      installed=true;teams.setResumeSudoGrant(id,grant.environment);
-      const result=teams.reopen(id,{reauthorize:true});boundSession=result.session.id;
-      sudoSessions.set(boundSession,grant);grant=null;installed=false;
-      return res.json(result);
-    }catch(error){
-      if(installed)try{teams.setResumeSudoGrant(id,null);}catch{}
-      grant?.close();return resumeResponseError(res,error);
-    }finally{password=null;if(locked)sudoResumePending.delete(key);}
+      rejectSessionPassword(password);if(archiveBlocked(id)||sudoResumePending.has(id))throw archiveBusy();
+      sudoResumePending.add(id);
+      try {
+        teams.validateResume(id,operationLocks());
+        const access=await syncTeamAccess(id);
+        const result=teams.reopen(id,{reauthorize:access.newGrant===true});
+        if(access.key)remapTeamGrant(id,access.key);
+        res.json(result);
+      }finally{sudoResumePending.delete(id);}
+    }catch(error){return resumeResponseError(res,error);}
   });
-  for (const action of ['pause', 'continue']) app.post(`/api/team-runs/:id/${action}`, (req, res) => {
-    try { if(action==='continue')requireSessionSudo(req.params.id); res.status(202).json(teams.setPaused(req.params.id, action === 'pause')); }
-    catch (error) { if(error.code==='SUDO_PASSWORD_REQUIRED')return resumeResponseError(res,error);res.status(error.status || 400).json({ error: error.code ? 'Không cập nhật được trạng thái tạm dừng.' : error.message }); }
+  for(const action of ['pause','continue'])app.post(`/api/team-runs/:id/${action}`,async(req,res)=>{
+    try{if(action==='continue')await requireSessionSudo(req.params.id);res.status(202).json(teams.setPaused(req.params.id,action==='pause'));}
+    catch(error){return resumeResponseError(res,error);}
   });
   app.get('/api/usage', async (req, res) => res.json(await usage()));
   app.put('/api/usage/:provider', (req, res) => {
@@ -1625,6 +1724,7 @@ export async function createMonitor(options = {}) {
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();
+    hostAccess.close();
     for (const [id] of sudoSessions) revokeSudo(id);
     for (const ws of wss.clients) ws.terminate();
     await windowsSessions?.close();

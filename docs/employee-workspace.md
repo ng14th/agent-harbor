@@ -1,6 +1,6 @@
 # Employee Workspace
 
-Employee Workspace is a separate entry point at `/employee/`. In the Admin Workspace, click the avatar and select **Chuyển site** to open the employee view with the same Admin login; **Chuyển site Admin** returns to Admin. Admin can create tasks by selecting an existing project, submit follow-ups and continue existing sessions. The switched view projects existing Team sessions with filtered user requests and final results, without raw logs or paths. Existing sudo authorization is still enforced; a session whose grant expired must be re-authorized using the existing Admin resume flow.
+Employee Workspace is a separate entry point at `/employee/`. In the Admin Workspace, click the avatar and select **Chuyển site** to open the employee view with the same Admin login; **Chuyển site Admin** returns to Admin. Admin can create tasks by selecting an existing project, submit follow-ups and continue existing sessions. The switched view projects existing Team sessions with filtered user requests and final results, without raw logs or paths. Existing administrative Team sessions inherit the host-level sudo policy. Reauthorize once in Admin Server information after the service restarts; restricted Employee tasks never inherit host sudo.
 
 ## Employee accounts
 

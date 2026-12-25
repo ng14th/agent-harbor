@@ -1,7 +1,7 @@
 # Terminal subagents
 
 Create a terminal and open its **Subagents** tab, or click **Session details** on an
-existing agent terminal. The session-details tab also contains optional sudo authorization. Settings are stored per terminal, separately from the
+existing agent terminal. Full access + sudo is configured in Server information, not per session. Settings are stored per terminal, separately from the
 account profile. The checkbox enables session overrides; leaving it unchecked
 keeps the original CLI configuration.
 
@@ -30,7 +30,7 @@ No project `AGENTS.md`, account model or shared profile is rewritten.
 
 The creation dialog has tabs for session details, agent/account, and subagents.
 Existing terminal settings show session details and subagents. Team settings have
-four tabs: task, session details (coordination and sudo), members/leader, and subagents.
+three tabs for a new Team: session details (including coordination rule), members/leader, and subagents.
 The task tab opens first in Team creation and editing;
 busy sessions show details, an editable task, and the subagent policy. Saving a task steers active work, queues a new request while idle, or holds the request while paused. Existing history and native conversations are retained. Team members select their single Leader with an inline switch; changing the Leader turns all other switches off and refreshes the model catalog. Required-field
 validation opens the tab containing the first missing field. Panels scroll
@@ -38,45 +38,22 @@ independently, with the tabs and save actions fixed. Subagent and sudo switches 
 their fields visible but dimmed and disabled when off. Subagent selections are
 retained when switched back on; turning sudo off clears any typed password.
 
-## Session sudo
+## Server-level Full access + sudo
 
-In **Session details**, enable **Allow this terminal agent to use sudo** and enter
-the password for the execution account on the selected macOS/Linux server.
-Credentials are checked on that server, including for SSH connections. Shell-only
-and direct API terminals do not expose this option.
+In Admin **Server information**, enable **Full access + sudo** and authenticate
+once on the selected execution host using a verified HTTPS connection or local
+loopback. The password is kept only in memory in the host process. Only a
+non-secret requested-mode preference is persisted. A daemon/SSH worker restart
+revokes grants and requires a single new authorization at the server setting.
 
-The existing authenticated askpass broker keeps the password only in memory.
-Per-terminal files contain a revocable socket capability rather than the password.
-A terminal-local `sudo` wrapper and `SUDO_ASKPASS` helper route authorized commands
-to the broker; agents can also use `$HARBOR_SUDO_WRAPPER` or `sudo -A`. The CLI's
-own command permissions and sandbox rules still apply.
+New and resumed Admin CLI/Shell terminals and eligible Teams inherit the host
+setting; ordinary pause/reopen needs no separate password. Each terminal
+capability is bound to its verified native process ancestry, and each Team's
+sudo capability is bound to its verified Leader. Worker access modes remain
+separate and restricted Employee tasks never inherit elevated permissions.
+Direct API providers and native Windows do not have managed sudo.
 
-Native terminals created with the bridge can enable, renew and revoke sudo without
-restarting their CLI. Older terminals are restored to their exact conversation
-only while positively idle; busy/unknown sessions reject the upgrade. Saving sudo
-for a paused terminal restores it and authorizes the resumed session. Disabling,
-pausing, ending, or restarting the service revokes the grant. A saved enabled flag
-does not restore credentials: re-enter the password in Session details.
-
-The UI never fills an existing password back into the field, clears it after a
-save attempt, and allows a blank field to keep a still-valid grant.
-
-Endpoints:
-
-- `GET /api/accounts/:id/subagent-models` returns native support and model/effort choices.
-- `GET /api/sessions/:id/configuration` includes sudo support/authorization and saved subagent settings.
-- `PUT /api/sessions/:id/configuration` validates settings and sudo credentials together with revision checking.
-- `GET /api/sessions/:id/subagents` returns the saved policy and applied revision.
-- `PUT /api/sessions/:id/subagents` accepts `{enabled, settings, revision}` and rejects stale writes.
-
-An older execution server must be updated and restarted to register these routes.
-For SSH servers, update the selected remote checkout as well.
-
-References: [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents),
-[Claude subagents](https://code.claude.com/docs/en/sub-agents),
-[Antigravity custom subagents](https://antigravity.google/docs/subagents/?app=cli).
-
-Verified with native launch fixtures, API validation, exact-ID hibernation/resume,
-and browser create/edit/default/provider/tab/validation flows at 320, 390 and
-900 pixels. The local production terminal configuration endpoint returned HTTP
-200 after the service reload.
+Off revokes Harbor-managed sudo brokers immediately. Older running terminals
+without a bridge or with immutable launch approval flags are marked pending and
+apply new launch flags at the next reopen; active processes are not forcibly
+restarted. Already-started privileged OS commands are not retroactively undone.

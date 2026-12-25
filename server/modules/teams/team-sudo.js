@@ -78,12 +78,13 @@ function isDescendant(pid, leader, processes) {
   }
   return false;
 }
-export async function createSudoSession(password, { verify = verifySudoPassword, isActive = () => true, sudoCommand = '/usr/bin/sudo', uid = process.getuid?.(), teamRunnerPid = null, peerBinary = null } = {}) {
+export async function createSudoSession(password, { verify = verifySudoPassword, isActive = () => true, sudoCommand = '/usr/bin/sudo', uid = process.getuid?.(), teamRunnerPid = null, terminalPid = null, peerBinary = null } = {}) {
   if (await verify(password) !== true) throw passwordError();
   // Team grants are bound to a leader process, even when Workers have ordinary
   // full CLI access. Unsupported or old native binaries fail closed.
   const boundTeam = typeof teamRunnerPid === 'function' && uid !== 0;
-  if (boundTeam) {
+  const boundTerminal = typeof terminalPid === 'function' && uid !== 0;
+  if (boundTeam || boundTerminal) {
     try {
       peerBinary ||= nativeBinary('harbor-transport');
       if (execFileSync(peerBinary, ['peer-pid', '--probe'], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'peer-pid-v1') throw new Error();
@@ -112,14 +113,18 @@ export async function createSudoSession(password, { verify = verifySudoPassword,
       const active = () => { try { return !closed && isActive(); } catch { return false; } };
       if (typeof supplied !== 'string' || Buffer.byteLength(supplied) !== Buffer.byteLength(token) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(token)) || !active()) { socket.destroy(); return; }
       socket.removeAllListeners('data');
-      if (!boundTeam) {
+      if (!boundTeam && !boundTerminal) {
         socket.end(JSON.stringify({ password: secret.toString() }) + '\n'); return;
       }
       socket.pause();
       void (async () => {
         const peer = await socketPeerPid(socket, peerBinary);
-        const runner = teamRunnerPid(), processes = await processTreeAsync();
+        const runner = boundTeam ? teamRunnerPid() : terminalPid(), processes = await processTreeAsync();
         if (!Number.isSafeInteger(runner) || runner <= 0 || !peer || !processes || !active() || socket.destroyed) { socket.destroy(); return; }
+        if (boundTerminal) {
+          if(request.action !== undefined || !isDescendant(peer,runner,processes)) {socket.destroy();return;}
+          socket.end(JSON.stringify({password:secret.toString()})+'\n');return;
+        }
         if (request.action === 'bind_leader') {
           // Only the real managed runner may register its own direct Leader
           // child. A Worker cannot register itself even if it sees the token.

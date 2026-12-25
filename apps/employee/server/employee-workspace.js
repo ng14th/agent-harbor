@@ -423,7 +423,7 @@ export function installEmployeeWorkspace(
         return;
       }
       res.status(e.status || 500).json({
-        ...(e.code === 'SUDO_PASSWORD_REQUIRED' ? { code: e.code } : {}),
+        ...(String(e.code||'').startsWith('SUDO_') ? { code: e.code } : {}),
         error:
           e.status && e.status < 500
             ? employeeText(e.message, 180)
@@ -965,7 +965,7 @@ export function installEmployeeWorkspace(
       const { own, run } = safeTask(req);
       if (!canExecuteTask(req.employee, own, run))
         throw safeError(403, 'Task không còn được phép chạy dưới quyền này.');
-      if (req.employee.adminView) requireSessionSudo(own.id);
+      if (req.employee.adminView) await requireSessionSudo(own.id);
       const controls = taskControls(req.employee, own, run);
       if (!controls.canSend)
         throw safeError(
@@ -1053,7 +1053,7 @@ export function installEmployeeWorkspace(
       if (!canExecuteTask(req.employee, own, run)) throw safeError(403, 'Task không được phép tiếp tục.');
       if (!['paused', 'stopped', 'hibernated', 'failed', 'completed'].includes(run.status))
         throw safeError(409, 'Team không ở trạng thái cần tiếp tục.');
-      if (req.employee.adminView) requireSessionSudo(own.id);
+      if (req.employee.adminView) await requireSessionSudo(own.id);
       try {
         teams.validateResume(own.id, operationLocks());
         teams.reopen(own.id);

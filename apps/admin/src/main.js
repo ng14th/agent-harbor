@@ -10,7 +10,9 @@ import { createWorkspaceActivity } from './components/workspace-activity.js';
 import './components/workspace-activity.css';
 import { renderModelEffort, bindModelEffort } from './components/model-effort.js';
 import { bindSessionConfigTabs, sessionConfigIcon } from './components/session-config-tabs.js';
-import { terminalSubagentFields, bindTerminalSubagents, terminalSudoFields, bindTerminalSudo, editTerminalSession } from './features/terminals/terminal-subagents.js';
+import { renderServerAccess, bindServerAccess } from './features/servers/server-access-ui.js';
+import './features/servers/server-access-ui.css';
+import { terminalSubagentFields, bindTerminalSubagents, editTerminalSession } from './features/terminals/terminal-subagents.js';
 import { teamSessionTitle } from '../../../common/team-session-title.js';
 import { renderTeamTime } from './features/teams/team-time.js';
 import { ui, locale, usageSource, quotaLabel, createLanguageSelect, localizeMetadata, localizeError, setLanguage } from './app/i18n.js';
@@ -693,7 +695,7 @@ function openTerminalRowActions(anchor, id, beforeAction = () => {}, { shellDeta
       const accountName = terminalAgentLabel(row), providerName = terminalProviderLabel(row);
       return editTerminalSession(row, { api, esc, openDialog, toast, refresh, agentLabel: accountName === providerName ? providerName : accountName + ' · ' + providerName });
     }),
-    session.status === 'hibernated' && action('resume', 'Tiếp tục', row => resumeSessionWithPassword({ api, endpoint: endpoint + '/resume', openDialog, esc, sessionName: row.name, afterResume: async () => {
+    session.status === 'hibernated' && action('resume', 'Tiếp tục', row => resumeSessionWithPassword({ serverManaged: true, api, endpoint: endpoint + '/resume', openDialog, esc, sessionName: row.name, afterResume: async () => {
       terminalInput?.resetStream(id); await refresh();
       if (selected === id && (!socket || mountedId !== id)) selectSession(id, true);
     } })),
@@ -907,7 +909,9 @@ function bindUsageActions() {
   document.querySelectorAll('[data-manage-accounts]').forEach(button => { button.onclick = () => { document.querySelector('#modal')?.close(); changeView('accounts'); }; });
 }
 function renderHost() {
-  document.querySelector('#host-view').innerHTML = ui`<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy trên máy chủ đang chọn bằng CLI hoặc API trực tiếp, với tài khoản và thư mục của máy đó.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>${overview.windowsSessions ? 'ConPTY · Windows' : ui('tmux · không phụ thuộc trình duyệt hay SSH')}</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : ui('Truy cập cục bộ')}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div></div>${renderServerMonitoring(overview.monitoring, esc)}<div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>${overview.windowsSessions ? ui('Shell Windows chạy độc lập với tab và tiến trình web. Chế độ thử nghiệm chưa hỗ trợ agent, team hoặc SSH từ xa.') : ui('Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.')}</p></article><article>${icon('server', 24)}<h3>Máy chủ cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Web không bật chế độ bỏ qua phê duyệt của Codex, Claude hay Antigravity. Agent vẫn có thể hỏi bạn xác nhận trong terminal.</p></article></div>`;
+  document.querySelector('#host-view').innerHTML = ui`<div class="host-card"><div class="host-visual">${icon('server', 64)}<span class="connection-tag"><span class="online-dot"></span>Đã kết nối</span></div><div><span class="eyebrow">LOCAL EXECUTION · REMOTE ACCESS</span><h2>${esc(overview.hostname)}</h2><p>Agent chạy trên máy chủ đang chọn bằng CLI hoặc API trực tiếp, với tài khoản và thư mục của máy đó.</p><dl><dt>Hệ điều hành</dt><dd>${esc(overview.platform)}</dd><dt>Thư mục mặc định</dt><dd><code>${esc(overview.defaultCwd)}</code></dd><dt>Giữ phiên</dt><dd>${overview.windowsSessions ? 'ConPTY · Windows' : ui('tmux · không phụ thuộc trình duyệt hay SSH')}</dd><dt>Truy cập dự kiến</dt><dd>${esc(overview.accessUrl)} · ${overview.vpnOnly ? 'Cloudflare One Client / WARP' : ui('Truy cập cục bộ')}</dd><dt>Đăng nhập web</dt><dd>${esc(auth.username)} · Phiên đăng nhập 12 giờ</dd></dl></div>${renderServerAccess(overview.serverAccess, icon, esc)}</div>${renderServerMonitoring(overview.monitoring, esc)}<div class="host-notes"><article>${icon('shield', 24)}<h3>Phiên tiếp tục chạy</h3><p>${overview.windowsSessions ? ui('Shell Windows chạy độc lập với tab và tiến trình web. Chế độ thử nghiệm chưa hỗ trợ agent, team hoặc SSH từ xa.') : ui('Đóng tab, ngắt SSH hoặc khởi động lại web server sẽ không dừng agent trong tmux.')}</p></article><article>${icon('server', 24)}<h3>Máy chủ cần hoạt động</h3><p>Máy ngủ sẽ tạm ngừng truy cập và tác vụ. Tắt hoặc khởi động lại máy chủ sẽ mất tiến trình đang chạy.</p></article><article>${icon('terminal', 24)}<h3>CLI giữ quyền mặc định</h3><p>Quyền Full access + sudo được cấu hình tại thông tin máy chủ. Các phiên thuộc tài khoản Nhân viên giữ quyền riêng.</p></article></div>`;
+  bindServerAccess(document.querySelector('#host-view'), { policy: overview.serverAccess, api, esc, openDialog, toast, refresh, serverId: selectedServer, currentServer: () => selectedServer });
+
 }
 const accountStates = () => ({ 'logged-in': ui('Đã lưu đăng nhập'), 'logged-out': ui('Chưa đăng nhập'), unknown: ui('Chưa xác định'), unchecked: ui('Chưa kiểm tra') });
 function accountLogoutButton(account) {
@@ -1313,12 +1317,10 @@ function openDialog(title, body, submitText, submit, { canSubmit, canSelectTab, 
   dialog.showModal();
 }
 function createDialog() {
-  let subagents, sudo;
-  openDialog(ui('Tạo terminal mới'), ui`<section class="session-config-section terminal-create-details"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" placeholder="Ví dụ: Backend · sửa API" maxlength="80" required></label><label>Agent/ Shell<select name="provider">${overview.providers.map(p => `<option value="${p.id}" ${p.installed ? '' : 'disabled'}>${p.name}${p.installed ? '' : ui(' · Chưa cài')}</option>`).join('')}</select></label><label for="cwd">Thư mục làm việc</label><div class="directory-input"><input id="cwd" name="cwd" value="${esc(overview.defaultCwd)}" required><button type="button" id="browse-directory" class="secondary" aria-label="Chọn thư mục" title="Chọn thư mục" aria-expanded="false" aria-controls="folder-picker">${icon('folder', 16)}<span>Chọn thư mục</span></button></div><section id="folder-picker" class="folder-picker" aria-label="Chọn thư mục trên máy chủ" hidden></section>${terminalSudoFields({}, esc)}</section><section class="session-config-section" data-terminal-subagent-section><h3>Subagents</h3>${terminalSubagentFields(null, esc)}</section>`, ui('Tạo & mở terminal'), async fields => {
+  let subagents;
+  openDialog(ui('Tạo terminal mới'), ui`<section class="session-config-section terminal-create-details"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" placeholder="Ví dụ: Backend · sửa API" maxlength="80" required></label><label>Agent/ Shell<select name="provider">${overview.providers.map(p => `<option value="${p.id}" ${p.installed ? '' : 'disabled'}>${p.name}${p.installed ? '' : ui(' · Chưa cài')}</option>`).join('')}</select></label><label for="cwd">Thư mục làm việc</label><div class="directory-input"><input id="cwd" name="cwd" value="${esc(overview.defaultCwd)}" required><button type="button" id="browse-directory" class="secondary" aria-label="Chọn thư mục" title="Chọn thư mục" aria-expanded="false" aria-controls="folder-picker">${icon('folder', 16)}<span>Chọn thư mục</span></button></div><section id="folder-picker" class="folder-picker" aria-label="Chọn thư mục trên máy chủ" hidden></section></section><section class="session-config-section" data-terminal-subagent-section><h3>Subagents</h3>${terminalSubagentFields(null, esc)}</section>`, ui('Tạo & mở terminal'), async fields => {
     const { leaderSubagentsEnabled, ...input } = fields;
-    let session;
-    try { session = await api('/sessions', { method: 'POST', body: JSON.stringify({ ...input, ...(fields.provider !== 'shell' ? { subagentsEnabled: leaderSubagentsEnabled === 'on', subagentSettings: subagents.value(), fullServerAccess: fields.fullServerAccess === 'on' } : {}) }) }); }
-    finally { const password = document.querySelector('#dialog-form [name="sudoPassword"]'); if (password) password.value = ''; }
+    const session = await api('/sessions', { method: 'POST', body: JSON.stringify({ ...input, ...(fields.provider !== 'shell' ? { subagentsEnabled: leaderSubagentsEnabled === 'on', subagentSettings: subagents.value() } : {}) }) });
     await refresh(); changeView('terminals'); statusFilter = 'all'; query = ''; document.querySelector('#search').value = ''; document.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('active', b.dataset.status === 'all')); selectSession(session.id); toast(ui('Đã tạo terminal ') + session.name);
   });
   const input = document.querySelector('#cwd');
@@ -1340,10 +1342,8 @@ function createDialog() {
   agentSelect.closest('label').after(accountField);
   const selectedAccount = () => agentAccounts.find(account => account.id === accountField.querySelector('select').value);
   subagents = bindTerminalSubagents(document.querySelector('#dialog-form .subagent-settings'), { api, esc, account: selectedAccount, provider: () => agentSelect.value });
-  sudo = bindTerminalSudo(document.querySelector('#dialog-form'));
   function updateSessionOptions() {
     subagents.refreshAccount();
-    sudo.setSupported(agentSelect.value !== 'shell' && selectedAccount()?.connectionMode !== 'api');
   }
   accountField.querySelector('select').onchange = updateSessionOptions;
   function updateAccountOptions() {

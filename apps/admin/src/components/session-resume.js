@@ -3,9 +3,10 @@ import { sessionConfigIcon } from './session-config-tabs.js';
 
 // A saved session must challenge first. Never send a password for an ordinary
 // resume, or infer a challenge from a generic conflict or localized string.
-export async function resumeSessionWithPassword({ api, endpoint, openDialog, esc, sessionName, afterResume, getDialog = () => document.querySelector('#modal') }) {
+export async function resumeSessionWithPassword({ api, endpoint, openDialog, esc, sessionName, afterResume, serverManaged = false, getDialog = () => document.querySelector('#modal') }) {
   try { await api(endpoint, { method: 'POST' }); }
   catch (error) {
+    if (serverManaged) throw error;
     if (error.status !== 409 || error.code !== 'SUDO_PASSWORD_REQUIRED') throw error;
     let password, dialog, reveal;
     const title = `<span class="resume-sudo-heading-icon">${sessionConfigIcon('shield', 24)}</span><span>${ui('Xác thực để tiếp tục phiên')}</span>`;

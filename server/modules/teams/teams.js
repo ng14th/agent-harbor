@@ -626,7 +626,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         queue: { ...queued, active: null, last: queued.last || active, waiting: true, paused: false, needsContinuation: false, items: [...queued.items, ...pending] },
         // Never serialize the executable job, member scopes, arguments or sudo grants.
         job: { prompt: job.prompt, attachments: job.attachments, coordinationPrompt: job.coordinationPrompt, promptLanguage: job.promptLanguage,
-          taskOverride: job.taskOverride, taskMission: job.taskMission, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision, contextRevision: job.contextRevision,
+          taskOverride: job.taskOverride, taskMission: job.taskMission, startEmpty: job.startEmpty, harnessVersion: job.harnessVersion, configurationRevision: job.configurationRevision, contextRevision: job.contextRevision,
           leaderSubagentModels: job.leaderSubagentModels,
           members: job.members.map(member => ({ ...exportMember(member), sourceId: member.archiveSourceId || member.id,
             fingerprint: archiveFingerprint(member) })) },
@@ -748,7 +748,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, promptLanguage, members: rebound, command,
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
-      prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission,
+      prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission, ...(payload.job.startEmpty ? { startEmpty: true } : {}),
       harnessVersion: payload.job.harnessVersion, configurationRevision: payload.job.configurationRevision, contextRevision: payload.job.contextRevision };
     // Keep transcript slots stable; changed agents start with shared context instead of another identity's native session.
     const sessions = Object.fromEntries(Object.entries(payload.sessions).filter(([id]) => original.has(id)));
@@ -813,7 +813,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!record.firstQuestion && !saved.messages?.some(message => message.kind === 'task')) {
       try { prompt = JSON.parse(readFileSync(jobFile, 'utf8')).prompt; } catch {}
     }
-    const firstQuestion = teamFirstQuestion({ ...record, messages: saved.messages, prompt });
+    const firstQuestion = record.startEmpty && !saved.messages?.some(message => message.kind === 'task') ? null : teamFirstQuestion({ ...record, messages: saved.messages, prompt });
     const savedQueue=createPromptQueue(store,'team:'+record.id).read();
     const reserved=savedQueue.active;
     const directPrompt=reserved?.directDispatch&&!saved.messages?.some(m=>m.kind==='task'&&m.requestId===reserved.id)?{id:reserved.id,text:reserved.text,at:reserved.createdAt}:null;
@@ -902,7 +902,12 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const employeeRestricted = policy?.employeeRestricted === true;
     if (employeeRestricted && (input.fullServerAccess || input.leaderSubagentsEnabled || sudoEnvironment)) throw new Error('Employee task không được cấp quyền nâng cao.');
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
-    const missionPrompt = text(input.prompt, 'Nhiệm vụ', 6000);
+    // The Admin can open a session without dispatching a first turn. Keep the
+    // legacy/employee path for callers that explicitly supply an initial task.
+    const startEmpty = !employeeRestricted && (input.prompt === undefined || input.prompt === '');
+    if (startEmpty && (input.attachments?.length || input.mediaAttachments !== undefined &&
+      (!Array.isArray(input.mediaAttachments) || input.mediaAttachments.length))) throw new Error('Gửi tệp đính kèm trong tin nhắn đầu tiên của phiên.');
+    const missionPrompt = startEmpty ? '' : text(input.prompt, 'Nhiệm vụ', 6000);
     let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
     const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun(input, accountLocks, true, modelOverrides, employeeRestricted);
@@ -923,14 +928,22 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {
       mkdirSync(path, { recursive: true, mode: 0o700 });
-      const job = { id, name, cwd, prompt, attachments, ...(employeeRestricted ? { employeeRestricted: true } : {}), taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() }, coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+      const job = { id, name, cwd, prompt, attachments, ...(employeeRestricted ? { employeeRestricted: true } : {}), ...(startEmpty ? { startEmpty: true } : { taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() } }), coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
       writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
+      if (startEmpty) writeFileSync(join(path, 'state.json'), JSON.stringify({
+        status: 'idle', revision: 0, messages: [], result: null, error: null, agentSessions: [],
+        configurationSupported: true, sessionModelUpdatesSupported: true, promptControlsVersion: 1, directPromptVersion: 1,
+        teamCancelVersion: 1, steerStatusSupported: true, memberPolicySupported: true, leaderSubagentsSupported: true,
+        leaderSubagentSettingsSupported: true, pauseSupported: true, diagnosticsVersion: 1, promptPolicyVersion: teamPromptVersion,
+        promptFormatVersion: teamPromptFormatVersion, questionReviewVersion, accessPolicyVersion: teamAccessVersion,
+        promptLogVersion, liveActivityVersion: teamLiveActivityVersion,
+      }), { mode: 0o600 });
       const leader = members.find(member => member.id === input.leaderId);
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-      const run = { id, sessionId: session.id, name, ...(employeeRestricted ? { employeeRestricted: true } : {}), firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
+      const run = { id, sessionId: session.id, name, ...(employeeRestricted ? { employeeRestricted: true } : {}), ...(startEmpty ? { startEmpty: true } : {}), firstQuestion: startEmpty ? null : prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
       store.set('teamRuns', [run, ...records()]);
       published.release();
-      return { session, run: { ...run, status: 'running' } };
+      return { session, run: { ...run, status: startEmpty ? 'idle' : 'running' } };
     } catch (error) { published.rollback(); imageStore.clear(id); rmSync(path, { recursive: true, force: true }); throw error; }
   }
   function findRun(sessionId, allowArchived = false) {
@@ -1081,6 +1094,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function prepareTaskUpdate(record, job, input) {
     if (input.taskPrompt === undefined) return { job, updates: [] };
+    if (job.startEmpty) throw new Error('Phiên này nhận nhiệm vụ qua hội thoại. Gửi tin nhắn cho team.');
     const current = taskConfiguration(record, job);
     if (input.taskRevision !== current.taskRevision) throw Object.assign(new Error('Nhiệm vụ đã thay đổi. Mở lại cấu hình phiên để tải bản mới.'), { status: 409 });
     const cleanPrompt = text(input.taskPrompt, 'Nhiệm vụ của team', 6000);
@@ -1105,7 +1119,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, taskAttachments, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), promptLanguage: job.promptLanguage || 'vi', leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), revision: job.configurationRevision || 'initial' };
+    return { taskPrompt, taskRevision, taskAttachments, startEmpty: job.startEmpty === true, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), promptLanguage: job.promptLanguage || 'vi', leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -1262,6 +1276,39 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const checked = validateResume(sessionId);
     if (!checked.job.fullServerAccess || checked.job.members.some(member => member.connectionMode==='api')) throw failure('Phiên này không được cấp sudo.');
     writePrivate(file,JSON.stringify(environment));
+  }
+  // Host policy is separate from the coordination rule and member identity.
+  // Changing its broker must not reset native conversations or replay work.
+  function serverAccess(sessionId) {
+    const record = findRun(sessionId), current = state(record, true);
+    const job = JSON.parse(readFileSync(join(runPath(record), 'job.json'), 'utf8'));
+    const restricted = record.employeeRestricted === true || job.employeeRestricted === true;
+    return { restricted, supported: !restricted && !job.members.some(m => m.connectionMode === 'api'),
+      enabled: job.fullServerAccess === true, status: current.status, hasTerminal: current.hasTerminal };
+  }
+  function applyServerAccess(sessionId, enabled, environment = null) {
+    const record = findRun(sessionId), file = join(runPath(record), 'job.json'), original = readFileSync(file, 'utf8');
+    const job = JSON.parse(original);
+    if (record.employeeRestricted === true || job.employeeRestricted === true) {
+      if (enabled) throw failure('Employee task không được cấp quyền nâng cao.', 403);
+      return { applied: false, restricted: true };
+    }
+    if (enabled && (job.members.some(m => m.connectionMode === 'api') || !environment))
+      throw failure('Team sử dụng API trực tiếp hoặc chưa có quyền sudo máy chủ.', 409);
+    if (!enabled && !job.fullServerAccess && !record.fullServerAccess && !job.sudoEnvironment && !existsSync(resumeGrantFile(record))) return { applied: false };
+    const grantFile = resumeGrantFile(record), previousGrant = existsSync(grantFile) ? readFileSync(grantFile, 'utf8') : null;
+    const next = { ...job, fullServerAccess: enabled, configurationRevision: randomUUID(), contextRevision: contextRevision(job) };
+    delete next.sudoEnvironment;
+    try {
+      if (enabled) writePrivate(grantFile, JSON.stringify(environment)); else rmSync(grantFile, {force:true});
+      replaceFiles([{ file, original, content: JSON.stringify(next) }]);
+      store.set('teamRuns', records().map(row => row.id === record.id ? {...row, fullServerAccess: enabled} : row));
+    } catch (error) {
+      if (existsSync(file) && readFileSync(file, 'utf8') === JSON.stringify(next)) replaceFiles([{file, original:JSON.stringify(next), content:original}]);
+      if (previousGrant !== null) writePrivate(grantFile, previousGrant); else rmSync(grantFile,{force:true});
+      throw error;
+    }
+    return { applied: true, enabled };
   }
   function clearResumeSudoGrants() { for (const record of records()) rmSync(resumeGrantFile(record),{force:true}); }
   function resume(sessionId, upgradeIdleRunner = false, preserveJob = false) {
@@ -1450,5 +1497,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, cancelPrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, serverAccess, applyServerAccess, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, cancelPrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

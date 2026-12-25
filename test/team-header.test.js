@@ -158,6 +158,24 @@ test('Pause session stops temporarily and saved sessions resume without clearing
   }
 });
 
+test('Team resume never solicits a per-session sudo password, even with an expired legacy response', async () => {
+  for (const code of ['SUDO_SERVER_AUTH_REQUIRED', 'SUDO_PASSWORD_REQUIRED']) {
+    const calls = [], messages = [], run = { sessionId: 'team/paused' };
+    const context = vm.createContext({ ui, run, resumeSessionWithPassword, esc: String,
+      openDialog() { assert.fail('Resume should not open any password dialog.'); },
+      api: async(path,options)=>{calls.push([path,options]);throw Object.assign(new Error('Configure sudo at server settings'),{status:409,code});},
+      refreshWorkspace: async()=>assert.fail('A rejected resume must not refresh as successful.'),
+      toast: message=>messages.push(message),
+    });
+    await vm.runInContext(section('  async function toggleRunPause(', '  function openSessionRowActions(') + '\ntoggleRunPause(run, true);',context);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0][0],'/team-runs/team%2Fpaused/resume');
+    assert.equal(calls[0][1].method,'POST');
+    assert.equal(Object.hasOwn(calls[0][1],'body'),false);
+    assert.deepEqual(messages,['Configure sudo at server settings']);
+  }
+});
+
 test('desktop session list searches current names and opens one session without question submenus', () => {
   setLanguage('vi');
   const run = { sessionId: 'one', name: 'rrr <title>', teamId: 'alpha', cwd: '/work/Project & docs', firstQuestion: 'ggg <question>', status: 'hibernated', members: [] };
@@ -267,6 +285,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
     refreshWorkspace: async () => { refreshed = true; }, toast() {},
   });
   context.replyDrafts = new Map([[id, { author: 'user', excerpt: 'old' }]]);
+  context.mediaReplies = new Map([[id, [{ name: 'old' }]]]);
   vm.runInContext(section('  function deleteRun(', '  function renderRunList(') + '\ndeleteRun("team/original");', context);
   for (const sessionConfirmation of ['', '<first>', '<First>\nHàng hai', '<first>\nHàng hai ']) {
     assert.equal(canSubmit({ sessionConfirmation }), false);
@@ -278,7 +297,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
   assert.deepEqual(cleared, ['run-id', id, 'runtime']); assert.deepEqual(forgotten, [id]);
   assert.equal(previewKeys.length, 3); assert.equal(stopped, true); assert.equal(refreshed, true);
   assert.equal(context.drafts.size, 0); assert.equal(context.reading.size, 0); assert.equal(context.editBackups.size, 0);
-  assert.equal(context.progressReplies.size, 0);
+  assert.equal(context.progressReplies.size, 0); assert.equal(context.mediaReplies.size, 0);
   assert.equal(context.activeRun, null); assert.equal(context.currentRun, null); assert.equal(context.allRuns.length, 0);
   assert.equal(context.replyDrafts.size, 0);
   vm.runInContext(section('  function renderRun(', '  function deleteRun(') + '\nrenderRun({ sessionId: "team/original" });', context);
@@ -413,27 +432,27 @@ test('manually changing the team cancels an outstanding cross-team session selec
   assert.equal(selector.value, 'alpha'); assert.deepEqual(opened, []);
 });
 
-test('an expired sudo grant exposes an enabled required password field when session configuration opens', () => {
+test('Team configuration never displays per-session Full access or a sudo password', () => {
   setLanguage('en');
   for (const sudoAuthorized of [false, true]) {
-    const password = { disabled: true }, fields = { setAttribute(name, value) { this[name] = value; } }, fullAccess = { checked: true }, leader = {};
-    const nodes = { '#team-full-server-access': fullAccess, '#dialog-form [name="sudoPassword"]': password, '#team-sudo-fields': fields, '#team-session-leader': leader };
     let body;
+    const leader = {}, nodes = { '#team-session-leader': leader };
     const context = vm.createContext({
-      ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, renderSubagentSettings, bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`, library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] }, providerNames: { codex: 'Codex', gemini: 'Antigravity' },
+      ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes,
+      renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options),
+      bindAgentMarkdownImport: () => ({ busy: false }), esc, renderSubagentSettings,
+      bindSubagentSettings: () => ({}), icon: () => '', badge: provider => `<span data-provider="${provider}"></span>`,
+      library: { agents: [{ id: 'leader', name: 'Leader', provider: 'codex' }, { id: 'worker', name: 'Worker', provider: 'gemini' }] },
+      providerNames: { codex: 'Codex', gemini: 'Antigravity' },
       taskImages: null, createImageInput: () => ({ bind() {} }),
       openDialog: (_title, markup) => { body = markup; }, bindFolderPicker() {}, api() {},
       document: { querySelector: selector => nodes[selector] || { querySelector: () => ({}), addEventListener() {} }, querySelectorAll: () => [] },
     });
     vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + `\nsessionDialog({ name: 'Saved team', cwd: '/project', agentIds: ['leader', 'worker'], leaderId: 'leader', fullServerAccess: true, sudoAuthorized: ${sudoAuthorized}, coordinationPrompt: 'Coordinate' }, 'saved-session');`, context);
-    assert.match(body, /type="password" name="sudoPassword"/);
+    assert.doesNotMatch(body, /name="sudoPassword"|name="fullServerAccess"|team-sudo-settings/);
     assert.match(body, /data-provider="codex"/); assert.match(body, /data-provider="gemini"/);
-    assert.ok(body.indexOf('<h3>Session details</h3>') < body.indexOf('<h3>Task</h3>'));
-    assert.ok(body.indexOf('<h3>Task</h3>') < body.indexOf('name="coordinationPrompt"'));
-    assert.match(body, /role="switch" class="session-switch" name="fullServerAccess"/);
-    assert.equal(fields['aria-disabled'], 'false'); assert.equal(password.disabled, false); assert.equal(password.required, !sudoAuthorized);
-    password.value = 'typed-password'; fullAccess.checked = false; fullAccess.onchange();
-    assert.equal(fields['aria-disabled'], 'true'); assert.equal(password.disabled, true); assert.equal(password.required, false); assert.equal(password.value, '');
+    assert.ok(body.indexOf('<h3>Session details</h3>') < body.indexOf('name="coordinationPrompt"'));
+    assert.ok(body.indexOf('name="coordinationPrompt"') < body.indexOf('<h3>Task</h3>'));
   }
 });
 
@@ -519,7 +538,8 @@ test('locked Team roster saves selected runtime policies without sending removed
   assert.deepEqual(calls[0][1].memberSettings, { lead: { timeoutSeconds: 120, accessMode: 'full-access' }, worker: { timeoutSeconds: 90, accessMode: 'ask-leader' } });
 });
 
-test('the new-team task binds the attachment composer and sends local resources with the initial start request', async () => {
+test('new Team setup opens idle without a mission or staged attachments, with coordination rule in session details', async () => {
+  setLanguage('vi');
   let dialog, binding, onClose, disposed = false;
   const calls = [], drafts = [{ source: 'draft:local', name: 'screen.png', dataUrl: 'data:image/png;base64,fixture' }, { source: 'draft:file', file: true, name: 'notes.txt', dataUrl: 'data:text/plain;base64,notes' }];
   const attachments = { blocked: false, snapshot: () => drafts, stage(items) { assert.equal(items, drafts); return ['staged-image', 'staged-file']; }, setSending() {}, bind: (...args) => { binding = args; }, dispose: () => { disposed = true; }, prepare() { assert.fail('new-team drafts must not upload to another active session'); } };
@@ -533,7 +553,6 @@ test('the new-team task binds the attachment composer and sends local resources 
   const leader = { value: 'one' }, dialogForm = { querySelector: () => ({}), querySelectorAll: queryMembers }, nodes = {
     '#modal': { addEventListener: (_name, handler) => { onClose = handler; } },
     '#dialog-form': dialogForm, '#team-session-leader': leader,
-    '#team-full-server-access': { checked: false }, '#team-sudo-fields': { setAttribute() {} }, '#dialog-form [name="sudoPassword"]': {},
   };
   const context = vm.createContext({
     ...sessionMembers, ui, getLanguage, TextEncoder, agentMarkdownMaxBytes, renderAgentMarkdownImport: (_icon, options) => renderAgentMarkdownImport(() => '', options), bindAgentMarkdownImport: () => ({ busy: false }), esc, taskImages: null, createImageInput: () => attachments, renderSubagentSettings, bindSubagentSettings: () => ({ value: () => ({}) }),
@@ -544,34 +563,34 @@ test('the new-team task binds the attachment composer and sends local resources 
     voice: { stop() {} }, activeRun: 'existing-session', runVersion: '', selectTab() {}, refreshWorkspace: async () => {}, toast() {},
   });
   vm.runInContext(section('  function sessionDialog(', '  return { get busy()') + '\nsessionDialog();', context);
-  assert.match(dialog.body, /team-task-composer.*name="prompt".*<\/textarea><\/label><\/div><section class="team-task-attachments".*class="image-input"/);
-  assert.equal(binding.length, 3); assert.equal(binding[2].draftsFirst, true); assert.equal(calls.length, 0);
-  const fields = { name: 'Task', prompt: 'Inspect attachments', cwd: '/project', coordinationPrompt: 'Coordinate', leaderId: 'one' };
+  assert.doesNotMatch(dialog.body, /team-task-composer|team-task-attachments|name="prompt"|name="sudoPassword"|name="fullServerAccess"/);
+  assert.ok(dialog.body.indexOf('name="coordinationPrompt"') < dialog.body.indexOf('<h3>Thành viên</h3>'));
+  assert.equal(binding, undefined); assert.equal(calls.length, 0);
+  const fields = { name: 'Task', cwd: '/project', coordinationPrompt: 'Coordinate', leaderId: 'one' };
   const memberForm = { querySelectorAll: queryMembers };
   assert.equal(dialog.canSelectTab(0, {}), true);
   assert.equal(dialog.canSelectTab(1, { ...fields, name: '  ' }), false);
   assert.equal(dialog.canSelectTab(1, { ...fields, cwd: '' }), false);
   assert.equal(dialog.canSelectTab(1, fields), true);
-  assert.equal(dialog.canSubmit({ ...fields, prompt: '  ' }, memberForm), false);
-  assert.equal(dialog.canSubmit({ ...fields, fullServerAccess: 'on' }, memberForm), false);
+  assert.equal(dialog.canSubmit({ ...fields, coordinationPrompt: '  ' }, memberForm), false);
   assert.equal(dialog.canSubmit(fields, { querySelectorAll: selector => selector.includes(':checked') ? [rows[0].checkbox] : [rows[0]] }), false);
-  attachments.blocked = true;
-  assert.equal(dialog.canSubmit(fields, memberForm), false); assert.equal(calls.length, 0);
-  attachments.blocked = false; assert.equal(dialog.canSubmit(fields, memberForm), true);
+  assert.equal(dialog.canSubmit(fields, memberForm), true); assert.equal(calls.length, 0);
   await dialog.submit(fields);
-  assert.equal(calls[0].path, '/team-runs'); assert.equal(calls[0].body.prompt, fields.prompt);
-  assert.deepEqual(calls[0].body.mediaAttachments, ['staged-image', 'staged-file']);
+  assert.equal(calls[0].path, '/team-runs'); assert.equal(Object.hasOwn(calls[0].body, 'prompt'), false);
+  assert.equal(Object.hasOwn(calls[0].body, 'mediaAttachments'), false);
+  assert.equal(Object.hasOwn(calls[0].body, 'fullServerAccess'), false);
+  assert.equal(Object.hasOwn(calls[0].body, 'sudoPassword'), false);
   assert.deepEqual(calls[0].body.memberSettings, { one: { timeoutSeconds: 120, accessMode: 'full-access' }, two: { timeoutSeconds: 300, accessMode: 'default' } });
-  assert.equal(context.activeRun, 'new-session'); onClose(); assert.equal(disposed, true);
+  assert.equal(context.activeRun, 'new-session'); assert.equal(onClose, undefined); assert.equal(disposed, false);
 });
 
-test('Team setup starts with session details and keeps common coordination in the Task section', () => {
+test('Team setup starts with session details and embeds common coordination before the other tabs', () => {
   const setup = section('    openDialog(configuration ?', '      const agentIds =');
-  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{taskField\}[\s\S]*?Thành viên/);
+  assert.match(setup, /Thông tin phiên[\s\S]*?\$\{coordinationField\}[\s\S]*?<\/section>\$\{taskField\}[\s\S]*?Thành viên/);
   assert.doesNotMatch(setup, /name="coordinationPrompt"/);
   const task = section('    const coordinationField =', '    let subagents;');
   assert.match(task, /name="coordinationPrompt"/);
-  assert.match(task, /<h3>Nhiệm vụ<\/h3>[\s\S]*?\$\{coordinationField\}<\/section>/);
+  assert.doesNotMatch(task.slice(task.indexOf('const taskField')), /\$\{coordinationField\}/);
 });
 
 test('opening a session from the flow keeps the flow tab active', async () => {

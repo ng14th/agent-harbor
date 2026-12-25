@@ -564,6 +564,10 @@ export async function runConversation(job) {
     save();
     queue.acknowledgeTeamCancel(cancellation.itemId);
   }
+  // A blank Admin session is an idle conversation, not a synthetic request.
+  // If its initial checkpoint is absent, recreate the empty state without
+  // enqueuing any prompt; user-submitted queue entries remain untouched.
+  if (!state && job.startEmpty) state = { status: 'idle', messages: [], result: null, error: null, configurationRevision: job.configurationRevision || null, contextRevision: contextRevision(job) };
   if (!state) queue.add({ id: job.id, text: job.taskMission?.prompt || job.prompt, prompt: job.prompt, attachments: job.attachments || [] }, { limit: 6000 });
   else if(queue.read().cancelRequest)await finishCancelled(state,queue.read().cancelRequest);
   else if (queue.read().active) {

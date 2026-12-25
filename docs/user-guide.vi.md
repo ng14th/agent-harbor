@@ -408,7 +408,7 @@ Khi team đang xử lý, Enter đưa yêu cầu tiếp theo vào hàng đợi. D
 
 ![Sửa cấu hình một phiên team có sẵn](screenshots/vi/22-team-session-settings.jpg)
 
-Tùy chọn leader có **full access + sudo** chỉ dùng khi thật sự cần quyền quản trị. Mật khẩu được xác thực trên máy thực thi, giữ trong bộ nhớ và hết hiệu lực khi kết thúc/restart dịch vụ; worker chuyển việc đặc quyền lên leader. Full Access thông thường được giữ theo từng agent; chỉ Leader được cấp sudo theo tiến trình đã xác minh. Agents chung tài khoản hệ điều hành không có ranh giới cách ly OS riêng. Repo có script thiết lập sudo dành cho quản trị viên; đây không phải bước bắt buộc của quickstart.
+Trong **Thông tin máy chủ**, bật **Full access + sudo** khi thật sự cần quyền quản trị. Xác thực một lần trên máy thực thi; cấp grant riêng theo phiên, không cần nhập lại khi tạm dừng/mở lại. Mật khẩu giữ trong bộ nhớ, thu hồi khi tắt hoặc dịch vụ restart; worker chuyển việc đặc quyền lên leader. Full Access thông thường được giữ theo từng agent; chỉ Leader được cấp sudo theo tiến trình đã xác minh. Agents chung tài khoản hệ điều hành không có ranh giới cách ly OS riêng. Repo có script thiết lập sudo dành cho quản trị viên; đây không phải bước bắt buộc của quickstart.
 
 **Xem luồng agent:** chọn **robot → Luồng agent** hoặc tab **Luồng Agent · điều phối realtime**. Chọn node/thông điệp để xem agent nào nhận việc, trạng thái, PID, session/thread và nội dung trao đổi. Đây là thông điệp phối hợp được chia sẻ, không phải suy nghĩ nội bộ của model.
 

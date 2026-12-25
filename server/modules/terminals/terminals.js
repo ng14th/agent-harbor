@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, lstatSync } from 'node:fs';
-import { join, isAbsolute, relative } from 'node:path';
+import { join, isAbsolute, relative, basename } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
@@ -128,7 +128,9 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     return pendingOverview;
   }
-  function create({ name, provider, cwd, accountId, subagentsEnabled = false, subagentSettings: helperSettings, fullServerAccess = false }, kind = 'agent', launch = null, restoring = null) {
+  const managedSudoSupported = (provider, account) => ['darwin', 'linux'].includes(process.platform) &&
+    (provider === 'shell' || Boolean(account && !account.archivedAt && account.connectionMode !== 'api'));
+  function create({ name, provider, cwd, accountId, subagentsEnabled = false, subagentSettings: helperSettings, fullServerAccess = false, serverAccess }, kind = 'agent', launch = null, restoring = null) {
     if (!Object.hasOwn(providers, provider)) throw new Error('Agent không hợp lệ.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new Error('Tên phiên cần từ 1 đến 80 ký tự.');
     const account = provider === 'shell' ? null : accounts?.get(accountId || `mac-${provider}`);
@@ -142,7 +144,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (typeof subagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
     const settings = subagentSettings(helperSettings);
     if (typeof fullServerAccess !== 'boolean') throw new Error('Tùy chọn toàn quyền không hợp lệ.');
-    if (fullServerAccess && (kind !== 'agent' || !account || account.connectionMode === 'api' || provider === 'shell')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
+    const managed = serverAccess !== undefined;
+    if (managed && (typeof serverAccess !== 'boolean' || kind !== 'agent' || launch)) throw new Error('Cấu hình quyền máy chủ không hợp lệ.');
+    if (managed) {
+      if (serverAccess && !managedSudoSupported(provider, account)) throw Object.assign(new Error('Quyền sudo máy chủ chỉ hỗ trợ Shell hoặc agent kết nối CLI trên macOS/Linux.'), { status: 409, code: 'SUDO_UNSUPPORTED' });
+      fullServerAccess = serverAccess;
+    } else if (fullServerAccess && (kind !== 'agent' || !account || account.connectionMode === 'api' || provider === 'shell')) throw new Error('Quyền sudo theo phiên chỉ hỗ trợ agent kết nối CLI.');
     if (fullServerAccess && provider === 'claude' && account) {
       const trustFile = join(accounts.configPath(account), '.claude.json');
       let config = {};
@@ -160,15 +167,30 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     submissions.delete(id);
     if (!restoring && (kind === 'agent' || kind === 'team')) captureSessionReview(store, { key: id, cwd });
     if (account && !launch) Object.assign(scope.values, { HARBOR_IMAGE_ROOT: join(directory, 'images'), HARBOR_IMAGE_SCOPE: id });
-    const sudoBridge = !launch && kind === 'agent' && account && account.connectionMode !== 'api';
+    const sudoBridge = !launch && kind === 'agent' && (provider === 'shell' ? managed && managedSudoSupported(provider, account) : account && account.connectionMode !== 'api');
     if (sudoBridge) Object.assign(scope.values, terminalSudoBridge(lifecycleDir(id), scope.values.PATH || process.env.PATH || '/usr/bin:/bin', scope.values.SUDO_ASKPASS || process.env.SUDO_ASKPASS || ''));
+    if (managed && sudoBridge && provider === 'shell') {
+      // Login startup may reorder PATH (notably macOS path_helper). Preserve
+      // the user's shell startup, then make ordinary sudo find the revocable
+      // session bridge. No files in the user's shell profile are modified.
+      if (basename(command) === 'zsh') Object.assign(scope.values, {
+        HARBOR_MANAGED_SUDO: '1',
+        ZDOTDIR: fileURLToPath(new URL('./shell-zsh/', import.meta.url)).replace(/\/$/, ''),
+        HARBOR_SHELL_ORIGINAL_ZDOTDIR: process.env.ZDOTDIR || '',
+      });
+      if (basename(command) === 'bash') scope.values['BASH_FUNC_sudo%%'] = '() { command "$HARBOR_SUDO_WRAPPER" "$@"; }';
+    }
     let args = launch?.args || (provider === 'shell' ? ['-l'] : account ? accounts.args(account, kind) : []);
-    if (!launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api') {
-      args = [...args, ...(accounts?.prepareResources?.(account)?.args || []), ...{
+    const cli = !launch && kind === 'agent' && provider !== 'shell' && account?.connectionMode !== 'api';
+    // Legacy callers retain their established CLI arguments. The explicit
+    // server-managed mode controls full-access flags on each new/resumed pane.
+    const launchFullAccess = cli && (!managed || fullServerAccess);
+    if (cli) {
+      args = [...args, ...(accounts?.prepareResources?.(account)?.args || []), ...(launchFullAccess ? {
         codex: ['--dangerously-bypass-approvals-and-sandbox'],
         claude: ['--dangerously-skip-permissions'],
         gemini: ['--mode', 'auto', '--sandbox'],
-      }[provider]];
+      }[provider] : [])];
     }
     if (!launch && kind === 'agent' && account && policy.enabled) {
       const helpers = terminalSubagentLaunch(provider, true, policy.settings);
@@ -212,7 +234,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
       if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
       else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
-      if (kind === 'agent') { lifecycle[id] = { fullServerAccess: restoring?.fullServerAccess ?? fullServerAccess, sudoBridge: Boolean(sudoBridge), subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, untouched: !restoring?.checkpoint?.hasConversation, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
+      if (kind === 'agent') { lifecycle[id] = { fullServerAccess: managed ? fullServerAccess : restoring?.fullServerAccess ?? fullServerAccess, ...(managed && { serverAccessManaged: true }), ...(cli && { launchFullAccess }), sudoBridge: Boolean(sudoBridge), subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, untouched: !restoring?.checkpoint?.hasConversation, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
       pendingOverview = null;
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
@@ -261,6 +283,51 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     return resume(id);
   }
   function setSudoGrant(id, environment) { writeTerminalSudoGrant(lifecycleDir(id), environment); }
+  function serverAccess(id) {
+    const row = allRecords().find(item => item.id === id && item.kind === 'agent');
+    if (!row) return { supported: false, status: 'missing', enabled: false, bridge: false, managed: false, pending: false };
+    const state = lifecycle[id] || {}, account = row.provider === 'shell' ? null : accounts.get(row.accountId || `mac-${row.provider}`);
+    const supported = managedSudoSupported(row.provider, account);
+    const active = isArchived(id) ? undefined : list().find(item => item.id === id);
+    const status = isArchived(id) ? state.phase : !active?.statusKnown ? 'unknown' : active.status;
+    const bridge = state.sudoBridge === true, managed = state.serverAccessManaged === true, enabled = state.fullServerAccess === true;
+    const grantConfigured = bridge && existsSync(join(lifecycleDir(id), 'sudo-grant.json'));
+    let launchFullAccess = row.provider === 'shell' ? null : state.launchFullAccess;
+    if (supported && row.provider !== 'shell' && status === 'running' && typeof launchFullAccess !== 'boolean') {
+      // Older live panes may predate metadata. Read only the mode from tmux,
+      // not the process arguments or environment in the API response.
+      try {
+        const command = run(['display-message', '-p', '-t', id, '#{pane_start_command}']);
+        launchFullAccess = row.provider === 'codex' ? command.includes('--dangerously-bypass-approvals-and-sandbox') : row.provider === 'claude' ? command.includes('--dangerously-skip-permissions') : /--mode['" ]+auto/.test(command);
+      } catch { launchFullAccess = null; }
+    }
+    const needsRelaunch = (enabled && !bridge) || (row.provider !== 'shell' && launchFullAccess !== enabled);
+    const pending = supported && managed && (status === 'unknown' || status === 'running' && (needsRelaunch || enabled && !grantConfigured));
+    return { supported, status, enabled, bridge, managed, launchFullAccess: typeof launchFullAccess === 'boolean' ? launchFullAccess : null, grantConfigured, pending };
+  }
+  function applyServerAccess(id, enabled, environment = null) {
+    if (typeof enabled !== 'boolean') throw new Error('Cấu hình quyền máy chủ không hợp lệ.');
+    const before = serverAccess(id);
+    if (before.status === 'missing' || isArchived(id)) return { ...before, applied: false };
+    const previous = lifecycle[id];
+    // Revocation is immediate even if tmux is unavailable or the account
+    // has changed. Grants are never copied into archived/sleeping sessions.
+    if (!enabled || !before.supported || before.status !== 'running' || !before.bridge) setSudoGrant(id, null);
+    if (!before.supported) return { ...before, supported: false, applied: false };
+    const hotGrant = enabled && before.status === 'running' && before.bridge;
+    if (hotGrant && !environment) throw new Error('Cần quyền sudo đã xác thực trên máy chủ.');
+    if (hotGrant) setSudoGrant(id, environment);
+    lifecycle[id] = { ...(previous || { phase: 'running', lastActiveAt: now() }), fullServerAccess: enabled, serverAccessManaged: true,
+      ...(typeof before.launchFullAccess === 'boolean' && { launchFullAccess: before.launchFullAccess }) };
+    try { persist(); pendingOverview = null; }
+    catch (error) {
+      lifecycle[id] = previous;
+      if (hotGrant) setSudoGrant(id, null);
+      throw error;
+    }
+    const current = serverAccess(id);
+    return { ...current, applied: !current.pending };
+  }
   function remove(id) {
     const row = store.db.prepare('SELECT kind FROM terminals WHERE id=?').get(id);
     if (!row) return false;
@@ -326,9 +393,21 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     return { session, state };
   }
-  function resume(id) {
+  function resume(id, { serverAccess, sudoEnvironment } = {}) {
     const { session, state } = validateResume(id);
-    return create({ ...session, cwd: state.cwd || session.cwd }, 'agent', null, { ...session, checkpoint: state.checkpoint, subagents: state.subagents, fullServerAccess: state.fullServerAccess });
+    const managed = serverAccess !== undefined || state.serverAccessManaged === true;
+    // Callers must supply the active central policy. A direct resume of a
+    // managed session without it fails closed to ordinary access.
+    if (managed && serverAccess === undefined) serverAccess = false;
+    if (managed && typeof serverAccess !== 'boolean') throw new Error('Cấu hình quyền máy chủ không hợp lệ.');
+    if (managed && serverAccess && !sudoEnvironment) throw new Error('Cần quyền sudo đã xác thực trên máy chủ.');
+    if (managed) {
+      if (serverAccess && sudoEnvironment) setSudoGrant(id, sudoEnvironment);
+      if (!serverAccess) setSudoGrant(id, null);
+    }
+    try {
+      return create({ ...session, cwd: state.cwd || session.cwd, ...(managed && { serverAccess }) }, 'agent', null, { ...session, checkpoint: state.checkpoint, subagents: state.subagents, fullServerAccess: state.fullServerAccess });
+    } catch (error) { if (managed) setSudoGrant(id, null); throw error; }
   }
   // Read the expensive first pass without blocking input. Retain only the verdict,
   // not the captured scrollback. Mutations and the last destructive check stay atomic.
@@ -427,6 +506,9 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
         // Persist the checkpoint first, so a server crash cannot turn a sleeping session into a stopped one.
         state.phase = 'hibernated'; persist();
         try { run(['kill-session', '-t', session.id]); } catch (error) { state.phase = 'running'; persist(); throw error; }
+        // The web host closes the broker after this lifecycle event; drop the
+        // pane's capability file at the same time its process stops.
+        try { writeTerminalSudoGrant(lifecycleDir(session.id), null); } catch { /* Lifecycle event still revokes the broker. */ }
         pendingOverview = null;
         events.push({ id: session.id, action });
       } catch { /* Retain the running terminal if saving or stopping failed. */ }
@@ -601,12 +683,14 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (start > 0 && /[\udc00-\udfff]/.test(text[start])) start--;
     return { output: text.slice(start, end), before: start || null };
   }
-  async function restoreArchive(id, { accountLocks } = {}) {
+  async function restoreArchive(id, { accountLocks, serverAccess, sudoEnvironment } = {}) {
     const session = allRecords().find(item => item.id === id && item.kind === 'agent');
     const state = lifecycle[id];
     if (!session || state?.phase !== 'archived') throw archiveConflict('Phiên chưa lưu trữ hoặc chưa dừng hoàn toàn.');
     if (!['darwin', 'linux'].includes(process.platform) || live().has(id) || !discoveryHealthy) throw archiveConflict('Không xác minh được terminal đã dừng.');
     const data = readArchive(id);
+    if (serverAccess !== undefined && typeof serverAccess !== 'boolean') throw new Error('Cấu hình quyền máy chủ không hợp lệ.');
+    if (serverAccess && (!sudoEnvironment || !managedSudoSupported(session.provider, session.provider === 'shell' ? null : accounts.get(session.accountId || `mac-${session.provider}`)))) throw new Error('Cần quyền sudo đã xác thực trên máy chủ cho phiên hỗ trợ.');
     if (session.provider !== 'shell') {
       const account = accounts.get(session.accountId || `mac-${session.provider}`);
       const binding = data.binding;
@@ -640,9 +724,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     atomicWrite(historyFile(id), data.history);
     let result;
     try {
-      // Archive unlock authenticates the action; never re-grant persistent sudo.
-      result = create({ ...session, cwd: data.cwd }, 'agent', null, { ...session, checkpoint: data.checkpoint, subagents: data.subagents, fullServerAccess: false });
-    } catch (error) { lifecycle[id] = state; persist(); rmSync(historyFile(id), { force: true }); throw error; }
+      // Archive unlocking alone never revives its former grant. Only the
+      // current central policy may supply a fresh session-bound capability.
+      if (serverAccess) setSudoGrant(id, sudoEnvironment);
+      else if (serverAccess === false) setSudoGrant(id, null);
+      result = create({ ...session, cwd: data.cwd, ...(serverAccess !== undefined && { serverAccess }) }, 'agent', null, { ...session, checkpoint: data.checkpoint, subagents: data.subagents, fullServerAccess: false });
+    } catch (error) { if (serverAccess !== undefined) setSudoGrant(id, null); lifecycle[id] = state; persist(); rmSync(historyFile(id), { force: true }); throw error; }
     // The terminal is live now. A cleanup failure must not reclassify it as archived.
     try { rmSync(archiveFile(id), { force: true }); } catch {}
     return result;
@@ -756,5 +843,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, validateResume, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, serverAccess, applyServerAccess, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, validateResume, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }
