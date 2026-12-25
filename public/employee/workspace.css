@@ -2021,8 +2021,11 @@ input:focus-visible {
 .employee-chat {
   gap: 8px;
   padding: 11px 14px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   overflow: auto;
+}
+.employee-chat::-webkit-scrollbar {
+  display: none;
 }
 .employee-chat .user .bubble {
   padding: 8px 12px;
