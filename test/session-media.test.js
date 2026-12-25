@@ -20,6 +20,13 @@ test('media references keep paths with spaces and separate bare names, without d
   assert.deepEqual(mediaReferences(text), ['out/My brief.docx', 'out/quick video.mp4', 'image.png']);
 });
 
+test('media reference scanning handles long extension-free tokens without dropping valid paths', () => {
+  const long = 'z'.repeat(128 * 1024);
+  const text = long + ' /tmp/brief.pdf file:///tmp/photo.png ' +
+    '[Word](<out/My brief.docx>) ' + '\x60out/quick video.mp4\x60';
+  assert.deepEqual(mediaReferences(text), ['out/My brief.docx', 'out/quick video.mp4', '/tmp/brief.pdf', 'file:///tmp/photo.png']);
+});
+
 test('code change paths are not collected as media, including links and quoted configuration paths', () => {
   const text = 'Updated src/app.js `src/new file.py` [config](package.json) "tsconfig.json" ' +
     '[schema](schema%2Ejson) Dockerfile src/ `README.md` plans/fix.md [report](report.pdf) demo.png';

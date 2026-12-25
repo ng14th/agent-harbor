@@ -16,7 +16,10 @@ const textTypes = new Set(['.md', '.markdown', '.txt', '.csv', '.json', '.log'])
 const others = new Set([...textTypes, '.pdf', '.docx', '.doc', '.odt', '.rtf', '.xlsx', '.pptx']);
 const extensions = ['.svg', ...Object.keys(imageTypes), ...Object.keys(videoTypes), ...Object.keys(audioMediaTypes), ...others].map(ext => ext.slice(1)).join('|');
 const suffix = new RegExp('\\.(?:' + extensions + ')$', 'i');
-const plainReference = new RegExp(/(?:file:\/\/\/)?[^\s"'<>()[\]\u0000-\u001f]+/.source + '\\.(?:' + extensions + ')\\b', 'gi');
+// Only attempt a bare path at the beginning of a token. Without this
+// boundary, a long word with no extension is backtracked from every
+// character, repeatedly blocking the shared media-capture event loop.
+const plainReference = new RegExp(/(?<![^\s"'<>()[\]\u0000-\u001f])(?:file:\/\/\/)?[^\s"'<>()[\]\u0000-\u001f]+/.source + '\\.(?:' + extensions + ')\\b', 'gi');
 const totalLimit = attachmentBytes;
 const textLimit = 1024 * 1024;
 const docxLimit = 16 * 1024 * 1024;
