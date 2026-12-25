@@ -354,7 +354,7 @@ function renderShell(preserveUI = false) {
   });
   workspaceActivity = activity;
   document.querySelector('.topbar-right').prepend(languageControl, themeToggle, activity.toggle, createCompletionPushToggle(api, toast));
-  const employeeAdminLink = document.createElement('a'); employeeAdminLink.href='/employee/admin.html'; employeeAdminLink.className='button'; employeeAdminLink.title=ui('Quản lý tài khoản nhân viên'); employeeAdminLink.textContent=ui('Nhân viên'); if (auth.employeeWorkspace !== false) document.querySelector('.topbar-right').prepend(employeeAdminLink);
+  const employeeAdminLink = document.createElement('a'); employeeAdminLink.href='/employee/admin.html'; employeeAdminLink.className='icon-button'; employeeAdminLink.title=ui('Quản lý tài khoản nhân viên'); employeeAdminLink.setAttribute('aria-label', employeeAdminLink.title); employeeAdminLink.innerHTML=icon('team', 18); if (auth.employeeWorkspace !== false) document.querySelector('.topbar-right').prepend(employeeAdminLink);
   stopVersionUpdates?.();
   stopVersionUpdates = watchVersionUpdates({ api, anchor: document.querySelector('.topbar') });
   document.querySelectorAll('.provider-count').forEach(count => { count.hidden = true; });
