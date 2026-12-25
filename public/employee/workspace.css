@@ -5724,3 +5724,207 @@ body {
   object-fit: contain;
   flex: none;
 }
+
+/* Employee-only Team selector: custom listbox, native select remains data-only. */
+.header-team-controls .employee-team-picker {
+  position: relative;
+  width: 320px;
+  flex: 0 1 320px;
+  min-width: 0;
+  max-width: min(370px, 54vw);
+}
+.team-picker-button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  padding: 7px 10px;
+  background: #f7f9f0;
+  border: 1px solid #d7dfcf;
+  border-radius: 12px;
+  color: #263c25;
+  text-align: left;
+}
+.team-picker-button:hover,
+.team-picker-button[aria-expanded='true'] {
+  background: #edf2e6;
+  border-color: #abc29e;
+}
+.team-picker-button .team-picker-glyph {
+  width: 19px;
+  height: 19px;
+  color: #718d63;
+  flex: none;
+}
+.team-picker-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.team-picker-copy small {
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: #73806a;
+  letter-spacing: 0.06em;
+}
+.team-picker-copy strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #263423;
+  font-size: 0.8125rem;
+  font-weight: 750;
+}
+.team-picker-button .team-picker-chevron {
+  width: 14px;
+  height: 14px;
+  color: #455b3d;
+  flex: none;
+}
+.team-picker-button[aria-expanded='true'] .team-picker-chevron {
+  transform: rotate(180deg);
+}
+.header-team-controls .employee-team-picker > .team-picker-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: max(100%, 270px);
+  max-width: calc(100vw - 18px);
+  min-width: 0;
+  padding: 5px;
+  max-height: min(320px, 55dvh);
+  overflow: auto;
+  scrollbar-width: thin;
+  border: 1px solid #d2ddc9;
+  background: #fafbf4;
+  border-radius: 11px;
+  box-shadow: 0 8px 24px #253d2925;
+}
+.team-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  min-height: 40px;
+  padding: 6px 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #354431;
+}
+.team-picker-option-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+.team-picker-option:hover,
+.team-picker-option:focus-visible {
+  background: #eff3e8;
+  border-color: #d3e0cc;
+  outline: none;
+}
+.team-picker-option.selected {
+  background: #e3eddb;
+  border-color: #bfd3b3;
+  color: #355b2e;
+}
+.team-picker-option > .icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: #648d4c;
+}
+.team-picker-option-icon {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 6px;
+  background: #e8eee0;
+  color: #6e8a61;
+  flex: none;
+}
+.team-picker-option-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 720px) {
+  .header-team-controls .employee-team-picker {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+  }
+  .team-picker-button {
+    min-height: 39px;
+    padding: 5px 7px;
+    gap: 5px;
+  }
+  .team-picker-button .team-picker-glyph {
+    width: 16px;
+    height: 16px;
+  }
+  .team-picker-copy strong {
+    font-size: 0.75rem;
+  }
+  .header-team-controls .employee-team-picker > .team-picker-list {
+    position: fixed;
+    top: 58px;
+    left: 9px;
+    right: 9px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* Keep result metadata, actual content, status note and actions in reading order. */
+#chat-card .employee-report .report-result:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px 11px;
+}
+#chat-card .employee-report .employee-result-meta {
+  margin: 0 0 2px;
+}
+#chat-card .employee-report .result-line {
+  margin: 0;
+}
+#chat-card .employee-report .admin-result-text {
+  margin: 0;
+}
+#chat-card .employee-report .employee-result-summary {
+  margin: 0;
+}
+#chat-card .employee-report .employee-result-summary.direct {
+  font-weight: 700;
+  color: #34472e;
+}
+#chat-card .employee-report .report-result > .result-open,
+#chat-card .employee-report .report-result > .employee-message-reply {
+  grid-row: auto;
+  grid-column: auto;
+  align-self: flex-start;
+  width: max-content;
+  margin: 1px 0 0;
+}
+#chat-card .employee-report .report-result > .employee-message-reply {
+  padding-left: 0;
+}
+#chat-card .employee-report .admin-result-text .inline-result {
+  grid-row: auto;
+  grid-column: auto;
+}

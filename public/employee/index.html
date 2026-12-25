@@ -116,12 +116,30 @@
           </div>
         </div>
         <div class="header-team-controls">
-          <div class="select-box teamcontrol">
-            <svg class="icon"><use href="#i-team" /></svg>
-            <div>
-              <label for="team">TEAM</label
-              ><select id="team" aria-label="Team"></select>
-            </div>
+          <div class="teamcontrol employee-team-picker" id="employeeTeamPicker">
+            <button
+              type="button"
+              id="teamPickerButton"
+              class="team-picker-button"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-controls="teamPickerList"
+              aria-label="Chọn Team"
+            >
+              <svg class="icon team-picker-glyph" aria-hidden="true"><use href="#i-team" /></svg>
+              <span class="team-picker-copy"
+                ><small>TEAM</small><strong id="teamPickerName">Chọn Team</strong></span
+              >
+              <svg class="icon team-picker-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </button>
+            <select id="team" aria-hidden="true" tabindex="-1" hidden></select>
+            <div
+              id="teamPickerList"
+              class="team-picker-list"
+              role="listbox"
+              aria-label="Danh sách Team"
+              hidden
+            ></div>
           </div>
           <button class="member-btn" id="memberButton">
             <div class="avatars"></div>

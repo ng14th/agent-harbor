@@ -134,6 +134,7 @@ function renderLogin() {
   setTaskHeader(null, null);
   resetAssetThumbs();
   setEmployeeAccountMenu(false);
+  hideTeamPicker();
   if ($('#teamMembersDialog')?.open) $('#teamMembersDialog').close();
   adminView = false;
   sending = false;
@@ -257,8 +258,91 @@ function updateTasks() {
       .join('') || '<div class="task-empty">Chưa có task</div>';
   g.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => selectTask(b.dataset.task)));
 }
+function hideTeamPicker(restore = false) {
+  $('#teamPickerList').hidden = true;
+  $('#teamPickerButton').setAttribute('aria-expanded', 'false');
+  if (restore) $('#teamPickerButton').focus({ preventScroll: true });
+}
+function chooseTeamOption(id) {
+  if (!teams.some((t) => t.id === id)) return;
+  const select = $('#team');
+  hideTeamPicker(true);
+  if (select.value === id) return;
+  select.value = id;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function showTeamPicker(focus = true) {
+  if (!teams.length) return;
+  const list = $('#teamPickerList'),
+    value = $('#team').value;
+  list.innerHTML = teams
+    .map(
+      (t) =>
+        '<button type="button" role="option" class="team-picker-option' +
+        (t.id === value ? ' selected' : '') +
+        '" aria-selected="' +
+        String(t.id === value) +
+        '" data-team-option="' +
+        esc(t.id) +
+        '"><span class="team-picker-option-icon">' +
+        icon('team') +
+        '</span><span class="team-picker-option-name">' +
+        esc(t.name) +
+        '</span>' +
+        (t.id === value ? icon('check') : '') +
+        '</button>',
+    )
+    .join('');
+  list.hidden = false;
+  $('#teamPickerButton').setAttribute('aria-expanded', 'true');
+  list
+    .querySelectorAll('[data-team-option]')
+    .forEach((button) => (button.onclick = () => chooseTeamOption(button.dataset.teamOption)));
+  if (focus)
+    (list.querySelector('[aria-selected="true"]') || list.firstElementChild)?.focus({ preventScroll: true });
+}
+$('#teamPickerButton').onclick = () => ($('#teamPickerList').hidden ? showTeamPicker() : hideTeamPicker());
+$('#teamPickerButton').onkeydown = (e) => {
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+    e.preventDefault();
+    showTeamPicker();
+    if (e.key === 'Home' || e.key === 'End')
+      $('#teamPickerList')
+        .querySelectorAll('[data-team-option]')
+        .item(e.key === 'Home' ? 0 : teams.length - 1)
+        ?.focus();
+  } else if (e.key === 'Escape') hideTeamPicker(true);
+};
+$('#teamPickerList').onkeydown = (e) => {
+  const buttons = [...$('#teamPickerList').querySelectorAll('[data-team-option]')],
+    i = buttons.indexOf(document.activeElement);
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    hideTeamPicker(true);
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const next =
+    e.key === 'Home'
+      ? 0
+      : e.key === 'End'
+        ? buttons.length - 1
+        : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+};
+document.addEventListener('pointerdown', (e) => {
+  if (!$('#teamPickerList').hidden && !$('#employeeTeamPicker').contains(e.target)) hideTeamPicker();
+});
+$('#employeeTeamPicker').addEventListener('focusout', (e) => {
+  if (e.relatedTarget && !$('#employeeTeamPicker').contains(e.relatedTarget)) hideTeamPicker();
+});
 function teamHeader() {
   const t = selectedTeam();
+  $('#teamPickerName').textContent = t?.name || 'Chưa có Team';
+  $('#teamPickerButton').title = t?.name || 'Chưa có Team';
+  $('#teamPickerButton').setAttribute('aria-label', 'Chọn Team: ' + (t?.name || 'Chưa có Team'));
+  $('#teamPickerButton').disabled = !teams.length;
   $('#memberCount').textContent = (t?.members.length || 0) + ' thành viên';
   $('.avatars').innerHTML = (t?.members || [])
     .slice(0, 3)
@@ -473,7 +557,7 @@ function reportCard(view, current = true) {
   const issue = Boolean(view.hasError && view.error);
   const selectedTab = issue && (current ? tab : historyTabs.get(key)) === 'error' ? 'error' : 'result';
   const completed = view.steps.filter((s) => s.status === 'completed').length;
-  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>' : ''}</div><div class="result-line"><strong>${esc(view.result.title)}</strong></div><p>${esc(view.result.description)}</p>${resultMarkup(view)}${current && view.requestStatus !== 'running' && view.files.length && !(view.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>' : ''}</div><div class="result-line"><strong>${esc(view.result.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(view.result.description)}</p>${current && view.requestStatus !== 'running' && view.files.length && !(view.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
 }
 function questionBubble(view) {
   const text = view.question || view.text;
