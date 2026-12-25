@@ -99,6 +99,13 @@
     </div>
     <div class="app" id="employeeApp" hidden>
       <header class="top workspace-header">
+        <div class="brand header-brand">
+          <img src="/icons/agent-harbor-192.png" alt="Agent Harbor" />
+          <div class="header-brand-copy">
+            <strong>agentharbor</strong><small>YOUR LOCAL AGENT WORKSPACE</small>
+          </div>
+        </div>
+        <div class="vertical header-brand-divider" aria-hidden="true"></div>
         <div class="header-team-controls">
           <div class="select-box teamcontrol">
             <svg class="icon"><use href="#i-team" /></svg>
@@ -142,27 +149,20 @@
             <div id="taskGroups"></div>
           </div>
           <div class="sidebar-account">
-            <div class="sidebar-brand">
-              <img src="/icons/agent-harbor-192.png" alt="Agent Harbor" /><strong>agentharbor</strong>
-            </div>
-            <div class="profile sidebar-profile">
-              <div class="userpic" id="employeeInitial" aria-hidden="true">E</div>
-              <div class="profile-info"><strong id="employeeName"></strong><small>Nhân viên</small></div>
-            </div>
-            <div class="sidebar-account-actions">
-              <button
-                id="adminReturn"
-                hidden
-                type="button"
-                title="Chuyển site Admin"
-                aria-label="Chuyển site Admin"
-              >
-                <svg class="icon"><use href="#i-switch-site" /></svg><span>Chuyển site Admin</span>
-              </button>
-              <button id="employeeLogout" type="button" title="Đăng xuất" aria-label="Đăng xuất">
-                <svg class="icon"><use href="#i-logout" /></svg><span>Đăng xuất</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              class="profile sidebar-profile employee-account-button"
+              id="employeeAccountButton"
+              title="Tài khoản nhân viên"
+              aria-label="Tài khoản nhân viên"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="employeeAccountMenu"
+            >
+              <span class="userpic" id="employeeInitial" aria-hidden="true">E</span>
+              <span class="profile-info"><strong id="employeeName"></strong><small>Nhân viên</small></span>
+              <svg class="icon account-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </button>
           </div>
         </aside>
         <div class="workspace-content">
@@ -345,6 +345,20 @@
           </div>
         </div>
       </div>
+    </div>
+    <div
+      id="employeeAccountMenu"
+      class="employee-account-menu"
+      role="menu"
+      aria-label="Tài khoản nhân viên"
+      hidden
+    >
+      <button id="adminReturn" hidden type="button" role="menuitem" title="Chuyển site Admin">
+        <svg class="icon"><use href="#i-switch-site" /></svg><span>Chuyển site Admin</span>
+      </button>
+      <button id="employeeLogout" type="button" role="menuitem" title="Đăng xuất">
+        <svg class="icon"><use href="#i-logout" /></svg><span>Đăng xuất</span>
+      </button>
     </div>
     <dialog id="mediaDialog" class="media-dialog" aria-labelledby="mediaDialogTitle">
       <header class="media-dialog-head">

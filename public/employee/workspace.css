@@ -4325,3 +4325,140 @@ body {
     top: 55px;
   }
 }
+
+/* Brand remains in the header. Account actions are a single avatar menu. */
+.workspace-header {
+  gap: 13px;
+}
+.header-brand {
+  flex: none;
+  min-width: 0;
+}
+.header-brand-copy {
+  min-width: 0;
+}
+.header-brand-divider {
+  flex: none;
+}
+.header-team-controls {
+  flex: 1;
+  width: auto;
+}
+.sidebar-account {
+  padding: 8px 9px;
+  gap: 0;
+}
+.employee-account-button {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid transparent;
+  padding: 7px;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  justify-content: flex-start;
+}
+.employee-account-button:hover,
+.employee-account-button[aria-expanded='true'] {
+  background: #e7eddf;
+  border-color: #d9e2d1;
+}
+.employee-account-button .profile-info {
+  flex: 1;
+  min-width: 0;
+}
+.employee-account-button .account-chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  flex: none;
+  color: #76866b;
+}
+.employee-account-button[aria-expanded='true'] .account-chevron {
+  transform: rotate(180deg);
+}
+.employee-account-menu {
+  position: fixed;
+  width: 190px;
+  max-width: calc(100vw - 16px);
+  z-index: 100;
+  padding: 5px;
+  background: #fcfcf6;
+  border: 1px solid #d9e1d3;
+  border-radius: 10px;
+  box-shadow: 0 8px 25px #24312435;
+}
+.employee-account-menu[hidden] {
+  display: none;
+}
+.employee-account-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  justify-content: flex-start;
+  text-align: left;
+  color: #34462f;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.employee-account-menu button:hover,
+.employee-account-menu button:focus-visible {
+  background: #e8efdf;
+  border-color: #d6e2ce;
+  color: #2a4327;
+}
+.employee-account-menu button[hidden] {
+  display: none;
+}
+.employee-account-menu button .icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.tasks-collapsed .sidebar-account {
+  padding: 7px 4px;
+}
+.tasks-collapsed .employee-account-button {
+  width: 100%;
+  padding: 3px;
+  justify-content: center;
+  min-height: 40px;
+}
+.tasks-collapsed .employee-account-button .account-chevron {
+  display: none;
+}
+@media (max-width: 720px) {
+  .workspace-header {
+    gap: 8px;
+  }
+  .header-brand-copy,
+  .header-brand-divider {
+    display: none;
+  }
+  .header-brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .header-team-controls {
+    width: auto;
+    flex: 1;
+  }
+  .header-team-controls .teamcontrol {
+    flex: 1;
+    max-width: 50%;
+  }
+  .header-team-controls .member-btn {
+    flex: none;
+  }
+}
+@media (max-width: 345px) {
+  .header-team-controls .member-btn .avatars {
+    display: none;
+  }
+}

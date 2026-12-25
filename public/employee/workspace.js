@@ -68,6 +68,7 @@ function toast(text) {
   t.timer = setTimeout(() => t.classList.remove('on'), 2800);
 }
 function renderLogin() {
+  setEmployeeAccountMenu(false);
   if ($('#teamMembersDialog')?.open) $('#teamMembersDialog').close();
   adminView = false;
   sending = false;
@@ -99,7 +100,68 @@ $('#employeeLogin').onsubmit = async (e) => {
     b.disabled = false;
   }
 };
+function positionEmployeeAccountMenu() {
+  const menu = $('#employeeAccountMenu'),
+    button = $('#employeeAccountButton');
+  if (menu.hidden) return;
+  const anchor = button.getBoundingClientRect();
+  const railCollapsed = $('#workspaceShell').classList.contains('tasks-collapsed');
+  const preferredLeft = railCollapsed ? anchor.right + 7 : anchor.left;
+  const top = anchor.top - menu.offsetHeight - 7;
+  menu.style.left = Math.max(8, Math.min(preferredLeft, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top =
+    Math.max(8, Math.min(top >= 8 ? top : anchor.bottom + 7, innerHeight - menu.offsetHeight - 8)) + 'px';
+}
+function setEmployeeAccountMenu(open, restoreFocus = false) {
+  const menu = $('#employeeAccountMenu'),
+    button = $('#employeeAccountButton');
+  menu.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  if (open) positionEmployeeAccountMenu();
+  if (!open && restoreFocus) button.focus();
+}
+$('#employeeAccountButton').onclick = () => setEmployeeAccountMenu($('#employeeAccountMenu').hidden);
+$('#employeeAccountButton').onkeydown = (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    setEmployeeAccountMenu(true);
+    const buttons = [...$('#employeeAccountMenu').querySelectorAll('button:not([hidden])')];
+    buttons.at(e.key === 'ArrowUp' ? -1 : 0)?.focus();
+  }
+};
+$('#employeeAccountMenu').onkeydown = (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    setEmployeeAccountMenu(false, true);
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const buttons = [...$('#employeeAccountMenu').querySelectorAll('button:not([hidden])')],
+    i = buttons.indexOf(document.activeElement);
+  const next =
+    e.key === 'Home'
+      ? 0
+      : e.key === 'End'
+        ? buttons.length - 1
+        : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+};
+document.addEventListener('pointerdown', (e) => {
+  if (
+    !$('#employeeAccountMenu').hidden &&
+    !$('#employeeAccountMenu').contains(e.target) &&
+    !$('#employeeAccountButton').contains(e.target)
+  )
+    setEmployeeAccountMenu(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#employeeAccountMenu').hidden) setEmployeeAccountMenu(false, true);
+});
+window.addEventListener('resize', positionEmployeeAccountMenu);
+window.addEventListener('scroll', positionEmployeeAccountMenu, { passive: true });
 $('#employeeLogout').onclick = async () => {
+  setEmployeeAccountMenu(false);
   await api('/logout', { method: 'POST' });
   renderLogin();
 };
@@ -890,7 +952,10 @@ async function initialize() {
   $('#employeeApp').hidden = false;
   if ($('#adminReturn')) {
     $('#adminReturn').hidden = !auth.adminView;
-    $('#adminReturn').onclick = () => location.assign('/');
+    $('#adminReturn').onclick = () => {
+      setEmployeeAccountMenu(false);
+      location.assign('/');
+    };
   }
   $('#employeeName').textContent = auth.username + (auth.adminView ? ' · Admin' : '');
   $('#employeeInitial').textContent = auth.username.charAt(0).toUpperCase();
