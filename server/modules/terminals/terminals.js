@@ -5,7 +5,7 @@ import { existsSync, statSync, realpathSync, mkdirSync, readFileSync, writeFileS
 import { join, isAbsolute, relative, basename } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { DatabaseSync } from 'node:sqlite';
+import { readSqliteSnapshot } from '../../infrastructure/persistence/providers/sqlite-snapshot.js';
 import { homedir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -51,10 +51,10 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   const outputRevision = output => createHash('sha256').update(output.trim()).digest('hex');
   const historyFile = id => join(lifecycleDir(id), 'history.txt');
   const isArchived = id => ['archiving', 'archived'].includes(lifecycle[id]?.phase);
-  const reviewSessions = () => store.db.prepare("SELECT id,cwd FROM terminals WHERE kind IN ('agent','team')").all().filter(row => !isArchived(row.id));
+  const reviewSessions = () => store.terminals.reviewSessions().filter(row => !isArchived(row.id));
   for (const session of reviewSessions()) captureSessionReview(store, { key: session.id, cwd: session.cwd });
   markSharedSessionReviews(store, reviewSessions());
-  for (const row of store.db.prepare("SELECT id FROM terminals WHERE kind='agent'").all()) {
+  for (const row of store.terminals.agentIds()) {
     lifecycle[row.id] ||= { phase: 'running', lastActiveAt: now() };
     writeTerminalSudoGrant(lifecycleDir(row.id), null);
   }
@@ -91,7 +91,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     try { return { active: parsePanes((await execute('tmux', [...baseArgs, ...paneArgs], options)).stdout.trim()), healthy: true }; }
     catch (error) { return { active: new Map(), healthy: noServer(error) }; }
   }
-  const allRecords = () => store.db.prepare('SELECT * FROM terminals ORDER BY createdAt DESC').all();
+  const allRecords = () => store.terminals.list();
   const records = () => allRecords().filter(row => !isArchived(row.id));
   function describe(rows, active, healthy) {
     return rows.map(row => {
@@ -232,15 +232,15 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       // tmux executes argument vectors directly, without shell interpolation.
       run(['respawn-pane', '-k', '-t', id, '-c', cwd, '--', '/usr/bin/env', ...envArgs, command, ...args]);
       const session = { id, name: name.trim(), provider, cwd, createdAt: restoring?.createdAt || new Date().toISOString(), accountId: account?.id || null, kind };
-      if (!restoring) store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,accountId,kind) VALUES (?,?,?,?,?,?,?)').run(id, session.name, provider, cwd, session.createdAt, session.accountId, kind);
-      else if (provider === 'shell') store.db.prepare('UPDATE terminals SET cwd=? WHERE id=?').run(cwd, id);
+      if (!restoring) store.terminals.create({ id, name: session.name, provider, cwd, createdAt: session.createdAt, accountId: session.accountId, kind });
+      else if (provider === 'shell') store.terminals.updateCwd(id, cwd);
       if (kind === 'agent') { lifecycle[id] = { fullServerAccess: managed ? fullServerAccess : restoring?.fullServerAccess ?? fullServerAccess, ...(managed && { serverAccessManaged: true }), ...(cli && { launchFullAccess }), sudoBridge: Boolean(sudoBridge), subagents: { ...policy, appliedRevision: policy.revision }, phase: 'running', lastActiveAt: now(), activityFile: activity?.file, untouched: !restoring?.checkpoint?.hasConversation, binding: account ? { mode: account.connectionMode || 'cli', model: account.connectionMode === 'api' ? account.model : null, profile: accounts.configPath(account), ...(provider === 'gemini' && account.connectionMode !== 'api' ? { cli: providers.gemini.command } : {}) } : null }; persist(); }
       pendingOverview = null;
       return { ...session, status: 'running', attachable: true };
     } catch (error) { try { run(['kill-session', '-t', id]); } catch {} throw error; }
   }
   function subagentConfiguration(id) {
-    const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
+    const session = store.terminals.findAgent(id);
     if (!session || isArchived(id) || session.provider === 'shell') throw Object.assign(new Error('Không tìm thấy terminal agent.'), { status: 404 });
     const value = lifecycle[id]?.subagents;
     return { enabled: value?.enabled === true, settings: subagentSettings(value?.settings), revision: value?.revision || 'initial', appliedRevision: value?.appliedRevision || 'initial', supported: nativeSubagentsSupported(accounts.get(session.accountId || `mac-${session.provider}`)) };
@@ -329,12 +329,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     return { ...current, applied: !current.pending };
   }
   function remove(id) {
-    const row = store.db.prepare('SELECT kind FROM terminals WHERE id=?').get(id);
+    const row = store.terminals.kind(id);
     if (!row) return false;
     if (lifecycle[id]?.phase === 'archiving') throw archiveConflict('Chưa xác minh được phiên đã dừng. Hoàn tất lưu trữ trước khi xóa.');
     if (live().has(id)) run(['kill-session', '-t', id]);
     if (row.kind === 'agent') clearSessionReviews(store, [id]);
-    store.db.prepare('DELETE FROM terminals WHERE id=?').run(id);
+    store.terminals.delete(id);
     pendingOverview = null;
     imageNames.delete(id); mediaNames.delete(id);
     submissions.delete(id);
@@ -366,7 +366,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     // Focus reports and standard xterm device/status replies aren't user input.
     if (!/^(?:\x1b\[(?:[IO]|[?>]?[0-9;]+[cnR]))+$/.test(data)) state.untouched = false;
     // Codex notify reports completion; protect submitted work until that notification.
-    const row = store.db.prepare('SELECT provider FROM terminals WHERE id=?').get(id);
+    const row = store.terminals.provider(id);
     if (row?.provider === 'codex' && state.activityFile) {
       if (!submissions.has(id)) submissions.set(id, createSubmissionDetector());
       if (submissions.get(id)(data)) {
@@ -378,11 +378,11 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   function history(id) {
     if (isArchived(id)) return '';
-    if (!store.db.prepare("SELECT id FROM terminals WHERE id=? AND kind='agent'").get(id)) return '';
+    if (!store.terminals.agentExists(id)) return '';
     try { return readFileSync(historyFile(id), 'utf8'); } catch { return ''; }
   }
   function validateResume(id) {
-    const session = store.db.prepare("SELECT * FROM terminals WHERE id=? AND kind='agent'").get(id);
+    const session = store.terminals.findAgent(id);
     const state = lifecycle[id];
     if (!session || state?.phase !== 'hibernated') throw new Error('Phiên không ở trạng thái tạm dừng.');
     if (live().has(id) || !discoveryHealthy) throw new Error('Không xác minh được trạng thái terminal. Thử lại sau.');
@@ -412,7 +412,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   // Read the expensive first pass without blocking input. Retain only the verdict,
   // not the captured scrollback. Mutations and the last destructive check stay atomic.
   async function prepareIdle() {
-    const sessions = store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all().filter(row => !isArchived(row.id));
+    const sessions = store.terminals.listAgents().filter(row => !isArchived(row.id));
     const observations = new Map(sessions.map(({ id }) => {
       const state = lifecycle[id];
       return [id, { state, updated: state?.lastActiveAt, phase: state?.phase }];
@@ -445,7 +445,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     const active = prepared ? prepared.active : live(), events = [];
     if (!(prepared ? prepared.healthy : discoveryHealthy)) return events;
     const processes = prepared ? null : processTree();
-    for (const session of store.db.prepare("SELECT * FROM terminals WHERE kind='agent'").all()) {
+    for (const session of store.terminals.listAgents()) {
       if (isArchived(session.id) || hibernateId && session.id !== hibernateId) continue;
       const observed = prepared?.observations.get(session.id);
       if (prepared && (!observed || observed.state !== lifecycle[session.id] ||
@@ -568,15 +568,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     // committed snapshot, including its WAL, without copying unrelated profile data.
     const temporary = join(lifecycleDir(session.id), 'context-' + randomUUID() + '.sqlite');
     mkdirSync(lifecycleDir(session.id), { mode: 0o700, recursive: true });
-    const db = new DatabaseSync(path, { readOnly: true });
-    try {
-      db.exec('PRAGMA busy_timeout=500');
-      const wal = lstatSync(path + '-wal', { throwIfNoEntry: false });
-      if (wal && (!wal.isFile() || wal.size > limit)) throw archiveConflict('Nhật ký context không hợp lệ hoặc quá lớn.');
-      db.prepare('VACUUM INTO ?').run(temporary);
-      if (statSync(temporary).size > limit) throw archiveConflict('Context của phiên quá lớn để lưu trữ an toàn.');
-      return readFileSync(temporary);
-    } finally { db.close(); rmSync(temporary, { force: true }); }
+    return readSqliteSnapshot(path, temporary, limit, archiveConflict);
   }
   function childrenOf(processes, pid) {
     const ids = new Set([pid]);
@@ -743,7 +735,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     return list().find(row => row.id === id);
   }
   function restart(id, launch) {
-    const session = store.db.prepare('SELECT * FROM terminals WHERE id=?').get(id);
+    const session = store.terminals.find(id);
     if (!session || session.kind !== 'team') throw new Error('Không tìm thấy terminal team để tiếp tục.');
     if (live().has(id)) run(['respawn-pane', '-k', '-t', id, '-c', session.cwd, '--', launch.command, ...launch.args]);
     else {
@@ -790,7 +782,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
   }
   function imageOutput(id) {
     if (isArchived(id)) return '';
-    if (!store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return '';
+    if (!store.terminals.exists(id)) return '';
     const names = imageNames.get(id) || new Set();
     try {
       const output = run(['capture-pane', '-p', '-J', '-S', '-2000', '-t', id]);
@@ -801,7 +793,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     return [...names].map(name => `[image](<${name}>)`).join('\n');
   }
   function mediaOutput(id) {
-    if (isArchived(id) || !store.db.prepare('SELECT id FROM terminals WHERE id=?').get(id)) return '';
+    if (isArchived(id) || !store.terminals.exists(id)) return '';
     const names = mediaNames.get(id) || new Set();
     let output;
     try { output = run(['capture-pane', '-p', '-J', '-S', '-2000', '-t', id]); }

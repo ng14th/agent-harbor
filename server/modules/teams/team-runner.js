@@ -645,7 +645,7 @@ export async function runConversation(job) {
     cleanup(); process.off('exit', cleanup); input.close();
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(signal, stop);
     if (state) { state.status = 'stopped'; save(); }
-    queueStore.db.close();
+    queueStore.close();
   }
 }
 

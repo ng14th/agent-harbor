@@ -19,15 +19,13 @@ export function promptEntry(input, limit = 32000) {
 // The web service and the independent team runner share this transactional inbox.
 export function createPromptQueue(store, scope) {
   const key = 'prompt-queue:' + scope;
-  store.db.exec('PRAGMA busy_timeout=3000');
   const read = () => store.get(key) || fresh();
   function change(update) {
-    store.db.exec('BEGIN IMMEDIATE');
-    try {
+    return store.transaction(() => {
       const state = read(), result = update(state);
-      state.revision++; store.set(key, state); store.db.exec('COMMIT');
+      state.revision++; store.set(key, state);
       return result === undefined ? state : result;
-    } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+    });
   }
   function find(state, id, revision) {
     const item = state.items.find(item => item.id === id);

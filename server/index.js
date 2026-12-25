@@ -1804,7 +1804,7 @@ export async function createMonitor(options = {}) {
     await new Promise(resolve => server.close(resolve));
     if (localServer) await new Promise(resolve => localServer.close(resolve));
     wss.close();
-    store.db.close();
+    store.close();
   }
   await finishPendingRemovals();
   return { server, localServer, close, store, terminals, accounts, sweepTerminals, scanIdle };

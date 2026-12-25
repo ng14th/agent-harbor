@@ -459,12 +459,7 @@ export function installEmployeeWorkspace(
     now = Date.now,
   },
 ) {
-  const db = store.db;
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS employee_users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,password TEXT NOT NULL,assignment TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1);CREATE TABLE IF NOT EXISTS employee_logins(token TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS employee_tasks(id TEXT PRIMARY KEY,owner TEXT NOT NULL,team_id TEXT NOT NULL,name TEXT NOT NULL,messages TEXT NOT NULL);`,
-  );
-  if (!db.prepare('PRAGMA table_info(employee_tasks)').all().some(column => column.name === 'working_cwd'))
-    db.exec('ALTER TABLE employee_tasks ADD COLUMN working_cwd TEXT');
+  const { users, logins, tasks } = store.employee;
   const cookie = 'harbor_employee_session',
     router = express.Router(),
     admin = express.Router(),
@@ -475,24 +470,22 @@ export function installEmployeeWorkspace(
     questionThumbnailRequests = 0,
     uploading = 0;
   const employeeUploads = new Map();
-  const readUser = (id) => db.prepare('SELECT * FROM employee_users WHERE id=? AND enabled=1').get(id);
+  const readUser = (id) => users.findEnabled(id);
   const byUsername = (name) =>
-    db.prepare('SELECT * FROM employee_users WHERE username=? AND enabled=1').get(name);
+    users.findEnabledByUsername(name);
   const publicUser = (u) => ({ id: u.id, username: u.username, adminView: u.adminView === true });
   const assignment = (u) =>
     u.adminView
       ? teams.folders.list().map((t) => ({ teamId: t.id, allowExecution: true, roles: {} }))
       : JSON.parse(u.assignment);
   const taskRow = (id, userId) => {
-    const r = db.prepare('SELECT * FROM employee_tasks WHERE id=? AND owner=?').get(id, userId);
+    const r = tasks.findOwned(id, userId);
     return r ? { id: r.id, teamId: r.team_id, name: r.name, messages: JSON.parse(r.messages), workingCwd: r.working_cwd || null } : null;
   };
   const session = (req) => {
     const token = cookieToken(req, cookie);
     if (token) {
-      const row = db
-        .prepare('SELECT user_id FROM employee_logins WHERE token=? AND expires>?')
-        .get(hashToken(token), now());
+      const row = logins.findValid(hashToken(token), now());
       const user = row && readUser(row.user_id);
       if (user) return user;
     }
@@ -675,11 +668,11 @@ export function installEmployeeWorkspace(
       }
       rate.delete(key);
       const previous = cookieToken(req, cookie);
-      if (previous) db.prepare('DELETE FROM employee_logins WHERE token=?').run(hashToken(previous));
+      if (previous) logins.delete(hashToken(previous));
       const token = randomBytes(32).toString('hex'),
         expires = now() + 12 * 3600000;
-      db.prepare('DELETE FROM employee_logins WHERE expires<?').run(now());
-      db.prepare('INSERT INTO employee_logins VALUES(?,?,?)').run(hashToken(token), u.id, expires);
+      logins.deleteExpired(now());
+      logins.create(hashToken(token), u.id, expires);
       clearAdmin(req, res);
       secureCookie(req, res, token, expires);
       res.json(publicUser(u));
@@ -687,7 +680,7 @@ export function installEmployeeWorkspace(
   );
   router.post('/logout', (req, res) => {
     const t = cookieToken(req, cookie);
-    if (t) db.prepare('DELETE FROM employee_logins WHERE token=?').run(hashToken(t));
+    if (t) logins.delete(hashToken(t));
     secureCookie(req, res, '', 0);
     if (getAdmin(req)) clearAdmin(req, res);
     res.json({ ok: true });
@@ -788,9 +781,7 @@ export function installEmployeeWorkspace(
             })),
         );
       res.json(
-        db
-          .prepare('SELECT id,team_id,name,working_cwd FROM employee_tasks WHERE owner=? ORDER BY rowid DESC')
-          .all(req.employee.id)
+        tasks.listOwned(req.employee.id)
           .filter((t) => groups.has(t.team_id))
           .flatMap((t) => {
             const r = active.find((r) => r.sessionId === t.id && r.teamId === t.team_id);
@@ -812,7 +803,7 @@ export function installEmployeeWorkspace(
   );
   router.get('/archives', wrap(async (req, res) => {
     const groups = new Set(assignment(req.employee).map((g) => g.teamId));
-    const owned = new Set(db.prepare('SELECT id FROM employee_tasks WHERE owner=?').all(req.employee.id).map((r) => r.id));
+    const owned = new Set(tasks.ownedIds(req.employee.id));
     res.json(teams.records().filter((r) => r.archivedAt && groups.has(r.teamId) &&
       (req.employee.adminView || owned.has(r.sessionId))).map((r) => {
       const own = req.employee.adminView ? { teamId: r.teamId } : taskRow(r.sessionId, req.employee.id);
@@ -852,7 +843,7 @@ export function installEmployeeWorkspace(
     if (!canManageTask(req.employee,own,run)) throw safeError(403,'Task không được phép xóa.');
     if (typeof req.body?.confirmName !== 'string' || req.body.confirmName !== own.name) throw safeError(400,'Nhập đúng tên task để xác nhận xóa.');
     await removeTeamTask(own.id);
-    db.prepare('DELETE FROM employee_tasks WHERE id=?').run(own.id);
+    tasks.delete(own.id);
     res.json({ ok: true });
   }
   router.delete('/tasks/:id', wrap((req,res)=>deleteEmployeeTask(req,res,false)));
@@ -932,14 +923,14 @@ export function installEmployeeWorkspace(
         if(String(error.code||'').startsWith('SUDO_') || error.status===403 || error.status===401)throw error;
         throw safeError(409, 'Không tạo được task; kiểm tra trạng thái Team với quản trị viên.');
       }
-      db.prepare('INSERT INTO employee_tasks(id,owner,team_id,name,messages,working_cwd) VALUES(?,?,?,?,?,?)').run(
-        r.session.id,
-        req.employee.id,
+      tasks.create({
+        id: r.session.id,
+        owner: req.employee.id,
         teamId,
-        title,
-        JSON.stringify(message ? [{ text: message, at: new Date(now()).toISOString() }] : []),
-        cwd,
-      );
+        name: title,
+        messages: JSON.stringify(message ? [{ text: message, at: new Date(now()).toISOString() }] : []),
+        workingCwd: cwd,
+      });
       res.status(201).json({ id: r.session.id, name: title });
     }),
   );
@@ -1213,14 +1204,14 @@ export function installEmployeeWorkspace(
         );
       }
       if (taskRow(own.id, req.employee.id))
-        db.prepare('UPDATE employee_tasks SET messages=? WHERE id=? AND owner=?').run(
+        tasks.updateMessages(
+          own.id,
+          req.employee.id,
           JSON.stringify(
             [...own.messages, { text: displayText, requestId, attachmentSources:sentSources, at: new Date(now()).toISOString() }].slice(
               -100,
             ),
           ),
-          own.id,
-          req.employee.id,
         );
       res.status(202).json({ ok: true });
     }),
@@ -1390,9 +1381,7 @@ export function installEmployeeWorkspace(
     '/accounts',
     wrap(async (_req, res) =>
       res.json({
-        users: db
-          .prepare('SELECT id,username,assignment,enabled FROM employee_users ORDER BY username')
-          .all()
+        users: users.list()
           .map((u) => ({ ...u, assignment: JSON.parse(u.assignment) })),
         teams: teams.folders.list().map((t) => ({
           id: t.id,
@@ -1445,23 +1434,23 @@ export function installEmployeeWorkspace(
           ),
         };
       });
-      if (db.prepare('SELECT id FROM employee_users WHERE username=?').get(username))
+      if (users.usernameExists(username))
         throw safeError(409, 'Username đã tồn tại.');
       const id = randomUUID();
-      db.prepare('INSERT INTO employee_users VALUES(?,?,?,?,1)').run(
+      users.create({
         id,
         username,
-        JSON.stringify(passwordRecord(password)),
-        JSON.stringify(grants),
-      );
+        password: JSON.stringify(passwordRecord(password)),
+        assignment: JSON.stringify(grants),
+      });
       res.status(201).json({ id, username });
     }),
   );
   admin.delete(
     '/accounts/:id',
     wrap(async (req, res) => {
-      db.prepare('UPDATE employee_users SET enabled=0 WHERE id=?').run(req.params.id);
-      db.prepare('DELETE FROM employee_logins WHERE user_id=?').run(req.params.id);
+      users.disable(req.params.id);
+      logins.deleteForUser(req.params.id);
       res.json({ ok: true });
     }),
   );

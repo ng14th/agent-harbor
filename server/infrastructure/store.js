@@ -1,45 +1,29 @@
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, chmodSync } from 'node:fs';
-import { join } from 'node:path';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { openPersistence } from './persistence/providers/index.js';
 
-export function openStore(directory) {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  chmodSync(directory, 0o700);
-  const path = join(directory, 'monitor.sqlite');
-  const db = new DatabaseSync(path);
-  chmodSync(path, 0o600);
-  db.exec(`
-    PRAGMA busy_timeout=3000;
-    PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS logins (token TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS terminals (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL,
-      cwd TEXT NOT NULL, createdAt TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS accounts (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, createdAt TEXT NOT NULL
-    );
-  `);
-  const columns = db.prepare('PRAGMA table_info(terminals)').all().map(column => column.name);
-  if (!columns.includes('accountId')) db.exec('ALTER TABLE terminals ADD COLUMN accountId TEXT');
-  if (!columns.includes('kind')) db.exec("ALTER TABLE terminals ADD COLUMN kind TEXT NOT NULL DEFAULT 'agent'");
-  if (!db.prepare('PRAGMA table_info(accounts)').all().some(column => column.name === 'profilePath')) db.exec('ALTER TABLE accounts ADD COLUMN profilePath TEXT');
-  if (!db.prepare('PRAGMA table_info(accounts)').all().some(column => column.name === 'archivedAt')) db.exec('ALTER TABLE accounts ADD COLUMN archivedAt TEXT');
+// Application persistence facade. Existing settings consumers keep their
+// get/set API; richer domains use dedicated repositories.
+export function openStore(directory, options = {}) {
+  const { provider, settings, logins, accounts, terminals, employee, transaction, close, testConnection } =
+    openPersistence({ directory, provider: options.provider });
   return {
-    db,
-    get(key) { const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key); return row ? JSON.parse(row.value) : null; },
-    set(key, value) { db.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').run(key, JSON.stringify(value)); },
+    provider, settings, accounts, terminals, employee, transaction, close,
+    // Legacy test fixture compatibility only. Production code must not use SQL.
+    get testConnection() { return testConnection; },
+    get db() { return testConnection; },
+    get: key => settings.get(key),
+    set: (key, value) => settings.set(key, value),
     login() {
       const token = randomBytes(32).toString('hex');
       const expires = Date.now() + 12 * 60 * 60 * 1000;
-      db.prepare('DELETE FROM logins WHERE expires < ?').run(Date.now());
-      db.prepare('INSERT INTO logins VALUES (?,?)').run(hashToken(token), expires);
+      transaction(() => {
+        logins.deleteExpired(Date.now());
+        logins.create(hashToken(token), expires);
+      });
       return { token, expires };
     },
-    authorized(token) { return Boolean(token && db.prepare('SELECT token FROM logins WHERE token=? AND expires>?').get(hashToken(token), Date.now())); },
-    logout(token) { if (token) db.prepare('DELETE FROM logins WHERE token=?').run(hashToken(token)); },
+    authorized(token) { return Boolean(token && logins.valid(hashToken(token), Date.now())); },
+    logout(token) { if (token) logins.delete(hashToken(token)); },
   };
 }
 

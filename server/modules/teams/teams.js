@@ -247,14 +247,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const saved = store.get('agentLibrary') || {};
     const path = directory(input.path);
     const value = { ...(saved.path === path ? saved : {}), path, coordinationPrompt: input.coordinationPrompt === undefined ? saved.coordinationPrompt || defaultPrompt : text(input.coordinationPrompt, 'Prompt điều phối', 6000) };
-    store.db.exec('BEGIN IMMEDIATE');
-    try {
+    return store.transaction(() => {
       store.set('agentLibrary', value);
       const catalog = library();
       folders.assertAvailable(catalog.agents.map(agent => accounts.get(agent.accountId)), 'legacy', path);
       for (const agent of catalog.agents) syncAgent(agent);
-      store.db.exec('COMMIT'); return catalog;
-    } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+      return catalog;
+    });
   }
   function ensureMetadata(agent) {
     const files = [
@@ -678,12 +677,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (Buffer.byteLength(plain) > archiveLimit) throw failure('Nội dung phiên vượt giới hạn lưu trữ (96 MiB).');
       writePrivate(archivePath(record), gzipSync(plain));
       const archived = { ...record, firstQuestion: undefined, archivedAt: new Date(now()).toISOString(), phase: 'archived' };
-      store.db.exec('BEGIN');
-      try {
+      store.transaction(() => {
         store.set(queueKey, null);
         store.set('teamRuns', records().map(row => row.id === record.id ? archived : row));
-        store.db.exec('COMMIT');
-      } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+      }, { mode: 'deferred' });
       committed = true;
       for (const file of ['job.json', 'state.json', 'state.tmp', 'agent-sessions.json', 'agent-sessions.json.tmp', 'next-prompt.json', 'steer.json', 'pause.json', 'interrupt.json', ...apiFiles]) rmSync(join(dir, file), { force: true });
       return publicArchive(archived);
@@ -809,12 +806,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     let result;
     try {
       for (const [file, value] of files) writePrivate(join(dir, file), JSON.stringify(value));
-      store.db.exec('BEGIN');
-      try {
+      store.transaction(() => {
         store.set(queueKey, payload.queue);
         store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
-        store.db.exec('COMMIT');
-      } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+      }, { mode: 'deferred' });
       result = resume(record.sessionId);
       restoring.add(record.id);
       let ready = false;
@@ -1087,7 +1082,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       }
       rmSync(join(dataDir, 'team-runs', record.id), { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
       const imageScopeIds = [...new Set([record.id, record.sessionId, current.terminalId])];
-      store.db.prepare('DELETE FROM settings WHERE key=?').run('prompt-queue:team:' + record.id);
+      store.settings.delete('prompt-queue:team:' + record.id);
       clearSessionReviews(store, imageScopeIds);
       store.set('teamRuns', records().filter(row => row.id !== record.id));
       return { imageScopeIds };
@@ -1275,13 +1270,13 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
       if (existsSync(sessionsFile)) rememberAgentTokenSessions({ ...JSON.parse(original), path: join(dataDir, 'team-runs', record.id) }, JSON.parse(readFileSync(sessionsFile, 'utf8')));
       replaceFiles([{ file, original, content: JSON.stringify(job) }, ...task.updates]);
-      store.db.exec('BEGIN');
       try {
-        store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
-        const leader = job.members.find(member => member.id === job.leaderId);
-        store.db.prepare("UPDATE terminals SET name=?, cwd=?, provider=?, accountId=? WHERE id=? AND kind='team'").run(`Team · ${job.name}`.slice(0, 80), job.cwd, leader.provider, leader.accountId, record.terminalId || record.sessionId);
-        store.db.exec('COMMIT');
-      } catch (error) { store.db.exec('ROLLBACK'); replaceFiles([{ file, original: JSON.stringify(job), content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
+        store.transaction(() => {
+          store.set('teamRuns', records().map(row => row.id === record.id ? updated : row));
+          const leader = job.members.find(member => member.id === job.leaderId);
+          store.terminals.updateTeam(record.terminalId || record.sessionId, { name: `Team · ${job.name}`.slice(0, 80), cwd: job.cwd, provider: leader.provider, accountId: leader.accountId });
+        }, { mode: 'deferred' });
+      } catch (error) { replaceFiles([{ file, original: JSON.stringify(job), content: original }]); for (const update of task.updates) if (existsSync(update.file) && readFileSync(update.file, 'utf8') === update.content) rmSync(update.file, { force: true }); throw error; }
     });
     return configuration(sessionId);
   }

@@ -97,7 +97,7 @@ export function createServers(store, directory, { sshCommand = 'ssh', transportB
   const secrets = join(directory, 'ssh-secrets'); mkdirSync(secrets, { recursive: true, mode: 0o700 }); chmodSync(secrets, 0o700);
   const saved = () => store.get('servers') || [];
   // Existing installations keep their local workspace; new installations opt in.
-  if (store.get('localServerEnabled') === null) store.set('localServerEnabled', Boolean(store.get('admin') || store.db.prepare('SELECT id FROM terminals LIMIT 1').get() || store.db.prepare('SELECT id FROM accounts LIMIT 1').get()));
+  if (store.get('localServerEnabled') === null) store.set('localServerEnabled', Boolean(store.get('admin') || store.terminals.any() || store.accounts.any()));
   const local = () => {
     const os = platform(), name = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[os] || os;
     return { id: 'local', name: `${name} - gốc`, type: 'local', hostname: hostname(), platform: os };

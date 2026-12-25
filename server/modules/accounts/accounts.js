@@ -92,7 +92,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     const connections = store.get('accountConnections') || {}, resources = store.get('accountResources') || {};
     const profiles = [
       ...supported.map(provider => ({ id: `mac-${provider}`, name: process.platform === 'darwin' ? 'Mặc định trên Mac' : 'Mặc định trên máy chủ', provider, system: true })),
-      ...store.db.prepare('SELECT * FROM accounts ORDER BY createdAt').all().map(row => ({ ...row, system: false })),
+      ...store.accounts.list().map(row => ({ ...row, system: false })),
     ];
     const origins = store.get('accountOrigins') || {}, teams = new Map((store.get('teamFolders') || []).map(team => [team.id, team]));
     const byId = new Map(profiles.map(account => [account.id, account]));
@@ -149,7 +149,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     const path = configPath(account);
     if (!store.get('ownedProfiles')?.[account.id] && lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) recordOwnedProfile(account, path);
     if (account.archivedAt) return account;
-    store.db.prepare('UPDATE accounts SET archivedAt=?, profilePath=NULL WHERE id=?').run(new Date().toISOString(), account.id);
+    store.accounts.archive(account.id, new Date().toISOString());
     return get(account.id);
   }
   function configPath(account) {
@@ -245,10 +245,10 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     }
     store.set('pendingAccountRemovals', (store.get('pendingAccountRemovals') || []).filter(id => !ids.has(id)));
     for (const account of profiles) {
-      store.db.prepare('DELETE FROM accounts WHERE id=?').run(account.id);
+      store.accounts.delete(account.id);
       const keys = [`usageSince:${account.id}`, `usage:account:${account.id}`];
       if (!list().some(other => configPath(other) === configPath(account))) keys.push(`accountModel:${account.provider}:${configPath(account)}`);
-      for (const key of keys) store.db.prepare('DELETE FROM settings WHERE key=?').run(key);
+      for (const key of keys) store.settings.delete(key);
       statusCache.delete(account.id); statusVersions.delete(account.id); pendingChecks.delete(account.id);
     }
   }
@@ -257,9 +257,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     profiles = profiles.filter(account => !account.system).map(account => ({ ...account, profilePath: account.profilePath || owned[account.id]?.path || configPath(account) }));
     if (!profiles.length) return;
     removeOwnedProfiles(profiles);
-    store.db.exec('BEGIN IMMEDIATE');
-    try { forgetProfiles(profiles); store.db.exec('COMMIT'); }
-    catch (error) { store.db.exec('ROLLBACK'); throw error; }
+    store.transaction(() => forgetProfiles(profiles));
   }
   function saveResources(account, resources, progress = () => {}) {
     progress('prepare-resources');
@@ -302,15 +300,13 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
           else progress('apply-config');
           if (existing.authMode !== 'cli' || existing.connectionMode !== 'cli') {
             if (provider === 'gemini' && existing.authMode === 'api-key') configureAntigravityKey(path, false);
-            store.db.exec('BEGIN IMMEDIATE');
-            try {
+            store.transaction(() => {
               store.set('accountConnections', { ...(store.get('accountConnections') || {}), [existing.id]: { authMode: 'cli', connectionMode: 'cli', model: '' } });
-              store.db.exec('COMMIT');
-            } catch (error) { store.db.exec('ROLLBACK'); throw error; }
+            });
             statusCache.delete(existing.id);
           }
           if (existing.name !== account.name) {
-            store.db.prepare('UPDATE accounts SET name=? WHERE id=?').run(account.name, existing.id);
+            store.accounts.rename(existing.id, account.name);
             const origin = (store.get('accountOrigins') || {})[existing.id];
             if (origin?.teamId) setOrigin(existing, { ...origin, customName: true });
           }
@@ -321,7 +317,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
       if (path === realpathSync(home) || protectedPaths.some(root => path === root || path.startsWith(root + '/'))) throw new Error('Chọn folder riêng bên ngoài hồ sơ mặc định và các tài khoản đã có.');
       account.profilePath = path;
     }
-    if (store.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE archivedAt IS NULL').get().count >= 32) throw new Error('Tối đa 32 tài khoản thêm mới.');
+    if (store.accounts.activeCount() >= 32) throw new Error('Tối đa 32 tài khoản thêm mới.');
     const path = configPath(account);
     const created = !existsSync(path);
     progress('prepare-profile');
@@ -333,7 +329,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     progress('prepare-resources');
     prepareResources(account, resources, null);
     progress('apply-config');
-    store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, account.profilePath || null);
+    store.accounts.create({ ...account, provider, profilePath: account.profilePath || null });
     if (authMode === 'api-key') saveKey(account, apiKey);
     store.set('accountConnections', { ...(store.get('accountConnections') || {}), [account.id]: { authMode, connectionMode, model } });
     if (resources) store.set('accountResources', { ...(store.get('accountResources') || {}), [account.id]: resources });
@@ -387,7 +383,7 @@ export function createAccounts(store, directory, home = homedir(), apiFetch = fe
     if (existing) return existing;
     if (list().filter(account => !account.system).length >= 32) throw new Error('Tối đa 32 hồ sơ riêng đang hoạt động.');
     const account = { id: `account-${randomUUID()}`, name: name.slice(0, 80), provider, profilePath: path, createdAt: new Date().toISOString(), system: false };
-    store.db.prepare('INSERT INTO accounts (id,name,provider,createdAt,profilePath) VALUES (?,?,?,?,?)').run(account.id, account.name, provider, account.createdAt, path);
+    store.accounts.create({ ...account, provider, profilePath: path });
     return account;
   }
   function modelAccount(account) {

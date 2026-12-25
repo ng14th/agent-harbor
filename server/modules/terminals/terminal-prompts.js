@@ -2,7 +2,7 @@ import { createPromptQueue, promptEntry } from '../agents/prompt-queue.js';
 import { beginQuestionReview, endQuestionReview } from '../workspace/question-reviews.js';
 
 export function createTerminalPrompts(store, terminals, accounts) {
-  const tracked = new Set(store.db.prepare("SELECT key FROM settings WHERE key LIKE 'prompt-queue:tm-%'").all().map(row => row.key.slice('prompt-queue:'.length)));
+  const tracked = new Set(store.settings.terminalPromptIds());
   const working = new Map();
   const pausing = new Map();
   const closing = new Set();

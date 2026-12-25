@@ -68,9 +68,9 @@ export function clearSessionReviews(store, ids) {
       const reference = 'refs/harbor/reviews/' + createHash('sha256').update(key).update('\0').update(baseline.cwd).digest('hex');
       git(baseline.repository, ['update-ref', '-d', reference, baseline.tree]);
     }
-    for (const entry of [key, 'workspaceReview:' + id, questionReviewKey(id)]) store.db.prepare('DELETE FROM settings WHERE key=?').run(entry);
+    for (const entry of [key, 'workspaceReview:' + id, questionReviewKey(id)]) store.settings.delete(entry);
     const prefix = 'workspaceReview:' + id + ':';
-    store.db.prepare('DELETE FROM settings WHERE substr(key,1,?)=?').run(prefix.length, prefix);
+    store.settings.deletePrefix(prefix);
   }
 }
 
