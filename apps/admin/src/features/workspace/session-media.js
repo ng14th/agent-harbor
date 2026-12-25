@@ -342,7 +342,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     content.scrollTop = 0; renderList();
   }
   previous.onclick = () => changePage(-1); next.onclick = () => changePage(1);
-  function changeGrid() { if (!direct && current()) { positionReply(); renderList(); } }
+  function changeGrid() { if (!direct && current()) { positionReply(); render(); } }
   if (!direct) {
     desktopGrid?.addEventListener('change', changeGrid);
     wideGrid?.addEventListener('change', changeGrid);
@@ -432,7 +432,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         image.onload = () => { if (thumbs === state && tile.isConnected) tile.replaceChildren(image); };
         image.onerror = () => { URL.revokeObjectURL(src); thumbLinks.delete(src); };
         image.src = src;
-        if(desktopGrid?.matches&&item.format==='video'&&!metadataCache.has(cacheKey)){
+        if(item.format==='video'&&!metadataCache.has(cacheKey)){
           const metadata=await readNativeMetadata(streamURL(item),'video',state.controller.signal);
           if(thumbs===state&&tile.isConnected&&metadata)rememberMetadata(item,metadata);
         }
@@ -724,9 +724,16 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     }
   }
   function render() {
-    bar.replaceChildren(...tabs.map(([id, label, symbol]) => {
+    const mobile = desktopGrid?.matches === false;
+    const categories = mobile ? [['all', 'Tất cả', null], ...tabs] : tabs;
+    bar.replaceChildren(...categories.map(([id, label, symbol]) => {
       const control = button(label);
-      control.replaceChildren(icon(symbol, 18), document.createTextNode(ui(label) + ' (' + items.filter(item => item.tab === id).length + ')'));
+      const count = id === 'all' ? items.length : items.filter(item => item.tab === id).length;
+      if (mobile) {
+        control.classList.add('session-media-mobile-category');
+        control.replaceChildren(...(symbol ? [icon(symbol, 13)] : []), element('span','session-media-category-label',ui(label)), element('span','session-media-category-count',String(count)));
+        control.setAttribute('aria-label', ui(label) + ' (' + count + ')');
+      } else control.replaceChildren(icon(symbol, 18), document.createTextNode(ui(label) + ' (' + count + ')'));
       control.setAttribute('aria-pressed', String(id === tab));
       control.onclick = () => {
         const nextTab = tab === id ? 'all' : id;
@@ -849,10 +856,10 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
           use.onclick = () => reply([...new Map([...selected, [item.key, item]]).values()]);
           actions.append(use);
         }else{
-          const use=iconButton('reply','Mở phiên để phản hồi cho agent.',item.name);use.classList.add('session-media-desktop-option');use.disabled=true;actions.append(use);
+          const use=iconButton('reply','Mở phiên để phản hồi cho agent.',item.name);use.disabled=true;actions.append(use);
         }
-        const external=iconButton('external','Mở trong tab mới',item.name);external.classList.add('session-media-desktop-option');external.disabled=item.size>maximum;external.onclick=()=>openInNewTab(item);actions.append(external);
-        const more=iconButton('more','Thông tin tệp',item.name);more.classList.add('session-media-desktop-option');more.onclick=()=>showFileInfo(item,more);actions.append(more);
+        const external=iconButton('external','Mở trong tab mới',item.name);external.disabled=item.size>maximum;external.onclick=()=>openInNewTab(item);actions.append(external);
+        const more=iconButton('more','Thông tin tệp',item.name);more.onclick=()=>showFileInfo(item,more);actions.append(more);
         controls.append(actions); tile.append(controls);
         const badges=element('div','session-media-thumb-badges');
         const formatBadge=element('span','session-media-format-badge');formatBadge.append(icon(item.tab==='images'?'image':item.tab==='videos'?'film':item.tab==='audio'?'audio':'file',12),element('span','',extension.replace(/^\./,'').toUpperCase().slice(0,8)||'FILE'));
