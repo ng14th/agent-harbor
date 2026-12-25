@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpa
 import { join, resolve } from 'node:path';
 import { openStore } from '../server/infrastructure/store.js';
 import { createTeams, teamIdlePauseAfter } from '../server/modules/teams/teams.js';
-import { teamSessionTitle } from '../shared/team-session-title.js';
+import { teamSessionTitle } from '../common/team-session-title.js';
 
 function fixture(t, status = 'idle') {
   const directory = mkdtempSync('/tmp/tm-team-lifecycle-'), store = openStore(directory), started = Date.now();

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { appVersion, releaseVersion, isNewerVersion, updateCommand } from '../../../shared/app-version.js';
+import { appVersion, releaseVersion, isNewerVersion, updateCommand } from '../../../common/app-version.js';
 
 const source = 'https://raw.githubusercontent.com/ng14th/agent-harbor/main/package.json';
 const cacheMs = 5 * 60_000;

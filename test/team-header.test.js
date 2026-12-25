@@ -1,27 +1,27 @@
-import { createSessionPins } from '../src/components/session-pins.js';
-import { mobileSessionTitle, rowActionsTrigger } from '../src/components/session-row-actions.js';
-import { renderTeamTime } from '../src/features/teams/team-time.js';
-import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
-import { renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
-import * as sessionMembers from '../src/features/teams/team-session-members.js';
+import { createSessionPins } from '../apps/admin/src/components/session-pins.js';
+import { mobileSessionTitle, rowActionsTrigger } from '../apps/admin/src/components/session-row-actions.js';
+import { renderTeamTime } from '../apps/admin/src/features/teams/team-time.js';
+import { renderSessionFolderSummary, sessionFolderName } from '../apps/admin/src/components/session-folders.js';
+import { renderSubagentSettings } from '../apps/admin/src/features/teams/leader-subagent-settings.js';
+import * as sessionMembers from '../apps/admin/src/features/teams/team-session-members.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { teamSessionTitle } from '../shared/team-session-title.js';
-import { renderTeamPauseNotice } from '../src/components/session-pause-notice.js';
-import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
-import { resumeSessionWithPassword } from '../src/components/session-resume.js';
-import { renderAgentMarkdownImport } from '../src/features/teams/agent-markdown-import.js';
-import { agentMarkdownMaxBytes } from '../shared/agent-markdown.js';
-import { ui, getLanguage, setLanguage } from '../src/app/i18n.js';
+import { teamSessionTitle } from '../common/team-session-title.js';
+import { renderTeamPauseNotice } from '../apps/admin/src/components/session-pause-notice.js';
+import { sessionEndConfirmation } from '../apps/admin/src/components/session-end-confirmation.js';
+import { resumeSessionWithPassword } from '../apps/admin/src/components/session-resume.js';
+import { renderAgentMarkdownImport } from '../apps/admin/src/features/teams/agent-markdown-import.js';
+import { agentMarkdownMaxBytes } from '../common/agent-markdown.js';
+import { ui, getLanguage, setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const testPins = () => createSessionPins('test', 'team', {
   getItem: () => '[]',
   setItem() {},
   removeItem() {},
 });
-const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/features/teams/teams.js', import.meta.url), 'utf8');
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
@@ -196,7 +196,7 @@ test('desktop session list searches current names and opens one session without 
 
 test('mobile session list opens the saved conversation directly and closes navigation', async () => {
   setLanguage('vi');
-  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
   const navigation = main.slice(main.indexOf('function renderMobileNavigation()'), main.indexOf('function changeView('));
   const run = { sessionId: 'one', name: 'rrr <title>', firstQuestion: 'ggg <question>', status: 'hibernated', stateLabel: 'Tạm dừng' };
   const list = { id: 'mobile-nav-sessions', querySelector: () => ({ querySelectorAll: () => [] }), querySelectorAll: () => [] }, apps = { querySelectorAll: () => [] }, button = { dataset: { mobileRun: 'one' } }, remove = { dataset: { mobileTeamActions: 'one' } }, opened = [], deleted = [];
@@ -350,7 +350,7 @@ test('desktop and mobile group toggles retain independent team and folder expans
   desktop[0].open = true; desktop[0].ontoggle();
   assert.equal(groups()[0].collapsed, false); assert.equal(groups()[0].folders[0].collapsed, true);
   assert.equal(groups()[1].folders[0].collapsed, false, 'the same path in another team stays independent');
-  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
   const start = main.indexOf("  document.querySelectorAll('details[data-mobile-team-group]')");
   const end = main.indexOf("  document.querySelectorAll('[data-mobile-terminal]')", start);
   context.teamsView = { setRunGroupExpanded: context.setRunGroupExpanded };

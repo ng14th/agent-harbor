@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
-import { renderTeamReport, renderTeamReportParts, renderTeamReportStatistics, formatTeamReportDuration } from '../src/features/teams/team-report.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { teamConversationTimeline } from '../apps/admin/src/features/teams/team-conversation.js';
+import { renderTeamReport, renderTeamReportParts, renderTeamReportStatistics, formatTeamReportDuration } from '../apps/admin/src/features/teams/team-report.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const member = (id, name, provider, model) => ({ id, name, provider, model });
 const leader = member('lead', 'Codex Lead', 'codex', 'gpt-model');

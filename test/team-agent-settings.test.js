@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { ui, setLanguage } from '../src/app/i18n.js';
-import { renderModelEffort, bindModelEffort } from '../src/components/model-effort.js';
-import { renderAgentMarkdownImport, bindAgentMarkdownImport } from '../src/features/teams/agent-markdown-import.js';
-import { renderAgentAccessChoices } from '../src/components/agent-access.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
+import { renderModelEffort, bindModelEffort } from '../apps/admin/src/components/model-effort.js';
+import { renderAgentMarkdownImport, bindAgentMarkdownImport } from '../apps/admin/src/features/teams/agent-markdown-import.js';
+import { renderAgentAccessChoices } from '../apps/admin/src/components/agent-access.js';
 
-const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/features/teams/teams.js', import.meta.url), 'utf8');
 const editor = source.slice(source.indexOf('  async function editAgent(id)'), source.indexOf('  async function showRun(id)'));
 const catalog = current => ({ models: ['pro', 'fast'].map(id => ({ id, name: id, efforts: id === current && id === 'pro' ? ['low', 'high'] : [], needsEffortLookup: id !== current })) });
 function fixture(api, { model = 'pro', provider = 'codex', effort = 'high', sharedProfile = false } = {}) {

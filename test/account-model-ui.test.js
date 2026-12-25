@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { ui, setLanguage } from '../src/app/i18n.js';
-import { renderModelEffort, bindModelEffort } from '../src/components/model-effort.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
+import { renderModelEffort, bindModelEffort } from '../apps/admin/src/components/model-effort.js';
 
-const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
 const body = source.slice(source.indexOf('function accountBody(account)'), source.indexOf('function cloneSection('));
 const editor = source.slice(source.indexOf('async function editAccountModel(id)'), source.indexOf('async function checkAccount(id)'));
 

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appVersion } from '../shared/app-version.js';
+import { appVersion } from '../common/app-version.js';
 
 export const nativeNames = ['harbor-host', 'harbor-transport'];
 export function nativeTarget(platform = process.platform, arch = process.arch) {

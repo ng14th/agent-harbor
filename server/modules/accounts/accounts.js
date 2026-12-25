@@ -5,14 +5,14 @@ import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { apiKeyName, readApiCredential, applyApiCredential } from './api-credentials.js';
-import { accountFamilyIds } from '../../../shared/account-family.js';
-import { defaultAgentName } from '../../../shared/agent-names.js';
+import { accountFamilyIds } from '../../../common/account-family.js';
+import { defaultAgentName } from '../../../common/agent-names.js';
 import { verifyApiKey } from '../agents/api-agent.js';
 import { executable, providers } from '../terminals/terminals.js';
 import { accountResources, sharedProviderFields } from './account-resources.js';
 import { prepareSharedProvider } from './shared-provider.js';
 import { copyResources, updateResourceGuideRole } from './resource-copy.js';
-import { decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
+import { decodeAgentMarkdown } from '../../../common/agent-markdown.js';
 import { codexProfile, codexSelection, localizeCodexCatalog } from './codex-profile.js';
 
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';

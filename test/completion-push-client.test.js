@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { notificationDestination, resolveNotificationDestination } from '../src/app/completion-push.js';
+import { notificationDestination, resolveNotificationDestination } from '../apps/admin/src/app/completion-push.js';
 
 const origin = 'https://agent-harbor.example';
-const source = readFileSync(new URL('../public/harbor-push.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/public/harbor-push.js', import.meta.url), 'utf8');
 
 function fixture(windows = []) {
   const handlers = new Map(), opened = [], shown = [];
@@ -75,7 +75,7 @@ test('a browser without notification support shows a bell with Home Screen guida
     api: () => assert.fail('unsupported browser contacted the push API'),
     toast: message => messages.push(message),
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   assert.equal(Boolean(button.hidden), false);
@@ -106,7 +106,7 @@ test('local notifications require opt-in, skip backlog, deduplicate and stop pol
     api: async path => { assert.equal(path, '/notifications/completions?language=vi'); checks++; return { events }; },
     toast: message => messages.push(message),
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   assert.equal(checks, 0);
@@ -170,7 +170,7 @@ test('supported browser subscribes and unsubscribes through the owner API, witho
     api: async (path, options) => { calls.push([path, options?.method, options?.body && JSON.parse(options.body)]); return { publicKey: 'A'.repeat(87) }; },
     toast() {},
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   assert.deepEqual(calls, []);
@@ -203,7 +203,7 @@ test('recoverable Web Push failure leaves explicitly opted-in local notification
     api: async path => { calls.push(path); if (path === '/push/key') throw new Error('temporary outage'); return { events: [] }; },
     toast() {},
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   await button.onclick();
@@ -240,7 +240,7 @@ for (const scenario of ['restore', 'server unavailable', 'subscription missing',
     },
     toast() {},
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\ncreateCompletionPushToggle(api, toast, { settingsMenu: false });', context);
   await new Promise(setImmediate);
@@ -291,7 +291,7 @@ test('test control gates opt-in and distinguishes a local browser display reques
     navigator: { serviceWorker: { register: async () => {}, ready: Promise.resolve(worker) } },
     api: async (...args) => { calls.push(args); return { accepted: true }; }, toast: message => messages.push(message)
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\nglobalThis.runTest = () => sendCompletionTest(api).then(toast, error => toast(error.message));', context);
   await context.runTest();
@@ -325,7 +325,7 @@ test('push test requires the current worker to support test payloads and a curre
     navigator: { serviceWorker: { register: async () => {}, ready: Promise.resolve(worker) } },
     api: async (path, options) => { calls.push([path, options.method, JSON.parse(options.body)]); return { accepted: true }; }, toast: message => messages.push(message)
   });
-  const client = readFileSync(new URL('../src/app/completion-push.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/, '').replace(/^export /gm, '');
   vm.runInContext(client + '\nglobalThis.runTest = () => sendCompletionTest(api).then(toast, error => toast(error.message));', context);
   await context.runTest();
@@ -356,7 +356,7 @@ test('notification menu uses visible icon-labelled options and preserves keyboar
   const anchor=new Element('button');
   const context=vm.createContext({document,anchor,ui:value=>value,getLanguage:()=> 'en',AbortController,innerWidth:320,innerHeight:780,actions,
     addEventListener(type,handler,options){globals.set(type,{handler,signal:options.signal});}});
-  const client=readFileSync(new URL('../src/app/completion-push.js', import.meta.url),'utf8').replace(/^import .*\n/,'').replace(/^export /gm,'');
+  const client=readFileSync(new URL('../apps/admin/src/app/completion-push.js', import.meta.url),'utf8').replace(/^import .*\n/,'').replace(/^export /gm,'');
   vm.runInContext(client+'\nglobalThis.open=()=>openNotificationMenu(anchor,{test:()=>actions.push("test"),disable:()=>actions.push("disable")});',context);
   const open=()=>{context.open();const menu=document.body.children.at(-1);menu.offsetWidth=224;menu.offsetHeight=110;globals.get('resize').handler();return menu;};
   const key=(menu,value)=>{let prevented=false;menu.handlers.get('keydown').handler({key:value,preventDefault(){prevented=true;}});return prevented;};

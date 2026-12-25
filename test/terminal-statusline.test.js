@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { statuslineUsage } from '../server/modules/terminals/terminal-statusline.js';
 import { activityLaunch, readActivity, writeActivity } from '../server/modules/terminals/terminal-activity.js';
-import { terminalQuota } from '../src/features/terminals/terminal-usage.js';
-import { usageRing } from '../src/components/usage-indicator.js';
+import { terminalQuota } from '../apps/admin/src/features/terminals/terminal-usage.js';
+import { usageRing } from '../apps/admin/src/components/usage-indicator.js';
 
 test('Antigravity bucket IDs render both usage arcs for the active model group', () => {
   const quota = {

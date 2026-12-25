@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindTerminalTouch } from '../src/features/terminals/terminal-touch.js';
-import { bindFolderPicker } from '../src/components/folders.js';
-import { handleTerminalCopy } from '../src/features/terminals/terminal-input.js';
+import { bindTerminalTouch } from '../apps/admin/src/features/terminals/terminal-touch.js';
+import { bindFolderPicker } from '../apps/admin/src/components/folders.js';
+import { handleTerminalCopy } from '../apps/admin/src/features/terminals/terminal-input.js';
 
 class Element {
   ownerDocument = this;

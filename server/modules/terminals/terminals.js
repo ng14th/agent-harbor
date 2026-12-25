@@ -20,7 +20,7 @@ import { idleAction, processTree, processTreeAsync, terminalIdle, terminalWorkSt
 import { activityLaunch, activityRevision, readActivity, writeActivity, createSubmissionDetector } from './terminal-activity.js';
 import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-subagents.js';
 import { terminalSudoBridge, writeTerminalSudoGrant } from './terminal-sudo.js';
-import { subagentSettings } from '../../../shared/leader-subagent-settings.js';
+import { subagentSettings } from '../../../common/leader-subagent-settings.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const execute = promisify(execFile);

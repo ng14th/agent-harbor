@@ -5,10 +5,10 @@ import { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { appVersion, releaseVersion, isNewerVersion } from '../shared/app-version.js';
+import { appVersion, releaseVersion, isNewerVersion } from '../common/app-version.js';
 import { createVersionStatus } from '../server/modules/releases/versions.js';
 import { createMonitor } from '../server/index.js';
-import { ui, setLanguage } from '../src/app/i18n.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
 
 test('app, lockfile and CLI share one stable version and numeric ordering', () => {
   assert.ok(releaseVersion(appVersion));
@@ -70,7 +70,7 @@ test('version API requires login and never forwards user credentials to the rele
   } finally { await monitor.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-const client = readFileSync(new URL('../src/app/version-updates.js', import.meta.url), 'utf8').replace(/^import .*\n/gm, '').replace(/^export /gm, '');
+const client = readFileSync(new URL('../apps/admin/src/app/version-updates.js', import.meta.url), 'utf8').replace(/^import .*\n/gm, '').replace(/^export /gm, '');
 function fixture(status, customNotify = true, clientEntry = null, remoteEntry = null) {
   setLanguage('en');
   let tick, banner, reloads = 0, cleared = false;

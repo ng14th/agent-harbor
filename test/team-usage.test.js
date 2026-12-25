@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderTeamUsage, teamUsageAccounts } from '../src/features/teams/team-usage.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { renderTeamUsage, teamUsageAccounts } from '../apps/admin/src/features/teams/team-usage.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 setLanguage('vi');
 

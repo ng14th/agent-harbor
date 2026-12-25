@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindMobileSessionSwipe } from '../src/components/mobile-session-swipe.js';
+import { bindMobileSessionSwipe } from '../apps/admin/src/components/mobile-session-swipe.js';
 
 function fixture() {
   const target = new EventTarget();

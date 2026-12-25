@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindModelEffort } from '../src/components/model-effort.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { bindModelEffort } from '../apps/admin/src/components/model-effort.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 function fixture(api, selection = { model: 'pro', effort: 'high' }, catalog = { models: [{ id: 'pro', efforts: ['low', 'high'] }, { id: 'fast', efforts: [], needsEffortLookup: true }] }) {
   setLanguage('vi');

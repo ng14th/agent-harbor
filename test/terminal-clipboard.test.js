@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindTerminalClipboard } from '../src/features/terminals/terminal-clipboard.js';
+import { bindTerminalClipboard } from '../apps/admin/src/features/terminals/terminal-clipboard.js';
 
 function fixture() {
   const listeners = new Map(), data = new Map(), fallback = [], messages = [], selections = [];

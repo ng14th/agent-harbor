@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as tick } from 'node:timers/promises';
-import { createImageInput } from '../src/features/workspace/images.js';
-import { setLanguage } from '../src/app/i18n.js';
-import { attachmentChunk } from '../shared/attachment-limits.js';
+import { createImageInput } from '../apps/admin/src/features/workspace/images.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
+import { attachmentChunk } from '../common/attachment-limits.js';
 
 setLanguage('vi');
 class Element {

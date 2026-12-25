@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync, rmSy
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
-import { terminalPayload } from '../src/features/terminals/terminal-input.js';
+import { terminalPayload } from '../apps/admin/src/features/terminals/terminal-input.js';
 
 test('bracketed prompts keep multiline boundaries across every input split and discard oversized input', () => {
   const value = 'Xin chào\nDòng thứ hai 😀', frame = terminalPayload(value, true);

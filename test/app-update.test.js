@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSy
 import { join, dirname, resolve } from 'node:path';
 
 function copyApp(target) {
-  for (const file of ['bin/agent-harbor.js', 'shared/app-version.js', 'scripts/update.js', 'scripts/update-service.js', 'scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/uninstall-data.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
+  for (const file of ['bin/agent-harbor.js', 'common/app-version.js', 'scripts/update.js', 'scripts/update-service.js', 'scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/uninstall-data.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
     mkdirSync(dirname(join(target, file)), { recursive: true });
     copyFileSync(resolve(file), join(target, file));
   }
@@ -17,7 +17,7 @@ function copyApp(target) {
   writeFileSync(join(target, 'scripts/install-native.js'), `
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { appVersion } from '../shared/app-version.js';
+import { appVersion } from '../common/app-version.js';
 export async function installNative() {
   appendFileSync(process.env.HARBOR_TEST_CALLS, 'native install ' + appVersion + '\\n');
   if (process.env.HARBOR_TEST_NATIVE_FAIL) throw new Error('Fixture checksum mismatch');

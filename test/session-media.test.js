@@ -1,8 +1,8 @@
-import { sessionMediaSource, sessionMediaLinks, findSessionMedia } from '../shared/session-media-links.js';
+import { sessionMediaSource, sessionMediaLinks, findSessionMedia } from '../common/session-media-links.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { attachmentChunk } from '../shared/attachment-limits.js';
+import { attachmentChunk } from '../common/attachment-limits.js';
 import { createSessionAttachments } from '../server/modules/workspace/session-attachments.js';
 import { createImageStore, isScopedAttachmentFile, promptImages } from '../server/modules/workspace/images.js';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -12,8 +12,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createSessionMedia, mediaReferences } from '../server/modules/workspace/session-media.js';
 import { ensureSessionOutput } from '../server/modules/workspace/session-output.js';
 import { workspaceTool } from '../server/modules/agents/api-agent.js';
-import { attachmentPrompt } from '../shared/attachment-prompt.js';
-import { appendMediaReferences } from '../src/features/workspace/session-media.js';
+import { attachmentPrompt } from '../common/attachment-prompt.js';
+import { appendMediaReferences } from '../apps/admin/src/features/workspace/session-media.js';
 
 test('media references keep paths with spaces and separate bare names, without duplicated substrings', () => {
   const text = 'Created [Word](<out/My brief.docx>), ' + '\x60out/quick video.mp4\x60 and image.png';
@@ -291,7 +291,7 @@ test('M4A and WAV have a dedicated Audio category and reject impostor previews',
 });
 
 test('a loopback URL for a workspace audio file resolves locally on mobile without trusting other sites', async () => {
-  const { sessionMediaSource } = await import('../shared/session-media-links.js');
+  const { sessionMediaSource } = await import('../common/session-media-links.js');
   const scope = { cwd: '/Users/dev/project', origin: 'https://harbor.example.com' };
   const path = '/Users/dev/project/xin-chao-nguyen.m4a';
   assert.equal(sessionMediaSource(path, scope), path);

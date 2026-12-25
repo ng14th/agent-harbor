@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupWorkspaceActivity, activityViewportBounds, activityPositionFraction } from '../src/components/workspace-activity.js';
+import { groupWorkspaceActivity, activityViewportBounds, activityPositionFraction } from '../apps/admin/src/components/workspace-activity.js';
 
 test('only known actionable sessions count as working/awaiting, unknown active terminals remain navigable', () => {
   const terminal = (id, workState, override = {}) => ({ id, kind: 'agent', status: 'running', workState, ...override });

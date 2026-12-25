@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {employeeArtifacts,employeeResultParts,employeeRunView} from '../server/modules/employees/employee-workspace.js';
+import {employeeArtifacts,employeeResultParts,employeeRunView} from '../apps/employee/server/employee-workspace.js';
 
 const files=employeeArtifacts('run-a',[
  {key:'output:one/video.mp4',outputKey:'one/video.mp4',path:'/private/demo/one/video.mp4',name:'video.mp4',format:'video',mime:'video/mp4',origin:'agent',size:100,version:'v1'},

@@ -1,4 +1,4 @@
-<p align="center"><img src="public/icons/agent-harbor-192.png" width="120" height="120" alt="Agent Harbor logo"></p>
+<p align="center"><img src="common/public/icons/agent-harbor-192.png" width="120" height="120" alt="Agent Harbor logo"></p>
 
 <h1 align="center">Agent Harbor</h1>
 
@@ -192,4 +192,4 @@ agent-harbor uninstall
 
 ## Giấy phép
 
-Agent Harbor được phát hành theo [giấy phép MIT](LICENSE). [Thông báo giấy phép của tài nguyên bên thứ ba](src/assets/ai/LICENSE) vẫn áp dụng.
+Agent Harbor được phát hành theo [giấy phép MIT](LICENSE). [Thông báo giấy phép của tài nguyên bên thứ ba](common/assets/ai/LICENSE) vẫn áp dụng.

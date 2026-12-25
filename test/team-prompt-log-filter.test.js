@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { promptRequestGroups, promptEntryMatches, promptRequestKey, promptLeaderBadge } from '../src/features/teams/team-prompt-log.js';
+import { promptRequestGroups, promptEntryMatches, promptRequestKey, promptLeaderBadge } from '../apps/admin/src/features/teams/team-prompt-log.js';
 
 const entries = [
   { id:'legacy-1', agentId:'leader', at:'2026-12-22T07:00:00Z' },
@@ -84,7 +84,7 @@ test('leader badge is based on historical prompt role, not agent identity or hel
 
 
 test('response source requires exact ID, request and agent; never guesses via owner or adjacent entries', async()=>{
- const {responseEntryMatches,responseText,responseExcerpt}=await import('../src/features/teams/team-response-link.js');
+ const {responseEntryMatches,responseText,responseExcerpt}=await import('../apps/admin/src/features/teams/team-response-link.js');
  const target={id:'log-a',agentId:'a',requestId:'r1'}, entry={...target,responseAvailable:true,response:'<script>literal</script>'};
  assert.equal(responseEntryMatches(entry,target),true);
  for(const wrong of [{...entry,id:'other'},{...entry,agentId:'helper',ownerId:'a'},{...entry,requestId:'r2'},{...entry,requestId:null}]) assert.equal(responseEntryMatches(wrong,target),false);

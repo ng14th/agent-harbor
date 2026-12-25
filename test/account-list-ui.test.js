@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { ui, setLanguage } from '../src/app/i18n.js';
-import { groupAccounts } from '../src/features/accounts/account-groups.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
+import { groupAccounts } from '../apps/admin/src/features/accounts/account-groups.js';
 
-const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
 const render = source.slice(source.indexOf('function renderAccounts()'), source.indexOf('function bindAccountActions()'));
 
 function fixture(accounts) {
@@ -41,7 +41,7 @@ test('three connected accounts keep the add-account tile below the list without 
   assert.equal((grid.match(/data-root-account=/g) || []).length, 3);
   assert.ok(grid.indexOf('data-add-account') > grid.lastIndexOf('</article>'));
   assert.equal(f.add(), f.create);
-  const css = readFileSync(new URL('../src/features/accounts/account-cards.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../apps/admin/src/features/accounts/account-cards.css', import.meta.url), 'utf8');
   for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (rule[1].includes('.account-add-card')) assert.doesNotMatch(rule[2], /display\s*:\s*none/);
 });
 

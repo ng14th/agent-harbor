@@ -1,7 +1,7 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { marked } from 'marked';
-import { isDocumentLink } from '../../../shared/document-links.js';
+import { isDocumentLink } from '../../../common/document-links.js';
 import { documentPath } from './documents.js';
 
 const normalize = value => value.normalize('NFC').replace(/\s+/g, ' ').trim();

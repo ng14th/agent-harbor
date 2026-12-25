@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverUpdateService, restartUpdateService } from '../scripts/update-service.js';
 import { serviceArgs, existingServiceOwnedBy } from '../scripts/service-args.js';
-import { appVersion } from '../shared/app-version.js';
+import { appVersion } from '../common/app-version.js';
 import { installNative } from '../scripts/install-native.js';
 import { nativeBinary } from '../server/runtime/native-runtime.js';
 

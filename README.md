@@ -1,4 +1,4 @@
-<p align="center"><img src="public/icons/agent-harbor-192.png" width="120" height="120" alt="Agent Harbor logo"></p>
+<p align="center"><img src="common/public/icons/agent-harbor-192.png" width="120" height="120" alt="Agent Harbor logo"></p>
 
 <h1 align="center">Agent Harbor</h1>
 
@@ -192,4 +192,4 @@ agent-harbor uninstall
 
 ## License
 
-Agent Harbor is distributed under the [MIT License](LICENSE). [Third-party asset notices](src/assets/ai/LICENSE) still apply.
+Agent Harbor is distributed under the [MIT License](LICENSE). [Third-party asset notices](common/assets/ai/LICENSE) still apply.

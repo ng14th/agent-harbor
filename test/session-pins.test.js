@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rowActionLabel } from '../src/components/session-row-actions.js';
-import { setLanguage, ui } from '../src/app/i18n.js';
-import { createSessionPins } from '../src/components/session-pins.js';
+import { rowActionLabel } from '../apps/admin/src/components/session-row-actions.js';
+import { setLanguage, ui } from '../apps/admin/src/app/i18n.js';
+import { createSessionPins } from '../apps/admin/src/components/session-pins.js';
 
 test('compact action labels are bilingual and do not change confirmation copy', () => {
   const pairs = [['Ghim', 'Pin'], ['Bỏ ghim', 'Unpin'], ['Thông tin', 'Details'], ['Tạm dừng', 'Pause'], ['Tiếp tục', 'Resume'], ['Lưu trữ', 'Archive'], ['Bỏ lưu trữ', 'Restore'], ['Xóa', 'Delete'], ['Ghim thư mục', 'Pin folder']];

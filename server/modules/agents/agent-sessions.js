@@ -20,7 +20,7 @@ import { sharedConversationScope } from '../teams/team-conversation.js';
 import { providerTransportSchema } from '../teams/provider-response.js';
 import { leaderMembers } from '../teams/leader-first-request.js';
 
-import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
+import { agentTimeoutSeconds } from '../../../common/team-member-settings.js';
 import { processTree } from '../terminals/terminal-lifecycle.js';
 
 const timeoutError = (member, seconds) => Object.assign(new Error(`${member.name || member.provider}: lượt xử lý vượt timeout ${seconds} giây.`), { code: 'AGENT_TIMEOUT' });

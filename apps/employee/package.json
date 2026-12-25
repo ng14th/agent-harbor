@@ -1,0 +1,9 @@
+{
+  "name": "@agent-harbor/employee",
+  "version": "1.2.4",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/build-web.js employee"
+  }
+}

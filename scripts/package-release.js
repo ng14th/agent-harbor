@@ -9,7 +9,7 @@ for (const path of ['dist/index.html', `native-bin/${key}`, 'node_modules']) if 
 const release = join(root, 'release', `agent-harbor-${key}`);
 if (existsSync(release)) throw new Error(`Release already exists: ${release}. Move or remove it before rebuilding.`);
 mkdirSync(release, { recursive: true });
-for (const path of ['package.json', 'package-lock.json', 'README.md', 'server', 'shared', 'conversation-team', 'bin', 'scripts', 'dist', 'node_modules', `native-bin/${key}`]) cpSync(join(root, path), join(release, path), { recursive: true });
+for (const path of ['package.json', 'package-lock.json', 'README.md', 'server', 'common', 'apps/admin/package.json', 'apps/employee/package.json', 'apps/employee/server', 'conversation-team', 'bin', 'scripts', 'dist', 'node_modules', `native-bin/${key}`]) { mkdirSync(dirname(join(release,path)),{recursive:true}); cpSync(join(root, path), join(release, path), { recursive: true }); }
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 // npm.cmd needs cmd.exe on Windows; all arguments here are fixed application constants.
 const result = spawnSync(npm, ['prune', '--omit=dev', '--ignore-scripts', '--no-audit'], { cwd: release, stdio: 'inherit', shell: process.platform === 'win32' });

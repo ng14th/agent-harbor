@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, rmSync, lstatSync, realpathSync, symlinkSync, chmodSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { installerCommand } from '../../../shared/installer-command.js';
+import { installerCommand } from '../../../common/installer-command.js';
 
 export function prepareInstallerHome(profile, provider) {
   const path = realpathSync(profile), installerHome = join(path, '.harbor-installer-home');

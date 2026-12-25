@@ -25,9 +25,9 @@ for (const platform of ['darwin', 'linux']) test(`${platform} start saves the re
   const home = mkdtempSync(join(tmpdir(), 'harbor-service-port-'));
   try {
     const app = join(home, 'app');
-    for (const directory of ['scripts', 'bin', 'dist', 'shared']) mkdirSync(join(app, directory), { recursive: true });
+    for (const directory of ['scripts', 'bin', 'dist', 'common']) mkdirSync(join(app, directory), { recursive: true });
     writeFileSync(join(app, 'package.json'), '{"type":"module","version":"1.0.0"}');
-    copyFileSync(resolve('shared/app-version.js'), join(app, 'shared/app-version.js'));
+    copyFileSync(resolve('common/app-version.js'), join(app, 'common/app-version.js'));
     writeFileSync(join(app, 'dist/index.html'), 'fixture');
     for (const name of ['service.js', 'service-linux.js', 'service-args.js', 'update-service.js', 'uninstall-data.js']) copyFileSync(resolve('scripts', name), join(app, 'scripts', name));
     copyFileSync(resolve('bin/agent-harbor.js'), join(app, 'bin/agent-harbor.js'));
@@ -163,9 +163,9 @@ for (const platform of ['darwin', 'linux']) test(`${platform} no-start prepares 
   const home = mkdtempSync(join(tmpdir(), 'harbor-service-deferred-'));
   try {
     const app = join(home, 'app space & 100%');
-    for (const directory of ['scripts', 'bin', 'shared', 'server/runtime']) mkdirSync(join(app, directory), { recursive: true });
+    for (const directory of ['scripts', 'bin', 'common', 'server/runtime']) mkdirSync(join(app, directory), { recursive: true });
     writeFileSync(join(app, 'package.json'), '{"type":"module","version":"1.0.0"}');
-    for (const file of ['scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/update-service.js', 'scripts/uninstall-data.js', 'bin/agent-harbor.js', 'shared/app-version.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
+    for (const file of ['scripts/service.js', 'scripts/service-linux.js', 'scripts/service-args.js', 'scripts/update-service.js', 'scripts/uninstall-data.js', 'bin/agent-harbor.js', 'common/app-version.js', 'server/runtime/native-runtime.js', 'server/runtime/preview-frames.js']) {
       copyFileSync(resolve(file), join(app, file));
     }
     const prep = join(home, 'prepare-calls'), calls = join(home, 'service-calls');

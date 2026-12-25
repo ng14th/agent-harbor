@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createModelCatalog } from '../accounts/codex-models.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { inspectAgentModelOptions } from '../agents/agent-sessions.js';
-import { subagentSettings, subagentChoices } from '../../../shared/leader-subagent-settings.js';
+import { subagentSettings, subagentChoices } from '../../../common/leader-subagent-settings.js';
 
 export function nativeSubagentsSupported(account) {
   return Boolean(account && account.connectionMode !== 'api' && ['codex', 'claude'].includes(account.provider));

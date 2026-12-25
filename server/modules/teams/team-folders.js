@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { originalTeamAccount, antigravityProfileKey } from './antigravity-profile.js';
-import { defaultAgentName } from '../../../shared/agent-names.js';
+import { defaultAgentName } from '../../../common/agent-names.js';
 
 export function createTeamFolders(store, accounts, legacyLibrary, { busy = () => false, activeRuns = () => [] } = {}) {
   const records = () => store.get('teamFolders') || [];

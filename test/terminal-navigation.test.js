@@ -1,15 +1,15 @@
-import { managedAccountStats } from '../src/features/accounts/account-groups.js';
-import { renderTeamTime } from '../src/features/teams/team-time.js';
-import { createSessionPins } from '../src/components/session-pins.js';
-import { mobileSessionTitle, rowActionsTrigger } from '../src/components/session-row-actions.js';
-import { renderSessionFolderSummary, sessionFolderName } from '../src/components/session-folders.js';
+import { managedAccountStats } from '../apps/admin/src/features/accounts/account-groups.js';
+import { renderTeamTime } from '../apps/admin/src/features/teams/team-time.js';
+import { createSessionPins } from '../apps/admin/src/components/session-pins.js';
+import { mobileSessionTitle, rowActionsTrigger } from '../apps/admin/src/components/session-row-actions.js';
+import { renderSessionFolderSummary, sessionFolderName } from '../apps/admin/src/components/session-folders.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { ui, setLanguage } from '../src/app/i18n.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
 
-const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 const row = (id, kind, provider = 'codex') => ({ id, kind, provider, name: id, cwd: '/work', status: 'running' });
 function fixture(sessions, selected = null) {

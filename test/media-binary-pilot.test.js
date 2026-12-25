@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { createMonitor } from '../server/index.js';
-import { binaryAttachmentChunk as chunk } from '../shared/attachment-limits.js';
+import { binaryAttachmentChunk as chunk } from '../common/attachment-limits.js';
 import { mediaByteRange } from '../server/modules/workspace/media-byte-range.js';
-import { stageAttachment } from '../src/features/workspace/attachment-picker.js';
+import { stageAttachment } from '../apps/admin/src/features/workspace/attachment-picker.js';
 
 test('authenticated binary staging, commit, Range playback and discard', async () => {
   const reserved = createServer().listen(0, '127.0.0.1');

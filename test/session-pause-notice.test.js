@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setLanguage } from '../src/app/i18n.js';
-import { renderTeamPauseNotice, renderTerminalPauseNotice } from '../src/components/session-pause-notice.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
+import { renderTeamPauseNotice, renderTerminalPauseNotice } from '../apps/admin/src/components/session-pause-notice.js';
 
 test('Team and Agent use the same pause banner, with localized text', () => {
   for (const [language, team, agent] of [

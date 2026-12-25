@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { runReviewWorker } from './review-worker-client.js';
 import { questionReviews, questionReviewKey } from './question-reviews.js';
-import { gitDiffFiles } from '../../../shared/git-diff-files.js';
+import { gitDiffFiles } from '../../../common/git-diff-files.js';
 
 const limit = 1024 * 1024;
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });

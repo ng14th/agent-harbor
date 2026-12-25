@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { composerAction, createComposerQueue } from '../src/components/prompt-queue.js';
+import { composerAction, createComposerQueue } from '../apps/admin/src/components/prompt-queue.js';
 
 test('the composer sends a new draft while busy, pauses empty processing, and resumes empty paused sessions', () => {
   const running = { supported: true, processing: true }, paused = { supported: true, paused: true, needsContinuation: true };

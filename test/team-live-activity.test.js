@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName } from '../shared/team-command-preview.js';
+import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName } from '../common/team-command-preview.js';
 import { readPromptLog } from '../server/modules/teams/team-prompt-log.js';
 import { createTurnActivity, sanitizeLiveActivity } from '../server/modules/agents/live-activity.js';
 import { createAgentSessions } from '../server/modules/agents/agent-sessions.js';

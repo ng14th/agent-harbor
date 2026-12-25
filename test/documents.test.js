@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { readSessionDocument } from '../server/modules/workspace/documents.js';
-import { isDocumentLink, documentLinks } from '../shared/document-links.js';
-import { bindTerminalDocuments } from '../src/features/terminals/terminal-documents.js';
-import { sessionMediaLinks } from '../shared/session-media-links.js';
+import { isDocumentLink, documentLinks } from '../common/document-links.js';
+import { bindTerminalDocuments } from '../apps/admin/src/features/terminals/terminal-documents.js';
+import { sessionMediaLinks } from '../common/session-media-links.js';
 
 test('Markdown reads support absolute, relative, file URL, line suffix and nested document links', async () => {
   const root = mkdtempSync(join(tmpdir(), 'harbor-documents-')), cwd = join(root, 'workspace'); mkdirSync(cwd);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bindMediaHistory } from '../src/features/workspace/media-history.js';
+import { bindMediaHistory } from '../apps/admin/src/features/workspace/media-history.js';
 
 function fixture(initial) {
   const page = new EventTarget(), stack = [{ existing: true }, ...(initial ? [initial] : [])];
@@ -61,7 +61,7 @@ test('closing the gallery while the preview Back is in flight does not leave the
 });
 
 test('the browser entry retains the exact originating workspace after Back without web storage', async () => {
-  const { rememberMediaWorkspace, readMediaWorkspace, clearMediaWorkspace } = await import('../src/features/workspace/media-return.js');
+  const { rememberMediaWorkspace, readMediaWorkspace, clearMediaWorkspace } = await import('../apps/admin/src/features/workspace/media-return.js');
   const { page, flush } = fixture();
   const team = { id: 'team-42', kind: 'team', serverId: 'remote-mac' };
   rememberMediaWorkspace(team, page.history);

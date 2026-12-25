@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindSessionListResize } from '../src/components/session-list-resize.js';
+import { bindSessionListResize } from '../apps/admin/src/components/session-list-resize.js';
 
 test('session splitter drags, clamps, persists, resets and cleans up its listeners', t => {
   const descriptors = Object.fromEntries(['localStorage', 'ResizeObserver'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));

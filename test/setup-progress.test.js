@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createMonitor } from '../server/index.js';
-import { readSetupResponse, setupProgressMediaType } from '../src/components/setup-progress.js';
+import { readSetupResponse, setupProgressMediaType } from '../apps/admin/src/components/setup-progress.js';
 
 const headers = { 'Content-Type': setupProgressMediaType };
 test('setup progress parser supports split UTF-8, final error, JSON fallback and rejects truncated streams', async () => {

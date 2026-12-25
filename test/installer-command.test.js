@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { installerCommand } from '../shared/installer-command.js';
+import { installerCommand } from '../common/installer-command.js';
 
 const quote = value => "'" + value + "'";
 test('installer scopes a pipeline to the profile and preserves quoting without changing parent environment', () => {

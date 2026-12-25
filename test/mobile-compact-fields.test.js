@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compactMobileDialogFields } from '../src/components/mobile-compact-fields.js';
+import { compactMobileDialogFields } from '../apps/admin/src/components/mobile-compact-fields.js';
 
 test('mobile field wrappers preserve input nodes and values, skip passwords/read-only, and unwrap on desktop resize', () => {
   let resize;

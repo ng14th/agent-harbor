@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appVersion } from '../shared/app-version.js';
+import { appVersion } from '../common/app-version.js';
 import { installNative, nativeAsset, nativeNames, nativeTarget, sha256 } from '../scripts/install-native.js';
 import { nativeBinary, createNativeHost } from '../server/runtime/native-runtime.js';
 

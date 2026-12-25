@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTextCopier } from '../src/components/text-copy.js';
+import { createTextCopier } from '../apps/admin/src/components/text-copy.js';
 
 function fixture(t, { native = false, clipboard = false, modal = false } = {}) {
   const fields = [], copied = [], messages = [], dialogs = [], listeners = new Map();

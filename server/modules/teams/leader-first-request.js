@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import vi from '../../../conversation-team/leader-first-request.json' with { type: 'json' };
 import en from '../../../conversation-team/leader-first-request.en.json' with { type: 'json' };
 import schema from '../../../conversation-team/leader-response.schema.json' with { type: 'json' };
-import { subagentSettings } from '../../../shared/leader-subagent-settings.js';
+import { subagentSettings } from '../../../common/leader-subagent-settings.js';
 import { providerResponseRoute } from './provider-response.js';
 import { renderJsonTemplate } from './json-template.js';
 

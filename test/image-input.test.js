@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { createImageInput, clearImageScope, openSessionImage, resetImageCaches } from '../src/features/workspace/images.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { createImageInput, clearImageScope, openSessionImage, resetImageCaches } from '../apps/admin/src/features/workspace/images.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 setLanguage('vi');
 

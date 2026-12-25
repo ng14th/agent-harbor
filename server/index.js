@@ -16,7 +16,7 @@ import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
 import { createAccounts } from './modules/accounts/accounts.js';
 import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
-import { installEmployeeWorkspace } from './modules/employees/employee-workspace.js';
+import { installEmployeeWorkspace } from '../apps/employee/server/employee-workspace.js';
 import { readAgentMarkdown } from './modules/teams/agent-markdown.js';
 import { createCompletionReader } from './modules/notifications/completions.js';
 import { createWebPush } from './modules/notifications/web-push.js';
@@ -40,9 +40,9 @@ import { createSessionAttachments } from './modules/workspace/session-attachment
 import { createSessionMedia, stagedMediaItem, readStagedMedia, openStagedMediaStream } from './modules/workspace/session-media.js';
 import { sessionWorkspaceImages } from './modules/workspace/session-images.js';
 import { bindTerminalSocket } from './modules/terminals/terminal-socket.js';
-import { binaryAttachmentChunk } from '../shared/attachment-limits.js';
+import { binaryAttachmentChunk } from '../common/attachment-limits.js';
 import { mediaByteRange, unsignedDecimal } from './modules/workspace/media-byte-range.js';
-import { subagentSettings } from '../shared/leader-subagent-settings.js';
+import { subagentSettings } from '../common/leader-subagent-settings.js';
 import { createTerminalSubagentOptions, validateTerminalSubagents } from './modules/terminals/terminal-subagents.js';
 import { createTerminalPrompts } from './modules/terminals/terminal-prompts.js';
 
@@ -1307,12 +1307,15 @@ export async function createMonitor(options = {}) {
   app.get('/api/team-runs', (req, res) => res.json(teams.list()));
   async function removeTeamSession(id) {
     if (archivePending.has(id)) throw archiveBusy();
-    const result = await teams.remove(id);
-    for (const scope of result.imageScopeIds) {
-      images.clear(scope); await clearMedia(scope); sudoSessions.get(scope)?.close(); sudoSessions.delete(scope);
-      for (const ws of wss.clients) if (!ws.serverId && (ws.teamRunId === scope || ws.sessionId === scope)) ws.close(4003, 'Session deleted');
-    }
-    return result;
+    archivePending.add(id);
+    try {
+      const result = await teams.remove(id);
+      for (const scope of result.imageScopeIds) {
+        images.clear(scope); await clearMedia(scope); sudoSessions.get(scope)?.close(); sudoSessions.delete(scope);
+        for (const ws of wss.clients) if (!ws.serverId && (ws.teamRunId === scope || ws.sessionId === scope)) ws.close(4003, 'Session deleted');
+      }
+      return result;
+    } finally { archivePending.delete(id); }
   }
   function stopTeamSession(id) {
     if (archiveBlocked(id)) throw archiveBusy();

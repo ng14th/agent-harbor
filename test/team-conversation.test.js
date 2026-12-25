@@ -1,18 +1,18 @@
-import { teamProgressCards, renderRequestProgress } from '../src/features/teams/team-request-progress.js';
-import { requestPreviewFiles, renderRequestPreviewLinks } from '../src/features/teams/team-result-links.js';
-import { renderTeamHarness } from '../src/features/teams/team-harness.js';
-import { renderTeamReportParts, renderTeamReportStatistics } from '../src/features/teams/team-report.js';
-import { renderTeamLiveActivity } from '../src/features/teams/team-live-activity.js';
-import { teamSessionPaused } from '../src/components/session-pause-notice.js';
-import { appendTeamReply, createTeamReply, readTeamReply } from '../src/features/teams/team-message-reply.js';
-import { renderTeamTime } from '../src/features/teams/team-time.js';
+import { teamProgressCards, renderRequestProgress } from '../apps/admin/src/features/teams/team-request-progress.js';
+import { requestPreviewFiles, renderRequestPreviewLinks } from '../apps/admin/src/features/teams/team-result-links.js';
+import { renderTeamHarness } from '../apps/admin/src/features/teams/team-harness.js';
+import { renderTeamReportParts, renderTeamReportStatistics } from '../apps/admin/src/features/teams/team-report.js';
+import { renderTeamLiveActivity } from '../apps/admin/src/features/teams/team-live-activity.js';
+import { teamSessionPaused } from '../apps/admin/src/components/session-pause-notice.js';
+import { appendTeamReply, createTeamReply, readTeamReply } from '../apps/admin/src/features/teams/team-message-reply.js';
+import { renderTeamTime } from '../apps/admin/src/features/teams/team-time.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { teamConversationTimeline, localizeSteerStatus } from '../src/features/teams/team-conversation.js';
+import { teamConversationTimeline, localizeSteerStatus } from '../apps/admin/src/features/teams/team-conversation.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { conversationTurns } from '../src/components/chat-content.js';
-import { ui, setLanguage } from '../src/app/i18n.js';
+import { conversationTurns } from '../apps/admin/src/components/chat-content.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const task = text => ({ kind: 'task', text });
 const report = (after, label) => ({ after, progress: { at: label, status: 'running' } });
@@ -84,7 +84,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   setLanguage('vi');
   const run = { sessionId: 'session', status: 'running', members: [{ id: 'leader', name: 'Default on Mac', provider: 'codex' }, { id: 'worker', name: 'Default on Mac', provider: 'gemini' }], messages: [task('test'), { kind: 'assignment', text: 'Inspect source', agentId: 'leader', target: 'worker' }], canContinue: false };
   const progress = [report(0, 'first-status'), report(2, 'second-status')];
-  const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../apps/admin/src/features/teams/teams.js', import.meta.url), 'utf8');
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
@@ -157,7 +157,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
 });
 
 test('live updates wait for native conversation selection and resume after it is cleared', () => {
-  const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../apps/admin/src/features/teams/teams.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderRun('), end = source.indexOf('    const agentsOpen', start);
   const code = source.slice(start, end) + "    return 'render';\n  }\nrenderRun(run);";
   const inside = {}, outside = {}, run = { sessionId: 'one', revision: 2, members: [] };

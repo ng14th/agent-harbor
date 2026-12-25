@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateTeamRemaining, teamRequestOverview, teamProgressCards, renderRequestProgress, teamRequestCancelSlot, teamProgressStepKind } from '../src/features/teams/team-request-progress.js';
-import { teamConversationTimeline } from '../src/features/teams/team-conversation.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { estimateTeamRemaining, teamRequestOverview, teamProgressCards, renderRequestProgress, teamRequestCancelSlot, teamProgressStepKind } from '../apps/admin/src/features/teams/team-request-progress.js';
+import { teamConversationTimeline } from '../apps/admin/src/features/teams/team-conversation.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const stamp = new Date('2026-12-22T10:00:00Z').getTime();
 const date = ms => new Date(ms).toISOString();

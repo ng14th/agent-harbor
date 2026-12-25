@@ -1,6 +1,6 @@
-import { agentTimeoutSeconds } from '../../../shared/team-member-settings.js';
-import { decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
-import { attachmentCount } from '../../../shared/attachment-limits.js';
+import { agentTimeoutSeconds } from '../../../common/team-member-settings.js';
+import { decodeAgentMarkdown } from '../../../common/agent-markdown.js';
+import { attachmentCount } from '../../../common/attachment-limits.js';
 import { execFileSync } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, statSync, realpathSync, writeFileSync, renameSync, linkSync, rmSync, chmodSync, existsSync } from 'node:fs';
@@ -25,22 +25,22 @@ import { accessMode, executionAccess, teamAccessVersion } from './team-access.js
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { stringify as stringifyToml } from 'smol-toml';
 import { createPromptQueue } from '../agents/prompt-queue.js';
-import { teamAgentName } from '../../../shared/agent-names.js';
+import { teamAgentName } from '../../../common/agent-names.js';
 import { clearSessionReviews } from '../workspace/workspace-review.js';
 import { questionReviewVersion } from '../workspace/question-reviews.js';
 import { readPromptLog, promptLogVersion } from './team-prompt-log.js';
 import { readTeamRequestTokens } from './team-request-tokens.js';
-import { turnWorkerAcceptanceRequired } from '../../../shared/team-worker-acceptance.js';
-import { teamFirstQuestion } from '../../../shared/team-session-title.js';
+import { turnWorkerAcceptanceRequired } from '../../../common/team-worker-acceptance.js';
+import { teamFirstQuestion } from '../../../common/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { harnessVersion } from './team-harness.js';
 import { defaultCoordinationPrompt, effectiveCoordinationRule, coordinationRules, teamPromptVersion, teamPromptFormatVersion } from './team-prompts.js';
 import { subagentModelChoices } from './team-subagents.js';
-import { subagentSettings, subagentChoices } from '../../../shared/leader-subagent-settings.js';
+import { subagentSettings, subagentChoices } from '../../../common/leader-subagent-settings.js';
 import { inspectAgentModelOptions } from '../agents/agent-sessions.js';
 import { createSessionAttachments } from '../workspace/session-attachments.js';
 import { createImageStore } from '../workspace/images.js';
-import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import { attachmentPrompt } from '../../../common/attachment-prompt.js';
 import { teamMission, resolvedMissionAttachment } from './team-mission.js';
 import { teamLiveActivityVersion, sanitizeLiveActivity } from '../agents/live-activity.js';
 

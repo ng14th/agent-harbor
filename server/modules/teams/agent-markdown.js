@@ -1,7 +1,7 @@
 import { open, lstat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, isAbsolute } from 'node:path';
-import { agentMarkdownMaxBytes, isAgentMarkdownName, decodeAgentMarkdown } from '../../../shared/agent-markdown.js';
+import { agentMarkdownMaxBytes, isAgentMarkdownName, decodeAgentMarkdown } from '../../../common/agent-markdown.js';
 
 function failure(message, status = 400) { return Object.assign(new Error(message), { status }); }
 

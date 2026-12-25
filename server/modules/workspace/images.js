@@ -1,4 +1,4 @@
-import { attachmentCount } from '../../../shared/attachment-limits.js';
+import { attachmentCount } from '../../../common/attachment-limits.js';
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve, basename, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';

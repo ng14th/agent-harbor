@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderAgentAccessChoices } from '../src/components/agent-access.js';
+import { renderAgentAccessChoices } from '../apps/admin/src/components/agent-access.js';
 
 test('access modes render three mutually exclusive radio choices with the original API values', () => {
   const html = renderAgentAccessChoices({ mode: 'ask-leader', name: 'agent-access-1', agentId: '1' }, String);

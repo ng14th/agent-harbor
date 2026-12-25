@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setLanguage } from '../src/app/i18n.js';
-import { bindTerminalSudo, terminalSudoFields } from '../src/features/terminals/terminal-subagents.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
+import { bindTerminalSudo, terminalSudoFields } from '../apps/admin/src/features/terminals/terminal-subagents.js';
 
 function fixture(configuration = {}) {
   const checkbox = { checked: Boolean(configuration.fullServerAccess) }, password = { value: '' }, section = {};

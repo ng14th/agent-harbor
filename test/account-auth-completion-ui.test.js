@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
 const refreshSource = source.slice(source.indexOf('async function refresh() {'), source.indexOf('async function switchServer('));
 const session = (kind, overrides = {}) => ({ id: 'auth-session', accountId: 'account', kind, status: 'running', ...overrides });
 

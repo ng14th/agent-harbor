@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindSubagentSettings, renderSubagentSettings } from '../src/features/teams/leader-subagent-settings.js';
+import { bindSubagentSettings, renderSubagentSettings } from '../apps/admin/src/features/teams/leader-subagent-settings.js';
 
 test('subagent form uses the same accessible stepper for Terminal and Team', () => {
   for (const terminal of [false, true]) {

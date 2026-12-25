@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { openStore } from '../server/infrastructure/store.js';
 import { createAccounts } from '../server/modules/accounts/accounts.js';
 import { createTeams } from '../server/modules/teams/teams.js';
-import { teamAgentName } from '../shared/agent-names.js';
+import { teamAgentName } from '../common/agent-names.js';
 
 test('teams clone default accounts with English names and preserve custom member names', t => {
   const root = realpathSync(mkdtempSync('/tmp/tm-team-names-'));

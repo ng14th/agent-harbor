@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { relative, resolve, isAbsolute } from 'node:path';
-import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName, activitySkillFromPath, safeActivityRuleName, activityRuleFromPath } from '../../../shared/team-command-preview.js';
+import { teamCommandPreview, safeActivityCommandName, safeActivityToolName, safeActivitySkillName, activitySkillFromPath, safeActivityRuleName, activityRuleFromPath } from '../../../common/team-command-preview.js';
 
 export const teamLiveActivityVersion = 6;
 

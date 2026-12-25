@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resumeSessionWithPassword } from '../src/components/session-resume.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { resumeSessionWithPassword } from '../apps/admin/src/components/session-resume.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const needsPassword=()=>Object.assign(new Error('challenge'),{status:409,code:'SUDO_PASSWORD_REQUIRED'});

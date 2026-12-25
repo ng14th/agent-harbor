@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import DOMPurify from 'dompurify';
-import { conversationTurns, renderMarkdown } from '../src/components/chat-content.js';
-import { terminalPayload, sendTerminalPrompt } from '../src/features/terminals/terminal-input.js';
+import { conversationTurns, renderMarkdown } from '../apps/admin/src/components/chat-content.js';
+import { terminalPayload, sendTerminalPrompt } from '../apps/admin/src/features/terminals/terminal-input.js';
 
 test('chat keeps questions, revisions and final responses in their original turn without repeating the latest result', () => {
   const messages = [

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { marked } from 'marked';
-import { layoutHarborResultLinks, requestPreviewFiles, renderRequestPreviewLinks } from '../src/features/teams/team-result-links.js';
-import { renderTeamReportParts } from '../src/features/teams/team-report.js';
+import { layoutHarborResultLinks, requestPreviewFiles, renderRequestPreviewLinks } from '../apps/admin/src/features/teams/team-result-links.js';
+import { renderTeamReportParts } from '../apps/admin/src/features/teams/team-report.js';
 
 const video='[Tải video robot dùng máy tính](output:robot.mp4)';
 test('a leading Harbor deliverable is presented above its full exact description',()=>{

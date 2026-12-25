@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { themePalettes, themePalette, resolveThemePalette, renderThemeIcon } from '../src/app/theme-palettes.js';
+import { themePalettes, themePalette, resolveThemePalette, renderThemeIcon } from '../apps/admin/src/app/theme-palettes.js';
 
 test('five approved stable theme IDs have distinct palette icons and former navy header',()=>{
   const ids=['deep-slate','dark-graphite','vs-code-dark','midnight-navy','light'];

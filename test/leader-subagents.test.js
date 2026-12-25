@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createLeaderApprover } from '../server/modules/teams/team-approval.js';
-import { renderLeaderSubagents } from '../src/features/teams/leader-subagents.js';
-import { subagentSettings, subagentChoices, defaultSubagentSettings } from '../shared/leader-subagent-settings.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { renderLeaderSubagents } from '../apps/admin/src/features/teams/leader-subagents.js';
+import { subagentSettings, subagentChoices, defaultSubagentSettings } from '../common/leader-subagent-settings.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 function fixture(t, { enabled = true, fullServerAccess = false, badPlan = false, badReport = false, timeoutMs = 1000, settings, context, prompt = 'Review source' } = {}) {
   const path = mkdtempSync('/tmp/harbor-subagents-'), calls = [], gates = [], snapshots = [], events = [];

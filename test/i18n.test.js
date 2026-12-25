@@ -1,8 +1,8 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ui, getLanguage, setLanguage, locale, localizeMetadata } from '../src/app/i18n.js';
-import { renderTeamUsage } from '../src/features/teams/team-usage.js';
-import { renderTeamFlow } from '../src/features/teams/team-flow.js';
+import { ui, getLanguage, setLanguage, locale, localizeMetadata } from '../apps/admin/src/app/i18n.js';
+import { renderTeamUsage } from '../apps/admin/src/features/teams/team-usage.js';
+import { renderTeamFlow } from '../apps/admin/src/features/teams/team-flow.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 beforeEach(() => setLanguage('en'));
@@ -81,14 +81,14 @@ test('browser preferences persist Vietnamese while unsupported stored languages 
   const values = new Map();
   globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) };
   try {
-    const fresh = await import('../src/app/i18n.js?preference-empty');
+    const fresh = await import('../apps/admin/src/app/i18n.js?preference-empty');
     assert.equal(fresh.getLanguage(), 'en');
     fresh.setLanguage('vi');
     assert.ok([...values.values()].includes('vi'));
-    const restored = await import('../src/app/i18n.js?preference-vi');
+    const restored = await import('../apps/admin/src/app/i18n.js?preference-vi');
     assert.equal(restored.getLanguage(), 'vi');
     for (const key of values.keys()) values.set(key, 'unsupported-language');
-    const invalid = await import('../src/app/i18n.js?preference-invalid');
+    const invalid = await import('../apps/admin/src/app/i18n.js?preference-invalid');
     assert.equal(invalid.getLanguage(), 'en');
   } finally {
     if (originalStorage === undefined) delete globalThis.localStorage;

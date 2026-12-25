@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupAccounts, managedAccountStats } from '../src/features/accounts/account-groups.js';
+import { groupAccounts, managedAccountStats } from '../apps/admin/src/features/accounts/account-groups.js';
 
 test('root cards group every clone under its original while preserving individual profile data', () => {
   const groups = groupAccounts([

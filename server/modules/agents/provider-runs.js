@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
+import { sanitizeTeamEstimate } from '../../../common/team-estimate.js';
 
 const plainObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const exactKeys = (v, keys) => plainObject(v) && Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v,key));

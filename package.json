@@ -20,7 +20,9 @@
     "package:release": "node scripts/package-release.js",
     "test": "node --import ./test/setup-env.js --test --test-concurrency=1 test/*.test.js",
     "service:install": "node bin/agent-harbor.js install",
-    "service:uninstall": "node bin/agent-harbor.js uninstall"
+    "service:uninstall": "node bin/agent-harbor.js uninstall",
+    "build:admin": "node scripts/build-web.js admin",
+    "build:employee": "node scripts/build-web.js employee"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -40,5 +42,10 @@
   },
   "optionalDependencies": {
     "sharp": "^0.34.5"
-  }
+  },
+  "workspaces": [
+    "apps/admin",
+    "apps/employee",
+    "common"
+  ]
 }

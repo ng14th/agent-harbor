@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { createTeamMemberUsage } from '../src/features/teams/team-member-usage.js';
-import { getLanguage, setLanguage } from '../src/app/i18n.js';
+import { createTeamMemberUsage } from '../apps/admin/src/features/teams/team-member-usage.js';
+import { getLanguage, setLanguage } from '../apps/admin/src/app/i18n.js';
 
 function element(tag = 'div') {
   return {

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { appVersion } from '../shared/app-version.js';
+import { appVersion } from '../common/app-version.js';
 import { nativeAsset, nativeNames, nativeTarget, sha256 } from './install-native.js';
 
 const target = nativeTarget(), source = resolve('native-bin', target), output = resolve('release/native');

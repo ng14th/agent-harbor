@@ -1,95 +1,31 @@
-# Project structure
+# Agent Harbor monorepo
 
-The repository keeps one Node application and frontend build. JavaScript modules
-are grouped by responsibility; Go and Rust remain separate native projects.
+One repository, three workspace packages, one existing shared runtime host.
 
-Runtime connections and build flow are illustrated in
-[Infrastructure diagrams](infrastructure.md).
-
-```text
-.
-├── src/
-│   ├── main.js                 # Frontend entrypoint and application composition
-│   ├── app/                    # Language, theme, viewport and live connection lifecycle
-│   ├── components/             # Shared browser controls, composer and Markdown rendering
-│   ├── features/
-│   │   ├── accounts/           # Account grouping and quota rendering
-│   │   ├── servers/            # Server selection and monitoring UI
-│   │   ├── teams/              # Team chat, flow, live updates and usage
-│   │   ├── terminals/          # Terminal input, output, clipboard, touch and links
-│   │   └── workspace/          # Session images, documents, review and preview UI
-│   ├── styles/                 # Global styles, theme overrides and mobile navigation
-│   ├── locales/                # Translation catalogs
-│   └── assets/                 # Static artwork and its licenses
-├── server/
-│   ├── index.js                # HTTP/WebSocket entrypoint and application composition
-│   ├── ssh-worker.js           # Stable SSH companion entrypoint
-│   ├── infrastructure/         # Persistent store, authentication primitives and network policy
-│   ├── runtime/                # Native host adapter and OS file/folder pickers
-│   └── modules/
-│       ├── accounts/           # Profiles, credentials, installation, models and usage
-│       ├── agents/             # Provider execution and persistent agent conversations
-│       ├── servers/            # SSH connections, proxy, askpass and monitoring
-│       ├── teams/              # Team orchestration, approval, pause, inbox and sudo
-│       ├── terminals/          # Terminal sessions, API terminal and socket binding
-│       └── workspace/          # Images, documents, Git review and web preview
-├── shared/                     # Environment-independent code used by frontend and backend
-├── native/
-│   ├── host/                   # Rust metrics and PTY host
-│   └── transport/              # Go SSH transport
-├── test/                       # Node unit and integration tests
-├── scripts/                    # Build, release, installation and service scripts
-├── bin/                        # User-facing CLI entrypoint
-├── docs/                       # Architecture and verification documentation
-└── plans/                      # Implementation and deployment records
+```
+apps/
+  admin/
+    src/                  Admin browser application (Team, Terminal, accounts)
+    public/               Admin-only PWA manifest and push worker
+    employee-management/  Admin-only employee account management UI
+    index.html
+  employee/
+    web/                  Employee workspace UI, CSS, theme-specific assets
+    server/               Employee authorization, scoped API and attachment picker
+common/
+  assets/                 Shared provider logos (including original Codex icon)
+  public/icons/           Shared Harbor brand icons
+  *.js                    Shared contracts, media/attachment helpers, Team logic
+server/                   Common HTTP/service composition, Team runner, native integration
+scripts/                  Build, package and service tooling
+test/                     Cross-module and integration tests
+native/                   Rust and Go helpers
 ```
 
-## Placement rules
-
-- Name documentation files in lowercase, using hyphens between words, such as
-  `README.md`, `project-structure.md` and `native-runtimes.md`.
-- Put feature-specific browser code and CSS together in `src/features/<feature>/`.
-  Reusable browser controls and their CSS belong in `src/components/`.
-- Keep global CSS in `src/styles/`. The existing stylesheet import order in
-  `src/main.js` defines the cascade and must be preserved during file moves.
-- Put backend behavior in the corresponding `server/modules/<feature>/`.
-  Storage and network primitives belong in `server/infrastructure/`; OS and
-  native binary adapters belong in `server/runtime/`.
-- Keep `shared/` independent of browser and server APIs. For example,
-  `shared/installer-command.js` builds a command consumed by both environments.
-- Keep `src/main.js`, `server/index.js`, `server/ssh-worker.js` and
-  `bin/agent-harbor.js` at their existing paths. Service launch commands and
-  remote SSH clients use these entrypoints.
-- Keep the existing `test/*.test.js` convention and npm scripts. A file move
-  must update imports, helper executable URLs, build/release inputs and tests.
-
-## Generated output
-
-`dist/`, `native-bin/`, `native/host/target/`, `node_modules/` and `release/`
-contain generated output or dependencies and remain ignored by Git. Runtime
-databases, certificates, provider profiles and session data are separate from
-the source directory layout.
-
-## Verification
-
-After changing the directory layout, run `npm run build`, `npm test` and
-`HARBOR_REQUIRE_NATIVE=1 node scripts/smoke-native.js`. A release check uses
-`npm run package:release` after native binaries have been built. Production
-packages include `server/`, `shared/` and the frontend bundle; they do not need
-the frontend source tree.
-
-### Directory migration validation — 2026-12-14
-
-- Moved 78 files; application and SSH entrypoints, native sources, assets and
-  test discovery paths stayed in place. JavaScript changes are limited to
-  imports and executable paths, plus the release input list.
-- Checked 278 relative imports/helper URLs and found no missing files or
-  references to the moved files' old paths. Executable file modes were preserved.
-- `npm run build` passed. Generated JavaScript and CSS were byte-identical to
-  the pre-migration build; all eight stylesheet sources and their import order
-  were preserved.
-- `npm test` passed: 330 tests, zero failures and zero skips.
-- Native-required monitoring and real PTY smoke passed in the source checkout.
-- `npm run package:release` passed in an isolated temporary copy. The packaged
-  application passed the same native-required smoke without a `src/` directory;
-  the existing workspace release output was preserved.
+- `npm run build`: build both sites into `dist/`.
+- `npm run build:admin`: update Admin assets and its employee-management UI without overwriting Employee workspace assets.
+- `npm run build:employee`: independently copy Employee workspace and common browser assets, without rebuilding Admin.
+- Workspace commands: `npm run build -w @agent-harbor/admin` and `npm run build -w @agent-harbor/employee`.
+- Public routes remain `/`, `/employee/`, `/employee/admin.html`, `/api/*` and `/api/employee/*`. The employee-management page remains admin-only.
+- The existing root `server/index.js` remains the shared service entrypoint: both sites use one Team runtime and one database. Do not duplicate lifecycle/account/media logic in Employee or bypass scope checks. Source-only web files are not needed in the packaged runtime; Employee server and common libraries are included.
+- Browser modules must not import another site's private source. Shared pure contracts and assets belong in `common/`.

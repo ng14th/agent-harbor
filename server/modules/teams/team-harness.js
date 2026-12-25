@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
+import { sanitizeTeamEstimate } from '../../../common/team-estimate.js';
 
 export const harnessVersion = 1;
 export const harnessRoundLimit = 12;

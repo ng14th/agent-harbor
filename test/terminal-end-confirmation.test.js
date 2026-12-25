@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { ui, setLanguage } from '../src/app/i18n.js';
-import { sessionEndConfirmation } from '../src/components/session-end-confirmation.js';
+import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
+import { sessionEndConfirmation } from '../apps/admin/src/components/session-end-confirmation.js';
 
-const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const main = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
 const stopDialog = main.slice(main.indexOf('function stopDialog('), main.indexOf('async function viewProfileUsage'));
 
 test('ending or deleting a Terminal session asks for its exact name', async () => {

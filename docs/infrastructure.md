@@ -125,8 +125,8 @@ dịch, cùng Node.js và dependency hệ thống cần cho tính năng được
 ```mermaid
 flowchart LR
     subgraph source["Mã nguồn"]
-        ui["src/ + shared/<br/>JavaScript, CSS và assets"]
-        backend["server/ + shared/<br/>JavaScript backend"]
+        ui["src/ + common/<br/>JavaScript, CSS và assets"]
+        backend["server/ + common/<br/>JavaScript backend"]
         go["native/transport/<br/>Go"]
         rust["native/host/<br/>Rust"]
     end
@@ -153,20 +153,20 @@ flowchart LR
 
 `npm run build:native` điều phối cả Go compiler và Cargo. Dockerfile cũng build
 frontend và hai binary trong các build stage, rồi đưa kết quả vào runtime image.
-`shared/` là code được import ở cả hai phía, không phải một service mạng riêng.
+`common/` là code được import ở cả hai phía, không phải một service mạng riêng.
 
 ## 4. Vị trí code và chế độ chạy
 
 | Thành phần | Vị trí code | Giao tiếp chính |
 | --- | --- | --- |
-| Frontend JavaScript | [`src/main.js`](../src/main.js), [`src/features/`](../src/features/) | REST và WebSocket tới Node |
+| Frontend JavaScript | [`apps/admin/src/main.js`](../apps/admin/src/main.js), [`apps/admin/src/features/`](../apps/admin/src/features/) | REST và WebSocket tới Node |
 | Backend Node.js | [`server/index.js`](../server/index.js), [`server/modules/`](../server/modules/) | HTTP/WS, filesystem, database và tiến trình con |
 | Adapter native của Node | [`server/runtime/native-runtime.js`](../server/runtime/native-runtime.js) | JSONL trên stdin/stdout |
 | Go SSH transport | [`native/transport/main.go`](../native/transport/main.go) | Quản lý các tiến trình OpenSSH và chuyển frame |
 | Rust host | [`native/host/src/main.rs`](../native/host/src/main.rs) | Metrics hệ điều hành và native PTY |
 | Remote companion Node.js | [`server/ssh-worker.js`](../server/ssh-worker.js) | SSH stdio tới HTTP/WS loopback |
 | Dữ liệu SQLite | [`server/infrastructure/store.js`](../server/infrastructure/store.js) | File `monitor.sqlite` trong thư mục dữ liệu |
-| Code dùng chung | [`shared/`](../shared/) | Import trực tiếp vào frontend/backend |
+| Code dùng chung | [`common/`](../common/) | Import trực tiếp vào frontend/backend |
 
 Go và Rust không mở cổng RPC công khai; Node sở hữu các pipe giao tiếp với
 chương trình con. Một monitor khởi tạo tối đa một Go transport manager và một

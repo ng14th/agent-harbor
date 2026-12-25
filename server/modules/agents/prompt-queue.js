@@ -1,4 +1,4 @@
-import { attachmentCount } from '../../../shared/attachment-limits.js';
+import { attachmentCount } from '../../../common/attachment-limits.js';
 import { randomUUID } from 'node:crypto';
 
 const failure = (message, status = 409) => Object.assign(new Error(message), { status });

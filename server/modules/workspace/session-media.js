@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yauzl from 'yauzl';
-import { isSourceCodeMedia } from '../../../shared/source-code-media.js';
-import { audioMediaTypes } from '../../../shared/audio-media-types.js';
-import { attachmentBytes } from '../../../shared/attachment-limits.js';
+import { isSourceCodeMedia } from '../../../common/source-code-media.js';
+import { audioMediaTypes } from '../../../common/audio-media-types.js';
+import { attachmentBytes } from '../../../common/attachment-limits.js';
 import { listSessionAttachments } from './session-attachments.js';
 import { ensureSessionMediaDirectory, sessionMediaDirectory } from './session-output.js';
 

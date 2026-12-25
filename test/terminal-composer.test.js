@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../src/features/terminals/terminal-input.js';
+import { createTerminalInput, sendTerminalPrompt, terminalControlKey } from '../apps/admin/src/features/terminals/terminal-input.js';
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
-import { setLanguage } from '../src/app/i18n.js';
-import { terminalHasInteraction } from '../src/features/terminals/terminal-interaction.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
+import { terminalHasInteraction } from '../apps/admin/src/features/terminals/terminal-interaction.js';
 
 function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api, interaction = () => false } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
@@ -551,4 +551,15 @@ test('a paused terminal locks input even before the socket closes and retains it
     assert.equal(app.attachments.inert, false);
     assert.equal(app.input.value, 'keep this draft');
   } finally { app.composer.dispose(); }
+});
+
+test('terminal media reply stays outside text and submits exact reference on Enter',async()=>{
+  const app=fixture();
+  try{
+    app.composer.addMediaReply([{name:'report.pdf',source:'output:report.pdf'}]);
+    assert.equal(app.input.value,'');assert.deepEqual(app.session().prompts,[]);
+    await app.key('Enter');assert.equal(app.session().prompts.length,1);
+    assert.match(app.session().prompts[0],/Phản hồi về tệp:.*output:report.pdf/);
+    assert.equal(app.composer.captureState().mediaReplies.length,0);
+  }finally{app.composer.dispose();}
 });

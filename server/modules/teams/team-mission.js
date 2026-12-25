@@ -1,7 +1,7 @@
 import { basename, extname } from 'node:path';
 import { statSync } from 'node:fs';
-import { attachmentLink } from '../../../shared/attachment-prompt.js';
-import { audioMediaTypes } from '../../../shared/audio-media-types.js';
+import { attachmentLink } from '../../../common/attachment-prompt.js';
+import { audioMediaTypes } from '../../../common/audio-media-types.js';
 
 const sourcePattern = /^harbor-(image|file|folder):[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const mimeTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',

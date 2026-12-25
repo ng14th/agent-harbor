@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createAgentSessions } from '../agents/agent-sessions.js';
-import { subagentSettings, subagentChoices } from '../../../shared/leader-subagent-settings.js';
+import { subagentSettings, subagentChoices } from '../../../common/leader-subagent-settings.js';
 import { harborEvent } from './team-json.js';
 import { sharedConversationReference } from './team-conversation.js';
 

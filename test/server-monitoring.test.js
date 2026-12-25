@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { totalmem } from 'node:os';
 import { statfs } from 'node:fs/promises';
 import { createServerMonitoring } from '../server/modules/servers/monitoring.js';
-import { renderServerMonitoring } from '../src/features/servers/server-monitoring.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { renderServerMonitoring } from '../apps/admin/src/features/servers/server-monitoring.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 import { createNativeHost } from '../server/runtime/native-runtime.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);

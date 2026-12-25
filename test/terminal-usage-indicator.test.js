@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTerminalUsage, terminalQuota } from '../src/features/terminals/terminal-usage.js';
-import { getLanguage, setLanguage, locale } from '../src/app/i18n.js';
+import { createTerminalUsage, terminalQuota } from '../apps/admin/src/features/terminals/terminal-usage.js';
+import { getLanguage, setLanguage, locale } from '../apps/admin/src/app/i18n.js';
 
 test('overall usage level follows the most constrained current limit', () => {
   const usage = remaining => ({ windows: [{ label: '5 giờ', remainingPercent: remaining }, { label: '7 ngày', remainingPercent: 96 }] });

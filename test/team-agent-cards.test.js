@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderTeamAgentCard, renderTeamAgentPaths, renderTeamAddAgentCard } from '../src/features/teams/team-agent-cards.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { renderTeamAgentCard, renderTeamAgentPaths, renderTeamAddAgentCard } from '../apps/admin/src/features/teams/team-agent-cards.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const agent = { id:'member-a', name:'<script>x</script>', path:'/tmp/team/a', provider:'codex', model:'gpt-6', effort:'high', accountName:'Account A', instructions:'<img src=x onerror=alert(1)>', accessMode:'ask-leader', sharedCodexPath:'/tmp/shared', personalSkillsPaths:['/tmp/local'] };
@@ -28,9 +28,9 @@ test('agent configuration card keeps the path beneath identity, permissions, act
   assert.doesNotMatch(worker,/value="ask-leader"[^>]*disabled/);
 });
 test('fullscreen readme editor uses the existing import and revision-scoped save wiring',()=>{
-  const impl=readFileSync(new URL('../src/features/teams/team-agent-cards.js',import.meta.url),'utf8');
-  const view=readFileSync(new URL('../src/features/teams/teams.js',import.meta.url),'utf8');
-  const css=readFileSync(new URL('../src/features/teams/team-agent-cards.css',import.meta.url),'utf8');
+  const impl=readFileSync(new URL('../apps/admin/src/features/teams/team-agent-cards.js',import.meta.url),'utf8');
+  const view=readFileSync(new URL('../apps/admin/src/features/teams/teams.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../apps/admin/src/features/teams/team-agent-cards.css',import.meta.url),'utf8');
   assert.match(impl,/renderAgentMarkdownImport\(icon\)/);
   assert.match(impl,/bindAgentMarkdownImport\(form/);
   assert.match(impl,/await save\(next, onProgress\)/);
@@ -64,7 +64,7 @@ test('add team agent tile uses existing members dialog and respects the ordinary
  assert.equal(renderTeamAddAgentCard({members:Array(10).fill({})},options),'');
  assert.match(renderTeamAddAgentCard({members:[{},{}]},options),/data-add-team-agent[^]*Add agents[^]*Add agent accounts to the team/);
  assert.match(renderTeamAddAgentCard({profileLibrary:true,members:Array(10).fill({})},options),/data-add-team-agent/);
- const view=readFileSync(new URL('../src/features/teams/teams.js',import.meta.url),'utf8');
+ const view=readFileSync(new URL('../apps/admin/src/features/teams/teams.js',import.meta.url),'utf8');
  assert.match(view,/if \(addCard\) addCard.onclick = addTeamMembers/);
 });
 

@@ -1,12 +1,12 @@
-import { teamSessionPaused } from '../src/components/session-pause-notice.js';
+import { teamSessionPaused } from '../apps/admin/src/components/session-pause-notice.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { isTeamStatusQuery, readTeamProgress, renderTeamProgress } from '../src/features/teams/team-harness.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { isTeamStatusQuery, readTeamProgress, renderTeamProgress } from '../apps/admin/src/features/teams/team-harness.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
-const source = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/admin/src/features/teams/teams.js', import.meta.url), 'utf8');
 const start = source.indexOf('    form.onsubmit = async event => {');
 const submit = source.slice(start, source.indexOf('    updateTeamSend();\n  }', start));
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');

@@ -5,7 +5,7 @@ import {
 import { writeFile, open } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute, join } from 'node:path';
-import { attachmentBytes, attachmentChunk, attachmentCount, binaryAttachmentChunk } from '../../../shared/attachment-limits.js';
+import { attachmentBytes, attachmentChunk, attachmentCount, binaryAttachmentChunk } from '../../../common/attachment-limits.js';
 import { ensureSessionMediaDirectory, sessionMediaDirectory } from './session-output.js';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;

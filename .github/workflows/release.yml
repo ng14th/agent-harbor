@@ -54,7 +54,7 @@ jobs:
           RELEASE_REF: ${{ github.ref_name }}
           NATIVE_TARGET: ${{ matrix.target }}
         run: |
-          node --input-type=module -e "import { appVersion } from './shared/app-version.js'; if (process.env.RELEASE_REF !== 'v' + appVersion) throw new Error('Dispatch this workflow on the version tag'); if (process.platform + '-' + process.arch !== process.env.NATIVE_TARGET) throw new Error('Runner target mismatch');"
+          node --input-type=module -e "import { appVersion } from './common/app-version.js'; if (process.env.RELEASE_REF !== 'v' + appVersion) throw new Error('Dispatch this workflow on the version tag'); if (process.platform + '-' + process.arch !== process.env.NATIVE_TARGET) throw new Error('Runner target mismatch');"
       - run: npm ci
       - run: go test ./...
         working-directory: native/transport

@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, dirname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDocumentLink } from '../../../shared/document-links.js';
+import { isDocumentLink } from '../../../common/document-links.js';
 
 const limit = 1024 * 1024;
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });

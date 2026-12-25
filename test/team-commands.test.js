@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindTeamCommands } from '../src/features/teams/team-commands.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { bindTeamCommands } from '../apps/admin/src/features/teams/team-commands.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 function fixture(value = '/') {
   const button = {}, menus = [], submissions = [];

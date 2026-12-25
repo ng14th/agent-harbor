@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentMarkdownMaxBytes, isAgentMarkdownName, decodeAgentMarkdown } from '../shared/agent-markdown.js';
+import { agentMarkdownMaxBytes, isAgentMarkdownName, decodeAgentMarkdown } from '../common/agent-markdown.js';
 import { readAgentMarkdown } from '../server/modules/teams/agent-markdown.js';
 
 test('device and server share UTF-8 markdown validation without changing the content', () => {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { providerSelectOptions, isSingleSelect } from '../src/components/provider-select.js';
+import { providerSelectOptions, isSingleSelect } from '../apps/admin/src/components/provider-select.js';
 
 test('provider choices preserve native option text, ordering and disabled state', () => {
   const options = [
@@ -21,9 +21,9 @@ test('unrelated folders, models and agent names are not treated as provider type
 });
 
 test('ordinary native selects across the application share the menu but multi-select/expanded controls opt out', () => {
-  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  const teams = readFileSync(new URL('../src/features/teams/teams.js', import.meta.url), 'utf8');
-  const picker = readFileSync(new URL('../src/components/provider-select.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
+  const teams = readFileSync(new URL('../apps/admin/src/features/teams/teams.js', import.meta.url), 'utf8');
+  const picker = readFileSync(new URL('../apps/admin/src/components/provider-select.js', import.meta.url), 'utf8');
   assert.match(main, /observeSelects\(document, badge\)/);
   assert.match(main, /enhanceProviderSelects\(panel, badge\)/);
   assert.match(main, /enhanceProviderSelects\(form, badge\)/);
@@ -36,8 +36,8 @@ test('ordinary native selects across the application share the menu but multi-se
   for (const id of ['shared-provider','team-agent-type','new-team-source-provider','team-source-provider','account-provider']) assert.ok(picker.includes('select#'+id));
 });
 test('native select stays in place for FormData, validation, programmatic selection and reset',()=>{
- const picker=readFileSync(new URL('../src/components/provider-select.js',import.meta.url),'utf8');
- const css=readFileSync(new URL('../src/components/provider-select.css',import.meta.url),'utf8');
+ const picker=readFileSync(new URL('../apps/admin/src/components/provider-select.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../apps/admin/src/components/provider-select.css',import.meta.url),'utf8');
  assert.match(picker,/select\.after\(wrapper\)/);
  assert.match(picker,/labels\.forEach\(label => \{ label\.htmlFor = trigger\.id; \}\)/);
  assert.match(css,/\.provider-select-native\{display:none!important/);

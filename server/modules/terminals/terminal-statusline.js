@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { readActivity, writeActivity, completedTurns } from './terminal-activity.js';
 import { lastAssistantReply } from './terminal-response.js';
-import { antigravityQuotaBucket, antigravityQuotaGroup } from '../../../shared/antigravity-quota.js';
+import { antigravityQuotaBucket, antigravityQuotaGroup } from '../../../common/antigravity-quota.js';
 
 export function statuslineUsage(provider, event, now = Date.now()) {
   const model = provider === 'gemini' ? event.model?.id || event.model?.display_name : null;

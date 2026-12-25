@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountResourcePaths, addAccountResourcePath, renderAccountResourceRows, compactResourcePath } from '../src/features/accounts/account-resource-paths.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { accountResourcePaths, addAccountResourcePath, renderAccountResourceRows, compactResourcePath } from '../apps/admin/src/features/accounts/account-resource-paths.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 

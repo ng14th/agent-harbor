@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orderedTeamAgents, filterTeamAgents } from '../src/features/teams/team-agent-filter.js';
+import { orderedTeamAgents, filterTeamAgents } from '../apps/admin/src/features/teams/team-agent-filter.js';
 const agents = [
   { id:'a',name:'Worker one',provider:'codex' },
   { id:'b',name:'Đức Leader',provider:'gemini' },

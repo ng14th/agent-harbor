@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trackWorkspaceViewport } from '../src/app/workspace-viewport.js';
+import { trackWorkspaceViewport } from '../apps/admin/src/app/workspace-viewport.js';
 
 function fixture(viewport = { height: 844, offsetTop: 0, scale: 1 }) {
   const styles = new Map(), listeners = new Map(), viewportListeners = new Map(), attributes = new Set();

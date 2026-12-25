@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionModelOverride } from '../src/features/teams/team-session-models.js';
-import { setLanguage } from '../src/app/i18n.js';
-import { getSessionMembers, renderSessionMemberRoster, readSessionMemberSettings, bindSessionMemberRoster } from '../src/features/teams/team-session-members.js';
+import { sessionModelOverride } from '../apps/admin/src/features/teams/team-session-models.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
+import { getSessionMembers, renderSessionMemberRoster, readSessionMemberSettings, bindSessionMemberRoster } from '../apps/admin/src/features/teams/team-session-members.js';
 
 const catalog = { agents: [{ id: 'one', name: 'Leader', provider: 'codex' }, { id: 'two', name: '<Worker>', provider: 'gemini', accessMode: 'ask-leader' }, { id: 'three', name: 'Third' }] };
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');

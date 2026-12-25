@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderTeamHarness, readTeamProgress, renderTeamProgress } from '../src/features/teams/team-harness.js';
-import { setLanguage } from '../src/app/i18n.js';
+import { renderTeamHarness, readTeamProgress, renderTeamProgress } from '../apps/admin/src/features/teams/team-harness.js';
+import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const run = () => ({

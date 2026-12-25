@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { createMonitor } from '../server/index.js';
-import { accountFamilyIds, accountFamilyBusy } from '../shared/account-family.js';
+import { accountFamilyIds, accountFamilyBusy } from '../common/account-family.js';
 import { apiKeyName } from '../server/modules/accounts/api-credentials.js';
 
 test('logout busy state includes descendant workers, unknown terminal status and local account operations', () => {

@@ -14,13 +14,15 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+COPY apps/admin/package.json ./apps/admin/package.json
+COPY apps/employee/package.json ./apps/employee/package.json
+COPY common/package.json ./common/package.json
 COPY scripts/prepare-pty.js ./scripts/prepare-pty.js
 RUN npm ci
-COPY index.html ./
-COPY src ./src
-COPY public ./public
-COPY shared ./shared
-COPY scripts/prune-pty.js ./scripts/prune-pty.js
+COPY apps ./apps
+COPY common ./common
+COPY vite.config.js ./vite.config.js
+COPY scripts ./scripts
 RUN npm run build && npm prune --omit=dev \
     && node --input-type=module -e "import { prunePty } from './scripts/prune-pty.js'; prunePty(process.cwd())"
 
@@ -47,7 +49,11 @@ COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY server ./server
-COPY shared ./shared
+COPY conversation-team ./conversation-team
+COPY common ./common
+COPY apps/admin/package.json ./apps/admin/package.json
+COPY apps/employee/package.json ./apps/employee/package.json
+COPY apps/employee/server ./apps/employee/server
 COPY scripts ./scripts
 RUN mkdir -p /home/node/.local/share/terminal-monitor /home/node/.local/bin /home/node/workspaces \
     && chown -R node:node /home/node

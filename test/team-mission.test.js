@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attachmentPrompt } from '../shared/attachment-prompt.js';
+import { attachmentPrompt } from '../common/attachment-prompt.js';
 import { teamMission } from '../server/modules/teams/team-mission.js';
 
 const video = { source: 'harbor-file:00000000-0000-0000-0000-000000000001', name: 'IMG_6011.mov', path: '/private/video', mime: 'video/quicktime', size: 17222446 };

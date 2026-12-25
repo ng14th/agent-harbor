@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, copyFileSync, chmodSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appVersion } from '../shared/app-version.js';
+import { appVersion } from '../common/app-version.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const platform = process.env.HARBOR_BUILD_OS || process.platform;
