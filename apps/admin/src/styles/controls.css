@@ -371,7 +371,7 @@ button.primary{font-weight:700}
 #dialog-form .leader-helper-apply legend { font-weight:700;font-size:.8125rem; color:var(--control-ink);margin-bottom:7px; }
 #dialog-form .leader-helper-choices { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
 #dialog-form .leader-helper-choices label { display:flex;flex-direction:row;align-items:center;gap:7px;justify-content:center;
-  border:1px solid var(--line);border-radius:8px;background:var(--panel);min-height:40px;padding:6px 8px;cursor:pointer;font-size:.8rem;font-weight:650;color:var(--muted); }
+  border:1px solid var(--line);border-radius:8px;background:var(--panel);height:38px;min-height:38px;box-sizing:border-box;padding:4px 8px;cursor:pointer;font-size:.78rem;font-weight:650;color:var(--muted); }
 #dialog-form .leader-helper-choices label:has(input:checked) { background:var(--mint-bg);border-color:var(--mint);color:var(--mint); }
-#dialog-form .leader-helper-choices input { width:14px; height:14px;margin:0; accent-color:var(--mint); flex:none; }
+#dialog-form .leader-helper-choices input { width:14px; height:14px;min-height:14px;max-height:14px;padding:0;margin:0; accent-color:var(--mint); flex:none; }
 @media(max-width:500px){ #dialog-form .leader-helper-choices { gap:5px; } #dialog-form .leader-helper-choices label { gap:4px; padding:5px; font-size:.72rem; } }

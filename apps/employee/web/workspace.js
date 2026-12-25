@@ -5,6 +5,12 @@ const esc = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
+document.documentElement.dataset.inputModality = 'pointer';
+document.addEventListener('pointerdown', () => { document.documentElement.dataset.inputModality = 'pointer'; }, true);
+document.addEventListener('keydown', e => {
+  if (['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter',' '].includes(e.key))
+    document.documentElement.dataset.inputModality = 'keyboard';
+}, true);
 const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`;
 const logos = {
   codex: '/employee/codex.svg',
@@ -1105,7 +1111,7 @@ function bindFlowNode(network, node, key, defaultPos, taskId, layout) {
       e.preventDefault();
       return;
     }
-    if (node.dataset.role) membersDialog(node.dataset.role);
+    if (node.dataset.role) membersDialog(node.dataset.role, { single: true });
   });
   node.addEventListener('keydown', (e) => {
     const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -1169,7 +1175,7 @@ function renderFlowTree(members) {
   const scroll = wasTree ? scene.scrollLeft : flowScrolls.get(flowScrollKey('tree', run.id));
   scene.innerHTML = `<div class="flow-tree" aria-label="Sơ đồ tổ chức Team" style="--tree-columns:${Math.max(1, workers.length)}"><svg class="flow-lines" aria-hidden="true" preserveAspectRatio="none">${edges.join('')}</svg>${rows}</div>`;
   const tree = scene.querySelector('.flow-tree');
-  tree.querySelectorAll('button[data-role]').forEach((node) => node.onclick = () => membersDialog(node.dataset.role));
+  tree.querySelectorAll('button[data-role]').forEach((node) => node.onclick = () => membersDialog(node.dataset.role, { single: true }));
   const redraw = () => drawTreeEdges(tree);
   redraw();
   flowResizeObserver = new ResizeObserver(redraw);
@@ -2318,18 +2324,22 @@ $('#chatForm').onsubmit = async (e) => {
 };
 const memberDialog = $('#teamMembersDialog');
 let activeMemberId = null;
-function membersDialog(id) {
+function membersDialog(id, { single = false } = {}) {
   const team = selectedTeam();
   const roster = [...(team?.members || [])].sort(
     (a, b) => Number(b.role === 'leader') - Number(a.role === 'leader'),
   );
-  const selectedMember = roster.find((m) => m.id === id) || roster[0];
+  const selectedMember = roster.find((m) => m.id === id) || (single ? null : roster[0]);
   activeMemberId = selectedMember?.id || null;
-  $('#teamMembersCount').textContent = roster.length + ' thành viên · Chỉ xem';
+  memberDialog.classList.toggle('single-agent-md', single);
+  $('#teamMembersTitle').textContent = single ? 'Preview Agent.md' : 'Thành viên Team';
+  $('#teamMembersCount').textContent = single ? 'Chỉ xem · ' + (team?.name || 'Team') : roster.length + ' thành viên · Chỉ xem';
+  $('#teamMembersClose').setAttribute('aria-label', single ? 'Đóng preview Agent.md' : 'Đóng thành viên Team');
   const list = $('#teamMembersList');
+  list.hidden = single;
   const scrollLeft = list.scrollLeft,
     scrollTop = list.scrollTop;
-  list.innerHTML = roster.length
+  list.innerHTML = single ? '' : roster.length
     ? roster
         .map((member) => {
           const role = member.role === 'leader' ? 'Leader' : 'Worker';
@@ -2375,7 +2385,7 @@ function membersDialog(id) {
       ' Chỉ đọc</div></div><div class="team-member-role-card"><h4>Vai trò MD</h4><pre>' +
       esc(selectedMember.roleMd || 'Chưa có mô tả vai trò được chia sẻ.') +
       '</pre></div>';
-  } else detail.innerHTML = '<div class="team-members-empty">Chọn thành viên để xem vai trò.</div>';
+  } else detail.innerHTML = '<div class="team-members-empty">' + (single ? 'Không có Agent.md được chia sẻ cho thành viên này.' : 'Chọn thành viên để xem vai trò.') + '</div>';
   list.querySelectorAll('[data-member-id]').forEach((b) => {
     b.onclick = () => {
       membersDialog(b.dataset.memberId);
@@ -2474,7 +2484,7 @@ $('#sideNew').onclick = async () => {
     tab.onkeydown = e => { if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); const j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length; tabs[j].click();tabs[j].focus(); };
   });
   form.querySelectorAll('[name="employeeMember"]').forEach(input => input.onchange = updateCount);
-  form.querySelectorAll('[data-preview-member]').forEach(button => button.onclick = () => membersDialog(button.dataset.previewMember));
+  form.querySelectorAll('[data-preview-member]').forEach(button => button.onclick = () => membersDialog(button.dataset.previewMember, { single: true }));
   const enabled=form.elements.supportEnabled, limit=form.elements.maxConcurrent, steppers=[...form.querySelectorAll('[data-new-step]')];
   const syncSupport=()=>{limit.disabled=!enabled.checked;steppers.forEach(b=>b.disabled=!enabled.checked||(Number(b.dataset.newStep)<0?Number(limit.value)<=1:Number(limit.value)>=10));};
   enabled.onchange=syncSupport;limit.oninput=syncSupport;

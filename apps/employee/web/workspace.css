@@ -6475,3 +6475,49 @@ body.employee-results-fullscreen { overflow:hidden; }
   #results-card.results-fullscreen .asset-tools { padding-inline:10px; }
   #results-card.results-fullscreen #assetList { grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:7px;padding:8px 10px 12px; }
 }
+
+/* A direct member click is an individual, read-only Agent.md preview.
+   The Team member button still intentionally shows the full roster. */
+.team-members-dialog.single-agent-md { width:min(640px,calc(100vw - 24px)); }
+.team-members-dialog.single-agent-md .team-members-split { display:flex;flex-direction:column;min-height:0; }
+.team-members-dialog.single-agent-md #teamMembersList { display:none; }
+.team-members-dialog.single-agent-md .team-member-detail { overflow:auto;min-height:0;padding:18px 20px; }
+.team-members-dialog.single-agent-md .team-members-head { padding:16px 20px 12px; }
+.team-members-dialog.single-agent-md .team-member-role-card { margin-top:12px; }
+@media(max-width:600px) {
+  .team-members-dialog.single-agent-md .team-members-head,
+  .team-members-dialog.single-agent-md .team-member-detail { padding:14px; }
+}
+/* No intrusive orange outline after a pointer click, including restored dialog focus.
+   Keyboard-only users retain a readable green focus indicator. */
+html[data-input-modality='pointer'] :is(button,input,select,textarea,a,[tabindex]):focus,
+html[data-input-modality='pointer'] :is(button,input,select,textarea,a,[tabindex]):focus-visible { outline:none !important; }
+html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabindex]):focus-visible { outline-color:#658d57; }
+
+/* Compact and nearly square task modal: content stays within a stable footprint. */
+#dialog:has(#newTaskForm) { width:min(550px,100%);padding:17px 19px; }
+#dialog:has(#newTaskForm) .dialog-head { padding-bottom:12px; }
+#dialog:has(#newTaskForm) #dialogTitle { font-size:1.15rem; }
+.new-task-form { gap:11px;padding-top:11px; }
+.new-task-tabs button { min-height:39px;font-size:.8125rem;padding:6px 4px; }
+.new-task-panel { height:218px;min-height:218px; }
+.new-task-card { padding:12px 13px; }
+.new-task-card > label:not(:first-child) { margin-top:11px; }
+.new-task-card .small { margin-top:9px; }
+.drawer .dialog #new-task-name { padding:8px 10px; }
+#dialogContent .new-task-folder select { padding-block:8px; }
+.new-task-card-head { margin-bottom:9px; }
+.new-task-roster .new-task-member { min-height:55px;padding:7px 9px; }
+.new-task-member-avatar { width:32px;height:32px; }
+.new-task-member-preview { min-height:36px; }
+#new-task-support .new-task-card { align-self:flex-start;min-height:181px; }
+.new-task-count { padding-top:13px; }
+.new-task-footer { margin-top:1px;padding-top:10px; }
+.new-task-footer button { min-height:38px;padding:6px 12px; }
+@media(max-width:480px) {
+  #dialog:has(#newTaskForm) { padding:13px; }
+  .new-task-tabs button { min-height:43px;font-size:.69rem;padding:4px 2px; }
+  .new-task-panel { height:215px;min-height:215px; }
+  .new-task-card { padding:10px; }
+  .new-task-card > label:not(:first-child) { margin-top:10px; }
+}
