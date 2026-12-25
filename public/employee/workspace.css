@@ -5162,3 +5162,97 @@ body {
     width: 100%;
   }
 }
+
+/* Match Admin file viewer action glyphs while retaining Employee colours. */
+.media-dialog-head > .media-dialog-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.media-action,
+.review-file-actions .review-action {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  border: 1px solid #d9dfd0;
+  border-radius: 8px;
+  color: #65765f;
+  background: #f7f9f0;
+}
+.media-action .icon {
+  width: 17px;
+  height: 17px;
+}
+.media-action:hover:not(:disabled) {
+  background: #e6eddd;
+  border-color: #b9c8af;
+}
+.media-action:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.review-file-actions .review-action,
+#results-card .gallery-actions .media-action {
+  color: #91623e;
+  border-color: #e5c6ae;
+  background: #fbf0e7;
+}
+#results-card .gallery-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 0 0 4px;
+  min-width: 0;
+}
+#results-card .gallery-actions .media-action {
+  width: 25px;
+  height: 25px;
+  border-radius: 5px;
+}
+#results-card .gallery-actions .media-action .icon {
+  width: 14px;
+  height: 14px;
+}
+#results-card .gallery-asset .asset-open {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .media-dialog-head {
+    gap: 6px;
+    padding: 10px;
+    flex-wrap: wrap;
+  }
+  .media-dialog-head > .media-dialog-actions {
+    gap: 3px;
+  }
+  .media-dialog-actions .media-action {
+    width: 29px;
+    height: 29px;
+  }
+  .review-file-actions .review-action {
+    width: 27px;
+    height: 27px;
+  }
+  #results-card .gallery-actions {
+    gap: 2px;
+  }
+  #results-card .gallery-actions .media-action {
+    width: 21px;
+    height: 23px;
+  }
+}

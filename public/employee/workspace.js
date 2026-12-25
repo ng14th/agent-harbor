@@ -609,6 +609,19 @@ function setupAssetThumbs() {
 }
 const assetExtension = (f) => (f.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || f.format).toLowerCase();
 const assetGroup = (f) => (['image', 'video', 'audio', 'web'].includes(f.format) ? f.format : 'other');
+function assetAction(action, label) {
+  return (
+    '<button type="button" class="media-action" data-action="' +
+    action +
+    '" title="' +
+    esc(label) +
+    '" aria-label="' +
+    esc(label) +
+    '">' +
+    icon(action) +
+    '</button>'
+  );
+}
 function renderAssets() {
   if (!run) return;
   const files = run.files || [],
@@ -683,11 +696,17 @@ function renderAssets() {
                 ? 'browser'
                 : 'file';
       return (
-        '<button type="button" class="asset gallery-asset ' +
+        '<div class="asset gallery-asset ' +
         (a.id === chosen ? 'selected' : '') +
         '" data-file="' +
         esc(a.id) +
         '" title="' +
+        esc(a.name) +
+        '"><div class="gallery-actions">' +
+        (a.format === 'web' ? '' : assetAction('download', 'Tải xuống')) +
+        assetAction('reply', 'Phản hồi cho agent') +
+        assetAction('external', 'Mở trong tab mới') +
+        '</div><button type="button" class="asset-open" aria-label="Xem ' +
         esc(a.name) +
         '"><span class="thumb ' +
         esc(a.format) +
@@ -701,7 +720,7 @@ function renderAssets() {
         Math.max(1, Math.round(a.size / 1024)) +
         ' KB <span class="asset-origin">' +
         ((a.origin || 'agent') === 'agent' ? 'AI' : 'Bạn') +
-        '</span></span></span></button>'
+        '</span></span></span></button></div>'
       );
     })
     .join('');
@@ -735,15 +754,14 @@ function renderAssets() {
   }
   $('#assetList')
     .querySelectorAll('[data-file]')
-    .forEach((b) => {
-      b.onclick = (e) => {
-        choose(b.dataset.file);
-        if (e.target.closest('.thumb.video,.thumb.audio')) openMediaViewer(b.dataset.file);
-      };
-      b.ondblclick = () => {
-        choose(b.dataset.file);
-        openMediaViewer(b.dataset.file);
-      };
+    .forEach((tile) => {
+      const file = files.find((f) => f.id === tile.dataset.file);
+      tile.querySelector('.asset-open').onclick = () => openMediaViewer(file.id);
+      tile
+        .querySelector('[data-action="download"]')
+        ?.addEventListener('click', () => downloadAsset(file, run.id));
+      tile.querySelector('[data-action="reply"]').onclick = () => replyToAsset(file, run.id);
+      tile.querySelector('[data-action="external"]').onclick = () => openAssetTab(file, run.id);
     });
   if (resultPane === 'workspace') setupAssetThumbs();
 }
@@ -819,6 +837,8 @@ function clearPreview() {
   objectUrl = null;
   chosen = null;
   $('#download').disabled = true;
+  $('#review').disabled = true;
+  $('#openExternal').disabled = true;
   $('#expand').disabled = true;
   releaseMedia($('#screen'));
   $('#previewName').textContent = 'Chưa chọn tệp';
@@ -921,6 +941,8 @@ function choose(id, focusPane = true) {
     $('#previewTitle').textContent = f.name;
     $('#previewMeta').textContent = fileMeta(f);
     $('#download').disabled = f.format === 'web';
+    $('#review').disabled = false;
+    $('#openExternal').disabled = false;
     $('#expand').disabled = !['image', 'video', 'audio', 'web'].includes(f.format);
     $('#screen').append(createMedia(f, run.id));
   }
@@ -929,9 +951,9 @@ function choose(id, focusPane = true) {
 }
 function openMediaViewer(id = chosen, preservePlayback = false) {
   const f = run?.files.find((x) => x.id === id);
-  if (!f || !['image', 'video', 'audio', 'web'].includes(f.format)) return;
+  if (!f) return;
   const taskId = run.id;
-  const inline = chosen === id ? $('#screen').querySelector('video,audio') : null;
+  const inline = resultPane === 'review' && chosen === id ? $('#screen').querySelector('video,audio') : null;
   const saved = playbackState(inline);
   inline?.pause();
   viewerTransfer = inline ? { taskId, fileId: id, inline, saved } : null;
@@ -939,8 +961,13 @@ function openMediaViewer(id = chosen, preservePlayback = false) {
   if (!mediaDialog.open) mediaDialog.showModal();
   $('#mediaDialogTitle').textContent = f.name;
   $('#mediaDialogMeta').textContent = fileMeta(f);
-  $('#mediaDialogDownload').hidden = f.format === 'web';
+  $('#mediaDialogDownload').disabled = f.format === 'web';
   $('#mediaDialogDownload').onclick = () => downloadAsset(f, taskId);
+  $('#mediaDialogReply').onclick = () => {
+    mediaDialog.close();
+    replyToAsset(f, taskId);
+  };
+  $('#mediaDialogExternal').onclick = () => openAssetTab(f, taskId);
   const stage = $('#mediaDialogStage');
   stage.append(createMedia(f, taskId, { modal: true }));
   const media = stage.querySelector('video,audio');
@@ -974,9 +1001,64 @@ $('#download').onclick = () =>
   );
 $('#assetSearch').oninput = renderAssets;
 ['assetFormat', 'assetCreator', 'assetSort'].forEach((id) => ($('#' + id).onchange = renderAssets));
-$('#review').onclick = () => {
-  $('#msg').focus();
-};
+function replyToAsset(f, taskId) {
+  if (!f || run?.id !== taskId) return;
+  const input = $('#msg');
+  const prefix = 'Phản hồi về tệp "' + f.name.replace(/[\r\n]+/g, ' ') + '": ';
+  if (!input.value.includes(prefix)) input.value = (input.value ? input.value + ' ' : '') + prefix;
+  if (input.disabled) toast('Đã chuẩn bị phản hồi. Tiếp tục phiên để gửi.');
+  else {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+function openAssetTab(f, taskId) {
+  if (!f || run?.id !== taskId) return;
+  const tab = window.open('about:blank', '_blank');
+  if (!tab) {
+    toast('Trình duyệt đã chặn tab mới.');
+    return;
+  }
+  tab.opener = null;
+  const doc = tab.document;
+  doc.title = f.name;
+  doc.body.style.cssText =
+    'margin:0;background:#111915;color:#fff;font:14px system-ui;display:grid;place-items:center;min-height:100vh';
+  const path = new URL(fileEndpoint(taskId, f.id), location.origin).href;
+  let node;
+  if (f.format === 'web') {
+    node = doc.createElement('iframe');
+    node.setAttribute('sandbox', '');
+    node.title = f.name;
+    node.src = path + '/web';
+    node.style.cssText = 'width:100vw;height:100vh;border:0;background:white';
+  } else if (['image', 'video', 'audio'].includes(f.format)) {
+    node = doc.createElement(f.format === 'image' ? 'img' : f.format);
+    node.src = path + '/stream';
+    if (f.format === 'image') node.alt = f.name;
+    else {
+      node.controls = true;
+      node.playsInline = true;
+      node.preload = 'metadata';
+    }
+    node.style.cssText = 'max-width:100vw;max-height:100vh;object-fit:contain';
+  } else {
+    node = doc.createElement('button');
+    node.textContent = 'Tải xuống ' + f.name;
+    node.onclick = () => downloadAsset(f, taskId);
+  }
+  doc.body.append(node);
+}
+$('#review').onclick = () =>
+  replyToAsset(
+    run?.files.find((f) => f.id === chosen),
+    run?.id,
+  );
+$('#openExternal').onclick = () =>
+  openAssetTab(
+    run?.files.find((f) => f.id === chosen),
+    run?.id,
+  );
 $('#expand').onclick = () => openMediaViewer(chosen, true);
 $('#motion').onclick = () => {
   anim = !anim;

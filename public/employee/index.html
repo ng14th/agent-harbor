@@ -56,6 +56,8 @@
         </symbol>
         <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3" /></symbol>
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3" /></symbol>
+        <symbol id="i-reply" viewBox="0 0 24 24"><path d="m10 7-5 5 5 5m-5-5h8a5 5 0 0 1 5 5v2" /></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-8 8m-2-7H5v13h13v-4" /></symbol>
         <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" /></symbol>
         <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16" /></symbol>
         <symbol id="i-browser" viewBox="0 0 24 24">
@@ -266,10 +268,21 @@
                       type="button"
                       class="ghost review-action"
                       id="review"
-                      title="Phản hồi"
-                      aria-label="Phản hồi"
+                      title="Phản hồi cho agent"
+                      aria-label="Phản hồi cho agent"
+                      disabled
                     >
-                      <svg class="icon"><use href="#i-chat" /></svg>
+                      <svg class="icon"><use href="#i-reply" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost review-action"
+                      id="openExternal"
+                      title="Mở trong tab mới"
+                      aria-label="Mở trong tab mới"
+                      disabled
+                    >
+                      <svg class="icon"><use href="#i-external" /></svg>
                     </button>
                     <button
                       type="button"
@@ -413,12 +426,38 @@
           <h2 id="mediaDialogTitle">Xem kết quả</h2>
           <p id="mediaDialogMeta"></p>
         </div>
-        <button type="button" class="ghost" id="mediaDialogDownload" title="Tải xuống">
-          <svg class="icon"><use href="#i-download" /></svg>Tải xuống
-        </button>
-        <button type="button" class="ghost" id="mediaDialogClose" aria-label="Đóng">
-          <svg class="icon"><use href="#i-close" /></svg>
-        </button>
+        <div class="media-dialog-actions">
+          <button
+            type="button"
+            class="media-action"
+            id="mediaDialogDownload"
+            title="Tải xuống"
+            aria-label="Tải xuống"
+          >
+            <svg class="icon"><use href="#i-download" /></svg>
+          </button>
+          <button
+            type="button"
+            class="media-action"
+            id="mediaDialogReply"
+            title="Phản hồi cho agent"
+            aria-label="Phản hồi cho agent"
+          >
+            <svg class="icon"><use href="#i-reply" /></svg>
+          </button>
+          <button
+            type="button"
+            class="media-action"
+            id="mediaDialogExternal"
+            title="Mở trong tab mới"
+            aria-label="Mở trong tab mới"
+          >
+            <svg class="icon"><use href="#i-external" /></svg>
+          </button>
+          <button type="button" class="media-action" id="mediaDialogClose" title="Đóng" aria-label="Đóng">
+            <svg class="icon"><use href="#i-close" /></svg>
+          </button>
+        </div>
       </header>
       <div class="media-dialog-stage" id="mediaDialogStage"></div>
     </dialog>
