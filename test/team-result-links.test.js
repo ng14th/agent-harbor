@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { marked } from 'marked';
-import { layoutHarborResultLinks } from '../src/features/teams/team-result-links.js';
+import { layoutHarborResultLinks, requestPreviewFiles, renderRequestPreviewLinks } from '../src/features/teams/team-result-links.js';
 import { renderTeamReportParts } from '../src/features/teams/team-report.js';
 
 const video='[Tải video robot dùng máy tính](output:robot.mp4)';
@@ -68,4 +68,17 @@ test('only Harbor main result text is laid out; source and raw result object are
   assert.match(parts.summary,/<p>MP4 H.264<\/p>/);
   const diagnostic=renderTeamReportParts({...report,outcome:'failure'},{esc:String,badge:()=>'',text:(value,plain)=>{assert.equal(value,original);if(!plain)return '';return '<pre>error</pre>';},includeStatistics:false});
   assert.match(diagnostic.summary,/<pre>error<\/pre>/);
+});
+
+test('request fallback links only exact session-owned media inside a completed request range',()=>{
+  const a={id:'a',status:'completed',startedAt:'2026-12-25T03:53:51.267Z',finishedAt:'2026-12-25T03:54:33.928Z',result:'Đã tạo ảnh.'};
+  const b={id:'b',status:'completed',startedAt:'2026-12-25T03:52:00Z',finishedAt:'2026-12-25T03:53:50Z'};
+  const now=Date.parse('2026-12-25T03:54:27.769Z'),key='harbor-image:ed6e9e81-ce5a-4053-ad23-00505e9f9e66';
+  const valid={key,origin:'agent',format:'image',updatedAt:now,name:'Ảnh AI tạo',size:100};
+  const candidates=[valid,{...valid,key:'output:old.png',updatedAt:Date.parse('2026-12-25T03:53:40Z')},{...valid,key:'output:next.png',updatedAt:now+120000},{...valid,key:'workspace.png'},{...valid,key:'output:uploaded.png',origin:'user'},{...valid,key:'output:../private.png'},{...valid,key:'output:empty.png',size:0}];
+  assert.deepEqual(requestPreviewFiles(a,[a,b],candidates),[valid]);
+  assert.deepEqual(requestPreviewFiles(a,[a,b],candidates,'[Xem ảnh](output:existing.png)'),[]);
+  assert.deepEqual(requestPreviewFiles({...a,status:'running'},[a,b],candidates),[]);
+  assert.deepEqual(requestPreviewFiles(a,[a,{...b,finishedAt:a.finishedAt}],candidates),[]);
+  assert.match(renderRequestPreviewLinks([valid],String,'Xem kết quả'),/data-media-source="harbor-image%3Aed6e9e81/);
 });

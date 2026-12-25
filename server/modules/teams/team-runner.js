@@ -73,7 +73,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.configurationSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
     state.accessPolicyVersion = teamAccessVersion; state.promptLogVersion = promptLogVersion;
-    state.promptControlsVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
+    state.promptControlsVersion = 1; state.directPromptVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
     state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid;
     state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
@@ -528,7 +528,7 @@ export async function runConversation(job) {
   });
   function save() {
     state.revision = (state.revision || 0) + 1;
-    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
+    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.directPromptVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
     state.promptLogVersion = promptLogVersion; state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
@@ -566,8 +566,13 @@ export async function runConversation(job) {
   }
   if (!state) queue.add({ id: job.id, text: job.taskMission?.prompt || job.prompt, prompt: job.prompt, attachments: job.attachments || [] }, { limit: 6000 });
   else if(queue.read().cancelRequest)await finishCancelled(state,queue.read().cancelRequest);
-  else if (queue.read().active) { queue.finish(queue.read().active.id); queue.pause(true); }
-  let item = state ? null : queue.take();
+  else if (queue.read().active) {
+    const active=queue.read().active;
+    if(active.directPending) { /* Reserved but not dispatched yet. */ }
+    else if(active.directDispatch && !state.messages?.some(m=>m.kind==='task'&&m.requestId===active.id))queue.recoverTeamDirect(active.id);
+    else {queue.finish(active.id);queue.pause(true);}
+  }
+  let item = state ? null : queue.takeTeam();
   try {
     while (!stopped) {
       if (item !== null) {
@@ -606,7 +611,7 @@ export async function runConversation(job) {
           }
           const pending = queue.read();
           if (pending.paused && state.status !== 'paused') { state.status = 'paused'; save(); }
-          if (stopped || !pending.paused && (existsSync(inbox) || pending.items.some(item => !item.editing && !item.error) || existsSync(join(job.path, 'pause.json')))) {
+          if (stopped || !pending.paused && (existsSync(inbox) || pending.active?.directPending || pending.items.some(item => !item.editing && !item.error) || existsSync(join(job.path, 'pause.json')))) {
             clearInterval(timer); wake = null; resolve();
           }
         };
@@ -629,7 +634,7 @@ export async function runConversation(job) {
         const prompt = JSON.parse(readFileSync(inbox, 'utf8')).prompt;
         queue.add({ text: prompt, prompt, attachments: [] }, { limit: 6000 }); rmSync(inbox);
       }
-      item = queue.take();
+      item = queue.takeTeam();
       if (item) { state.status = 'running'; save(); }
     }
   } finally {

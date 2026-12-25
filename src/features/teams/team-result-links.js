@@ -1,5 +1,6 @@
 import { marked } from 'marked';
-import { sessionMediaSource } from '../../../shared/session-media-links.js';
+import {requestOwnedMedia} from '../../../shared/team-request-media.js';
+import { sessionMediaLinks, sessionMediaSource } from '../../../shared/session-media-links.js';
 
 // A generic web citation is not a deliverable. Accept explicit result/access
 // labels, media/document downloads, and Harbor's genuine local artifact URIs.
@@ -103,4 +104,24 @@ export function layoutHarborResultLinks(value) {
   if (links.length > 1 && sameLineMultiple && /^(?:[ \t]*(?:\r\n|\n|\r|$))/.test(tail))
     return links.join(eol + eol) + tail;
   return value;
+}
+
+// No model-generated link is invented. Only the existing session-owned media
+// index can supply a fallback for a completed, disjoint request time window.
+export function hasTeamResultLink(value) {
+  const text=String(value||'');
+  if(sessionMediaLinks(text).length)return true;
+  try {
+    let found=false;
+    marked.walkTokens(marked.lexer(text),token=>{if(deliverable(token))found=true;});
+    return found;
+  }catch{return true;}
+}
+export function requestPreviewFiles(request, requests, items, resultText = request?.result) {
+  return hasTeamResultLink(resultText)?[]:requestOwnedMedia(request,requests,items,['image','legacy-image','video','audio','pdf']);
+}
+export function renderRequestPreviewLinks(files,esc,label) {
+  if(!files.length)return '';
+  return '<div class="team-result-preview-links chat-markdown">'+files.map(file=>
+    '<a href="#session-media" data-team-result-preview data-media-source="'+esc(encodeURIComponent(file.key))+'">'+esc(label+': '+(file.name||'Media'))+'</a>').join('')+'</div>';
 }

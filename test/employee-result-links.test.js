@@ -24,3 +24,13 @@ test('artifact projection omits internal path, output key and revision',()=>{
  const view=employeeRunView({status:'idle'}, {id:'run-a',name:'Demo',teamId:'team-a',messages:[]},files);
  for(const f of view.files)for(const key of ['key','path','outputKey','version'])assert.equal(key in f,false);
 });
+test('employee preview buttons belong only to the completed request, without borrowing older results',()=>{
+  const first={id:'first',status:'completed',startedAt:'2026-12-25T03:53:51Z',finishedAt:'2026-12-25T03:54:33Z',tasks:[]};
+  const textOnly={id:'second',status:'completed',startedAt:'2026-12-25T04:24:00Z',finishedAt:'2026-12-25T04:24:32Z',tasks:[]};
+  const item={id:'generated-image',key:'harbor-image:11111111-2222-3333-4444-555555555555',name:'Ảnh AI tạo',origin:'agent',format:'image',size:100,updatedAt:Date.parse('2026-12-25T03:54:27Z')};
+  const record={id:'safe-task',name:'Fixture',teamId:'team',messages:[]};
+  const run={status:'idle',members:[],harness:{requests:[first,textOnly]}};
+  assert.equal(employeeRunView(run,record,[item]).previewFiles.length,0);
+  assert.doesNotMatch(employeeRunView(run,record,[item]).result.description,/Xem các tệp/);
+  assert.deepEqual(employeeRunView({...run,harness:{requests:[first]}},record,[item]).previewFiles,[{fileId:'generated-image',name:'Ảnh AI tạo'}]);
+});

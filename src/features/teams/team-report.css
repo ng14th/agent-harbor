@@ -82,3 +82,5 @@
 
 
 .team-report-issue-body>.team-report-facts{margin-top:0;padding-top:7px}
+
+.team-result-preview-links{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:3px 0 4px}.team-result-preview-links>a{font-size:.8125rem;font-weight:650;color:var(--mint);overflow-wrap:anywhere;max-width:100%}.team-result-preview-links>a:hover{text-decoration:underline}

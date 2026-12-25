@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { estimateTeamRemaining } from '../../../shared/team-remaining.js';
 import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import { requestOwnedMedia } from '../../../shared/team-request-media.js';
 import { createTeamReply, appendTeamReply, readTeamReply } from '../../../shared/team-message-reply.js';
 import {
   attachmentCount,
@@ -99,6 +100,7 @@ export function employeeArtifacts(runId, rows, adminView = false) {
     )
     .map((row) => ({
       id: stableId(JSON.stringify([runId, row.key, row.version])),
+      origin: 'agent',
       key: row.key,
       path: row.path,
       outputKey: row.outputKey,
@@ -151,6 +153,10 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   const current = status(run.status);
   const rstatus = request ? status(request.status) : current;
   const completed = rstatus === 'completed' || current === 'completed';
+  const previewFiles = requestOwnedMedia(request, requests, files).map((f) => ({
+    fileId: f.id,
+    name: f.name,
+  }));
   const direct =
     request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
   const timingVisible =
@@ -231,6 +237,8 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     status: current,
     requestStatus: rstatus,
     requestId: request?.id || null,
+    directPrompt: run.directPrompt?{id:run.directPrompt.id,text:employeeText(readTeamReply(run.directPrompt.text).text,6000),at:safeDate(run.directPrompt.at)}:null,
+    previewFiles,
     directResult: Boolean(direct && completed),
     resultAt: request?.finishedAt ? safeDate(request.finishedAt) : null,
     revision: Number.isSafeInteger(run.revision) ? run.revision : 0,
@@ -261,19 +269,20 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
           : 'Đã hoàn tất yêu cầu'
         : rstatus === 'running'
           ? 'Đang xử lý yêu cầu'
-          : files.length
+          : previewFiles.length
             ? 'Đã có kết quả để xem'
             : 'Chưa có kết quả',
       description: completed
         ? direct
           ? 'Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker.'
           : tasks.length
-            ? `Team đã kết thúc lượt làm việc. Đã nghiệm thu ${accepted}/${tasks.length} nhiệm vụ. Xem các tệp kết quả được chia sẻ.`
-            : 'Team đã kết thúc lượt làm việc. Xem các tệp kết quả được chia sẻ.'
+            ? `Team đã kết thúc lượt làm việc. Đã nghiệm thu ${accepted}/${tasks.length} nhiệm vụ.${previewFiles.length ? ' Xem các tệp kết quả được chia sẻ.' : ''}`
+            : 'Team đã kết thúc lượt làm việc.' +
+              (previewFiles.length ? ' Xem các tệp kết quả được chia sẻ.' : '')
         : rstatus === 'running'
           ? 'Kết quả của lượt này sẽ xuất hiện khi Team hoàn tất.'
-          : files.length
-            ? 'Các tệp kết quả của task đã sẵn sàng xem trước.'
+          : previewFiles.length
+            ? 'Các tệp kết quả của lượt này đã sẵn sàng xem trước.'
             : 'Agent Harbor đang xử lý hoặc chờ nhiệm vụ tiếp theo.',
       verified: completed && !direct && tasks.length > 0 && accepted === tasks.length,
     },
@@ -328,10 +337,12 @@ function employeeHistory(run, record, files, adminView) {
   const requests = (run.harness?.requests || []).slice(-100);
   return requests.slice(0, -1).map((request, index) => {
     const oldRun = { ...run, status: request.status, harness: { requests: [request] } };
-    const view = employeeRunView(oldRun, { ...record, messages: [] }, []);
+    const matched = requestOwnedMedia(request, requests, files);
+    const view = employeeRunView(oldRun, { ...record, messages: [] }, matched);
     const parts = adminView ? employeeResultParts(request.result || '', files) : [];
     return {
       ...view,
+      files: [],
       requestId: request.id || 'earlier-' + index,
       ...employeeQuestionDetails(run, record, request, adminView),
       adminResultParts: parts,

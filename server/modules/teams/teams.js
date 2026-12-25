@@ -811,8 +811,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       try { prompt = JSON.parse(readFileSync(jobFile, 'utf8')).prompt; } catch {}
     }
     const firstQuestion = teamFirstQuestion({ ...record, messages: saved.messages, prompt });
-    const pending = existsSync(join(path, 'next-prompt.json'));
-    const awaitingInput = status === 'paused' && !createPromptQueue(store, 'team:' + record.id).read().active;
+    const savedQueue=createPromptQueue(store,'team:'+record.id).read();
+    const reserved=savedQueue.active;
+    const directPrompt=reserved?.directDispatch&&!saved.messages?.some(m=>m.kind==='task'&&m.requestId===reserved.id)?{id:reserved.id,text:reserved.text,at:reserved.createdAt}:null;
+    const pending = existsSync(join(path, 'next-prompt.json')) || Boolean(directPrompt);
+    const awaitingInput = status === 'paused' && !savedQueue.active;
     const configurationLocked = !['stopped', 'hibernated'].includes(status) && !awaitingInput && (['running', 'paused', 'pausing'].includes(status) || pending || pauseRequested);
     const lastActiveAt = Math.max(record.lastActiveAt || Date.parse(record.createdAt) || 0, statSync(join(path, 'state.json'), { throwIfNoEntry: false })?.mtimeMs || 0, statSync(jobFile, { throwIfNoEntry: false })?.mtimeMs || 0);
     const pendingPolicy = record.pendingMemberPolicy && saved.configurationRevision !== record.pendingMemberPolicy.revision && session?.status === 'running';
@@ -820,7 +823,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const visibleMembers=pendingPolicy&&['running','pausing'].includes(status)?record.pendingMemberPolicy.previousMembers:record.members;
       saved.liveActivity=sanitizeLiveActivity(saved.liveActivity,{cwd:record.cwd,requestId:saved.requestId,agentIds:(visibleMembers||[]).map(member=>member.id)});
     }
-    return { ...record, ...(pendingPolicy && ['running', 'pausing'].includes(status) ? { members: record.pendingMemberPolicy.previousMembers } : {}), pendingMemberPolicy: undefined, memberPolicyPending: Boolean(pendingPolicy), terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? saved : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
+    return { ...record, ...(pendingPolicy && ['running', 'pausing'].includes(status) ? { members: record.pendingMemberPolicy.previousMembers } : {}), pendingMemberPolicy: undefined, memberPolicyPending: Boolean(pendingPolicy), terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? {...saved,directPrompt} : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
   function completions(since) {
     return records().flatMap(record => {
@@ -1358,7 +1361,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function promptQueue(sessionId) { const record = findRun(sessionId); return createPromptQueue(store, 'team:' + record.id); }
   function promptState(sessionId) {
     const current = state(findRun(sessionId), true), saved = promptQueue(sessionId).read();
-    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: Boolean(saved.cancelRequest)||['running', 'pausing'].includes(current.status), canceling:Boolean(saved.cancelRequest), cancelSupported:current.teamCancelVersion===1, paused: !saved.cancelRequest&&(saved.paused || ['paused', 'pausing'].includes(current.status)), pausing: !saved.cancelRequest&&(current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json'))), canSteer: true, steerHelp: current.steerStatusSupported ? 'Steer gửi tới agent đang hỗ trợ trực tiếp; nếu không hỗ trợ thì lưu cho lượt điều phối kế tiếp.' : 'Runner cũ: steer được lưu cho lượt điều phối kế tiếp. Tạm dừng rồi tiếp tục để dùng trạng thái steer và timeout mới.' };
+    return { ...saved, recent: undefined, supported: current.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(current.status), available: current.canContinue, processing: Boolean(saved.cancelRequest||saved.active)||['running', 'pausing'].includes(current.status), canceling:Boolean(saved.cancelRequest), cancelSupported:current.teamCancelVersion===1, paused: !saved.cancelRequest&&(saved.paused || ['paused', 'pausing'].includes(current.status)), pausing: !saved.cancelRequest&&(current.status === 'pausing' || existsSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'interrupt.json'))), canSteer: true, steerHelp: current.steerStatusSupported ? 'Steer gửi tới agent đang hỗ trợ trực tiếp; nếu không hỗ trợ thì lưu cho lượt điều phối kế tiếp.' : 'Runner cũ: steer được lưu cho lượt điều phối kế tiếp. Tạm dừng rồi tiếp tục để dùng trạng thái steer và timeout mới.' };
   }
   function ensurePromptRunner(sessionId) {
     const record = findRun(sessionId), current = state(record, true);
@@ -1369,15 +1372,17 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const noActiveTurn = !promptQueue(sessionId).read().active;
     const outdatedMemberPolicy = noActiveTurn && ['idle', 'paused'].includes(current.status) && (!current.memberPolicySupported || !current.steerStatusSupported);
     const outdatedAccess = ['idle', 'paused'].includes(current.status) && current.accessPolicyVersion !== teamAccessVersion;
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || current.status === 'idle' && (current.teamCancelVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
+    const outdatedDirect=noActiveTurn&&current.status==='idle'&&current.directPromptVersion!==1;
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || outdatedDirect || current.status === 'idle' && (current.teamCancelVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
+    const current=state(findRun(sessionId),true);
     ensurePromptRunner(sessionId);
     if(promptQueue(sessionId).read().cancelRequest)throw failure('Đang hủy yêu cầu. Đợi agent kết thúc.');
     if (input.resume && promptState(sessionId).pausing) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
     const queue = promptQueue(sessionId);
     if (input.editingId) queue.replace(input.editingId, input.revision, input, { resume: input.resume === true, limit: 6000 });
-    else queue.add(input, { resume: input.resume === true, replaceCurrent: input.replaceCurrent === true, limit: 6000 });
+    else queue.addTeamPrompt(input, { resume: input.resume === true, replaceCurrent: input.replaceCurrent === true, limit: 6000, direct:['idle','stopped','hibernated'].includes(current.status)&&!current.pending&&!current.pauseRequested });
     if (input.resume) rmSync(join(dataDir, 'team-runs', findRun(sessionId).id, 'pause.json'), { force: true });
     return promptState(sessionId);
   }
@@ -1402,7 +1407,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     if(current.teamCancelVersion!==1)throw failure('Runner cũ chưa hỗ trợ hủy riêng. Đợi lượt hiện tại hoàn tất hoặc tạm dừng.');
     if(!current.hasTerminal)throw failure('Phiên team đã dừng.');
     const changed=queue.requestTeamCancel(target.id,current.requestId);
-    if(changed.cancelRequest?.itemId===target.id){
+    if(changed.cancelRequest?.itemId===target.id||saved.active?.directPending&&!changed.active){
       const path=join(dataDir,'team-runs',record.id);
       // Supersede a genuine pause requested for this same turn, if any.
       rmSync(join(path,'pause.json'),{force:true});

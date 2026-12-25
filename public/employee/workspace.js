@@ -243,6 +243,15 @@ function groupTask(t) {
     return ['Đã kết thúc', 'error'];
   return ['Chờ lệnh', 'waiting'];
 }
+function taskIcon(name) {
+  return /video|clip|phim/i.test(name)
+    ? 'film'
+    : /ảnh|hình|image/i.test(name)
+      ? 'preview'
+      : /code|source|lập trình/i.test(name)
+        ? 'code'
+        : 'briefcase';
+}
 function updateTasks() {
   const g = $('#taskGroups'),
     q = $('#taskSearch').value.toLocaleLowerCase();
@@ -252,7 +261,7 @@ function updateTasks() {
       .map((group) => {
         const rows = items.filter((t) => groupTask(t)[0] === group);
         return rows.length
-          ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map((t) => `<button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon('chat')}</span><span class="task-state ${groupTask(t)[1]}"></span><span class="task-copy"><strong>${esc(t.name)}</strong><small>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button>`).join('')}</section>`
+          ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map((t) => `<button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button>`).join('')}</section>`
           : '';
       })
       .join('') || '<div class="task-empty">Chưa có task</div>';
@@ -401,7 +410,14 @@ async function refreshRun() {
         ...run,
         files: data.files,
         history: data.history || [],
-        ...(same ? { adminResultParts: data.adminResultParts, adminResult: data.adminResult } : {}),
+        ...(same
+          ? {
+              adminResultParts: data.adminResultParts,
+              adminResult: data.adminResult,
+              previewFiles: data.previewFiles || [],
+              result: data.result,
+            }
+          : {}),
       };
     } else run = data;
     renderRun();
@@ -426,6 +442,11 @@ async function refreshLive(force = false) {
       ...data,
       files: run?.files || [],
       history: run?.history || [],
+      previewFiles: same ? run?.previewFiles || [] : [],
+      result:
+        same && data.requestStatus === 'completed' && run?.requestStatus === 'completed'
+          ? run.result || data.result
+          : data.result,
       adminResultParts: same ? run?.adminResultParts : [],
       adminResult: same ? run?.adminResult : '',
     };
@@ -552,12 +573,35 @@ function setMessageReply(id, author) {
   renderReplyDraft();
   $('#msg').focus();
 }
+function fallbackResultMarkup(view) {
+  if ((view.adminResultParts || []).some((p) => p.fileId)) return '';
+  const files = view.previewFiles || [];
+  if (!files.length) return '';
+  return (
+    '<div class="employee-result-files">' +
+    files
+      .map(
+        (f) =>
+          '<button type="button" class="result-open" data-result-file="' +
+          esc(f.fileId) +
+          '" title="' +
+          esc(f.name) +
+          '">' +
+          icon('play') +
+          ' Xem kết quả' +
+          (files.length > 1 ? ' · ' + esc(f.name) : '') +
+          '</button>',
+      )
+      .join('') +
+    '</div>'
+  );
+}
 function reportCard(view, current = true) {
   const key = view.requestId || 'current';
   const issue = Boolean(view.hasError && view.error);
   const selectedTab = issue && (current ? tab : historyTabs.get(key)) === 'error' ? 'error' : 'result';
   const completed = view.steps.filter((s) => s.status === 'completed').length;
-  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>' : ''}</div><div class="result-line"><strong>${esc(view.result.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(view.result.description)}</p>${current && view.requestStatus !== 'running' && view.files.length && !(view.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>' : ''}</div><div class="result-line"><strong>${esc(view.result.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(view.result.description)}</p>${fallbackResultMarkup(view)}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
 }
 function questionBubble(view) {
   const text = view.question || view.text;
@@ -595,8 +639,10 @@ function renderRun() {
     run.resultAt,
     run.history,
     run.requestId,
+    run.directPrompt,
     run.steps,
     run.result,
+    run.previewFiles,
     run.adminResult,
     run.adminResultParts,
     run.error,
@@ -614,7 +660,7 @@ function renderRun() {
     chat.innerHTML =
       history.map((view) => questionBubble(view) + reportCard(view, false)).join('') +
       (run.question ? questionBubble(run) : run.messages.map((m) => questionBubble(m)).join('')) +
-      reportCard(run, true);
+      reportCard(run, true) + (run.directPrompt?questionBubble({question:run.directPrompt.text,questionAt:run.directPrompt.at}):'');
     const snapshot = statusSnapshots.get(run.id);
     if (snapshot)
       chat.insertAdjacentHTML(
@@ -651,12 +697,6 @@ function renderRun() {
         (button) =>
           (button.onclick = () => setMessageReply(button.dataset.replyId, button.dataset.replyAuthor)),
       );
-    if ($('#openLatest'))
-      $('#openLatest').onclick = () => {
-        const id = run.files[0]?.id;
-        choose(id);
-        openMediaViewer(id);
-      };
     chat.querySelectorAll('[data-result-file]').forEach(
       (b) =>
         (b.onclick = () => {
@@ -1455,13 +1495,7 @@ function reportTiming(value) {
     value.requestStatus === 'running'
   )
     return 'EST: Tạm dừng';
-  const initial = value.initialEstimate;
-  const recorded = initial
-    ? ' · EST: ' +
-      durationLabel(initial.lowSeconds) +
-      (initial.highSeconds !== initial.lowSeconds ? ' – ' + durationLabel(initial.highSeconds) : '')
-    : '';
-  return 'Thống kê: ' + durationLabel(value.elapsed) + recorded;
+  return 'Thống kê: ' + durationLabel(value.elapsed);
 }
 function showComposerError(message) {
   const node = $('#composerError');

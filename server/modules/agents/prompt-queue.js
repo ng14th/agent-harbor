@@ -35,21 +35,26 @@ export function createPromptQueue(store, scope) {
     if (revision !== undefined && item.revision !== revision) throw failure('Yêu cầu đã thay đổi. Tải lại hàng đợi.');
     return item;
   }
+  function append(input,{resume=false,replaceCurrent=false,limit,continuationOf,direct=false}={}) {
+    const entry=promptEntry(input,limit);
+    if(continuationOf)entry.continuationOf=continuationOf;
+    return change(state=>{
+      if(state.active?.id===entry.id||state.items.some(item=>item.id===entry.id)||state.recent.includes(entry.id))return;
+      if(direct&&!resume&&!replaceCurrent&&!state.paused&&!state.cancelRequest&&!state.active&&!state.items.length){
+        // Reserve the active slot atomically. This request is not in FIFO items.
+        state.active={...entry,directDispatch:true,directPending:true};state.waiting=false;state.needsContinuation=false;return;
+      }
+      if(state.items.length>=32)throw failure('Hàng đợi đã có 32 yêu cầu.');
+      if(replaceCurrent&&(!state.paused||state.active))throw failure('Tạm dừng lượt hiện tại trước khi áp dụng chỉnh sửa.');
+      state.waiting=Boolean(state.cancelRequest);
+      if(replaceCurrent)state.items.unshift(entry);else state.items.push(entry);
+      if(resume&&!state.cancelRequest){state.paused=false;state.needsContinuation=false;}
+    });
+  }
   return {
     read,
-    add(input, { resume = false, replaceCurrent = false, limit, continuationOf } = {}) {
-      const entry = promptEntry(input, limit);
-      if (continuationOf) entry.continuationOf = continuationOf;
-      return change(state => {
-        if (state.active?.id === entry.id || state.items.some(item => item.id === entry.id) || state.recent.includes(entry.id)) return;
-        if (state.items.length >= 32) throw failure('Hàng đợi đã có 32 yêu cầu.');
-        if (replaceCurrent && (!state.paused || state.active)) throw failure('Tạm dừng lượt hiện tại trước khi áp dụng chỉnh sửa.');
-        state.waiting = Boolean(state.cancelRequest);
-        if (replaceCurrent) state.items.unshift(entry);
-        else state.items.push(entry);
-        if (resume && !state.cancelRequest) { state.paused = false; state.needsContinuation = false; }
-      });
-    },
+    add(input, options) { return append(input,options); },
+    addTeamPrompt(input, options) { return append(input,options); },
     edit(id, revision) { return change(state => { const item = find(state, id, revision); item.editing = true; item.revision++; return item; }); },
     replace(id, revision, input, { resume = false, limit } = {}) {
       const replacement = promptEntry({ ...input, id }, limit);
@@ -75,6 +80,22 @@ export function createPromptQueue(store, scope) {
         state.active = { ...item, startedAt: Date.now() }; return state.active;
       });
     },
+    takeTeam() {
+      const current=read();
+      if(!current.active?.directPending)return this.take();
+      if(current.paused||current.waiting||current.cancelRequest)return null;
+      return change(state=>{
+        if(state.paused||state.waiting||state.cancelRequest||!state.active?.directPending)return null;
+        delete state.active.directPending;state.active.startedAt=Date.now();return state.active;
+      });
+    },
+    recoverTeamDirect(id) {
+      return change(state=>{
+        if(state.active?.id===id&&state.active.directDispatch&&!state.active.directPending&&!state.cancelRequest){
+          state.active.directPending=true;delete state.active.startedAt;
+        }
+      });
+    },
     takeSteer(id, revision) { return change(state => {
       if (state.cancelRequest||state.paused) throw failure('Tiếp tục phiên trước khi steer.');
       const item = find(state, id, revision);
@@ -90,7 +111,7 @@ export function createPromptQueue(store, scope) {
     }); },
     pause(needsContinuation = false) { return change(state => { if(state.cancelRequest)return; state.needsContinuation = needsContinuation || (state.paused && state.needsContinuation) || false; state.paused = true; state.waiting = false; }); },
     resume() { return change(state => { if(state.cancelRequest)return; state.paused = false; state.needsContinuation = false; state.waiting = false; }); },
-    wait() { return change(state => { if(state.cancelRequest)return; state.active = null; state.paused = false; state.needsContinuation = false; state.waiting = true; }); },
+    wait() { return change(state => { if(state.cancelRequest)return; if(state.active?.directPending){const item={...state.active};delete item.directPending;delete item.directDispatch;state.items.unshift(item);} state.active = null; state.paused = false; state.needsContinuation = false; state.waiting = true; }); },
     resumeWith(id, revision) { return change(state => {
       if (state.cancelRequest||(!state.paused && !state.waiting) || state.active) throw failure('Tạm dừng lượt hiện tại trước khi steer.');
       const item = find(state, id, revision);
@@ -105,6 +126,7 @@ export function createPromptQueue(store, scope) {
       if(state.cancelRequest)return;
       const active=state.active, target=active||state.paused&&state.needsContinuation&&state.last;
       if(!target||active?.finalizing||!expectedId||target.id!==expectedId)return;
+      if(active?.directPending){state.active=null;state.recent=[...state.recent.filter(id=>id!==target.id),target.id].slice(-64);state.paused=false;state.needsContinuation=false;state.waiting=true;return;}
       state.cancelRequest={itemId:target.id,requestId:active?(target.continuationOf||target.id):(requestId||target.continuationOf||target.id),at:new Date().toISOString()};
       state.paused=false;state.needsContinuation=false;state.waiting=true;
     }); },

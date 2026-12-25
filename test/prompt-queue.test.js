@@ -134,3 +134,27 @@ test('team cancel of a paused continuation does not create a replay', t => {
   assert.equal(queue.read().paused,false);assert.equal(queue.read().needsContinuation,false);assert.equal(queue.read().last,null);
   assert.equal(queue.take(),null);queue.resume();assert.equal(queue.take().id,next.id);
 });
+
+test('idle Team reserves direct active slot atomically; the second request alone enters FIFO',t=>{
+  const {queue,peer,separate}=fixture(t),a=entry('direct'),b=entry('busy'),c=entry('next');
+  const direct=queue.addTeamPrompt(a,{direct:true});
+  assert.equal(direct.active.id,a.id);assert.equal(direct.active.directPending,true);assert.equal(direct.items.length,0);
+  peer.addTeamPrompt(b,{direct:true});assert.deepEqual(queue.read().items.map(x=>x.id),[b.id]);assert.equal(separate.read().active,null);
+  assert.equal(queue.takeTeam().id,a.id);assert.equal(peer.takeTeam(),null);assert.equal(queue.read().active.directPending,undefined);
+  queue.delivered(a);queue.finish(a.id);assert.equal(peer.takeTeam().id,b.id);peer.finish(b.id);
+  queue.addTeamPrompt(c,{direct:true});assert.equal(queue.read().active.id,c.id);assert.equal(queue.read().items.length,0);
+});
+test('direct reservation recovers before dispatch and cancellation cannot cancel an older completed request',t=>{
+  const {queue,peer}=fixture(t),a=entry('direct'),b=entry('later');
+  queue.addTeamPrompt(a,{direct:true});queue.takeTeam();queue.recoverTeamDirect(a.id);assert.equal(peer.read().active.directPending,true);
+  peer.addTeamPrompt(b,{direct:true});queue.requestTeamCancel(a.id,'old-request');
+  assert.equal(peer.read().active,null);assert.equal(peer.read().cancelRequest,undefined);assert.deepEqual(peer.read().items.map(x=>x.id),[b.id]);assert.equal(peer.takeTeam(),null);
+  peer.resume();assert.equal(peer.takeTeam().id,b.id);
+});
+test('existing queued or paused requests never get overtaken by direct dispatch',t=>{
+  const {queue,peer}=fixture(t),older=entry('older'),newer=entry('newer');
+  queue.pause();queue.addTeamPrompt(older,{direct:true});assert.equal(queue.read().active,null);
+  queue.resume();peer.addTeamPrompt(newer,{direct:true});
+  assert.deepEqual(queue.read().items.map(x=>x.id),[older.id,newer.id]);
+  assert.equal(queue.takeTeam().id,older.id);
+});
