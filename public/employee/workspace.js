@@ -160,8 +160,7 @@ function positionEmployeeAccountMenu() {
     button = $('#employeeAccountButton');
   if (menu.hidden) return;
   const anchor = button.getBoundingClientRect();
-  const railCollapsed = $('#workspaceShell').classList.contains('tasks-collapsed');
-  const preferredLeft = railCollapsed ? anchor.right + 7 : anchor.left;
+  const preferredLeft = anchor.left;
   const top = anchor.top - menu.offsetHeight - 7;
   menu.style.left = Math.max(8, Math.min(preferredLeft, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.top =
@@ -299,9 +298,7 @@ function setResultPane(value) {
   $('#workspacePane').hidden = value !== 'workspace';
   const workspace = value === 'workspace';
   $('#resultsHeadingTitle').textContent = workspace ? 'Workspace kết quả' : 'Review kết quả gần nhất';
-  $('#resultsHeadingSubtitle').textContent = workspace
-    ? 'Tất cả sản phẩm của phiên'
-    : 'Media · Web preview';
+  $('#resultsHeadingSubtitle').textContent = workspace ? 'Tất cả sản phẩm của phiên' : 'Media · Web preview';
   $('#reviewHeaderStatus').hidden = workspace;
   $('#workspaceHeaderStatus').hidden = !workspace;
   const toggle = $('#workspacePaneTab');
@@ -1211,13 +1208,14 @@ $('#sideNew').onclick = () => {
 const shell = $('#workspaceShell');
 const resizeHandle = $('#taskSidebarResize');
 const sidebarWidthKey = 'harbor.employee.taskSidebarWidth';
-const sidebarMin = 170,
-  sidebarDefault = 218;
+const sidebarMin = 230,
+  sidebarDefault = 230;
 let preferredSidebarWidth = sidebarDefault,
   sidebarDrag = null;
 try {
   const stored = Number(localStorage.getItem(sidebarWidthKey));
-  if (Number.isFinite(stored) && stored >= sidebarMin) preferredSidebarWidth = Math.min(480, stored);
+  if (Number.isFinite(stored) && stored > 0)
+    preferredSidebarWidth = Math.max(sidebarMin, Math.min(480, stored));
 } catch {}
 const sidebarMax = () => Math.min(480, Math.max(sidebarMin, innerWidth - 530));
 function applySidebarWidth(width, persist = false) {
@@ -1233,7 +1231,7 @@ function applySidebarWidth(width, persist = false) {
   }
   return value;
 }
-const canResizeSidebar = () => innerWidth > 720 && !shell.classList.contains('tasks-collapsed');
+const canResizeSidebar = () => innerWidth > 720;
 applySidebarWidth(preferredSidebarWidth);
 resizeHandle.addEventListener('pointerdown', (e) => {
   if (!canResizeSidebar() || e.button !== 0) return;
@@ -1279,21 +1277,10 @@ resizeHandle.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', () => {
   if (!sidebarDrag) applySidebarWidth(preferredSidebarWidth);
+  resizeHandle.tabIndex = canResizeSidebar() ? 0 : -1;
 });
 
-function collapse() {
-  const hidden = shell.classList.contains('tasks-collapsed');
-  $('#collapseTasks').setAttribute('aria-expanded', String(!hidden));
-  $('#collapseTasks').title = hidden ? 'Mở danh sách task' : 'Thu gọn';
-  resizeHandle.tabIndex = hidden || innerWidth <= 720 ? -1 : 0;
-  if (!hidden) applySidebarWidth(preferredSidebarWidth);
-}
-$('#collapseTasks').onclick = () => {
-  shell.classList.toggle('tasks-collapsed');
-  collapse();
-};
-if (innerWidth <= 720) shell.classList.add('tasks-collapsed');
-collapse();
+resizeHandle.tabIndex = canResizeSidebar() ? 0 : -1;
 $('#taskSearch').oninput = updateTasks;
 $('#team').onchange = () => {
   teamHeader();
