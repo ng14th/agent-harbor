@@ -2,6 +2,7 @@ import { storedZip } from './zip-store.js';
 import { employeeNeedsUserAcceptance } from './team-request-review.js';
 import { bindTeamCommands } from './team-command-input.js';
 const $ = (id) => document.querySelector(id);
+const draftImageUrls = new Map();
 const teamCommands = bindTeamCommands($('#msg'),{showExact:true});
 const esc = (value) =>
   String(value ?? '').replace(
@@ -163,6 +164,8 @@ function renderLogin() {
   timer = liveTimer = null;
   taskDrafts.clear();
   attachmentDrafts.clear();
+  releaseDraftImageUrls([]);
+  $('#employeeDraftImageDialog')?.close();
   statusSnapshots.clear();
   historyTabs.clear();
   replyDrafts.clear();
@@ -405,6 +408,7 @@ async function handleTaskAction(id, action) {
     });
     if (action === 'delete') {
       taskPins.delete(id); keepTaskPins(); taskDrafts.delete(id); attachmentDrafts.delete(id);
+      if(selected===id)renderAttachmentDrafts();
     }
     toast({ pause: 'Đã tạm dừng task.', resume: 'Đã yêu cầu tiếp tục task.', archive: 'Đã lưu trữ task.', delete: 'Đã xóa task.' }[action]);
     await reloadTaskList();
@@ -2109,38 +2113,62 @@ function updateComposer() {
   const q = $('#employeeQueue');
   q.hidden = !run?.queueCount && !run?.canceling;
   q.textContent = run?.canceling ? 'Đang hủy yêu cầu…' : (run?.queueCount || 0) + ' yêu cầu trong hàng đợi';
+  $('#employeeAttachments').querySelectorAll('[data-remove-file]').forEach(button=>button.disabled=sending);
   teamCommands.update();
 }
+// Draft thumbnails use browser-owned object URLs; no upload or server access
+// happens until the user actually sends the request.
+function isDraftImage(file) {
+  return file instanceof Blob && !file.host && (file.type.startsWith('image/') ||
+    /\.(?:png|jpe?g|gif|webp|bmp|avif|svg|ico|heic|heif|tiff?)$/i.test(file.name||''));
+}
+function releaseDraftImageUrls(visible) {
+  const keep=new Set(visible);
+  for(const [file,url] of draftImageUrls)if(!keep.has(file)){
+    URL.revokeObjectURL(url);draftImageUrls.delete(file);
+  }
+}
+function draftImageUrl(file) {
+  if(!isDraftImage(file))return null;
+  if(!draftImageUrls.has(file))draftImageUrls.set(file,URL.createObjectURL(file));
+  return draftImageUrls.get(file);
+}
+function openDraftImage(file) {
+  const url=draftImageUrls.get(file);
+  if(!url)return;
+  $('#employeeDraftImageDialog')?.close();
+  const dialog=document.createElement('dialog');
+  dialog.id='employeeDraftImageDialog';dialog.className='employee-draft-image-dialog';
+  dialog.setAttribute('aria-label','Xem trước ảnh đính kèm');
+  dialog.innerHTML=`<header><strong>${esc(file.name)}</strong><button type="button" data-close aria-label="Đóng" title="Đóng">${icon('close')}</button></header><div class="employee-draft-image-stage"><img alt="${esc(file.name)}" src="${esc(url)}"><p hidden>Không thể xem trước định dạng ảnh này.</p></div>`;
+  const image=dialog.querySelector('img');
+  image.onerror=()=>{image.hidden=true;dialog.querySelector('p').hidden=false;};
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+}
 function renderAttachmentDrafts() {
-  const files = draftAttachments(),
-    root = $('#employeeAttachments');
-  root.hidden = !files.length;
-  root.innerHTML = files
-    .map(
-      (file, i) =>
-        '<span class="employee-attachment">' +
-        icon('file') +
-        '<span title="' +
-        esc(file.name) +
-        '">' +
-        esc(file.name) +
-        '</span><button type="button" data-remove-file="' +
-        i +
-        '" title="Bỏ tệp" aria-label="Bỏ tệp">' +
-        icon('close') +
-        '</button></span>',
-    )
-    .join('');
-  root.querySelectorAll('[data-remove-file]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        if (sending) return;
-        const next = draftAttachments().filter((_, i) => i !== Number(button.dataset.removeFile));
-        attachmentDrafts.set(selected, next);
-        renderAttachmentDrafts();
-        updateComposer();
-      }),
-  );
+  const files=draftAttachments(),root=$('#employeeAttachments');
+  releaseDraftImageUrls(files);
+  root.hidden=!files.length;
+  root.innerHTML=files.map((file,i)=>{
+    const url=draftImageUrl(file);
+    const remove=`<button type="button" data-remove-file="${i}" title="Bỏ tệp" aria-label="Bỏ ${esc(file.name)}" ${sending?'disabled':''}>${icon('close')}</button>`;
+    if(url)return `<span class="employee-attachment employee-image-attachment"><button type="button" class="employee-image-preview" data-preview-draft="${i}" title="Xem trước ${esc(file.name)}" aria-label="Xem trước ${esc(file.name)}"><span class="employee-draft-thumb"><img src="${esc(url)}" alt="${esc(file.name)}" loading="lazy" decoding="async"><span class="employee-preview-fallback" hidden>${icon('file')}</span></span><span class="employee-draft-caption">${esc(file.name)}</span></button>${remove}</span>`;
+    return `<span class="employee-attachment">${icon('file')}<span title="${esc(file.name)}">${esc(file.name)}</span>${remove}</span>`;
+  }).join('');
+  root.querySelectorAll('[data-preview-draft]').forEach(button=>{
+    const image=button.querySelector('img'),fallback=button.querySelector('.employee-preview-fallback');
+    const unavailable=()=>{image.hidden=true;fallback.hidden=false;};
+    image.addEventListener('error',unavailable,{once:true});
+    if(image.complete&&!image.naturalWidth)unavailable();
+    button.onclick=()=>openDraftImage(files[Number(button.dataset.previewDraft)]);
+  });
+  root.querySelectorAll('[data-remove-file]').forEach(button=>button.onclick=()=>{
+    if(sending)return;
+    const next=draftAttachments().filter((_,i)=>i!==Number(button.dataset.removeFile));
+    attachmentDrafts.set(selected,next);renderAttachmentDrafts();updateComposer();
+  });
 }
 function addDraftFiles(list) {
   if (!selected || sending || !run?.canAttach) return;
