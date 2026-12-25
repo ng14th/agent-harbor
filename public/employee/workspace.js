@@ -40,7 +40,9 @@ let teams = [],
   epoch = 0,
   tab = 'result',
   currentSignature = '';
-let anim = true;
+let anim = true,
+  adminView = false,
+  sending = false;
 const urlId = (v) => encodeURIComponent(v);
 async function api(path, options = {}) {
   const r = await fetch('/api/employee' + path, {
@@ -53,7 +55,8 @@ async function api(path, options = {}) {
     throw new Error('Phiên đăng nhập hết hạn.');
   }
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error || 'Không thực hiện được thao tác.');
+  if (!r.ok)
+    throw Object.assign(new Error(data.error || 'Không thực hiện được thao tác.'), { code: data.code });
   return data;
 }
 function toast(text) {
@@ -64,6 +67,8 @@ function toast(text) {
   t.timer = setTimeout(() => t.classList.remove('on'), 2800);
 }
 function renderLogin() {
+  adminView = false;
+  sending = false;
   ++epoch;
   clearInterval(timer);
   timer = null;
@@ -163,6 +168,7 @@ function renderRun() {
     run.messages,
     run.steps,
     run.result,
+    run.adminResult,
     run.error,
     run.requestStatus,
     run.elapsed,
@@ -177,7 +183,7 @@ function renderRun() {
       run.messages
         .map((m) => `<div class="message user"><div class="bubble">${esc(m.text)}</div></div>`)
         .join('') +
-      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status">${esc(labels[run.requestStatus] || labels[run.status] || 'Chờ lệnh')}</span></div><span class="report-time">${run.elapsed === null ? '' : '◷ ' + esc(run.elapsed) + ' giây đã chạy'}</span></div><div class="overview-heading"><div><strong>Tổng quan</strong><span class="view-only">Thông tin cần thiết</span></div><span>${completed}/${run.steps.length} mốc hoàn tất</span></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div><span class="${s.status === 'completed' ? 'milestone-check' : 'milestone-wait'}">${s.status === 'completed' ? '✓' : '●'}</span><span>${esc(s.title)}</span><small class="${s.status === 'completed' ? 'done' : 'ongoing'}">${esc(labels[s.status] || 'Chờ lệnh')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}">Chi tiết lỗi ${run.hasError ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${run.files.length ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status">${esc(labels[run.requestStatus] || labels[run.status] || 'Chờ lệnh')}</span></div><span class="report-time">${run.elapsed === null ? '' : '◷ ' + esc(run.elapsed) + ' giây đã chạy'}</span></div><div class="overview-heading"><div><strong>Tổng quan</strong><span class="view-only">Thông tin cần thiết</span></div><span>${completed}/${run.steps.length} mốc hoàn tất</span></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div><span class="${s.status === 'completed' ? 'milestone-check' : 'milestone-wait'}">${s.status === 'completed' ? '✓' : '●'}</span><span>${esc(s.title)}</span><small class="${s.status === 'completed' ? 'done' : 'ongoing'}">${esc(labels[s.status] || 'Chờ lệnh')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}">Chi tiết lỗi ${run.hasError ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${run.adminResult ? '<div class="admin-result-text">' + esc(run.adminResult) + '</div>' : ''}${run.files.length ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
     $('#resultTab').onclick = () => setTab('result');
     $('#errorTab').onclick = () => setTab('error');
     if ($('#openLatest')) $('#openLatest').onclick = () => choose(run.files[0]?.id);
@@ -187,8 +193,8 @@ function renderRun() {
   if (chosen && !run.files.some((f) => f.id === chosen)) clearPreview();
   renderAssets();
   if (!chosen && run.files.length) choose(run.files[0].id);
-  $('#msg').disabled =
-    !run.canSend || ['running', 'paused', 'pausing', 'hibernated', 'stopped'].includes(run.status);
+  $('#msg').disabled = sending || !run.canSend || ['running', 'paused', 'pausing'].includes(run.status);
+  $('#resumeTask').hidden = !run.canResume;
   $('.send').disabled = $('#msg').disabled;
 }
 function setTab(v) {
@@ -356,20 +362,72 @@ $('#tabs')
 $('#viewAll').onclick = () => $('#tabs [data-filter=all]').click();
 $('#history').onclick = () => $('#chat').scrollTo({ top: 0, behavior: 'smooth' });
 $('#attach').hidden = true;
+function requestAdminResume(taskId) {
+  if (!adminView) return;
+  $('#dialogTitle').textContent = 'Xác thực để tiếp tục';
+  $('#dialogContent').innerHTML =
+    '<form id="resumeAuthForm"><p class="small">Phiên này cần xác thực lại quyền quản trị. Yêu cầu đang soạn sẽ được giữ nguyên.</p><label>Mật khẩu máy chủ<input name="password" type="password" autocomplete="off" maxlength="1024" required></label><button class="side-new" type="submit">Tiếp tục phiên</button><p id="resumeError" role="alert" class="error"></p></form>';
+  $('#drawer').classList.add('open');
+  $('#resumeAuthForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget,
+      b = f.querySelector('button'),
+      password = f.elements.password;
+    b.disabled = true;
+    try {
+      const res = await fetch('/api/team-runs/' + urlId(taskId) + '/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sudoPassword: password.value }),
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Không thể xác thực.');
+      $('#drawer').classList.remove('open');
+      toast('Đã tiếp tục phiên. Bạn có thể gửi yêu cầu khi Team sẵn sàng.');
+      await refreshRun();
+    } catch (err) {
+      $('#resumeError').textContent = err.message;
+    } finally {
+      password.value = '';
+      b.disabled = false;
+    }
+  };
+}
+$('#resumeTask').onclick = async () => {
+  if (!selected || !run?.canResume) return;
+  const id = selected;
+  try {
+    await api('/tasks/' + urlId(id) + '/resume', { method: 'POST' });
+    toast('Đã yêu cầu tiếp tục phiên.');
+    await refreshRun();
+  } catch (e) {
+    if (e.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    else toast(e.message);
+  }
+};
 $('#chatForm').onsubmit = async (e) => {
   e.preventDefault();
   const input = $('#msg'),
     text = input.value.trim();
-  if (!selected || !text) return;
+  if (!selected || !text || !run?.canSend || sending) return;
+  const id = selected;
+  sending = true;
+  input.disabled = true;
+  $('.send').disabled = true;
   try {
-    await api('/tasks/' + urlId(selected) + '/messages', {
+    await api('/tasks/' + urlId(id) + '/messages', {
       method: 'POST',
       body: JSON.stringify({ prompt: text }),
     });
-    input.value = '';
+    if (selected === id) input.value = '';
     await refreshRun();
   } catch (e) {
-    toast(e.message);
+    if (e.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    else toast(e.message);
+  } finally {
+    sending = false;
+    if (run) renderRun();
   }
 };
 function membersDialog(id) {
@@ -393,8 +451,18 @@ document.addEventListener('keydown', (e) => {
 });
 $('#sideNew').onclick = () => {
   $('#dialogTitle').textContent = 'Tạo task mới';
+  const team = selectedTeam(),
+    choices = adminView
+      ? '<label>Dự án làm việc<select name="workspaceId" required>' +
+        (team?.workspaces || [])
+          .map((w) => '<option value="' + esc(w.id) + '">' + esc(w.name) + '</option>')
+          .join('') +
+        '</select></label>'
+      : '';
   $('#dialogContent').innerHTML =
-    '<form id="newTaskForm"><label>Tên task<input name="name" maxlength="80" required></label><label>Yêu cầu<textarea name="prompt" maxlength="6000" rows="5" required></textarea></label><p class="small">Task chạy trong Team và thư mục quản trị viên đã cấp, không cần nhập đường dẫn.</p><button type="submit" class="side-new" style="margin-top:12px">Tạo task</button><p role="alert" class="error" id="taskError"></p></form>';
+    '<form id="newTaskForm"><label>Tên task<input name="name" maxlength="80" required></label>' +
+    choices +
+    '<label>Yêu cầu<textarea name="prompt" maxlength="6000" rows="5" required></textarea></label><p class="small">Task chạy trong Team và dự án được cấp, không cần nhập đường dẫn.</p><button type="submit" class="side-new" style="margin-top:12px">Tạo task</button><p role="alert" class="error" id="taskError"></p></form>';
   $('#drawer').classList.add('open');
   $('#newTaskForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -438,6 +506,7 @@ $('#team').onchange = () => {
   $('#flow').innerHTML = '<div class="empty-state">Chưa có luồng Team.</div>';
   $('#assetCount').textContent = '0 mục';
   $('#assetSummary').textContent = '0 tệp kết quả';
+  $('#resumeTask').hidden = true;
   $('#msg').disabled = true;
   $('.send').disabled = true;
   $('#chat').innerHTML = '<div class="empty-state">Chọn task để bắt đầu.</div>';
@@ -465,6 +534,7 @@ async function initialize() {
     renderLogin();
     return;
   }
+  adminView = auth.adminView === true;
   $('#authView').hidden = true;
   $('#employeeApp').hidden = false;
   if ($('#adminReturn')) {

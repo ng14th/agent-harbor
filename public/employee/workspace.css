@@ -3021,3 +3021,154 @@ input:focus-visible {
   background: white;
   border-radius: 8px;
 }
+
+/* Same typography scale as Admin Team workspace. Keep the Forma-inspired colors and grid. */
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 16px;
+  --employee-chat-body: 0.9375rem;
+  --employee-chat-sender: 0.8125rem;
+  --employee-meta: 0.75rem;
+  --employee-control: 0.8125rem;
+}
+body {
+  font-family: inherit;
+  font-size: 0.875rem;
+}
+.card-head h2 {
+  font-size: 1rem;
+}
+.card-head .subhead,
+.subhead,
+.composer-foot,
+.small,
+.small-flow {
+  font-size: var(--employee-meta);
+}
+.heading h1 {
+  font-size: 1.375rem;
+}
+.heading p,
+.side-title-text p,
+.group-head,
+.side-footer {
+  font-size: var(--employee-meta);
+}
+.task-copy strong,
+.task-search input,
+.side-new,
+.member-btn,
+.teamcontrol select,
+.profile strong {
+  font-size: var(--employee-control);
+}
+.task-copy small,
+.group-head > span:last-child,
+.profile small {
+  font-size: var(--employee-meta);
+}
+.task-row {
+  min-height: 50px;
+}
+.employee-chat .user .bubble,
+.report-result p,
+.report-errors p,
+.admin-result-text {
+  font-size: var(--employee-chat-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.admin-result-text {
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+.report-owner strong,
+.overview-heading strong,
+.milestones > div,
+.report-tabs button,
+.result-line strong {
+  font-size: var(--employee-chat-sender);
+}
+.report-status,
+.report-time,
+.overview-heading,
+.view-only,
+.milestones small,
+.error-note {
+  font-size: var(--employee-meta);
+}
+.milestones > div {
+  min-height: 24px;
+}
+.composer-row input,
+.composer-row textarea {
+  font-size: 0.9375rem;
+}
+.asset-title,
+.preview-title,
+.member-text strong {
+  font-size: var(--employee-control);
+}
+.asset-sub,
+.preview-meta,
+.asset-footer,
+.asset-tabs button,
+.node-state,
+.flow-legend,
+.role-panel pre {
+  font-size: var(--employee-meta);
+}
+.flow-node .name {
+  font-size: 0.75rem;
+}
+.flow-node .node-state {
+  font-size: 0.6875rem;
+}
+#dialogContent label,
+#dialogContent input,
+#dialogContent select,
+#dialogContent textarea {
+  font-size: 0.875rem;
+}
+#dialogContent select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #cfd9c6;
+  border-radius: 9px;
+  background: #fff;
+  color: inherit;
+}
+.resume-task {
+  color: #385a3a;
+  background: #e7eddd;
+  border: 1px solid #c5d5bb;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+  margin: 0 0 7px;
+}
+.resume-task[hidden] {
+  display: none;
+}
+@media (max-width: 720px) {
+  :root {
+    --employee-chat-body: 0.875rem;
+    --employee-chat-sender: 0.75rem;
+  }
+  .employee-chat .user .bubble,
+  .report-result p,
+  .report-errors p,
+  .admin-result-text {
+    line-height: 1.6;
+  }
+  .heading h1 {
+    font-size: 1.2rem;
+  }
+  .card-head h2 {
+    font-size: 0.9375rem;
+  }
+}
+
+#tabs button { font-size: .75rem; }
+#previewName, #previewTitle { font-size: .8125rem; }
+.role-panel pre { font-size:.875rem; }

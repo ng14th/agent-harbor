@@ -1,8 +1,8 @@
 import express from 'express';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
-import { realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, basename } from 'node:path';
+import { isAbsolute, basename, join } from 'node:path';
 import { passwordRecord, checkPassword, hashToken, cookieToken } from '../../infrastructure/store.js';
 import { mediaByteRange } from '../workspace/media-byte-range.js';
 import { pipeline } from 'node:stream/promises';
@@ -72,12 +72,12 @@ function validateCwd(value) {
 const stableId = (data) => createHash('sha256').update(data).digest('hex');
 const mediaFormats = new Set(['image', 'video', 'audio', 'pdf']);
 // Explicit output namespace only. No workspace-discovered files, source paths, uploads or arbitrary keys.
-export function employeeArtifacts(runId, rows) {
+export function employeeArtifacts(runId, rows, adminView = false) {
   return (rows || [])
     .filter(
       (row) =>
         typeof row.key === 'string' &&
-        row.key.startsWith('output:') &&
+        (row.key.startsWith('output:') || adminView) &&
         row.origin === 'agent' &&
         (mediaFormats.has(row.format) ||
           (['code', 'text'].includes(row.format) && /\.html?$/i.test(row.name) && row.size <= 512 * 1024)) &&
@@ -198,6 +198,7 @@ export function installEmployeeWorkspace(
     requireAdmin,
     getAdmin = () => null,
     clearAdmin = () => {},
+    requireSessionSudo = () => {},
     allowExecution = true,
     now = Date.now,
   },
@@ -217,7 +218,7 @@ export function installEmployeeWorkspace(
   const publicUser = (u) => ({ id: u.id, username: u.username, adminView: u.adminView === true });
   const assignment = (u) =>
     u.adminView
-      ? teams.folders.list().map((t) => ({ teamId: t.id, allowExecution: false, roles: {} }))
+      ? teams.folders.list().map((t) => ({ teamId: t.id, allowExecution: true, roles: {} }))
       : JSON.parse(u.assignment);
   const taskRow = (id, userId) => {
     const r = db.prepare('SELECT * FROM employee_tasks WHERE id=? AND owner=?').get(id, userId);
@@ -249,14 +250,13 @@ export function installEmployeeWorkspace(
         res.destroy();
         return;
       }
-      res
-        .status(e.status || 500)
-        .json({
-          error:
-            e.status && e.status < 500
-              ? employeeText(e.message, 180)
-              : 'Không thực hiện được thao tác. Liên hệ quản trị viên.',
-        });
+      res.status(e.status || 500).json({
+        ...(e.code === 'SUDO_PASSWORD_REQUIRED' ? { code: e.code } : {}),
+        error:
+          e.status && e.status < 500
+            ? employeeText(e.message, 180)
+            : 'Không thực hiện được thao tác. Liên hệ quản trị viên.',
+      });
     }
   };
   const allowedTeam = (user, id) => {
@@ -265,6 +265,49 @@ export function installEmployeeWorkspace(
       throw safeError(404, 'Không tìm thấy team được cấp quyền.');
     return g;
   };
+  function adminWorkspaceChoices(teamId) {
+    const known = teams
+      .list()
+      .filter((r) => r.teamId === teamId)
+      .map((r) => r.cwd);
+    const root = process.env.WORKSPACE_ROOT;
+    if (root) {
+      try {
+        const base = realpathSync(root);
+        for (const entry of readdirSync(base, { withFileTypes: true }).slice(0, 100)) {
+          if (entry.isDirectory() && !entry.name.startsWith('.')) known.push(join(base, entry.name));
+        }
+      } catch {}
+    }
+    const result = new Map();
+    for (const dir of known) {
+      try {
+        const cwd = validateCwd(dir);
+        if (!result.has(cwd))
+          result.set(cwd, {
+            id: stableId(JSON.stringify([teamId, cwd])),
+            name: approvedName(basename(cwd), 'Dự án'),
+            cwd,
+          });
+      } catch {}
+      if (result.size >= 50) break;
+    }
+    return [...result.values()];
+  }
+  function teamLeader(catalog, teamId) {
+    const ids = new Set(catalog.agents.filter((a) => providers.has(a.provider)).map((a) => a.id));
+    if (catalog.leaderId && ids.has(catalog.leaderId)) return catalog.leaderId;
+    return teams.list().find((r) => r.teamId === teamId && ids.has(r.leaderId))?.leaderId || null;
+  }
+  function canExecuteTask(user, own, run) {
+    if (!allowExecution || !run.canContinue || !allowedTeam(user, own.teamId).allowExecution) return false;
+    return (
+      user.adminView ||
+      (run.employeeRestricted === true &&
+        !run.fullServerAccess &&
+        !run.members?.some((m) => m.accessMode === 'full-access'))
+    );
+  }
   const safeTask = (req) => {
     const preview = req.employee.adminView === true;
     const r = preview ? teams.get(req.params.id) : null;
@@ -274,7 +317,17 @@ export function installEmployeeWorkspace(
             id: req.params.id,
             teamId: r.teamId,
             name: approvedName(r.name),
-            messages: [{ text: 'Yêu cầu đã gửi tới Team.', at: r.createdAt }],
+            messages: (() => {
+              const sent = (r.messages || [])
+                .filter((m) => m.kind === 'task' && typeof m.text === 'string')
+                .map((m) => ({ text: m.text, at: m.at || r.createdAt }));
+              const local = taskRow(req.params.id, req.employee.id)?.messages || [];
+              return sent.length
+                ? sent
+                : local.length
+                  ? local
+                  : [{ text: 'Yêu cầu đã gửi tới Team.', at: r.createdAt }];
+            })(),
           }
         : taskRow(req.params.id, req.employee.id);
     if (!own) throw safeError(404, 'Không tìm thấy task.');
@@ -335,6 +388,8 @@ export function installEmployeeWorkspace(
           if (!t) return [];
           try {
             const lib = teams.library(t.id, false, { resources: false, diagnostics: false });
+            const leaderId = teamLeader(lib, t.id);
+            const workspaces = req.employee.adminView ? adminWorkspaceChoices(t.id) : [];
             return [
               {
                 id: t.id,
@@ -343,17 +398,19 @@ export function installEmployeeWorkspace(
                   allowExecution &&
                   g.allowExecution === true &&
                   lib.agents.length >= 2 &&
-                  Boolean(lib.leaderId),
+                  Boolean(leaderId) &&
+                  (!req.employee.adminView || workspaces.length > 0),
+                ...(req.employee.adminView ? { workspaces: workspaces.map(({ cwd, ...w }) => w) } : {}),
                 members: lib.agents
                   .filter((a) => providers.has(a.provider))
                   .map((a) => ({
                     id: String(a.id),
                     name: approvedName(a.name, 'Agent'),
                     provider: a.provider,
-                    role: a.id === lib.leaderId ? 'leader' : 'worker',
+                    role: a.id === leaderId ? 'leader' : 'worker',
                     roleMd: employeeText(
-                      g.roles?.[a.id] ||
-                        (a.id === lib.leaderId
+                      (req.employee.adminView ? a.instructions : g.roles?.[a.id]) ||
+                        (a.id === leaderId
                           ? '# Leader\nPhân tích yêu cầu, phân công và nghiệm thu.'
                           : '# Worker\nThực hiện nhiệm vụ được phân công và báo cáo kết quả.'),
                       4000,
@@ -411,16 +468,21 @@ export function installEmployeeWorkspace(
     '/tasks',
     wrap(async (req, res) => {
       if (!allowExecution) throw safeError(409, 'Máy chủ chưa hỗ trợ Employee task.');
-      const { teamId, name, prompt } = req.body || {};
+      const { teamId, name, prompt, workspaceId } = req.body || {};
       const group = allowedTeam(req.employee, teamId);
       if (!group.allowExecution) throw safeError(403, 'Quản trị viên chưa cấp quyền thực thi cho team này.');
       const title = approvedName(validateText(name, 80, 'Tên task')),
         message = validateText(prompt, 6000, 'Yêu cầu');
       const catalog = teams.library(teamId, false, { resources: false, diagnostics: false });
       const agents = catalog.agents.filter((a) => providers.has(a.provider));
-      if (agents.length < 2 || agents.length > 10 || !agents.some((a) => a.id === catalog.leaderId))
+      const leaderId = teamLeader(catalog, teamId);
+      if (agents.length < 2 || agents.length > 10 || !leaderId)
         throw safeError(409, 'Team chưa có cấu hình hợp lệ.');
-      const cwd = validateCwd(group.cwd);
+      const selectedWorkspace = req.employee.adminView
+        ? adminWorkspaceChoices(teamId).find((w) => w.id === workspaceId)
+        : null;
+      if (req.employee.adminView && !selectedWorkspace) throw safeError(400, 'Chọn dự án làm việc.');
+      const cwd = validateCwd(req.employee.adminView ? selectedWorkspace.cwd : group.cwd);
       const input = {
         teamId,
         name: title,
@@ -428,7 +490,7 @@ export function installEmployeeWorkspace(
         prompt: message,
         coordinationPrompt: catalog.coordinationPrompt,
         agentIds: agents.map((a) => a.id),
-        leaderId: catalog.leaderId,
+        leaderId,
         memberSettings: Object.fromEntries(agents.map((a) => [a.id, { accessMode: 'default' }])),
         fullServerAccess: false,
         leaderSubagentsEnabled: false,
@@ -456,7 +518,11 @@ export function installEmployeeWorkspace(
       const { own, run } = safeTask(req);
       let files = [];
       try {
-        files = employeeArtifacts(own.id, (await media.listOutput(own.id)).items);
+        files = employeeArtifacts(
+          own.id,
+          (await (req.employee.adminView ? media.list(own.id) : media.listOutput(own.id))).items,
+          req.employee.adminView,
+        );
       } catch {}
       let changeCount = null;
       try {
@@ -465,10 +531,19 @@ export function installEmployeeWorkspace(
       } catch {}
       res.json({
         ...employeeRunView(run, own, files, changeCount),
-        canSend:
-          !req.employee.adminView &&
-          allowedTeam(req.employee, own.teamId).allowExecution === true &&
-          run.employeeRestricted === true,
+        canSend: canExecuteTask(req.employee, own, run),
+        canResume:
+          canExecuteTask(req.employee, own, run) && ['paused', 'stopped', 'hibernated'].includes(run.status),
+        // Admin already has access to these results. Only return the filtered
+        // final text in the switched site, never raw worker/provider logs.
+        ...(req.employee.adminView
+          ? {
+              adminResult: employeeText(
+                (run.harness?.requests || []).at(-1)?.result || run.result || '',
+                6000,
+              ),
+            }
+          : {}),
       });
     }),
   );
@@ -476,33 +551,50 @@ export function installEmployeeWorkspace(
     '/tasks/:id/messages',
     wrap(async (req, res) => {
       const { own, run } = safeTask(req);
-      const g = allowedTeam(req.employee, own.teamId);
-      if (
-        !g.allowExecution ||
-        run.fullServerAccess ||
-        !run.employeeRestricted ||
-        run.members?.some((m) => m.accessMode === 'full-access')
-      )
-        throw safeError(403, 'Task không còn được phép chạy dưới quyền nhân viên.');
+      if (!canExecuteTask(req.employee, own, run))
+        throw safeError(403, 'Task không còn được phép chạy dưới quyền này.');
+      // Admin switch uses the same sudo guard as the original Admin route.
+      // A separate employee login cannot run a full-access session.
+      if (req.employee.adminView) requireSessionSudo(own.id);
       const text = validateText(req.body?.prompt, 6000, 'Yêu cầu');
       try {
         teams.followup(own.id, { prompt: text }, operationLocks());
       } catch {
         throw safeError(409, 'Team đang bận hoặc chưa thể tiếp tục.');
       }
-      db.prepare('UPDATE employee_tasks SET messages=? WHERE id=? AND owner=?').run(
-        JSON.stringify([...own.messages, { text, at: new Date(now()).toISOString() }].slice(-100)),
-        own.id,
-        req.employee.id,
-      );
+      if (taskRow(own.id, req.employee.id))
+        db.prepare('UPDATE employee_tasks SET messages=? WHERE id=? AND owner=?').run(
+          JSON.stringify([...own.messages, { text, at: new Date(now()).toISOString() }].slice(-100)),
+          own.id,
+          req.employee.id,
+        );
+      res.status(202).json({ ok: true });
+    }),
+  );
+  router.post(
+    '/tasks/:id/resume',
+    wrap(async (req, res) => {
+      const { own, run } = safeTask(req);
+      if (!canExecuteTask(req.employee, own, run)) throw safeError(403, 'Task không được phép tiếp tục.');
+      if (!['paused', 'stopped', 'hibernated'].includes(run.status))
+        throw safeError(409, 'Team không ở trạng thái cần tiếp tục.');
+      if (req.employee.adminView) requireSessionSudo(own.id);
+      try {
+        teams.validateResume(own.id, operationLocks());
+        teams.reopen(own.id);
+      } catch {
+        throw safeError(409, 'Team chưa thể tiếp tục. Kiểm tra cấu hình từ Admin.');
+      }
       res.status(202).json({ ok: true });
     }),
   );
   async function findFile(req) {
     const { own } = safeTask(req);
-    const row = employeeArtifacts(own.id, (await media.listOutput(own.id)).items).find(
-      (x) => x.id === req.params.file,
-    );
+    const row = employeeArtifacts(
+      own.id,
+      (await (req.employee.adminView ? media.list(own.id) : media.listOutput(own.id))).items,
+      req.employee.adminView,
+    ).find((x) => x.id === req.params.file);
     if (!row) throw safeError(404, 'Không tìm thấy tệp được phép xem.');
     return { own, row };
   }

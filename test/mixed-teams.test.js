@@ -507,9 +507,26 @@ test('employee workspace executes a real team runner with isolated account/task 
   const login=async username=>{const {r}=await call('/employee/login','POST',{username,password:employeePassword});assert.equal(r.status,200);return r.headers.getSetCookie().find(c=>c.startsWith('harbor_employee_session=')).split(';')[0]};
   assert.equal((await call('/employee/teams')).r.status,401);
   const employee=await login('employee-fixture'),other=await login('employee-other');
-  const adminView=await call('/employee/auth','GET',undefined,adminCookie);assert.equal(adminView.body.adminView,true);assert.equal(adminView.body.username,'fixture-admin');assert.equal((await call('/employee/teams','GET',undefined,adminCookie)).body[0].canCreate,false);
+  const adminView=await call('/employee/auth','GET',undefined,adminCookie);assert.equal(adminView.body.adminView,true);assert.equal(adminView.body.username,'fixture-admin');const adminCatalog=(await call('/employee/teams','GET',undefined,adminCookie)).body;
+  assert.equal(adminCatalog[0].canCreate,true);assert.ok(adminCatalog[0].workspaces.length);assert.ok(adminCatalog[0].workspaces.every(w=>!('cwd'in w)));
+  const adminWorkspace=adminCatalog[0].workspaces[0].id;
+  const adminMade=await call('/employee/tasks','POST',{name:'Admin switched task',teamId:team.id,prompt:'Admin switched fixture',workspaceId:adminWorkspace},adminCookie);
+  assert.equal(adminMade.r.status,201,JSON.stringify(adminMade.body));const adminTask=adminMade.body.id;await idle(adminTask);
+  const adminDetail=await call('/employee/tasks/'+adminTask,'GET',undefined,adminCookie);assert.equal(adminDetail.body.canSend,true);assert.ok(adminDetail.body.messages.some(m=>m.text.includes('Admin switched fixture')));assert.match(adminDetail.body.adminResult,/TEAM_OK/);
+  assert.equal((await call('/employee/tasks/'+adminTask,'GET',undefined,employee)).r.status,404);
+  assert.equal((await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Forbidden'},employee)).r.status,404);
+  const adminSend=await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Admin next real fixture'},adminCookie);assert.equal(adminSend.r.status,202,JSON.stringify(adminSend.body));await idle(adminTask);
+  // Switching views must never bypass Admin's server-side sudo requirement.
+  const originalRuns=monitor.store.get('teamRuns');
+  monitor.store.set('teamRuns',originalRuns.map(r=>r.sessionId===adminTask?{...r,fullServerAccess:true}:r));
+  try{
+    const blocked=await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Must not execute without grant'},adminCookie);
+    assert.equal(blocked.r.status,409);assert.equal(blocked.body.code,'SUDO_PASSWORD_REQUIRED');
+  }finally{monitor.store.set('teamRuns',originalRuns);}
+
+
   const catalog=await call('/employee/teams','GET',undefined,employee);
-  assert.equal(catalog.r.status,200);assert.equal(catalog.body.length,1);assert.equal(catalog.body[0].members.length,3);assert.ok(catalog.body[0].canCreate);
+  assert.equal(catalog.r.status,200);assert.equal(catalog.body.length,1);assert.equal(catalog.body[0].members.length,3);assert.ok(catalog.body[0].canCreate);assert.equal(catalog.body[0].workspaces,undefined);
   assert.ok(!JSON.stringify(catalog.body).includes('PRIVATE_SECRET'));assert.ok(!JSON.stringify(catalog.body).includes(cwd));
   for(const path of ['/teams','/agents','/team-runs','/employee-admin/accounts','/terminals'])assert.equal((await call(path,'GET',undefined,employee)).r.status,401,path);
   const made=await call('/employee/tasks','POST',{name:'Employee work',teamId:team.id,prompt:'Complete employee fixture',cwd:'/etc',fullServerAccess:true,leaderSubagentsEnabled:true},employee);
