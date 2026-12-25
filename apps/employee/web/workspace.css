@@ -6700,3 +6700,6 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
   @media(max-width:380px){#employeeApp .workspace-header{gap:4px;padding-inline:6px;}#employeeApp .header-team-controls{gap:4px;}#employeeApp .header-team-controls .member-btn .avatars{display:none;}#employeeApp .header-team-controls .member-btn{max-width:45%;}#employeeApp .team-picker-button .team-picker-glyph{display:none;}.employee-mobile-control{width:34px;min-width:34px;}}
   @media(prefers-reduced-motion:reduce){#workspaceShell .task-sidebar,#workspaceShell #results-card{transition:none;}}
 }
+
+/* Desktop gallery header: keep the controls, omit the redundant total badge. */
+@media(min-width:721px){#results-card #workspaceHeaderStatus{display:none!important;}}
