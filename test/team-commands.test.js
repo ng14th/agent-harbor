@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bindTeamCommands } from '../apps/admin/src/features/teams/team-commands.js';
+import { bindTeamCommands as bindSharedCommands } from '../common/team-command-input.js';
 import { setLanguage } from '../apps/admin/src/app/i18n.js';
 
-function fixture(value = '/') {
+function fixture(value = '/', employee = false) {
   const button = {}, menus = [], submissions = [];
   const menu = { attrs: {}, hidden: true, setAttribute(key, value) { this.attrs[key] = value; }, querySelector: () => button };
   const doc = { createElement: () => menu };
@@ -15,7 +16,7 @@ function fixture(value = '/') {
     setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
   });
   doc.activeElement = input;
-  const binding = bindTeamCommands(input);
+  const binding = employee ? bindSharedCommands(input,{showExact:true}) : bindTeamCommands(input);
   const key = (key, extra = {}) => {
     const event = { key, ...extra, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
     return { handled: binding.keydown(event), event };
@@ -93,4 +94,18 @@ test('suggestion descriptions use the selected UI language', () => {
   setLanguage('en'); assert.match(fixture().menu.innerHTML, /Check current progress without queueing/);
   setLanguage('vi'); assert.match(fixture().menu.innerHTML, /Xem tiến độ hiện tại, không thêm vào hàng đợi/);
   setLanguage('en');
+});
+
+test('Employee shows the helper for the full command; partial Tab completes and exact Enter submits normally',()=>{
+ const app=fixture('/st',true);
+ app.input.addEventListener('input',()=>app.binding.update());
+ assert.equal(app.menu.hidden,false);
+ assert.equal(app.key('Tab').handled,true);assert.equal(app.input.value,'/status');
+ assert.equal(app.menu.hidden,false);
+ assert.equal(app.key('Enter').handled,false);assert.equal(app.menu.hidden,true);
+ app.input.value='/';app.binding.update();
+ const event={pointerType:'touch',isPrimary:true,preventDefault(){}};
+ app.button.onpointerup(event);app.button.onclick(event);
+ assert.deepEqual(app.submissions,['/status']);
+ assert.equal(app.menu.hidden,true);
 });

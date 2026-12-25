@@ -16,6 +16,7 @@ export function copyEmployeeWeb(outDir) {
   const index=join(dest,'index.html');
   writeFileSync(index,readFileSync(index,'utf8').replace('<!-- shared-ui-icon-sprite -->',employeeIconSprite()));
   copyFileSync(join(commonRoot,'zip-store.js'),join(dest,'zip-store.js'));
+  copyFileSync(join(commonRoot,'team-command-input.js'),join(dest,'team-command-input.js'));
   copyFileSync(join(commonRoot,'assets/ai/codex.svg'),join(dest,'codex.svg'));
   copyFileSync(join(commonRoot,'assets/ai/antigravity-color.png'),join(dest,'antigravity.png'));
   copyCommonWeb(outDir);

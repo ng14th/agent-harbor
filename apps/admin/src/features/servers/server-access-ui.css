@@ -7,6 +7,10 @@
 @media(max-width:1250px){.host-card{flex-wrap:wrap}.host-card .server-access-card{flex:1 1 100%;margin-left:0}}
 @media(max-width:720px){.host-card .server-access-card{margin-top:16px;padding:13px}.server-access-switch strong{font-size:.85rem}}
 
-.server-access-switch input.session-switch{appearance:none;-webkit-appearance:none;width:40px;height:23px;min-height:23px;padding:0;border:1px solid var(--control-border,var(--line));border-radius:999px;background:radial-gradient(circle 7px at 11px center,#fff 95%,transparent 100%) var(--control-switch-track,#485466);cursor:pointer;transition:background .16s ease}
-.server-access-switch input.session-switch:checked{background:radial-gradient(circle 7px at calc(100% - 10px) center,#fff 95%,transparent 100%) var(--mint);border-color:var(--mint)}
-.server-access-switch input.session-switch:disabled{opacity:.5;cursor:not-allowed}.server-access-switch input.session-switch:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+/* Explicit ID scope wins over the generic light-theme input background.
+   Keep the thumb visible on both enabled and disabled tracks in every theme. */
+#server-access-toggle{appearance:none;-webkit-appearance:none;box-sizing:border-box;width:40px;height:23px;min-height:23px;padding:0;border:1px solid var(--control-border,var(--line));border-radius:999px;background-color:var(--control-switch-track,#485466);background-image:radial-gradient(circle,#fff 0 7px,transparent 7.5px);background-repeat:no-repeat;background-position:3px center;background-size:16px 16px;cursor:pointer;transition:background-color .16s ease,background-position .16s ease}
+:root[data-theme="light"] #server-access-toggle:not(:checked){background-color:#a5b5c7;border-color:#9aacbf}
+#server-access-toggle:checked{background-color:var(--mint);background-position:calc(100% - 3px) center;border-color:var(--mint)}
+#server-access-toggle:disabled{opacity:.5;cursor:not-allowed}
+#server-access-toggle:focus-visible{outline:2px solid var(--mint);outline-offset:3px}

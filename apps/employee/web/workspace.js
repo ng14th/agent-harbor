@@ -1,5 +1,7 @@
 import { storedZip } from './zip-store.js';
+import { bindTeamCommands } from './team-command-input.js';
 const $ = (id) => document.querySelector(id);
+const teamCommands = bindTeamCommands($('#msg'),{showExact:true});
 const esc = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -38,7 +40,7 @@ const labels = {
   incomplete: 'Chưa hoàn tất',
   interrupted: 'Đã ngắt',
 };
-const sessionLabels = { ...labels, running: 'Đang chạy', completed: 'Chờ lệnh', failed: 'Lỗi' };
+const sessionLabels = { ...labels, running: 'Đang xử lý', completed: 'Chờ lệnh', failed: 'Lỗi' };
 function sessionTone(state) {
   if (state === 'running') return 'processing';
   if (['idle', 'completed', 'accepted'].includes(state)) return 'complete';
@@ -252,7 +254,7 @@ $('#employeeLogout').onclick = async () => {
 };
 const selectedTeam = () => teams.find((t) => t.id === $('#team').value);
 function groupTask(t) {
-  if (t.status === 'running') return ['Đang làm việc', 'working'];
+  if (t.status === 'running') return ['Đang xử lý', 'working'];
   if (['paused', 'pausing', 'stopped', 'hibernated'].includes(t.status)) return ['Tạm dừng', 'paused'];
   if (['failed', 'cancelled', 'incomplete', 'interrupted'].includes(t.status))
     return ['Đã kết thúc', 'error'];
@@ -314,7 +316,7 @@ function updateTasks() {
   if (signature === taskListSignature) return;
   taskListSignature = signature;
   closeTaskMenu();
-  const groups = ['Đã ghim', 'Đang làm việc', 'Chờ lệnh', 'Tạm dừng', 'Đã kết thúc'];
+  const groups = ['Đã ghim', 'Đang xử lý', 'Chờ lệnh', 'Tạm dừng', 'Đã kết thúc'];
   const rowMarkup = (t) => `<div class="task-row-wrap"><button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><span class="task-meta"><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small>${taskCreatedMarkup(t.createdAt)}</span></span></button><button type="button" class="task-row-more" data-task-menu="${esc(t.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Thao tác ${esc(t.name)}" title="Thao tác task" ${taskActionsInFlight.has(t.id) ? 'disabled' : ''}>${icon('more')}</button></div>`;
   g.innerHTML = groups.map((group) => {
     const rows = items.filter((t) => group === 'Đã ghim' ? taskPins.has(t.id) : !taskPins.has(t.id) && groupTask(t)[0] === group);
@@ -2081,6 +2083,7 @@ function updateComposer() {
   const q = $('#employeeQueue');
   q.hidden = !run?.queueCount && !run?.canceling;
   q.textContent = run?.canceling ? 'Đang hủy yêu cầu…' : (run?.queueCount || 0) + ' yêu cầu trong hàng đợi';
+  teamCommands.update();
 }
 function renderAttachmentDrafts() {
   const files = draftAttachments(),
@@ -2225,6 +2228,7 @@ $('#msg').oninput = () => {
   showComposerError('');
   updateComposer();
 };
+$('#msg').addEventListener('keydown',event=>teamCommands.keydown(event));
 $('#msg').addEventListener('paste', (e) => {
   if (e.clipboardData?.files?.length) {
     e.preventDefault();

@@ -6520,3 +6520,13 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .task-status-filters button[aria-pressed="true"] { color:var(--filter-color);border-color:var(--filter-color);background:#fffef7; }
 @media(min-width:721px) and (max-width:1150px) { .task-status-filters button { font-size:.61rem;padding-inline:2px;gap:2px; } .task-status-filters .task-filter-dot { display:none; } .task-filter-count { min-width:14px;padding:0 2px;font-size:.6rem; } }
 .tasks-collapsed .task-status-filters { display:none; }
+
+/* Team slash-command helper: anchored above the composer, independent of queue. */
+#chatForm { position:relative; }
+#chatForm .team-command-menu { position:absolute;bottom:calc(100% + 7px);inset-inline:0;z-index:15;padding:4px;border:1px solid #c9d9bc;border-radius:10px;background:#fcfdf6;box-shadow:0 5px 18px #233b2829; }
+#chatForm .team-command-menu[hidden] { display:none; }
+#chatForm .team-command-menu>button { display:flex;width:100%;min-height:40px;align-items:center;justify-content:flex-start;gap:9px;padding:7px 9px;border:0;border-radius:7px;text-align:left;color:#2d5e37;background:#e5efdc; }
+#chatForm .team-command-menu>button:hover { background:#d5e7cd; }
+#chatForm .team-command-menu code { font:700 .8125rem ui-monospace,monospace;white-space:nowrap; }
+#chatForm .team-command-menu span { font-size:.75rem;color:#4f654b;flex:1;min-width:0; }
+#chatForm .team-command-menu kbd { font:600 .69rem ui-monospace,monospace;color:#52714c;background:#f8faf3;border:1px solid #cdddc3;border-radius:5px;padding:3px 5px;white-space:nowrap; }
