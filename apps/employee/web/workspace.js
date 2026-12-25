@@ -2,6 +2,7 @@ import { storedZip } from './zip-store.js';
 import { employeeNeedsUserAcceptance } from './team-request-review.js';
 import { bindTeamCommands } from './team-command-input.js';
 import { bindMobileSessionSwipe } from './mobile-session-swipe.js';
+import { enableDialogLightDismiss } from './dialog-light-dismiss.js';
 const $ = (id) => document.querySelector(id);
 const mobileWorkspace = matchMedia('(max-width:720px)');
 let mobilePanel = null;
@@ -144,7 +145,10 @@ async function api(path, options = {}) {
   return data;
 }
 function toast(text) {
-  const t = $('#toast');
+  const t = $('#toast'), drawer = $('#drawer');
+  // Keep archive and task errors visible above the new native modal backdrop.
+  const owner = drawer.open ? drawer : document.body;
+  if (t.parentElement !== owner) owner.append(t);
   t.textContent = text;
   t.classList.add('on');
   clearTimeout(t.timer);
@@ -430,7 +434,7 @@ async function openTaskArchives() {
   $('#dialogTitle').textContent = 'Task lưu trữ';
   $('#dialogSubtitle').textContent = 'Lịch sử task của Team';
   $('#dialogContent').innerHTML = '<p class="small">Đang tải…</p>';
-  $('#drawer').classList.add('open');
+  if (!$('#drawer').open) $('#drawer').showModal();
   try {
     const rows = (await api('/archives')).filter((row) => row.teamId === teamId);
     if ($('#dialogTitle').textContent !== 'Task lưu trữ') return;
@@ -447,7 +451,7 @@ async function openTaskArchives() {
       try {
         if(adminView){ await requestAdminArchiveRestore(rows.find(row=>row.id===button.dataset.archiveRestore)); return; }
         await api('/archives/' + urlId(button.dataset.archiveRestore) + '/restore', { method: 'POST' });
-        $('#drawer').classList.remove('open');
+        $('#drawer').close();
         tasks = await api('/tasks'); await selectTask(button.dataset.archiveRestore); toast('Đã mở lại task.');
       } catch (error) { toast(error.message); button.disabled = false; }
     }));
@@ -478,7 +482,7 @@ async function requestAdminArchiveRestore(row){
     try{
       const result=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({replacements,...(options.requiresSudo?{sudoPassword:fields.get('sudoPassword')}:{})}),cache:'no-store'});
       const data=await result.json();if(!result.ok)throw new Error(data.error||'Không thể mở lại task.');
-      $('#drawer').classList.remove('open');tasks=await api('/tasks');await selectTask(row.id);toast('Đã mở lại task.');
+      $('#drawer').close();tasks=await api('/tasks');await selectTask(row.id);toast('Đã mở lại task.');
     }catch(error){$('#archiveRestoreError').textContent=error.message;}
     finally{if(form.elements.sudoPassword)form.elements.sudoPassword.value='';button.disabled=false;}
   };
@@ -831,8 +835,8 @@ $('#mobileMediaToggle').onclick=()=>setMobilePanel('media');
 $('#mobileTaskClose').onclick=$('#mobileMediaClose').onclick=$('#mobilePanelBackdrop').onclick=()=>setMobilePanel(null);
 mobileWorkspace.addEventListener('change',syncMobileLayout);
 window.addEventListener('resize',syncMobileViewport,{passive:true});window.visualViewport?.addEventListener('resize',syncMobileViewport,{passive:true});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mobilePanel&&!e.defaultPrevented&&!document.querySelector('dialog[open],#drawer.open')){e.preventDefault();setMobilePanel(null);}});
-bindMobileSessionSwipe($('#employeeApp'),{canOpen:()=>mobileWorkspace.matches&&!$('#employeeApp').hidden&&!mobilePanel&&!document.querySelector('dialog[open],#drawer.open')&&$('#teamPickerList').hidden,open:()=>setMobilePanel('tasks')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mobilePanel&&!e.defaultPrevented&&!document.querySelector('dialog[open]')){e.preventDefault();setMobilePanel(null);}});
+bindMobileSessionSwipe($('#employeeApp'),{canOpen:()=>mobileWorkspace.matches&&!$('#employeeApp').hidden&&!mobilePanel&&!document.querySelector('dialog[open]')&&$('#teamPickerList').hidden,open:()=>setMobilePanel('tasks')});
 // Apply stored state after thumbnail and flow functions have initialized.
 requestAnimationFrame(()=>{syncResultsColumn();syncMobileLayout();});
 function resultMarkup(view = run) {
@@ -2631,20 +2635,15 @@ function membersDialog(id, { single = false } = {}) {
 }
 $('#memberButton').onclick = () => membersDialog();
 $('#teamMembersClose').onclick = () => memberDialog.close();
-memberDialog.addEventListener('click', (e) => {
-  if (e.target === memberDialog) {
-    const r = memberDialog.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
-      memberDialog.close();
-  }
+enableDialogLightDismiss(memberDialog);
+enableDialogLightDismiss($('#drawer'));
+$('#drawer').addEventListener('close', () => {
+  if ($('#drawer').open) return;
+  const toastNode = $('#toast');
+  if (toastNode.parentElement === $('#drawer')) document.body.append(toastNode);
+  if (mobileWorkspace.matches && document.activeElement === document.body) $('#mobileTaskToggle').focus({preventScroll:true});
 });
-$('#closeDrawer').onclick = () => $('#drawer').classList.remove('open');
-$('#drawer').onclick = (e) => {
-  if (e.target.id === 'drawer') e.currentTarget.classList.remove('open');
-};
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !memberDialog.open) $('#drawer').classList.remove('open');
-});
+$('#closeDrawer').onclick = () => $('#drawer').close();
 $('#sideNew').onclick = async () => {
   if(mobilePanel==='tasks')setMobilePanel(null,{focus:false});
   const teamId = $('#team').value;
@@ -2687,7 +2686,7 @@ $('#sideNew').onclick = async () => {
     <p role="alert" class="error" id="taskError"></p>
     <div class="new-task-footer"><button type="button" id="cancelNewTask">Hủy</button><button type="submit" class="side-new">${icon('plus')} Tạo task</button></div>
   </form>`;
-  $('#drawer').classList.add('open');
+  if (!$('#drawer').open) $('#drawer').showModal();
   const form = $('#newTaskForm'), tabs = [...form.querySelectorAll('[data-new-task-tab]')];
   const selectedIds = () => [...form.querySelectorAll('[name="employeeMember"]:checked')].map(input => input.value);
   const updateCount = () => { $('#newTaskMemberCount').textContent = selectedIds().length + '/' + members.length + ' đã chọn'; };
@@ -2707,7 +2706,7 @@ $('#sideNew').onclick = async () => {
   enabled.onchange=syncSupport;limit.oninput=syncSupport;
   steppers.forEach(b=>b.onclick=()=>{limit.value=String(Math.min(10,Math.max(1,(Number(limit.value)||3)+Number(b.dataset.newStep))));syncSupport();});
   updateCount();syncSupport();activate('info');form.elements.name.focus();
-  $('#cancelNewTask').onclick = () => $('#drawer').classList.remove('open');
+  $('#cancelNewTask').onclick = () => $('#drawer').close();
   form.onsubmit = async e => {
     e.preventDefault();
     const name=form.elements.name.value.trim(), workspaceId=workspace?.id, ids=selectedIds(), count=Number(limit.value);
@@ -2718,7 +2717,7 @@ $('#sideNew').onclick = async () => {
     const submit=form.querySelector('[type="submit"]'); submit.disabled=true;
     try {
       const result = await api('/tasks', { method: 'POST', body: JSON.stringify({ teamId, name, workspaceId, agentIds: ids, leaderSupport:{enabled:enabled.checked,maxConcurrent:count} }) });
-      $('#drawer').classList.remove('open');
+      $('#drawer').close();
       tasks = await api('/tasks');
       await selectTask(result.id);
     } catch(e) {error.textContent=e.message;}

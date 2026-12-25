@@ -145,7 +145,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     if (text && !send('\x7f'.repeat([...text].length))) return false;
     streamed.delete(currentId); return true;
   }
-  function resize() { input.style.height = 'auto'; input.style.height = `${Math.min(150, input.scrollHeight)}px`; }
+  function resize() { if (globalThis.CSS?.supports('field-sizing', 'content')) return; input.style.height = 'auto'; input.style.height = `${Math.min(150, input.scrollHeight)}px`; }
   input.oninput = event => {
     if (currentId) drafts.set(currentId, input.value);
     resize();

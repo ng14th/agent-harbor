@@ -47,7 +47,7 @@
 :root[data-theme="light"] .avatar{background:#dce6f1;color:#33465d}
 :root[data-theme="light"] #toast{background:#e1f3eb;border-color:#8bc6b1;color:#075e47}
 :root[data-theme="light"] dialog::backdrop{background:#24324755}
-:root[data-theme="light"] ::-webkit-scrollbar-thumb{background:#b6c5d6}
+:root[data-theme="light"]{--scrollbar-thumb:#b6c5d6}
 @media(max-width:760px){.topbar-right .theme-toggle{min-height:36px;padding:7px 9px;font-size:.75rem}}
 
 :root[data-theme="light"] :is(.flow-node-role,.flow-node-state,.flow-node-meta,.flow-thread,.flow-explainer,.flow-activity,.flow-user-node,.flow-inspector dt,.flow-exchange>p span,.account-identity,.agent-folder pre){color:#52647a}

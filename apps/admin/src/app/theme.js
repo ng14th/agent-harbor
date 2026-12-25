@@ -26,6 +26,7 @@ export function createThemeToggle(onChange) {
     const root=document.documentElement;
     root.dataset.theme=palette.id==='light'?'light':'dark';
     root.dataset.themePalette=palette.id;
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content',root.dataset.theme);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',palette.header);
     select.title=ui('Chọn giao diện')+' · '+ui(palette.name);
     onChange?.();

@@ -15,7 +15,7 @@ const row = (id, kind, provider = 'codex') => ({ id, kind, provider, name: id, c
 function fixture(sessions, selected = null) {
   setLanguage('en');
   const nodes = new Map(), removed = [], headers = [], toolBindings = [];
-  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(selector); };
+  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, replaceChildren() { this.innerHTML = ''; } }); return nodes.get(selector); };
   const context = vm.createContext({
     ui, renderTeamTime, createSessionPins, managedAccountStats, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, switchingServer: false, filter: 'all', statusFilter: 'all', query: '', changeView() {},
     agentAccounts: [], names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',

@@ -660,7 +660,7 @@ function renderSessions() {
     document.querySelector('#terminal-placeholder').hidden = false;
     document.querySelector('#terminal-placeholder').innerHTML = ui`<div class="terminal-empty"><div class="empty-terminal-icon">${icon('terminal', 38)}</div><span class="eyebrow">READY WHEN YOU ARE</span><h2>Một không gian cho mọi agent.</h2><p>Tạo terminal Codex, Claude hoặc Antigravity.<br>Mọi phiên đều ở đây khi bạn quay lại.</p><button id="terminal-create" class="primary">${icon('plus', 17)}Tạo terminal đầu tiên</button><div class="empty-command"><span>$</span> your next great idea starts here<span class="cursor"></span></div></div>`;
     document.querySelector('#terminal-create').onclick = createDialog;
-    document.querySelector('#terminal-footer-tools').innerHTML = '';
+    document.querySelector('#terminal-footer-tools').replaceChildren();
   }
   updateTerminalInput();
   renderExternal();

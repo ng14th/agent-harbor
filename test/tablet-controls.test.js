@@ -339,7 +339,15 @@ test('tablet browses server folders, navigates and creates a folder without open
     assert.equal(create.className, 'folder-create');
     assert.equal(toolbar.children.length, 3);
     assert.equal(picker.lastChild.className, 'folder-actions');
-    create.children[0].children[0].value = 'new'; await create.children[1].onclick();
+    const name = create.children[0].children[0]; name.value = 'new';
+    const before = calls.length;
+    for (const ime of [{ isComposing: true }, { isComposing: false, keyCode: 229 }]) {
+      await name.onkeydown({ key: 'Enter', ...ime, preventDefault() { assert.fail('IME confirmation must remain available'); } });
+      assert.equal(calls.length, before, 'IME confirmation must not create a folder');
+    }
+    let prevented = false;
+    await name.onkeydown({ key: 'Enter', keyCode: 13, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
     assert.equal(picker.children[1].textContent, '/work/child/new');
     await picker.children[3].lastChild.onclick();
     assert.equal(input.value, '/work/child/new'); assert.deepEqual(selections, ['/work/child/new']); assert.equal(picker.hidden, true);

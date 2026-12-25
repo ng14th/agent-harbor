@@ -56,6 +56,8 @@ test('Escape stays dismissed across live rerenders until the draft changes', () 
 test('IME composition and Shift+Enter keep the draft unchanged and arrow keys retain menu selection', () => {
   const app = fixture('/');
   assert.equal(app.key('Enter', { isComposing: true }).handled, false);
+  assert.equal(app.key('Enter', { isComposing: false, keyCode: 229 }).handled, false);
+  assert.equal(fixture('/', true).key('Enter', { keyCode: 229 }).handled, false);
   assert.equal(app.key('Enter', { shiftKey: true }).handled, false); assert.equal(app.input.value, '/');
   for (const key of ['ArrowUp', 'ArrowDown']) assert.equal(app.key(key).handled, true);
   assert.equal(app.input.value, '/'); assert.equal(app.menu.hidden, false);

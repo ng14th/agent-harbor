@@ -967,17 +967,19 @@ a {
 }
 .drawer {
   position: fixed;
-  z-index: 20;
   inset: 0;
-  background: #070d16aa;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
+  margin: auto;
+  width: min(680px, calc(100% - 36px));
+  width: min(680px, calc(100% - 2 * max(18px, env(safe-area-inset-left), env(safe-area-inset-right))));
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  overflow: visible;
 }
-.drawer.open {
-  display: flex;
-}
+.drawer:not([open]) { display: none; }
+.drawer::backdrop { background: #070d16aa; }
 .dialog {
   background: #1a2531;
   border: 1px solid #425263;
@@ -1876,8 +1878,14 @@ input:focus-visible {
   border-color: #d9e0d1;
   color: #252e24;
 }
-.drawer {
+.drawer::backdrop {
   background: #28342780;
+}
+.drawer > .dialog {
+  width: 100%;
+  max-height: min(88vh, calc(100vh - 36px));
+  max-height: min(88dvh, calc(var(--employee-mobile-height, 100dvh) - 36px));
+  overscroll-behavior: contain;
 }
 .dialog-head {
   border-color: #e0e5d9;

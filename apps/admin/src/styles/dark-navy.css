@@ -60,7 +60,7 @@
 :root:not([data-theme="light"]) .login-story{background:linear-gradient(145deg,var(--slate-sidebar),var(--bg))}
 :root:not([data-theme="light"]) .host-visual{background:radial-gradient(ellipse at top,var(--mint-bg),var(--bg));border-color:var(--line)}
 :root:not([data-theme="light"]) .flow-node:not(.working,.flow-runner):hover{background:var(--slate-raised);border-color:var(--mint)}
-:root:not([data-theme="light"]) ::-webkit-scrollbar-thumb{background:var(--line)}
+:root:not([data-theme="light"]){--scrollbar-thumb:var(--line)}
 :root:not([data-theme="light"]) .workspace .sidebar button[data-tooltip]::after,
 :root:not([data-theme="light"]) .team-tab-sidebar :is([role="tab"],#new-team-folder,.team-select-control)::after,
 :root:not([data-theme="light"]) .session-file-tooltip{background:var(--slate-raised)}

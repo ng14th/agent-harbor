@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
     <meta name="theme-color" id="employeeThemeColor" content="#f8faf2" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Agent Harbor · Employee Workspace</title>
@@ -457,20 +458,20 @@
         <section id="teamMemberDetail" class="team-member-detail" aria-label="Vai trò thành viên"></section>
       </div>
     </dialog>
-    <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <dialog class="drawer" id="drawer" aria-labelledby="dialogTitle">
       <div class="dialog" id="dialog">
         <div class="dialog-head">
           <div>
             <h2 id="dialogTitle">Thành viên Team</h2>
             <p id="dialogSubtitle" class="small" style="margin-top: 5px"></p>
           </div>
-          <button id="closeDrawer" title="Đóng">
+          <button type="button" id="closeDrawer" title="Đóng" aria-label="Đóng">
             <svg class="icon"><use href="#i-close" /></svg>
           </button>
         </div>
         <div id="dialogContent"></div>
       </div>
-    </div>
+    </dialog>
     <div class="toast" id="toast" role="status"></div>
     <script type="module" src="/employee/workspace.js"></script>
   </body>

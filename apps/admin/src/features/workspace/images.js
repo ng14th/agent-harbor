@@ -5,6 +5,7 @@ import { attachmentPrompt } from '../../../../../common/attachment-prompt.js';
 import { createFileViewerFrame, viewerAction, viewerElement } from './file-viewer-ui.js';
 import { mountSessionMedia, draftFileThumbnail } from './session-media.js';
 import { bindMediaHistory } from './media-history.js';
+import { enableDialogLightDismiss } from '../../../../../common/dialog-light-dismiss.js';
 import { pickClientAttachments, pickHostAttachments, stageAttachment } from './attachment-picker.js';
 import { attachmentBytes, attachmentCount } from '../../../../../common/attachment-limits.js';
 const previews = new Map();
@@ -49,7 +50,7 @@ function showImage(dataUrl, name, scope) {
   const close = viewerAction('close', 'Đóng'); actions.append(close);
   const navigation = bindMediaHistory(() => modal.close());
   close.onclick = () => modal.close();
-  modal.onclick = event => { if (event.target === modal) modal.close(); };
+  enableDialogLightDismiss(modal);
   modal.addEventListener('close', () => {
     navigation?.dispose();
     if (url) URL.revokeObjectURL(url);

@@ -27,7 +27,7 @@ export function bindTeamCommands(textarea, { translate = value => value, showExa
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
   const binding = { update, keydown(event) {
-    if (event.isComposing || menu.hidden) return false;
+    if (event.isComposing || event.keyCode === 229 || menu.hidden) return false;
     if (event.key === 'Escape') { dismissedValue = textarea.value; hide(); }
     else if (['ArrowUp', 'ArrowDown'].includes(event.key)) { /* The only matching command is already selected. */ }
     else if (event.key === 'Tab' || event.key === 'Enter' && !event.shiftKey) {

@@ -17,6 +17,7 @@ export function copyEmployeeWeb(outDir) {
   writeFileSync(index,readFileSync(index,'utf8').replace('<!-- shared-ui-icon-sprite -->',employeeIconSprite()));
   copyFileSync(join(commonRoot,'zip-store.js'),join(dest,'zip-store.js'));
   copyFileSync(join(commonRoot,'team-command-input.js'),join(dest,'team-command-input.js'));
+  copyFileSync(join(commonRoot,'dialog-light-dismiss.js'),join(dest,'dialog-light-dismiss.js'));
   copyFileSync(join(commonRoot,'team-request-review.js'),join(dest,'team-request-review.js'));
   copyFileSync(join(commonRoot,'mobile-session-swipe.js'),join(dest,'mobile-session-swipe.js'));
   copyFileSync(join(commonRoot,'assets/ai/codex.svg'),join(dest,'codex.svg'));

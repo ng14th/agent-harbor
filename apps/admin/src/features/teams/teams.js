@@ -1153,14 +1153,14 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     promptQueue.mount(detail.querySelector('.team-prompt-queue'), `/team-runs/${encodeURIComponent(run.sessionId)}/prompts`, run.sessionId);
     if (focusedCancel) [...detail.querySelectorAll('[data-team-cancel-slot]')].find(slot => slot.dataset.teamCancelSlot === focusedCancel)?.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
     images.bind(textarea, attachmentInput, { attachmentMenu: true });
-    const resize = () => { textarea.style.height = 'auto'; textarea.style.height = `${Math.min(170, textarea.scrollHeight)}px`; };
+    const resize = () => { if (globalThis.CSS?.supports('field-sizing', 'content')) return; textarea.style.height = 'auto'; textarea.style.height = `${Math.min(170, textarea.scrollHeight)}px`; };
     const value = drafts.get(run.sessionId) || ''; if (textarea.value !== value) textarea.value = value; resize();
     const commands = bindTeamCommands(textarea);
     textarea.oninput = () => { drafts.set(run.sessionId, textarea.value); resize(); updateTeamSend(); commands.update(); };
     voice.bind(textarea, form.querySelector('.voice-input-button'), form.querySelector('.voice-input-status'), form.querySelector('.voice-input-language-menu'));
     if (composerPaused) voice.stop();
     textarea.onkeydown = event => {
-      if (composerPaused || commands.keydown(event)) return;
+      if (composerPaused || event.isComposing || event.keyCode === 229 || commands.keydown(event)) return;
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!sending.has(run.sessionId) && (isTeamStatusQuery(textarea.value) || (!busy || promptQueue.supported) && !promptQueue.checking && !promptQueue.busy)) form.requestSubmit(); }
     };
     if (focused && !reuseComposer) { textarea.focus({ preventScroll: true }); textarea.setSelectionRange(...cursor); }
