@@ -22,3 +22,5 @@ The current employee workspace is local-host Team execution only; SSH companion 
 ## Verification
 
 `npm run build` and `node --import ./test/setup-env.js --test test/mixed-teams.test.js`. The integration suite exercises a real Team runner with local mock provider CLIs (no third-party model calls or real user data), account scoping, server-side summary filtering, restricted creation, sandboxed output, follow-up and revocation.
+
+For a local-only rollout, set `HARBOR_EMPLOYEE_LOCAL_ONLY=1`. The employee pages, APIs and Admin site-switch controls are restricted to direct loopback requests with the configured localhost port; forwarded/public-origin access is denied.

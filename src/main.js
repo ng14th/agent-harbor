@@ -354,7 +354,7 @@ function renderShell(preserveUI = false) {
   });
   workspaceActivity = activity;
   document.querySelector('.topbar-right').prepend(languageControl, themeToggle, activity.toggle, createCompletionPushToggle(api, toast));
-  const employeeAdminLink = document.createElement('a'); employeeAdminLink.href='/employee/admin.html'; employeeAdminLink.className='button'; employeeAdminLink.title=ui('Quản lý tài khoản nhân viên'); employeeAdminLink.textContent=ui('Nhân viên'); document.querySelector('.topbar-right').prepend(employeeAdminLink);
+  const employeeAdminLink = document.createElement('a'); employeeAdminLink.href='/employee/admin.html'; employeeAdminLink.className='button'; employeeAdminLink.title=ui('Quản lý tài khoản nhân viên'); employeeAdminLink.textContent=ui('Nhân viên'); if (auth.employeeWorkspace !== false) document.querySelector('.topbar-right').prepend(employeeAdminLink);
   stopVersionUpdates?.();
   stopVersionUpdates = watchVersionUpdates({ api, anchor: document.querySelector('.topbar') });
   document.querySelectorAll('.provider-count').forEach(count => { count.hidden = true; });
@@ -427,7 +427,7 @@ function renderShell(preserveUI = false) {
   const adminAvatar = document.querySelector('#admin-avatar'), adminSiteMenu = document.querySelector('#admin-site-menu');
   const setSiteMenu = open => { adminSiteMenu.hidden=!open; adminAvatar.setAttribute('aria-expanded', String(open)); };
   adminAvatar.onclick=()=>setSiteMenu(adminSiteMenu.hidden);
-  document.querySelector('#switch-employee-site').onclick=()=>location.assign('/employee/');
+  const employeeSwitch = document.querySelector('#switch-employee-site'); employeeSwitch.hidden = auth.employeeWorkspace === false; employeeSwitch.onclick=()=>location.assign('/employee/');
   adminAvatar.parentElement.addEventListener('focusout',e=>{if(!adminAvatar.parentElement.contains(e.relatedTarget))setSiteMenu(false);});
   document.querySelector('#logout').onclick = async () => { try { await logoutCompletionPush(api); await api('/logout', { method: 'POST' }); clearInterval(poll); disposeTerminal(); auth = await api('/auth'); renderAuth(); } catch (error) { toast(error.message); } };
   document.querySelector('#logout').setAttribute('aria-label', ui('Đăng xuất'));
@@ -455,7 +455,7 @@ function renderShell(preserveUI = false) {
   });
   document.querySelector('#mobile-nav-close').onclick = closeMobileNavigation;
   document.querySelector('#mobile-nav-backdrop').onclick = closeMobileNavigation;
-  const mobileSwitch=document.createElement('button');mobileSwitch.type='button';mobileSwitch.innerHTML=icon('team',17)+'<span>'+ui('Chuyển site')+'</span>';mobileSwitch.onclick=()=>location.assign('/employee/');document.querySelector('#mobile-nav-logout').before(mobileSwitch);
+  const mobileSwitch=document.createElement('button');mobileSwitch.type='button';mobileSwitch.innerHTML=icon('team',17)+'<span>'+ui('Chuyển site')+'</span>';mobileSwitch.onclick=()=>location.assign('/employee/');if (auth.employeeWorkspace !== false) document.querySelector('#mobile-nav-logout').before(mobileSwitch);
   document.querySelector('#mobile-nav-logout').onclick = () => { closeMobileNavigation(); document.querySelector('#logout').click(); };
   root.onkeydown = event => { if (!event.defaultPrevented && event.key === 'Escape' && !document.querySelector('#mobile-nav')?.hidden) closeMobileNavigation(); };
   changeView(view);

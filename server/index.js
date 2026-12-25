@@ -297,6 +297,9 @@ export async function createMonitor(options = {}) {
   const setupAllowed = req => options.allowSetup !== false && (loopback(req.socket.remoteAddress) || dockerSetupHost && req.headers.host === dockerSetupHost)
     && ([`localhost:${port}`, `127.0.0.1:${port}`, ...(localPort ? [`localhost:${localPort}`, `127.0.0.1:${localPort}`] : [])].includes(req.headers.host) || dockerSetupHost && req.headers.host === dockerSetupHost)
     && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
+  const employeeLocalOnly = options.employeeLocalOnly ?? process.env.HARBOR_EMPLOYEE_LOCAL_ONLY === '1';
+  const employeeAllowed = req => options.allowSetup !== false && (!employeeLocalOnly || setupAllowed(req));
+  app.use(['/employee', '/api/employee', '/api/employee-admin'], (req,res,next) => employeeAllowed(req) ? next() : res.sendStatus(404));
   function setCookie(req, res, token, expires, name = sessionCookieName) {
     const secure = Boolean(req.socket.encrypted) || (new URL(origin).protocol === 'https:' && req.headers.host === new URL(origin).host);
     res.cookie(name, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
@@ -308,7 +311,7 @@ export async function createMonitor(options = {}) {
   }
   app.get('/api/auth', (req, res) => {
     const authenticated = loggedIn(req);
-    res.json({ configured: Boolean(store.get('admin')), authenticated, setupAllowed: !store.get('admin') && setupAllowed(req), ...(authenticated ? { username: store.get('admin').username } : {}) });
+    res.json({ configured: Boolean(store.get('admin')), authenticated, setupAllowed: !store.get('admin') && setupAllowed(req), employeeWorkspace: employeeAllowed(req), ...(authenticated ? { username: store.get('admin').username } : {}) });
   });
   app.post('/api/setup', (req, res) => {
     if (store.get('admin')) return res.status(409).json({ error: 'Tài khoản quản trị đã được thiết lập.' });
