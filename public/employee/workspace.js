@@ -288,12 +288,6 @@ function renderAssets() {
       .toLocaleLowerCase();
   const query = normalized($('#assetSearch').value.trim());
   const match = (f) => normalized(f.name).includes(query);
-  const count = files.filter(match).length;
-  $('#workspaceTabCount').textContent = files.length;
-  $('#assetCount').textContent = (query ? count + '/' + files.length : files.length) + ' mục';
-  $('#assetSummary').textContent = query
-    ? 'Tìm thấy ' + count + '/' + files.length + ' tệp'
-    : files.length + ' tệp kết quả';
   const rows = files.filter(
     (f) =>
       match(f) &&
@@ -301,6 +295,12 @@ function renderAssets() {
         (filter === 'media' && f.format !== 'web') ||
         (filter === 'web' && f.format === 'web')),
   );
+  const filtering = query || filter !== 'all';
+  $('#workspaceTabCount').textContent = files.length;
+  $('#assetCount').textContent = (filtering ? rows.length + '/' + files.length : files.length) + ' mục';
+  $('#assetSummary').textContent = filtering
+    ? 'Tìm thấy ' + rows.length + '/' + files.length + ' tệp'
+    : files.length + ' tệp kết quả';
   $('#assetList').innerHTML = rows
     .map(
       (a) =>
