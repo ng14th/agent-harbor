@@ -6507,3 +6507,14 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 #taskCreatedAt[hidden] { display:none; }
 /* Task creation uses the Team workspace implicitly; show only the name. */
 #new-task-info { height:auto;min-height:0; }
+
+/* Filters are independent of search and pinning; click the active filter to clear. */
+.task-status-filters { display:flex;gap:4px;margin:0 0 12px;align-items:center; }
+.task-status-filters button { flex:1;min-width:0;min-height:31px;padding:5px 4px;gap:4px;white-space:nowrap;border:1px solid #dce4d6;border-radius:7px;background:#eef2e8;color:#52644c;font-size:.69rem;font-weight:700; }
+.task-filter-dot { width:6px;height:6px;border-radius:50%;background:var(--filter-color);flex:none; }
+.task-status-filters [data-task-filter="waiting"] { --filter-color:#08785d; }
+.task-status-filters [data-task-filter="working"] { --filter-color:#2864b0; }
+.task-status-filters [data-task-filter="paused"] { --filter-color:#b58d18; }
+.task-status-filters button[aria-pressed="true"] { color:var(--filter-color);border-color:var(--filter-color);background:#fffef7; }
+@media(min-width:721px) and (max-width:1150px) { .task-status-filters button { font-size:.61rem;padding-inline:2px;gap:2px; } }
+.tasks-collapsed .task-status-filters { display:none; }

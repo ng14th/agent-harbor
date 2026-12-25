@@ -170,9 +170,13 @@ export async function createMonitor(options = {}) {
     }
   }
   async function syncTeamAccess(id, forced) {
-    const run=teams.get(id);
+    let run=teams.get(id);
     if(!run)return {enabled:false};
-    if(run.employeeRestricted===true){if(run.fullServerAccess===true)throw serverAccessError('Cấu hình task Nhân viên không được cấp quyền sudo.','SUDO_POLICY_RESTRICTED');return {enabled:false};}
+    if(run.employeeRestricted===true && forced!==false){
+      // The persisted policy is generated only by the server from Admin Team settings.
+      if(run.fullServerAccess===true && run.employeeTeamPolicy!==true)throw serverAccessError('Cấu hình task Nhân viên không được cấp quyền sudo.','SUDO_POLICY_RESTRICTED');
+      teams.syncEmployeeMemberAccess(id);run=teams.get(id);
+    }
     const access=teams.serverAccess(id);
     if(access.restricted)return {enabled:false};
     const enabled=forced??desiredServerAccess();
@@ -189,8 +193,10 @@ export async function createMonitor(options = {}) {
     promise=(async()=>{
       const grant=await newTeamGrant(()=>id);
       try {
-        const latest=teams.get(id),currentKey=resolveTeamTerminalId(id);
-        if(!latest||latest.employeeRestricted||!hostAccess.snapshot().enabled||['running','pausing'].includes(latest.status))throw serverAccessError('Phiên đã thay đổi, thử lại.','SUDO_POLICY_CHANGED');
+        let latest=teams.get(id);
+        if(latest?.employeeRestricted) { teams.syncEmployeeMemberAccess(id); latest=teams.get(id); }
+        const currentKey=resolveTeamTerminalId(id);
+        if(!latest||latest.employeeRestricted&&!latest.employeeTeamPolicy||!hostAccess.snapshot().enabled||['running','pausing'].includes(latest.status))throw serverAccessError('Phiên đã thay đổi, thử lại.','SUDO_POLICY_CHANGED');
         teams.applyServerAccess(id,true,grant.environment);
         sudoSessions.get(currentKey)?.close();sudoSessions.set(currentKey,grant);
         return {enabled:true,key:currentKey,newGrant:true};
@@ -208,10 +214,24 @@ export async function createMonitor(options = {}) {
     return res.status(error.status||400).json({error:message,...(typeof error.code==='string'&&error.code.startsWith('SUDO_')?{code:error.code}:{})});
   }
   async function requireSessionSudo(id) { return syncTeamAccess(id); }
+  async function startEmployeeTeam(input, { allowLeaderSupport, revalidate }) {
+    let grant, sessionId;
+    try {
+      const enabled=desiredServerAccess();
+      if(enabled)grant=await newTeamGrant(()=>sessionId);
+      revalidate();
+      if(desiredServerAccess()!==enabled)throw serverAccessError('Quyền máy chủ đã thay đổi. Tạo lại task.','SUDO_POLICY_CHANGED');
+      const result=teams.start({...input,fullServerAccess:enabled},operationLocks(),grant?.environment,null,{employeeRestricted:true,employeeTeamPolicy:true,allowLeaderSupport});
+      sessionId=result.session.id;
+      if(grant)sudoSessions.set(sessionId,grant);
+      return result;
+    }catch(error){grant?.close();throw error;}
+  }
+
   // Existing saved per-session sudo permissions are not inherited on migration
   // when the central host preference is off. No process is stopped or resumed.
   if (store.get(hostAccessKey)!==true && hostAccess.snapshot().supported) {
-    for (const run of teams.list().filter(run=>!run.employeeRestricted&&run.canContinue&&run.fullServerAccess===true)) {
+    for (const run of teams.list().filter(run=>run.canContinue&&run.fullServerAccess===true)) {
       try{teams.applyServerAccess(run.sessionId,false);}catch{}
     }
     for (const row of terminals.records().filter(row=>row.kind==='agent')) {
@@ -420,7 +440,7 @@ export async function createMonitor(options = {}) {
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
-  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
+  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, startEmployeeTeam, remapTeamGrant, archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
   app.use('/api', requireLogin);
   // Sudo secrets must never cross plaintext LAN or an unverified TLS hop.
   // Requests without passwords still use the normal authenticated transport.
@@ -525,7 +545,7 @@ export async function createMonitor(options = {}) {
     try {
       if(req.body.enabled) {
         if(hostAccess.snapshot().enabled)return res.json({...serverAccessStatus(),updating:false});
-        const candidates=teams.list().filter(run=>!run.employeeRestricted&&run.canContinue);
+        const candidates=teams.list().filter(run=>run.canContinue);
         // Never inject or change privileges during a real in-flight request.
         if(candidates.some(run=>['running','pausing'].includes(run.status)||teams.promptQueue(run.sessionId).read().active))throw serverAccessError('Đợi các phiên Team đang xử lý xong rồi bật quyền máy chủ.','SUDO_POLICY_BUSY');
         await hostAccess.enable(password,{isAuthorized:()=>loggedIn(req)&&!closing});
@@ -533,6 +553,8 @@ export async function createMonitor(options = {}) {
         if(candidates.some(run=>{const latest=teams.get(run.sessionId);return latest&&(['running','pausing'].includes(latest.status)||teams.promptQueue(run.sessionId).read().active);}))throw serverAccessError('Team vừa bắt đầu một yêu cầu. Thử bật quyền sau.','SUDO_POLICY_BUSY');
         const pending=[], unsupported=[];
         for(const run of candidates){
+          if(!['idle','paused'].includes(run.status)||!run.hasTerminal)continue;
+          if(run.employeeRestricted) { try { teams.syncEmployeeMemberAccess(run.sessionId); } catch { unsupported.push(run.name);continue; } }
           const entry=teams.serverAccess(run.sessionId);
           if(!entry.supported){unsupported.push(run.name);continue;}
           if(['idle','paused'].includes(run.status)&&run.hasTerminal)await syncTeamAccess(run.sessionId,true);
@@ -552,7 +574,7 @@ export async function createMonitor(options = {}) {
       hostAccess.disable();
       store.set(hostAccessKey,false);
       for(const [id] of [...sudoSessions])revokeSudo(id);
-      for(const run of teams.list().filter(run=>!run.employeeRestricted&&run.canContinue)) {
+      for(const run of teams.list().filter(run=>run.canContinue)) {
         try{teams.applyServerAccess(run.sessionId,false);}catch{}
       }
       let pendingCount=0;
@@ -565,7 +587,7 @@ export async function createMonitor(options = {}) {
         hostAccess.disable();
         store.set(hostAccessKey,requestedBefore);
         for(const [id] of [...sudoSessions])revokeSudo(id);
-        for(const run of teams.list().filter(run=>!run.employeeRestricted&&run.canContinue))try{teams.applyServerAccess(run.sessionId,false);}catch{}
+        for(const run of teams.list().filter(run=>run.canContinue))try{teams.applyServerAccess(run.sessionId,false);}catch{}
         for(const row of terminals.list().filter(row=>row.kind==='agent'))try{terminals.applyServerAccess(row.id,false);}catch{}
       } else if(req.body.enabled&&!hostAccess.snapshot().enabled) { /* desired intent remains for explicit reauthentication */ }
       resumeResponseError(res,error);
@@ -654,7 +676,7 @@ export async function createMonitor(options = {}) {
   }
   async function restoreEmployeeTeamArchive(id) {
     if (archivePending.has(id)) throw archiveBusy();
-    if (teams.archiveRequiresSudo(id)) throw archiveError(409, 'Phiên yêu cầu khôi phục từ Admin.');
+    if (teams.archiveRequiresSudo(id) && !teams.records().some(row=>row.sessionId===id&&row.employeeRestricted&&row.employeeTeamPolicy)) throw archiveError(409, 'Phiên yêu cầu khôi phục từ Admin.');
     const options = teams.archiveRestoreOptions(id);
     if (options.replacementsRequired?.length) throw archiveError(409, 'Cần chọn agent thay thế tại Admin.');
     archivePending.add(id);
@@ -734,7 +756,7 @@ export async function createMonitor(options = {}) {
             for (const active of terminals.list()) if (active.accountId && active.status === 'running' && ['login', 'logout', 'check', 'install'].includes(active.kind)) locks.add(active.accountId);
             if (terminals.list().filter(item => item.status === 'running').length >= 32) throw archiveError(409, 'Tối đa 32 phiên đang chạy.');
             if (!team && locks.has(row.accountId)) throw archiveError(409, 'Tài khoản đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
-            const enabled=desiredServerAccess(team&&row.employeeRestricted===true);
+            const enabled=desiredServerAccess(team&&row.employeeRestricted===true&&row.employeeTeamPolicy!==true);
             let grant;
             try{
               if(enabled&&!team){
@@ -1507,7 +1529,7 @@ export async function createMonitor(options = {}) {
       if (input.revision !== configuration.revision) { const error = new Error('Cấu hình đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
       const configuredLeader = teams.validateLeader(input, run.teamId || 'legacy');
       rejectSessionPassword(sudoPassword);
-      const fullAccess=desiredServerAccess(run.employeeRestricted===true);assertClientAccess(input.fullServerAccess,fullAccess);input.fullServerAccess=fullAccess;
+      const fullAccess=desiredServerAccess(run.employeeRestricted===true&&run.employeeTeamPolicy!==true);assertClientAccess(input.fullServerAccess,fullAccess);input.fullServerAccess=fullAccess;
       previousGrant = sudoSessions.get(key);
       const running = terminals.list().some(session => session.id === key && session.status === 'running');
       let boundSession = key;
@@ -1524,7 +1546,7 @@ export async function createMonitor(options = {}) {
       const modelOverrides = await teams.validateSessionModelOverrides(input, req.params.id);
       if(fullAccess&&(!previousGrant||!running||input.leaderId!==configuration.leaderId))grant=await newTeamGrant(()=>req.params.id);
       input.leaderSubagentModels = (input.leaderSubagentsEnabled ?? configuration.leaderSubagentsEnabled) ? await teams.leaderSubagentModels(input.leaderId, run.teamId, input.leaderSubagentSettings) : [];
-      if(desiredServerAccess(run.employeeRestricted===true)!==fullAccess)throw serverAccessError('Quyền máy chủ đã thay đổi. Lưu lại cấu hình.','SUDO_POLICY_CHANGED');
+      if(desiredServerAccess(run.employeeRestricted===true&&run.employeeTeamPolicy!==true)!==fullAccess)throw serverAccessError('Quyền máy chủ đã thay đổi. Lưu lại cấu hình.','SUDO_POLICY_CHANGED');
       const result = teams.updateConfiguration(req.params.id, input, operationLocks(), grant?.environment || (fullAccess ? previousGrant?.environment : null), modelOverrides);
       saved = true;
       teams.setResumeSudoGrant(req.params.id,null);

@@ -15,14 +15,14 @@ const overview = (opts = {}) => teamRequestOverview({run, request: current, curr
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
 
 test('known scope ETA uses comparable completed history and clearly marks overdue', () => {
-  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+30000),{source:'history',samples:3,elapsedMs:30000,lowMs:30000,highMs:90000,overdue:false});
-  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+120000),{source:'history',samples:3,elapsedMs:120000,overdue:true});
+  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+30000),{source:'history',samples:3,elapsedMs:30000,totalLowMs:60000,totalHighMs:120000,lowMs:30000,highMs:90000,overdue:false});
+  assert.deepEqual(estimateTeamRemaining(run.harness,current,stamp+120000),{source:'history',samples:3,elapsedMs:120000,totalLowMs:60000,totalHighMs:120000,overdue:true});
   assert.equal(estimateTeamRemaining({requests:history.slice(0,2)},current,stamp+30000),null);
   assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[task('running','other')]},stamp+30000),null);
   assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[{...task(),attempts:[{},{}]}]},stamp+30000),null);
   assert.equal(estimateTeamRemaining(run.harness,{...current,tasks:[]},stamp+30000),null);
   assert.equal(overview({run:{...run,status:'paused'}}).eta,null);
-  assert.equal(overview({run:{...run,activity:{phase:'approving'}}}).eta,null);
+  assert.equal(overview({run:{...run,activity:{phase:'approving'}}}).eta.totalHighMs,120000);
 });
 
 test('only accepted tasks and observed milestones count as done, not reports or retries', () => {
@@ -73,7 +73,7 @@ test('default overview hides details, shows labels and escapes untrusted task te
     assert.match(html,/data-detail-open="false"/);
     assert.match(html,/class="team-request-detail" hidden/);
     assert.match(html,/Inspect &lt;source&gt;/);assert.doesNotMatch(html,/Inspect <source>/);
-    assert.ok(html.includes(lang==='en'?'Estimated time remaining':'Thời gian còn lại (ước tính)'));
+    assert.ok(html.includes(lang==='en'?'EST (total duration)':'EST (tổng thời gian)'));
     assert.ok(html.includes(lang==='en'?'milestones completed':'mốc đã hoàn tất'));
     const open=renderRequestProgress(card,{esc,open:true});
     assert.match(open,/class="team-request-overview" hidden/);
@@ -182,18 +182,21 @@ test('Leader ETA uses valid current plan with zero or one historical sample; suf
  const estimate={source:'leader',lowSeconds:60,highSeconds:180,planSignature:'actual-plan',estimatedAt:date(stamp+15000)};
  const req={...current,estimate};
  for(const requests of [[],[history[0]]]){
-  assert.deepEqual(estimateTeamRemaining({requests},req,stamp+30000),{source:'leader',samples:0,elapsedMs:30000,lowMs:30000,highMs:150000,overdue:false});
+  assert.deepEqual(estimateTeamRemaining({requests},req,stamp+30000),{source:'leader',samples:0,elapsedMs:30000,totalLowMs:60000,totalHighMs:180000,lowMs:30000,highMs:150000,overdue:false});
  }
  assert.equal(estimateTeamRemaining(run.harness,req,stamp+30000).source,'history');
  assert.equal(estimateTeamRemaining(run.harness,{...req,estimateScopeChanged:true},stamp+30000).source,'leader');
- assert.deepEqual(estimateTeamRemaining({requests:[]},req,stamp+180000),{source:'leader',samples:0,elapsedMs:180000,overdue:true});
+ assert.deepEqual(estimateTeamRemaining({requests:[]},req,stamp+180000),{source:'leader',samples:0,elapsedMs:180000,totalLowMs:60000,totalHighMs:180000,overdue:true});
  for(const bad of [{...estimate,lowSeconds:-1},{...estimate,highSeconds:999999},{...estimate,lowSeconds:'60'},{...estimate,source:'untrusted'},{...estimate,estimatedAt:date(stamp+40000)},{...estimate,planSignature:''}])
    assert.equal(estimateTeamRemaining({requests:[]},{...req,estimate:bad},stamp+30000),null);
  const active=overview({run:{...run,harness:{requests:[req]},serverNow:stamp+30000},request:req});
  assert.equal(active.eta.source,'leader');assert.equal(active.elapsedMs,30000);
  const blocked={...req,tasks:[task('blocked')]};
- for(const o of [overview({run:{...run,status:'paused'},request:req}),overview({run:{...run,activity:{phase:'approving'}},request:req}),overview({run:{...run,pending:true},request:req}),overview({request:blocked}),overview({request:{...req,status:'cancelled'}})])
+ for(const o of [overview({run:{...run,status:'paused'},request:req}),overview({request:{...req,status:'cancelled'}})])
    assert.equal(o.timingVisible,false),assert.equal(o.eta,null);
+ for(const o of [overview({run:{...run,harness:{requests:[req]},activity:{phase:'approving'}},request:req}),overview({run:{...run,harness:{requests:[req]},pending:true},request:req}),overview({request:blocked,run:{...run,harness:{requests:[req]}}})]){
+   assert.equal(o.timingVisible,true);assert.equal(o.timingWaiting,true);assert.equal(o.eta.totalHighMs,180000);
+ }
  for(const language of ['vi','en']){
   setLanguage(language);
   const shown=renderRequestProgress({key:'eta',request:req,current:true,overview:active},{esc});
@@ -201,6 +204,21 @@ test('Leader ETA uses valid current plan with zero or one historical sample; suf
   assert.match(shown,language==='vi'?/Đã xử lý/:/Elapsed/);
   const overdue=renderRequestProgress({key:'eta',request:req,current:true,overview:overview({run:{...run,harness:{requests:[req]}},request:req,now:stamp+200000})},{esc});
   assert.match(overdue,language==='vi'?/Quá dự kiến/:/Running beyond estimate/);
+ }
+ setLanguage('en');
+});
+
+test('total EST remains stable between planning, worker execution, review and overdue; elapsed is request-wide', () => {
+ setLanguage('vi');
+ const req={...current,estimate:{source:'leader',lowSeconds:90,highSeconds:180,planSignature:'total',estimatedAt:date(stamp+10000)}};
+ for(const [ms,state,phase] of [[20000,'running','working'],[110000,'reported','approving'],[170000,'accepted','working'],[200000,'accepted','working']]){
+   const currentRequest={...req,tasks:[task(state)]};
+   const o=overview({run:{...run,harness:{requests:[req]},activity:{phase}},request:currentRequest,now:stamp+ms});
+   assert.equal(o.eta.totalLowMs,90000);assert.equal(o.eta.totalHighMs,180000);assert.equal(o.elapsedMs,ms);
+   const html=renderRequestProgress({key:'whole',request:currentRequest,current:true,overview:o},{esc});
+   assert.match(html,/data-eta-value>[^<]*1[^<]*3[^<]*<\/strong>/);
+   if(phase==='approving')assert.match(html,/Đang chờ/);
+   if(ms>=180000)assert.match(html,/Quá dự kiến/);
  }
  setLanguage('en');
 });

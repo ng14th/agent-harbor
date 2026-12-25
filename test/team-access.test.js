@@ -218,3 +218,17 @@ for (const event of ['item/started', 'item/fileChange/patchUpdated']) test(`Code
     assert.equal(requested, 1); assert.equal(readFileSync(join(root, 'result.txt'), 'utf8'), 'approved content');
   } finally { runtime.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('Employee ownership does not override a trusted Team policy, but legacy restricted jobs remain restricted',()=>{
+ const leader={id:'leader',accessMode:'full-access'}, worker={id:'worker',accessMode:'full-access'};
+ const legacy={leaderId:'leader',employeeRestricted:true};
+ assert.equal(executionAccess(leader,legacy,true),'default');
+ assert.equal(executionAccess(worker,legacy,false),'ask-leader');
+ const inherited={...legacy,employeeTeamPolicy:true};
+ assert.equal(executionAccess(leader,inherited,true),'full-access');
+ assert.equal(executionAccess(worker,inherited,false),'full-access');
+ assert.equal(executionAccess({...worker,accessMode:'ask-leader'},inherited,false),'ask-leader');
+ assert.equal(executionAccess({...leader,accessMode:'default'},inherited,true),'default');
+ assert.equal(executionAccess({...leader,accessMode:'default'},{...inherited,fullServerAccess:true},true),'full-access');
+ assert.equal(executionAccess({...worker,accessMode:'default'},{...inherited,fullServerAccess:true},false),'ask-leader');
+});

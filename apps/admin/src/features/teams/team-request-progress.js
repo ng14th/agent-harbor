@@ -1,6 +1,6 @@
 import { ui, locale } from '../../app/i18n.js';
 import { workerAcceptanceRequired } from '../../../../../common/team-worker-acceptance.js';
-import { estimateTeamRemaining } from '../../../../../common/team-remaining.js';
+import { estimateTeamRemaining, teamEstimateWaiting } from '../../../../../common/team-remaining.js';
 export { estimateTeamRemaining };
 
 const terminal = new Set(['completed', 'incomplete', 'cancelled', 'failed', 'interrupted']);
@@ -14,14 +14,13 @@ const taskLabels = {
 const directResult = request => request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
 
 // Harbor uses real elapsed wall-clock time, first choosing comparable accepted
-// history; otherwise use a valid estimate for the current Leader plan only.
+// history; otherwise use a valid estimate for the whole request.
 const elapsedSinceStart = (request, now) => {
   const start = Date.parse(request?.startedAt);
   return Number.isFinite(start) && Number.isFinite(now) && now >= start ? now-start : null;
 };
 const isApproving = run => run.activity?.phase==='approving' || run.leaderSubagents?.agents?.some(row=>row.kind==='approval' && ['queued','planning','running'].includes(row.status));
-const awaiting = (run,request) => run.pending || isApproving(run) ||
-  request?.tasks?.some(task=>task.status==='blocked');
+const awaiting = teamEstimateWaiting;
 const serverTime = run => Number.isFinite(run?.serverNow) ? run.serverNow : Date.now();
 
 
@@ -64,9 +63,10 @@ export function teamRequestOverview({ run, request, questionReceived, final, cur
   // Counts reflect observed milestones and accepted work, never agent events
   // or speculative future steps.
   const completed = steps.filter(step => ['done', 'accepted'].includes(step.state)).length;
-  const timingVisible = status==='running' && current && run.status==='running' && !awaiting(run,request);
-  const eta = timingVisible ? estimateTeamRemaining(run.harness,request,now) : null;
-  return { status, direct, steps, completed, total: steps.length, eta, timingVisible, elapsedMs:timingVisible?elapsedSinceStart(request,now):null,
+  const timingVisible = status==='running' && current && run.status==='running';
+  const timingWaiting = timingVisible && awaiting(run,request);
+  const eta = timingVisible ? estimateTeamRemaining(run.harness,request,now,{waiting:timingWaiting}) : null;
+  return { status, direct, steps, completed, total: steps.length, eta, timingVisible, timingWaiting, elapsedMs:timingVisible?elapsedSinceStart(request,now):null,
     planKnown: tasks.length > 0, hasLedger: Boolean(request), accepted: tasks.filter(task => task.status === 'accepted').length, totalTasks: tasks.length,
     approving: current && status === 'running' && Boolean(isApproving(run)) };
 }
@@ -111,25 +111,25 @@ export function teamProgressCards(run, timeline) {
   return cards;
 }
 
-function formatRange({ lowMs, highMs }) {
-  const useMinutes = lowMs >= 60000 || lowMs === 0 && highMs >= 60000, unit = useMinutes ? 'minute' : 'second', scale = useMinutes ? 60000 : 1000;
-  const format = value => new Intl.NumberFormat(locale(), { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 0 }).format(value);
-  const low = Math.floor(lowMs / scale), high = Math.ceil(highMs / scale);
-  return low === 0 ? '≤ ' + format(high) : low === high ? '≈ ' + format(high) : format(low) + ' – ' + format(high);
-}
 function formatSpent(ms) {
-  const useMinutes=ms>=60000, scale=useMinutes?60000:1000;
-  return new Intl.NumberFormat(locale(),{style:'unit',unit:useMinutes?'minute':'second',unitDisplay:'short',maximumFractionDigits:0}).format(Math.floor(ms/scale));
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const parts = [[Math.floor(seconds / 3600),'hour'],[Math.floor(seconds % 3600 / 60),'minute'],[seconds % 60,'second']];
+  return parts.filter(([n],index)=>n || index===2 && seconds===0).map(([n,unit])=>
+    new Intl.NumberFormat(locale(),{style:'unit',unit,unitDisplay:'short',maximumFractionDigits:0}).format(n)).join(' ');
+}
+function formatRange({ lowMs, highMs }) {
+  const low = Math.floor(lowMs / 1000), high = Math.ceil(highMs / 1000);
+  return low === high ? '≈ ' + formatSpent(high*1000) : formatSpent(low*1000) + ' – ' + formatSpent(high*1000);
 }
 const timingSource = eta => eta?.source==='leader' ? 'Leader ước tính' : eta?.source==='history' ? 'Lịch sử' : '';
 const timingNote = eta => eta?.source==='leader'
-  ? 'Leader ước tính cho kế hoạch hiện tại; Harbor cập nhật theo thời gian thực tế, có thể thay đổi khi giao thêm việc.'
-  : eta?.source==='history' ? 'Ước tính theo lịch sử cho phạm vi đã biết; có thể thay đổi nếu giao thêm việc.' : 'Chưa có ước tính đáng tin cậy.';
+  ? 'Ước tính tổng thời gian từ lúc nhận yêu cầu đến khi nghiệm thu và trả kết quả; chỉ thay đổi khi có ước tính mới.'
+  : eta?.source==='history' ? 'Ước tính tổng thời gian theo lịch sử các yêu cầu tương đương; có thể thay đổi nếu phạm vi thay đổi.' : 'Chưa có ước tính đáng tin cậy.';
 function timingDisplay(o) {
   const source=timingSource(o.eta);
   return {
-    label:ui('Thời gian còn lại (ước tính)')+(source?' · '+ui(source):''),
-    value:o.eta?(o.eta.overdue?ui('Quá dự kiến'):formatRange(o.eta)):ui(o.planKnown?'Chưa đủ dữ liệu':'Đang ước tính…'),
+    label:ui('EST (tổng thời gian)')+(source?' · '+ui(source):''),
+    value:(o.eta?formatRange({lowMs:o.eta.totalLowMs,highMs:o.eta.totalHighMs})+(o.eta.overdue?' · '+ui('Quá dự kiến'):''):ui(o.planKnown?'Chưa đủ dữ liệu':'Đang ước tính…'))+(o.timingWaiting?' · '+ui('Đang chờ'):''),
     elapsed:o.elapsedMs===null||o.elapsedMs===undefined?'':'· '+ui('Đã xử lý')+' '+formatSpent(o.elapsedMs),
     note:ui(timingNote(o.eta)),
   };
@@ -232,11 +232,12 @@ export function updateRequestProgressEstimate(root, run) {
   const id=run.harness?.currentRequestId||run.requestId;
   if(card.dataset.estimateRequest!==id)return;
   const request=run.harness?.requests?.find(item=>item.id===id), now=serverTime(run);
-  const visible=!awaiting(run,request);
-  const eta=visible?estimateTeamRemaining(run.harness,request,now):null;
+  const visible=request?.status==='running';
+  const timingWaiting=visible && awaiting(run,request);
+  const eta=visible?estimateTeamRemaining(run.harness,request,now,{waiting:timingWaiting}):null;
   const field=card.querySelector('.team-request-estimate');
   if(!field)return;
-  const display=timingDisplay({eta,planKnown:!!request?.tasks?.length,elapsedMs:visible?elapsedSinceStart(request,now):null});
+  const display=timingDisplay({eta,timingWaiting,planKnown:!!request?.tasks?.length,elapsedMs:visible?elapsedSinceStart(request,now):null});
   field.hidden=!visible;
   for(const [selector,value] of [['[data-eta-label]',display.label],['[data-eta-value]',display.value],['[data-eta-elapsed]',display.elapsed]]){
     const element=field.querySelector(selector);if(element&&element.textContent!==value)element.textContent=value;

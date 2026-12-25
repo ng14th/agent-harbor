@@ -48,3 +48,20 @@ test('Leader-only result omits the Worker warning; delegated but unverified resu
   assert.equal(view({...base,requiresWorkerAcceptance:undefined}).workerAcceptanceRequired,false);
   assert.equal(view({...base,requiresWorkerAcceptance:undefined,tasks:undefined}).workerAcceptanceRequired,true);
 });
+
+test('employee EST is the same request-wide envelope through working and approval steps',()=>{
+ const end=Date.now(), start=end-110000, stamp=ms=>new Date(ms).toISOString();
+ const record={id:'safe-task',name:'Fixture',teamId:'team',messages:[]};
+ const request={id:'req',status:'running',startedAt:stamp(start),tasks:[{memberId:'worker',status:'running',attempts:[{status:'running'}]}],estimate:{source:'leader',lowSeconds:90,highSeconds:180,planSignature:'actual-plan',estimatedAt:stamp(start+10000)}};
+ for(const [phase,status] of [['working','running'],['approving','reported'],['working','blocked'],['working','accepted']]){
+   const req={...request,tasks:[{...request.tasks[0],status}]};
+   const view=employeeRunView({status:'running',activity:{phase},harness:{currentRequestId:'req',requests:[req]}},record);
+   assert.equal(view.timingVisible,true);
+   assert.equal(view.timingWaiting,phase==='approving'||status==='blocked');
+   assert.equal(view.eta.totalLowMs,90000);
+   assert.equal(view.eta.totalHighMs,180000);
+   assert.ok(view.elapsed>=110 && view.elapsed<115);
+ }
+ const terminal=employeeRunView({status:'idle',harness:{requests:[{...request,status:'completed',finishedAt:stamp(end)}]}},record);
+ assert.equal(terminal.timingVisible,false);assert.equal(terminal.eta,null);assert.equal(terminal.elapsed,110);
+});

@@ -41,8 +41,8 @@ export function leaderFirstRequest(job, member, coordination, checkpoint, harnes
     elapsedSeconds:Number.isFinite(started)?Math.max(0,Math.floor((Date.now()-started)/1000)):null,
     previousEstimate:harness.request?.estimate?{lowSeconds:harness.request.estimate.lowSeconds,highSeconds:harness.request.estimate.highSeconds}:null,
     instruction:job.promptLanguage==='en'
-      ? 'When delegating, estimate total elapsed wall-clock seconds from request start (include elapsedSeconds) as {lowSeconds,highSeconds}; null if unknown. Revise for new scope; final actions use null.'
-      : 'Khi phân công, estimate là khoảng tổng số giây từ lúc bắt đầu yêu cầu (gồm elapsedSeconds), {lowSeconds,highSeconds}; null nếu chưa biết. Ước tính lại khi đổi phạm vi; hành động kết thúc dùng null.',
+      ? 'When delegating, estimate total elapsed wall-clock seconds from request start through all assignments, review, revision and final result (include elapsedSeconds; not the remaining time or duration of a single step) as {lowSeconds,highSeconds}; null if unknown. Revise for new scope; final actions use null.'
+      : 'Khi phân công, estimate là khoảng tổng số giây từ lúc bắt đầu yêu cầu tới khi phân công, thực hiện, nghiệm thu, sửa lại nếu cần và trả kết quả cuối cùng (gồm elapsedSeconds; không phải thời gian còn lại hay từng bước), {lowSeconds,highSeconds}; null nếu chưa biết. Ước tính lại khi đổi phạm vi; hành động kết thúc dùng null.',
   };
   const payload = renderJsonTemplate(template,{
     coordination, currentAgentId:member.id, leaderId:job.leaderId, members:leaderMembers(job), userTask:job.prompt,

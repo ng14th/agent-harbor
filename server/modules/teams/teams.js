@@ -778,16 +778,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun({
       ...record, agentIds: sourceIds, leaderId: sourceIds[payload.job.members.findIndex(member => member.id === record.leaderId)],
       fullServerAccess: false, coordinationPrompt: payload.job.coordinationPrompt || defaultPrompt, promptLanguage: payload.job.promptLanguage,
-    }, accountLocks, true, null, record.employeeRestricted === true);
+    }, accountLocks, true, null, record.employeeRestricted === true, record.employeeTeamPolicy === true);
     for (const member of members) bindMemberProfile(member);
     const rebound = members.map((member, index) => {
       const saved = payload.job.members[index], same = original.has(saved.id);
       return { ...member, timeoutSeconds: agentTimeoutSeconds(saved.timeoutSeconds),
-        ...(same ? { accessMode: record.employeeRestricted ? 'default' : accessMode(saved.accessMode), ...(saved.sessionModelOverride === true ? { model: saved.model, effort: saved.effort, sessionModelOverride: true } : {}) } : {}),
+        ...(same ? { accessMode: record.employeeRestricted ? record.employeeTeamPolicy ? member.accessMode : 'default' : accessMode(saved.accessMode), ...(saved.sessionModelOverride === true ? { model: saved.model, effort: saved.effort, sessionModelOverride: true } : {}) } : {}),
         id: saved.id, archiveSourceId: member.id };
     });
     const job = { id: record.id, path: dir, teamId: record.teamId, dataDir, name, cwd, coordinationPrompt, promptLanguage, members: rebound, command,
-      ...(record.employeeRestricted ? { employeeRestricted: true } : {}),
+      ...(record.employeeRestricted ? { employeeRestricted: true, ...(record.employeeTeamPolicy ? { employeeTeamPolicy: true } : {}) } : {}),
       leaderId: record.leaderId, fullServerAccess: false, leaderSubagentsEnabled: record.leaderSubagentsEnabled,
       leaderSubagentSettings: record.leaderSubagentSettings, leaderSubagentsRevision: randomUUID(), leaderSubagentModels: payload.job.leaderSubagentModels,
       prompt: payload.job.prompt, attachments: payload.job.attachments, taskOverride: payload.job.taskOverride, taskMission: payload.job.taskMission, ...(payload.job.startEmpty ? { startEmpty: true } : {}),
@@ -895,7 +895,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json')))
     ));
   }
-  function prepareRun(input, accountLocks, creating = false, modelOverrides = null, employeeRestricted = false) {
+  function prepareRun(input, accountLocks, creating = false, modelOverrides = null, employeeRestricted = false, employeeTeamPolicy = false) {
     if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
     subagentSettings(input.leaderSubagentSettings);
     const name = text(input.name, 'Tên phiên', 80);
@@ -914,7 +914,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (account.archivedAt) throw new Error(`Tài khoản ${account.name} đã bị xóa. Chọn tài khoản đang kết nối trước khi mở phiên.`);
       const command = account.connectionMode === 'api' ? process.execPath : accounts.cliCommand(account);
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
-      return { ...agent, libraryAccessMode: agent.accessMode, ...(employeeRestricted ? { accessMode: 'default' } : id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
+      return { ...agent, libraryAccessMode: agent.accessMode, ...(employeeRestricted ? employeeTeamPolicy ? {} : { accessMode: 'default' } : id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
     });
     members = memberPolicies(members, input.leaderId, input.memberSettings, { forceLeader: !employeeRestricted && catalog.leaderId === input.leaderId, modelOverrides });
     folders.assertAvailable(members.map(member => accounts.get(member.accountId)), input.teamId || 'legacy', catalog.path);
@@ -942,7 +942,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function start(input, accountLocks, sudoEnvironment = null, modelOverrides = null, policy = null) {
     const employeeRestricted = policy?.employeeRestricted === true;
-    if (employeeRestricted && (input.fullServerAccess || sudoEnvironment || (input.leaderSubagentsEnabled && policy?.allowLeaderSupport !== true))) throw new Error('Employee task không được cấp quyền nâng cao.');
+    const employeeTeamPolicy = employeeRestricted && policy?.employeeTeamPolicy === true;
+    if (employeeRestricted && ((!employeeTeamPolicy && (input.fullServerAccess || sudoEnvironment)) || input.memberSettings !== undefined || (input.leaderSubagentsEnabled && policy?.allowLeaderSupport !== true))) throw new Error('Employee task không được cấp quyền nâng cao.');
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     // All sessions can wait for their first message; legacy clients may still send a prompt.
     const startEmpty = input.prompt === undefined || input.prompt === '';
@@ -951,7 +952,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const missionPrompt = startEmpty ? '' : text(input.prompt, 'Nhiệm vụ', 6000);
     let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
-    const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun(input, accountLocks, true, modelOverrides, employeeRestricted);
+    const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun(input, accountLocks, true, modelOverrides, employeeRestricted, employeeTeamPolicy);
     for (const member of members) bindMemberProfile(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
@@ -969,7 +970,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {
       mkdirSync(path, { recursive: true, mode: 0o700 });
-      const job = { id, name, cwd, prompt, attachments, ...(employeeRestricted ? { employeeRestricted: true } : {}), ...(startEmpty ? { startEmpty: true } : { taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() } }), coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+      const job = { id, name, cwd, prompt, attachments, ...(employeeRestricted ? { employeeRestricted: true, ...(employeeTeamPolicy ? { employeeTeamPolicy: true } : {}) } : {}), ...(startEmpty ? { startEmpty: true } : { taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() } }), coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
       writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
       if (startEmpty) writeFileSync(join(path, 'state.json'), JSON.stringify({
         status: 'idle', revision: 0, messages: [], result: null, error: null, agentSessions: [],
@@ -981,7 +982,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       }), { mode: 0o600 });
       const leader = members.find(member => member.id === input.leaderId);
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-      const run = { id, sessionId: session.id, name, ...(employeeRestricted ? { employeeRestricted: true } : {}), ...(startEmpty ? { startEmpty: true } : {}), firstQuestion: startEmpty ? null : prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
+      const run = { id, sessionId: session.id, name, ...(employeeRestricted ? { employeeRestricted: true, ...(employeeTeamPolicy ? { employeeTeamPolicy: true } : {}) } : {}), ...(startEmpty ? { startEmpty: true } : {}), firstQuestion: startEmpty ? null : prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
       store.set('teamRuns', [run, ...records()]);
       published.release();
       return { session, run: { ...run, status: startEmpty ? 'idle' : 'running' } };
@@ -1323,14 +1324,14 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function serverAccess(sessionId) {
     const record = findRun(sessionId), current = state(record, true);
     const job = JSON.parse(readFileSync(join(runPath(record), 'job.json'), 'utf8'));
-    const restricted = record.employeeRestricted === true || job.employeeRestricted === true;
+    const restricted = (record.employeeRestricted === true || job.employeeRestricted === true) && !(record.employeeTeamPolicy === true && job.employeeTeamPolicy === true);
     return { restricted, supported: !restricted && !job.members.some(m => m.connectionMode === 'api'),
       enabled: job.fullServerAccess === true, status: current.status, hasTerminal: current.hasTerminal };
   }
   function applyServerAccess(sessionId, enabled, environment = null) {
     const record = findRun(sessionId), file = join(runPath(record), 'job.json'), original = readFileSync(file, 'utf8');
     const job = JSON.parse(original);
-    if (record.employeeRestricted === true || job.employeeRestricted === true) {
+    if ((record.employeeRestricted === true || job.employeeRestricted === true) && !(record.employeeTeamPolicy === true && job.employeeTeamPolicy === true)) {
       if (enabled) throw failure('Employee task không được cấp quyền nâng cao.', 403);
       return { applied: false, restricted: true };
     }
@@ -1350,6 +1351,34 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       throw error;
     }
     return { applied: true, enabled };
+  }
+  // Employee is an ownership boundary, not a separate permission tier.
+  // Re-read the Admin's catalog before a new turn; upgrade legacy Employee
+  // sessions only at a safe request boundary and never accept client overrides.
+  function syncEmployeeMemberAccess(sessionId) {
+    const record = findRun(sessionId);
+    if (!record.employeeRestricted) return { applied: false };
+    const file = join(runPath(record),'job.json'), original = readFileSync(file,'utf8'), job = JSON.parse(original);
+    if (job.employeeRestricted !== true || record.teamId !== job.teamId) throw failure('Nguồn cấu hình task Nhân viên không hợp lệ.');
+    const catalog = library(record.teamId, false, { resources: false, diagnostics: false });
+    const leader = job.members.find(member => member.id === job.leaderId);
+    if (!leader || (catalog.leaderId && catalog.leaderId !== (leader.archiveSourceId || leader.id))) throw failure('Leader của Team đã thay đổi. Tạo task mới theo cấu hình hiện tại.');
+    const members = job.members.map(member => {
+      const agent = catalog.agents.find(row => row.id === (member.archiveSourceId || member.id) && row.accountId === member.accountId && row.provider === member.provider && row.connectionMode === member.connectionMode);
+      if (!agent) throw failure('Thành viên của Team đã đổi hoặc bị gỡ. Tạo task mới theo cấu hình hiện tại.');
+      return { ...member, accessMode: accessMode(agent.accessMode), libraryAccessMode: accessMode(agent.accessMode) };
+    });
+    const changed = job.employeeTeamPolicy !== true || record.employeeTeamPolicy !== true ||
+      members.some((member,i) => member.accessMode !== job.members[i].accessMode || member.libraryAccessMode !== job.members[i].libraryAccessMode);
+    if (!changed) return { applied: false };
+    const current = state(record,true), queue = promptQueue(sessionId).read();
+    if (['running','pausing'].includes(current.status) || queue.active && !queue.paused) throw failure('Đợi lượt Team hiện tại kết thúc để áp dụng quyền mới.');
+    const next = { ...job, members, employeeTeamPolicy: true, configurationRevision: randomUUID(), contextRevision: contextRevision(job) };
+    replaceFiles([{file, original, content:JSON.stringify(next)}]);
+    try {
+      store.set('teamRuns',records().map(row=>row.id===record.id?{...row,employeeTeamPolicy:true,members:members.map(exportMember)}:row));
+    } catch(error) { replaceFiles([{file,original:JSON.stringify(next),content:original}]); throw error; }
+    return { applied: true };
   }
   function clearResumeSudoGrants() { for (const record of records()) rmSync(resumeGrantFile(record),{force:true}); }
   function resume(sessionId, upgradeIdleRunner = false, preserveJob = false) {
@@ -1538,5 +1567,5 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     finally { rmSync(temporary, { force: true }); }
     return promptState(sessionId);
   }
-  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, serverAccess, applyServerAccess, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, cancelPrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
+  return { records, completions, archive, archiveStatus, listArchives, archivedConversation, archiveRestoreOptions, archiveRequiresSudo, restoreArchive, memberUsage, requestTokens, promptLog, library, setLeader, validateLeader, configure, setSkills, setPersonalSkills, models, update, configuration, updateConfiguration, leaderSubagentModels, leaderSubagentOptions, sessionSubagentOptions, sessionMemberModels, setLeaderSubagents, validateSessionModelOverrides, start, followup, validateResume, setResumeSudoGrant, clearResumeSudoGrants, serverAccess, applyServerAccess, syncEmployeeMemberAccess, resume, reopen, setPaused, stop, removeRuntime, remove, touch, sweepIdle, busy, folders, promptQueue, promptState, addPrompt, pausePrompt, cancelPrompt, resumePrompt, steerPrompt, list: (sessions = terminals.list()) => records().filter(record => !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id)).map(record => state(record, false, sessions)), get: sessionId => { const record = records().find(row => row.sessionId === sessionId || row.terminalId === sessionId); return record && !record.archivedAt && !archiving.has(record.id) && !restoring.has(record.id) ? state(record, true) : null; } };
 }

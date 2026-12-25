@@ -267,7 +267,7 @@ function taskIcon(name) {
         ? 'code'
         : 'briefcase';
 }
-let employeeTaskMenuAnchor = null, taskListSignature = '', pinStorageKey = '';
+let employeeTaskMenuAnchor = null, taskListSignature = '', pinStorageKey = '', taskStatusFilter = '';
 const taskPins = new Set(), taskActionsInFlight = new Set();
 function closeTaskMenu(restore = false) {
   $('#employeeTaskMenu').hidden = true;
@@ -297,8 +297,8 @@ function taskCreatedMarkup(at) {
 }
 function updateTasks() {
   const g = $('#taskGroups'), q = $('#taskSearch').value.toLocaleLowerCase();
-  const items = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q));
-  const signature = JSON.stringify([items, selected, [...taskPins], [...taskActionsInFlight]]);
+  const items = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q) && (!taskStatusFilter || groupTask(t)[1] === taskStatusFilter));
+  const signature = JSON.stringify([items, taskStatusFilter, selected, [...taskPins], [...taskActionsInFlight]]);
   if (signature === taskListSignature) return;
   taskListSignature = signature;
   closeTaskMenu();
@@ -307,7 +307,7 @@ function updateTasks() {
   g.innerHTML = groups.map((group) => {
     const rows = items.filter((t) => group === 'Đã ghim' ? taskPins.has(t.id) : !taskPins.has(t.id) && groupTask(t)[0] === group);
     return rows.length ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map(rowMarkup).join('')}</section>` : '';
-  }).join('') || '<div class="task-empty">Chưa có task</div>';
+  }).join('') || '<div class="task-empty">'+(taskStatusFilter || q ? 'Không có task phù hợp' : 'Chưa có task')+'</div>';
   g.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => selectTask(b.dataset.task)));
   g.querySelectorAll('[data-task-menu]').forEach((b) => (b.onclick = () => openTaskMenu(b)));
 }
@@ -2013,20 +2013,19 @@ function reportTiming(value) {
   if (value.requestStatus === 'running' && value.status === 'running') {
     let estimate;
     const e = value.eta;
-    if (value.timingVisible === false) estimate = 'Đang chờ';
-    else if (!e) estimate = value.totalTasks ? 'Chưa đủ dữ liệu' : 'Đang ước tính…';
-    else if (e.overdue) estimate = 'Quá dự kiến';
-    else {
-      const low = Math.floor(e.lowMs / 1000),
-        high = Math.ceil(e.highMs / 1000);
-      estimate =
-        low === 0
-          ? '≤ ' + durationLabel(high)
-          : low === high
-            ? '≈ ' + durationLabel(high)
-            : durationLabel(low) + ' – ' + durationLabel(high);
-    }
-    return 'EST (ước tính): ' + estimate + spent;
+    // New server responses contain the original total estimate. During a
+    // rolling deployment, the previous Leader estimate is also a valid total.
+    const previous = e?.source === 'leader' || (!e && !Object.hasOwn(value,'timingWaiting')) ? value.initialEstimate : null;
+    const lowMs = e?.totalLowMs ?? previous?.lowSeconds * 1000;
+    const highMs = e?.totalHighMs ?? previous?.highSeconds * 1000;
+    if (Number.isFinite(lowMs) && Number.isFinite(highMs)) {
+      const low = Math.floor(lowMs / 1000), high = Math.ceil(highMs / 1000);
+      estimate = low === high ? '≈ ' + durationLabel(high) : durationLabel(low) + ' – ' + durationLabel(high);
+      if (e?.overdue || value.elapsed >= high) estimate += ' · Quá dự kiến';
+    } else if (e?.overdue) estimate = 'Quá dự kiến';
+    else estimate = value.totalTasks ? 'Chưa đủ dữ liệu' : 'Đang ước tính…';
+    const waiting = value.timingWaiting || value.timingVisible === false;
+    return 'EST (tổng thời gian): ' + estimate + spent + (waiting ? ' · Đang chờ' : '');
   }
   if (
     ['paused', 'pausing', 'stopped', 'hibernated'].includes(value.status) &&
@@ -2519,6 +2518,13 @@ $('#sideNew').onclick = async () => {
   };
 };
 $('#taskSearch').oninput = updateTasks;
+$('#taskStatusFilters').querySelectorAll('[data-task-filter]').forEach(button => {
+  button.onclick = () => {
+    taskStatusFilter = taskStatusFilter === button.dataset.taskFilter ? '' : button.dataset.taskFilter;
+    $('#taskStatusFilters').querySelectorAll('[data-task-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.taskFilter === taskStatusFilter)));
+    updateTasks();
+  };
+});
 $('#team').onchange = () => {
   teamHeader();
   resetAssetThumbs();

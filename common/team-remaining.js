@@ -13,12 +13,19 @@ const elapsedSinceStart = (request, now) => {
   const start = Date.parse(request?.startedAt);
   return Number.isFinite(start) && Number.isFinite(now) && now >= start ? now - start : null;
 };
-export function estimateTeamRemaining(harness, request, now = Date.now()) {
+// Waiting for approval is part of the same request clock, not a new step.
+export function teamEstimateWaiting(run, request) {
+  return Boolean(run?.pending || run?.activity?.phase === 'approving' ||
+    run?.leaderSubagents?.agents?.some(row => row.kind === 'approval' && ['queued','planning','running'].includes(row.status)) ||
+    request?.tasks?.some(task => task.status === 'blocked'));
+}
+
+export function estimateTeamRemaining(harness, request, now = Date.now(), { waiting = false } = {}) {
   if (
     !request ||
     request.status !== 'running' ||
     !request.tasks?.length ||
-    request.tasks.some((task) => ['failed', 'rejected', 'blocked', 'interrupted'].includes(task.status))
+    request.tasks.some((task) => ['failed', 'rejected', 'interrupted'].includes(task.status) || (task.status === 'blocked' && !waiting))
   )
     return null;
   const spent = elapsedSinceStart(request, now);
@@ -28,7 +35,7 @@ export function estimateTeamRemaining(harness, request, now = Date.now()) {
     low,
     high,
     count = 0;
-  if (!request.estimateScopeChanged && request.tasks.every((task) => task.attempts?.length === 1)) {
+  if (!request.estimateScopeChanged && request.tasks.every((task) => task.attempts?.length === 1 && task.status !== 'blocked')) {
     const samples = (harness?.requests || [])
       .filter(
         (item) =>
@@ -67,11 +74,15 @@ export function estimateTeamRemaining(harness, request, now = Date.now()) {
     low = estimate.lowSeconds * 1000;
     high = estimate.highSeconds * 1000;
   }
-  if (spent >= high) return { source, samples: count, elapsedMs: spent, overdue: true };
+  // Preserve the original full-request envelope even after the lower/upper
+  // bound passes. Remaining time is retained for older API consumers.
+  const total = { totalLowMs: low, totalHighMs: high };
+  if (spent >= high) return { source, samples: count, elapsedMs: spent, ...total, overdue: true };
   return {
     source,
     samples: count,
     elapsedMs: spent,
+    ...total,
     lowMs: Math.max(0, low - spent),
     highMs: high - spent,
     overdue: false,

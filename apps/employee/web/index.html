@@ -79,6 +79,11 @@
               <button class="side-new" id="sideNew" type="button"><svg class="icon"><use href="#i-plus" /></svg><span>Task mới</span></button>
               <button class="task-archive-button" id="taskArchives" type="button" title="Task lưu trữ" aria-label="Task lưu trữ"><svg class="icon"><use href="#i-archive"/></svg></button>
             </div>
+            <div id="taskStatusFilters" class="task-status-filters" role="group" aria-label="Lọc trạng thái task">
+              <button type="button" data-task-filter="waiting" aria-pressed="false"><span class="task-filter-dot"></span>Chờ lệnh</button>
+              <button type="button" data-task-filter="working" aria-pressed="false"><span class="task-filter-dot"></span>Đang xử lý</button>
+              <button type="button" data-task-filter="paused" aria-pressed="false"><span class="task-filter-dot"></span>Tạm dừng</button>
+            </div>
             <div id="taskGroups"></div>
           </div>
           <div class="sidebar-account">

@@ -15,6 +15,7 @@ import { teamAccessVersion } from '../server/modules/teams/team-access.js';
 const directory = mkdtempSync('/tmp/tm-mixed-');
 const bin = join(directory, 'bin'), savedPath = process.env.PATH;
 let monitor, base, cookie, port, team, agents, sources;
+const employeeSudoGrants=[];
 async function request(path, method = 'GET', body) {
   const response = await fetch(`${base}/api${path}`, { method, headers: { Origin: base, Cookie: cookie || '', 'Content-Type': 'application/json', Connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, body: await response.json() };
@@ -25,7 +26,13 @@ async function start() {
     await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
     port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
   }
-  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory });
+  monitor = await createMonitor({ port, dataDir: directory, noVite: true, usageHome: directory,
+    verifyServerSudoPassword: async password => password==='employee-sudo-fixture',
+    createSudoSession: async (password, options) => {
+      assert.equal(password,'employee-sudo-fixture');assert.equal(await options.verify(password),true);
+      const grant={closed:false,environment:{SUDO_ASKPASS:'/fixture/askpass',HARBOR_SUDO_WRAPPER:'/fixture/sudo',HARBOR_SUDO_SOCKET:'/fixture/socket',HARBOR_SUDO_TOKEN:'fake-employee-token-'+employeeSudoGrants.length},close(){this.closed=true;}};
+      employeeSudoGrants.push(grant);return grant;
+    } });
   await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${port}`;
 }
@@ -517,6 +524,36 @@ test('employee workspace executes a real team runner with isolated account/task 
   const employeeCatalog=(await call('/employee/teams','GET',undefined,employee)).body[0];
   assert.deepEqual(employeeCatalog.leaderSupport,{enabled:false,maxConcurrent:4});assert.ok(employeeCatalog.workspace.id);
   assert.ok(!JSON.stringify(employeeCatalog).includes('leaderSubagentSettings'));assert.ok(!JSON.stringify(employeeCatalog).includes(cwd));
+  // The client cannot grant itself privileges. Only the Team's configured
+  // member mode and authenticated global server policy can do so.
+  const worker=agents.find(a=>a.provider==='claude');
+  const workerBefore=(await request('/agents?teamId='+team.id)).body.agents.find(a=>a.id===worker.id);
+  const workerUrl='/agents/'+worker.id+'?teamId='+team.id;
+  const patchWorker=(agent,mode)=>({revision:agent.revision,name:agent.name,model:agent.model,effort:agent.effort,instructions:agent.instructions,accessMode:mode});
+  const workerFull=await request(workerUrl,'PUT',patchWorker(workerBefore,'full-access'));
+  assert.equal(workerFull.status,200,JSON.stringify(workerFull.body));
+  const sudoEnabled=await request('/server-access','PUT',{enabled:true,sudoPassword:'employee-sudo-fixture'});
+  assert.equal(sudoEnabled.status,200,JSON.stringify(sudoEnabled.body));
+  const secureData={teamId:team.id,name:'Inherited sudo task',workspaceId:employeeCatalog.workspace.id,agentIds:[leader.id,worker.id],fullServerAccess:false,memberSettings:{[worker.id]:{accessMode:'default'}}};
+  try {
+    const inherited=await call('/employee/tasks','POST',secureData,employee);
+    assert.equal(inherited.r.status,201,JSON.stringify(inherited.body));
+    const inheritedId=inherited.body.id;
+    const run=(await request('/team-runs/'+inheritedId)).body;
+    assert.equal(run.fullServerAccess,true);assert.equal(run.employeeTeamPolicy,true);
+    assert.equal(run.members.find(a=>a.id===worker.id).accessMode,'full-access');
+    const config=(await request('/team-runs/'+inheritedId+'/configuration')).body;
+    assert.equal(config.sudoAuthorized,true);assert.ok(employeeSudoGrants.length);
+    assert.equal((await call('/employee/tasks/'+inheritedId,'GET',undefined,other)).r.status,404);
+    assert.equal((await request('/server-access','PUT',{enabled:false})).status,200);
+    assert.equal((await request('/team-runs/'+inheritedId)).body.fullServerAccess,false);
+    assert.ok(employeeSudoGrants.every(g=>g.closed));
+    assert.equal((await call('/employee/tasks/'+inheritedId,'DELETE',{confirmName:'Inherited sudo task'},employee)).r.status,200);
+  } finally {
+    await request('/server-access','PUT',{enabled:false});
+    const latest=(await request('/agents?teamId='+team.id)).body.agents.find(a=>a.id===worker.id);
+    assert.equal((await request(workerUrl,'PUT',patchWorker(latest,workerBefore.accessMode))).status,200);
+  }
   const blankData={name:'Blank employee task',teamId:team.id,workspaceId:employeeCatalog.workspace.id,agentIds:[leader.id],leaderSupport:{enabled:true,maxConcurrent:2}};
   for (const bad of [{agentIds:[agents.find(a=>a.id!==leader.id).id]},{agentIds:[leader.id,'forged']},{workspaceId:'forged'},{leaderSupport:{enabled:true,maxConcurrent:2,model:'forged'}},{leaderSupport:{enabled:true,maxConcurrent:11}}]){
     assert.equal((await call('/employee/tasks','POST',{...blankData,...bad},employee)).r.status,400);
@@ -524,8 +561,8 @@ test('employee workspace executes a real team runner with isolated account/task 
   const blank=await call('/employee/tasks','POST',{...blankData,fullServerAccess:true,memberSettings:{[leader.id]:{accessMode:'full-access'}}},employee);
   assert.equal(blank.r.status,201,JSON.stringify(blank.body));const blankId=blank.body.id;
   const empty=(await request('/team-runs/'+blankId)).body;
-  assert.equal(empty.status,'idle');assert.equal(empty.employeeRestricted,true);assert.equal(empty.fullServerAccess,false);
-  assert.equal(empty.firstQuestion,null);assert.equal(empty.members.length,1);assert.equal(empty.members[0].id,leader.id);assert.equal(empty.members[0].accessMode,'default');
+  assert.equal(empty.status,'idle');assert.equal(empty.employeeRestricted,true);assert.equal(empty.employeeTeamPolicy,true);assert.equal(empty.fullServerAccess,false);
+  assert.equal(empty.firstQuestion,null);assert.equal(empty.members.length,1);assert.equal(empty.members[0].id,leader.id);assert.equal(empty.members[0].accessMode,currentLeader.accessMode);
   assert.equal(empty.leaderSubagentsEnabled,true);assert.deepEqual(empty.leaderSubagentSettings,{...defaults,maxConcurrent:2});
   const blankView=(await call('/employee/tasks/'+blankId,'GET',undefined,employee)).body;
   assert.equal(blankView.awaitingFirstRequest,true);assert.equal(blankView.question,'');assert.equal(blankView.messages.length,0);assert.equal(blankView.canSend,true);
@@ -564,7 +601,7 @@ test('employee workspace executes a real team runner with isolated account/task 
   const adminHistory=(await call('/employee/tasks/'+adminTask,'GET',undefined,adminCookie)).body;assert.ok(adminHistory.history.some(x=>x.question.includes('Admin switched fixture')&&x.requestStatus==='completed'&&x.adminResultParts.some(p=>p.text?.includes('TEAM_OK'))),JSON.stringify(adminHistory.history.map(x=>({question:x.question,status:x.requestStatus,parts:x.adminResultParts}))));assert.equal(adminHistory.question,'EMPLOYEE_QUEUE_FLOW');assert.ok(adminHistory.history.some(x=>x.question==='Admin next real fixture'));
   // Switching views must never bypass Admin's server-side sudo requirement.
   const originalRuns=monitor.store.get('teamRuns');
-  monitor.store.set('teamRuns',originalRuns.map(r=>r.sessionId===adminTask?{...r,fullServerAccess:true}:r));
+  monitor.store.set('teamRuns',originalRuns.map(r=>r.sessionId===adminTask?{...r,fullServerAccess:true,employeeTeamPolicy:false}:r));
   try{
     const blocked=await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Must not execute without grant'},adminCookie);
     assert.equal(blocked.r.status,409);assert.equal(blocked.body.code,'SUDO_POLICY_RESTRICTED');
@@ -578,7 +615,7 @@ test('employee workspace executes a real team runner with isolated account/task 
   const made=await call('/employee/tasks','POST',{name:'Employee work',teamId:team.id,prompt:'Complete employee fixture',cwd:'/etc',fullServerAccess:true,leaderSubagentsEnabled:true},employee);
   assert.equal(made.r.status,201,JSON.stringify(made.body));
   const id=made.body.id;assert.equal((await call('/employee/tasks/'+id,'GET',undefined,other)).r.status,404);assert.deepEqual((await call('/employee/tasks','GET',undefined,other)).body,[]);
-  const state=await idle(id);assert.equal(state.employeeRestricted,true);assert.equal(state.cwd,realpathSync(cwd));assert.equal(state.fullServerAccess,false);assert.ok(state.members.every(m=>m.accessMode==='default'));
+  const state=await idle(id);assert.equal(state.employeeRestricted,true);assert.equal(state.cwd,realpathSync(cwd));assert.equal(state.fullServerAccess,false);const configured=(await request('/agents?teamId='+team.id)).body.agents;assert.ok(state.members.every(m=>m.accessMode===configured.find(a=>a.id===m.id).accessMode));
   const output=join(directory,'session-media',state.id,'output');mkdirSync(output,{recursive:true});
   writeFileSync(join(output,'preview.html'),'<h1>Employee web preview</h1><script>fetch("/api/teams")</script>');writeFileSync(join(output,'private.txt'),'PRIVATE_SECRET');
   const got=await call('/employee/tasks/'+id,'GET',undefined,employee);assert.equal(got.r.status,200);assert.equal(got.body.result.verified,true,JSON.stringify(got.body));assert.equal(got.body.requestStatus,'completed');assert.ok(got.body.accepted>0);assert.equal(got.body.files.length,1);assert.equal(got.body.files[0].format,'web');

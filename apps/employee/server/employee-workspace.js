@@ -8,7 +8,7 @@ import { isAbsolute, basename, join } from 'node:path';
 import { passwordRecord, checkPassword, hashToken, cookieToken } from '../../../server/infrastructure/store.js';
 import { mediaByteRange } from '../../../server/modules/workspace/media-byte-range.js';
 import { pipeline } from 'node:stream/promises';
-import { estimateTeamRemaining } from '../../../common/team-remaining.js';
+import { estimateTeamRemaining, teamEstimateWaiting } from '../../../common/team-remaining.js';
 import { sanitizeTeamEstimate } from '../../../common/team-estimate.js';
 import { attachmentPrompt, attachmentLink } from '../../../common/attachment-prompt.js';
 import { workerAcceptanceRequired } from '../../../common/team-worker-acceptance.js';
@@ -163,16 +163,10 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   const direct =
     request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
   const needsAcceptance = direct && workerAcceptanceRequired(request);
-  const timingVisible =
-    current === 'running' &&
-    rstatus === 'running' &&
-    !run.pending &&
-    run.activity?.phase !== 'approving' &&
-    !run.leaderSubagents?.agents?.some(
-      (row) => row.kind === 'approval' && ['queued', 'planning', 'running'].includes(row.status),
-    ) &&
-    !tasks.some((t) => t.status === 'blocked');
-  const eta = timingVisible ? estimateTeamRemaining(run.harness, request) : null;
+  const serverNow = Date.now();
+  const timingVisible = current === 'running' && rstatus === 'running';
+  const timingWaiting = timingVisible && teamEstimateWaiting(run, request);
+  const eta = timingVisible ? estimateTeamRemaining(run.harness, request, serverNow, { waiting: timingWaiting }) : null;
   const storedEstimate = request?.estimate;
   const initialEstimate =
     storedEstimate?.source === 'leader' &&
@@ -180,7 +174,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     storedEstimate.planSignature &&
     Number.isFinite(Date.parse(storedEstimate.estimatedAt)) &&
     Date.parse(storedEstimate.estimatedAt) >= Date.parse(request.startedAt) &&
-    Date.parse(storedEstimate.estimatedAt) <= Date.now()
+    Date.parse(storedEstimate.estimatedAt) <= serverNow
       ? sanitizeTeamEstimate(storedEstimate)
       : null;
 
@@ -215,7 +209,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     finish = Date.parse(request?.finishedAt);
   const elapsed =
     Number.isFinite(start) && (Number.isFinite(finish) || rstatus === 'running')
-      ? Math.max(0, Math.round(((Number.isFinite(finish) ? finish : Date.now()) - start) / 1000))
+      ? Math.max(0, Math.round(((Number.isFinite(finish) ? finish : serverNow) - start) / 1000))
       : null;
   const members = (run.members || [])
     .filter((m) => providers.has(m.provider))
@@ -249,6 +243,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     resultAt: request?.finishedAt ? safeDate(request.finishedAt) : null,
     revision: Number.isSafeInteger(run.revision) ? run.revision : 0,
     timingVisible,
+    timingWaiting,
     eta,
     initialEstimate,
     elapsed,
@@ -370,6 +365,7 @@ export function installEmployeeWorkspace(
     getAdmin = () => null,
     clearAdmin = () => {},
     requireSessionSudo = () => {},
+    startEmployeeTeam, remapTeamGrant = () => {},
     archiveTeamTask, stopTeamTask, removeTeamTask, restoreTeamTask, lifecycleBusy = () => false,
     allowExecution = true,
     now = Date.now,
@@ -511,11 +507,11 @@ export function installEmployeeWorkspace(
       const authorized = own.workingCwd || grant.cwd;
       sameProject = Boolean(authorized && run.cwd && realpathSync(authorized) === authorized && realpathSync(run.cwd) === authorized);
     } catch {}
-    return sameProject && run.employeeRestricted === true && !run.fullServerAccess &&
-      !run.members?.some((m) => m.accessMode === 'full-access');
+    return sameProject && run.employeeRestricted === true && (run.employeeTeamPolicy === true || (!run.fullServerAccess &&
+      !run.members?.some((m) => m.accessMode === 'full-access')));
   }
   function canExecuteTask(user, own, run) {
-    return Boolean(run.canContinue && canManageTask(user, own, run));
+    return Boolean(run?.canContinue && canManageTask(user, own, run));
   }
   function taskMenuControls(user, own, run) {
     const manage = canManageTask(user, own, run);
@@ -711,7 +707,7 @@ export function installEmployeeWorkspace(
       const own = req.employee.adminView ? { teamId: r.teamId } : taskRow(r.sessionId, req.employee.id);
       const manage = canManageTask(req.employee, own, r);
       return { id: r.sessionId, teamId: r.teamId, name: approvedName(r.name), archivedAt: safeDate(r.archivedAt),
-        canManage: manage, requiresAdminRestore: r.fullServerAccess !== false || !manage };
+        canManage: manage, requiresAdminRestore: (r.fullServerAccess !== false && !(r.employeeRestricted && r.employeeTeamPolicy)) || !manage };
     }));
   }));
   router.get('/archives/:id/conversation', wrap(async (req, res) => {
@@ -782,7 +778,7 @@ export function installEmployeeWorkspace(
       const cwd = selectedWorkspace.cwd;
       const defaults = leaderSupportDefaults(catalog, leaderId);
       // New client may change only the support switch/count. A legacy client
-      // continues to create a restricted task with helpers disabled.
+      // continues to create a Team-configured task with helpers disabled.
       if (leaderSupport !== undefined && (!leaderSupport || typeof leaderSupport !== 'object' ||
           Array.isArray(leaderSupport) || Object.keys(leaderSupport).some(k => !['enabled','maxConcurrent'].includes(k)) ||
           typeof leaderSupport.enabled !== 'boolean' || !Number.isInteger(leaderSupport.maxConcurrent) ||
@@ -796,14 +792,20 @@ export function installEmployeeWorkspace(
         catch { throw safeError(409, 'Model/effort hỗ trợ Leader chưa phù hợp. Liên hệ quản trị viên cập nhật Team.'); }
       }
       // Recheck the authenticated assignment after asynchronous catalog work.
-      const user = session(req);
-      if (!user || user.id !== req.employee.id) throw safeError(401, 'Vui lòng đăng nhập nhân viên.');
-      const latestGroup = allowedTeam(user, teamId);
-      const latestTeam = teams.folders.get(teamId);
-      const stillLegacy = legacyAdminChoice && !latestTeam.defaultCwd;
-      if (!latestGroup.allowExecution || (!stillLegacy && employeeWorkspace(teamId, latestGroup, user.adminView).cwd !== cwd) ||
-          (stillLegacy && !adminWorkspaceChoices(teamId).some(w => w.id === workspaceId && w.cwd === cwd)))
-        throw safeError(403, 'Phạm vi hoặc quyền thực thi đã thay đổi. Tải lại Team.');
+      const revalidate = () => {
+        const user = session(req);
+        if (!user || user.id !== req.employee.id) throw safeError(401, 'Vui lòng đăng nhập nhân viên.');
+        const latestGroup = allowedTeam(user, teamId);
+        const latestTeam = teams.folders.get(teamId);
+        const stillLegacy = legacyAdminChoice && !latestTeam.defaultCwd;
+        if (!latestGroup.allowExecution || (!stillLegacy && employeeWorkspace(teamId, latestGroup, user.adminView).cwd !== cwd) ||
+            (stillLegacy && !adminWorkspaceChoices(teamId).some(w => w.id === workspaceId && w.cwd === cwd)))
+          throw safeError(403, 'Phạm vi hoặc quyền thực thi đã thay đổi. Tải lại Team.');
+        const latestCatalog=teams.library(teamId,false,{resources:false,diagnostics:false});
+        if(teamLeader(latestCatalog,teamId)!==leaderId || ids.some(id=>!latestCatalog.agents.some(agent=>agent.id===id)))
+          throw safeError(409,'Thành viên hoặc Leader đã thay đổi. Tải lại Team.');
+      };
+      revalidate();
       const input = {
         teamId, name: title, cwd, prompt: message,
         coordinationPrompt: catalog.coordinationPrompt,
@@ -816,8 +818,9 @@ export function installEmployeeWorkspace(
       };
       let r;
       try {
-        r = teams.start(input, operationLocks(), null, null, { employeeRestricted: true, allowLeaderSupport: enabled });
-      } catch {
+        r = await startEmployeeTeam(input, {allowLeaderSupport:enabled,revalidate});
+      } catch(error) {
+        if(String(error.code||'').startsWith('SUDO_') || error.status===403 || error.status===401)throw error;
         throw safeError(409, 'Không tạo được task; kiểm tra trạng thái Team với quản trị viên.');
       }
       db.prepare('INSERT INTO employee_tasks(id,owner,team_id,name,messages,working_cwd) VALUES(?,?,?,?,?,?)').run(
@@ -1039,7 +1042,6 @@ export function installEmployeeWorkspace(
       const { own, run } = safeTask(req);
       if (!canExecuteTask(req.employee, own, run))
         throw safeError(403, 'Task không còn được phép chạy dưới quyền này.');
-      if (req.employee.adminView) await requireSessionSudo(own.id);
       const controls = taskControls(req.employee, own, run);
       if (!controls.canSend)
         throw safeError(
@@ -1077,6 +1079,9 @@ export function installEmployeeWorkspace(
       const quote = employeeReply(run, own, req.body?.reply, req.employee.adminView);
       const requestId = randomUUID();
       const displayText = appendTeamReply(replyText, quote);
+      const access = await requireSessionSudo(own.id);
+      const latestUser=session(req);
+      if (!latestUser || latestUser.id!==req.employee.id || !canExecuteTask(latestUser, own, teams.get(own.id))) throw safeError(403,'Quyền task đã thay đổi.');
       let published;
       try {
         if (ids.length) published = attachments.publish(run.id, ids);
@@ -1086,6 +1091,7 @@ export function installEmployeeWorkspace(
           teams.addPrompt(own.id, { id: requestId, text: displayText, prompt, attachments: refs });
         else if (!ids.length) teams.followup(own.id, { prompt }, operationLocks());
         else throw safeError(409, 'Phiên chưa hỗ trợ hàng đợi đính kèm.');
+        if(access?.key)remapTeamGrant(own.id,access.key);
         published?.release();
         ids.forEach((id) => employeeUploads.delete(id));
       } catch (e) {
@@ -1127,10 +1133,13 @@ export function installEmployeeWorkspace(
       if (!canExecuteTask(req.employee, own, run)) throw safeError(403, 'Task không được phép tiếp tục.');
       if (!['paused', 'stopped', 'hibernated', 'failed', 'completed'].includes(run.status))
         throw safeError(409, 'Team không ở trạng thái cần tiếp tục.');
-      if (req.employee.adminView) await requireSessionSudo(own.id);
+      const access=await requireSessionSudo(own.id);
+      const latestUser=session(req);
+      if (!latestUser || latestUser.id!==req.employee.id || !canExecuteTask(latestUser, own, teams.get(own.id))) throw safeError(403,'Quyền task đã thay đổi.');
       try {
         teams.validateResume(own.id, operationLocks());
-        teams.reopen(own.id);
+        teams.reopen(own.id,{reauthorize:access?.newGrant===true});
+        if(access?.key)remapTeamGrant(own.id,access.key);
       } catch {
         throw safeError(409, 'Team chưa thể tiếp tục. Kiểm tra cấu hình từ Admin.');
       }
