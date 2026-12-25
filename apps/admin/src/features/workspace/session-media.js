@@ -138,7 +138,7 @@ function imageBlob(item, result) {
   parsed.documentElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   return new Blob([new XMLSerializer().serializeToString(parsed.documentElement)], { type: 'image/svg+xml' });
 }
-function videoThumbnail(source, signal) {
+function videoThumbnail(source, signal, onMetadata) {
   return new Promise(resolve => {
     if (!source || signal.aborted) { resolve(null); return; }
     const video = element('video');
@@ -174,6 +174,7 @@ function videoThumbnail(source, signal) {
     video.muted = true; video.playsInline = true; video.preload = 'auto';
     video.onerror = cancel;
     video.onloadedmetadata = () => {
+      onMetadata?.({duration:video.duration,width:video.videoWidth,height:video.videoHeight});
       if (Number.isFinite(video.duration) && video.duration > .2) {
         try { video.currentTime = Math.min(.5, video.duration * .25); } catch { capture(); }
       }
@@ -182,6 +183,26 @@ function videoThumbnail(source, signal) {
     signal.addEventListener('abort', cancel, { once: true });
     video.src = url;
   });
+}
+// Read metadata from the same protected native media URL. Preload only
+// metadata; do not fetch a full original just to populate a thumbnail badge.
+function readNativeMetadata(source,format,signal){
+  return new Promise(resolve=>{
+    if(!source||signal.aborted)return resolve(null);
+    const media=element(format==='image'?'img':format==='audio'?'audio':'video');let settled=false;
+    const done=value=>{if(settled)return;settled=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);media.onload=media.onloadedmetadata=media.onerror=null;media.removeAttribute('src');if(format!=='image')media.load();resolve(value);};
+    const cancel=()=>done(null),timer=setTimeout(cancel,4500);
+    signal.addEventListener('abort',cancel,{once:true});media.onerror=cancel;
+    if(format==='image')media.onload=()=>done({width:media.naturalWidth,height:media.naturalHeight});
+    else{media.preload='metadata';media.muted=true;media.onloadedmetadata=()=>done({width:media.videoWidth,height:media.videoHeight,duration:Number.isFinite(media.duration)?media.duration:null});}
+    media.src=source;
+  });
+}
+function mediaSpec(item,metadata){
+  if(!metadata)return '';
+  if(item.tab==='images'&&metadata.width>0&&metadata.height>0)return metadata.width+' × '+metadata.height;
+  if(['videos','audio'].includes(item.tab)&&Number.isFinite(metadata.duration)&&metadata.duration>=0){const secs=Math.floor(metadata.duration),h=Math.floor(secs/3600),m=Math.floor(secs%3600/60);return (h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');}
+  return '';
 }
 function decode(part) {
   const raw = atob(part);
@@ -230,7 +251,14 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
   let items = [], tab = restoredTab === 'all' || tabs.some(([id]) => id === restoredTab) ? restoredTab : direct ? directTab : 'all';
   let previewTimer = null, previewURL = null, loading = false, previewTrigger;
   let thumbs, thumbLinks = new Set(), restoring = restoreState, mediaLoaded = false;
-  const posters = new Map(), filters = new Map(), pages = new Map();
+  const posters = new Map(), metadataCache = new Map(), filters = new Map(), pages = new Map();
+  const mediaKey=item=>JSON.stringify([item.key,item.version]);
+  function rememberMetadata(item,metadata){
+    if(!mediaSpec(item,metadata))return;
+    if(metadataCache.size>=128&&!metadataCache.has(mediaKey(item)))metadataCache.delete(metadataCache.keys().next().value);
+    metadataCache.set(mediaKey(item),metadata);
+    for(const row of list.querySelectorAll('[data-media-key]'))if(row.dataset.mediaKey===item.key&&row.dataset.mediaVersion===String(item.version)){const badge=row.querySelector('.session-media-spec-badge');if(badge){badge.textContent=mediaSpec(item,metadata);badge.hidden=!badge.textContent;}}
+  }
   const wideGrid = globalThis.matchMedia?.('(min-width: 1100px)');
   const desktopGrid = globalThis.matchMedia?.('(min-width: 721px)');
   if (Number.isSafeInteger(restoreState?.pageIndex) && restoreState.pageIndex >= 0) pages.set(tab, restoreState.pageIndex);
@@ -392,7 +420,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
             // A local poster may be unavailable without FFmpeg or when an
             // MP4/MOV needs metadata beyond the bounded decoder prefix.
             // Reuse the checked HTTP range URL; never download through /read.
-            blob = await videoThumbnail(streamURL(item), state.controller.signal);
+            blob = await videoThumbnail(streamURL(item), state.controller.signal,metadata=>{if(thumbs===state)rememberMetadata(item,metadata);});
           } else return;
           if (thumbs !== state || !tile.isConnected || !blob?.size || blob.size > 65536) return;
           if (posters.size >= 24) posters.delete(posters.keys().next().value);
@@ -404,6 +432,10 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
         image.onload = () => { if (thumbs === state && tile.isConnected) tile.replaceChildren(image); };
         image.onerror = () => { URL.revokeObjectURL(src); thumbLinks.delete(src); };
         image.src = src;
+        if(desktopGrid?.matches&&item.format==='video'&&!metadataCache.has(cacheKey)){
+          const metadata=await readNativeMetadata(streamURL(item),'video',state.controller.signal);
+          if(thumbs===state&&tile.isConnected&&metadata)rememberMetadata(item,metadata);
+        }
       } catch {} finally { state.working--; void next(); }
     }
     state.observer = new IntersectionObserver(entries => {
@@ -419,12 +451,12 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
   preview.addEventListener('cancel', event => { event.preventDefault(); event.stopPropagation(); dismissPreview(); });
   preview.onclick = event => { if (event.target === preview) dismissPreview(); };
   dialog.addEventListener('close', () => {
-    lifetime.abort(); document.removeEventListener('pointerdown', closeFormats);
+    lifetime.abort();if(infoDialog?.open)infoDialog.close(); document.removeEventListener('pointerdown', closeFormats);
     if (!direct) {
       desktopGrid?.removeEventListener('change', changeGrid);
       wideGrid?.removeEventListener('change', changeGrid);
     }
-    stopThumbs(); posters.clear(); forgetPreview();
+    stopThumbs(); posters.clear(); metadataCache.clear(); forgetPreview();
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
   }, { once: true });
@@ -494,6 +526,16 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     }
     doc.body.append(main);
     try {
+      // Only safe native preview types are rendered in the new tab; unknown
+      // formats continue through the existing download-only flow.
+      if(['image','svg','video','audio'].includes(item.format)&&item.size<=maximum){
+        const stream=streamURL(item);let source=stream?new URL(stream,location.origin).href:null;
+        if(!source){const data=await mediaData(api,endpoint,item,'preview',undefined,()=>{});const blob=imageBlob(item,data);if(!blob)throw new Error('Missing preview');source=tabWindow.URL.createObjectURL(blob);tabWindow.addEventListener('pagehide',()=>tabWindow.URL.revokeObjectURL(source),{once:true});}
+        if(tabWindow.closed||tabWindow.document!==doc)return;
+        const media=doc.createElement(item.tab==='images'?'img':item.format==='audio'?'audio':'video');media.src=source;media.style.cssText='display:block;max-width:100%;max-height:75vh;margin:1rem auto;';
+        if(media.tagName==='IMG')media.alt=item.name;else{media.controls=true;media.preload='metadata';media.playsInline=true;}
+        detail.textContent='';main.append(media);return;
+      }
       // Keep this new tab independent from the gallery lifecycle.
       const { blob } = await mediaData(api, endpoint, item, 'download', undefined, (done, size) => {
         if (size) detail.textContent = ui('Đang đọc tệp…') + ' ' + Math.round(done / size * 100) + '%';
@@ -506,6 +548,33 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       main.append(save); save.click();
     } catch {
       detail.textContent = ui('Không đọc được tệp phương tiện.');
+    }
+  }
+  let infoDialog=null;
+  function showFileInfo(item,trigger){
+    if(infoDialog?.open)infoDialog.close();
+    const info=element('dialog','session-media-info-dialog');infoDialog=info;
+    info.setAttribute('aria-label',ui('Thông tin tệp'));
+    const header=element('header','session-media-info-header');header.append(element('strong','',ui('Thông tin tệp')));
+    const dismiss=iconButton('close','Đóng');dismiss.onclick=()=>info.close();header.append(dismiss);
+    const body=element('div','session-media-info-body'),name=element('strong','session-media-info-name',item.name),dl=element('dl');
+    body.append(name,dl);
+    const add=(label,value)=>dl.append(element('dt','',ui(label)),element('dd','',value));
+    add('Định dạng',fileExtension(item).slice(1).toUpperCase()||ui('Khác'));add('Kích thước tệp',formatViewerSize(item.size));add('Tạo bởi',itemOrigin(item)==='agent'?'AI':itemOrigin(item)==='user'?ui('Bạn'):ui('Không rõ'));
+    const specLabel=item.tab==='images'?'Kích thước ảnh':'Thời lượng',spec=element('dd');
+    if(['images','videos','audio'].includes(item.tab)){dl.append(element('dt','',ui(specLabel)),spec);spec.textContent=mediaSpec(item,metadataCache.get(mediaKey(item)))||ui('Chưa có thông tin');}
+    const footer=element('footer','session-media-info-footer'),copy=button('Sao chép tên'),view=button('Xem kết quả');
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(item.name);copy.textContent=ui('Đã sao chép');}catch{const range=document.createRange();range.selectNodeContents(name);getSelection()?.removeAllRanges();getSelection()?.addRange(range);}};
+    view.disabled=item.size>maximum;view.onclick=()=>{info.close();item.format==='download'?openInNewTab(item):show(item,trigger);};footer.append(copy,view);info.append(header,body,footer);dialog.append(info);
+    const controller=new AbortController(),abort=()=>controller.abort();lifetime.signal.addEventListener('abort',abort,{once:true});info.addEventListener('close',()=>{abort();lifetime.signal.removeEventListener('abort',abort);info.remove();if(infoDialog===info)infoDialog=null;if(trigger?.isConnected)trigger.focus({preventScroll:true});},{once:true});info.showModal();
+    if(!metadataCache.has(mediaKey(item))&&['image','video','audio'].includes(item.format)&&item.size<=maximum){
+      (async()=>{let url=null;try{
+        let source=streamURL(item);
+        // Fetch the original image only on explicit info request, bounded by the
+        // existing image preview size. Remote video never downloads for metadata.
+        if(!source&&item.format==='image'&&item.size<=16*1024*1024){const data=await mediaData(api,endpoint,item,'preview',controller.signal,()=>{});if(data.blob)source=url=URL.createObjectURL(data.blob);}
+        const metadata=await readNativeMetadata(source,item.format,controller.signal);if(metadata&&!controller.signal.aborted){rememberMetadata(item,metadata);spec.textContent=mediaSpec(item,metadata)||ui('Chưa có thông tin');}
+      }catch{}finally{if(url)URL.revokeObjectURL(url);}})();
     }
   }
   async function show(item, trigger, { playOnOpen = false } = {}) {
@@ -603,12 +672,12 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       previewURL = stream || URL.createObjectURL(result.blob);
       if (!stream) urls.add(previewURL);
       if (item.tab === 'images') {
-        const image = element('img', 'session-media-image'); image.alt = item.name; image.src = previewURL; panel.append(image); waitForMedia(image, 'load'); useNativePreview();
+        const image = element('img', 'session-media-image'); image.alt = item.name; image.addEventListener('load',()=>rememberMetadata(item,{width:image.naturalWidth,height:image.naturalHeight}),{once:true,signal:controller.signal}); image.src = previewURL; panel.append(image); waitForMedia(image, 'load'); useNativePreview();
       } else if (item.tab === 'audio') {
         const stage = element('div', 'session-file-audio-stage');
         const mark = element('div', 'session-file-audio-mark'); mark.append(icon('audio', 38));
         const player = element('audio', 'session-media-audio');
-        player.controls = true; player.preload = 'metadata'; player.src = previewURL;
+        player.controls = true; player.preload = 'metadata'; player.addEventListener('loadedmetadata',()=>rememberMetadata(item,{duration:player.duration}),{once:true,signal:controller.signal}); player.src = previewURL;
         if (stream) controller.signal.addEventListener('abort', () => { player.removeAttribute('src'); player.load(); }, { once: true });
         player.setAttribute('aria-label', ui('Nghe âm thanh') + ': ' + item.name);
         player.onerror = () => showError(ui('Trình duyệt không phát được âm thanh này. Hãy tải xuống để mở.'));
@@ -616,7 +685,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
       } else if (item.tab === 'videos') {
         const stage = element('div', 'session-file-video-stage');
         const video = element('video', 'session-media-video');
-        video.playsInline = true; video.preload = 'metadata'; video.src = previewURL;
+        video.playsInline = true; video.preload = 'metadata'; video.addEventListener('loadedmetadata',()=>rememberMetadata(item,{duration:video.duration,width:video.videoWidth,height:video.videoHeight}),{once:true,signal:controller.signal}); video.src = previewURL;
         if (stream) controller.signal.addEventListener('abort', () => { video.removeAttribute('src'); video.load(); }, { once: true });
         const play = element('button', 'session-file-play');
         play.type = 'button'; play.setAttribute('aria-label', ui('Phát video')); play.title = ui('Phát video');
@@ -734,7 +803,7 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
     pageStatus.textContent = (page + 1) + ' / ' + pageCount;
     const visibleRows = perPage ? rows.slice(page * perPage, (page + 1) * perPage) : rows;
     list.replaceChildren(...visibleRows.map(item => {
-      const row = element('article', 'session-media-item'); row.dataset.mediaKey = item.key;
+      const row = element('article', 'session-media-item'); row.dataset.mediaKey = item.key;row.dataset.mediaVersion=item.version;
       const tile = element('div', 'session-media-tile');
       const folder = item.format === 'folder';
       const dot = folder ? -1 : item.name.lastIndexOf('.');
@@ -779,8 +848,15 @@ export function mountSessionMedia({ api, session, dialog, content, current, clos
           const use = iconButton('reply', 'Phản hồi', item.name);
           use.onclick = () => reply([...new Map([...selected, [item.key, item]]).values()]);
           actions.append(use);
+        }else{
+          const use=iconButton('reply','Mở phiên để phản hồi cho agent.',item.name);use.classList.add('session-media-desktop-option');use.disabled=true;actions.append(use);
         }
+        const external=iconButton('external','Mở trong tab mới',item.name);external.classList.add('session-media-desktop-option');external.disabled=item.size>maximum;external.onclick=()=>openInNewTab(item);actions.append(external);
+        const more=iconButton('more','Thông tin tệp',item.name);more.classList.add('session-media-desktop-option');more.onclick=()=>showFileInfo(item,more);actions.append(more);
         controls.append(actions); tile.append(controls);
+        const badges=element('div','session-media-thumb-badges');
+        const formatBadge=element('span','session-media-format-badge');formatBadge.append(icon(item.tab==='images'?'image':item.tab==='videos'?'film':item.tab==='audio'?'audio':'file',12),element('span','',extension.replace(/^\./,'').toUpperCase().slice(0,8)||'FILE'));
+        const specBadge=element('span','session-media-spec-badge',mediaSpec(item,metadataCache.get(mediaKey(item))));specBadge.hidden=!specBadge.textContent;badges.append(formatBadge,specBadge);tile.append(badges);
       }
       const caption = element('div', 'session-media-caption');
       const name = element('span', 'session-media-name', title); name.title = item.name;
