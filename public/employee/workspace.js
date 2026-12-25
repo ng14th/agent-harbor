@@ -68,6 +68,7 @@ function toast(text) {
   t.timer = setTimeout(() => t.classList.remove('on'), 2800);
 }
 function renderLogin() {
+  if ($('#teamMembersDialog')?.open) $('#teamMembersDialog').close();
   adminView = false;
   sending = false;
   ++epoch;
@@ -161,6 +162,10 @@ async function refreshRun() {
   }
 }
 function setResultPane(value) {
+  if (value !== 'review')
+    $('#screen')
+      .querySelectorAll('video,audio')
+      .forEach((node) => node.pause());
   resultPane = value;
   $('#reviewPane').hidden = value !== 'review';
   $('#workspacePane').hidden = value !== 'workspace';
@@ -297,6 +302,7 @@ function renderAssets() {
   );
   const filtering = query || filter !== 'all';
   $('#workspaceTabCount').textContent = files.length;
+  $('#allAssetCount').textContent = files.length;
   $('#assetCount').textContent = (filtering ? rows.length + '/' + files.length : files.length) + ' mục';
   $('#assetSummary').textContent = filtering
     ? 'Tìm thấy ' + rows.length + '/' + files.length + ' tệp'
@@ -317,8 +323,34 @@ function renderAssets() {
       'beforeend',
       `<button class="asset" id="codeSummary"><span class="thumb code">${icon('code')}</span><span class="asset-meta"><span class="asset-title">Thay đổi mã nguồn</span><span class="asset-sub">${run.changeCount} tệp thay đổi · chỉ tóm tắt</span></span></button>`,
     );
-  if (!$('#assetList').children.length)
-    $('#assetList').innerHTML = '<div class="empty-state">Không tìm thấy kết quả phù hợp.</div>';
+  $('#assetList').classList.toggle('is-empty', !$('#assetList').children.length);
+  if (!$('#assetList').children.length) {
+    const emptyTitle = query
+      ? 'Không tìm thấy tệp'
+      : filter === 'web'
+        ? 'Chưa có web preview'
+        : filter === 'media'
+          ? 'Chưa có media'
+          : filter === 'code'
+            ? 'Chưa có thay đổi mã nguồn'
+            : 'Chưa có kết quả';
+    const emptyHelp = query
+      ? 'Thử tìm với từ khóa khác.'
+      : filter !== 'all'
+        ? 'Thử chọn loại kết quả khác.'
+        : 'Kết quả mới của Team sẽ xuất hiện ở đây.';
+    $('#assetList').innerHTML =
+      '<div class="asset-empty-state"><svg class="asset-empty-icon" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18V13a5 5 0 0 1 5-5h16l7 7h18a5 5 0 0 1 5 5v8M7 23h51M7 23v28a5 5 0 0 0 5 5h26"/><circle cx="47" cy="43" r="11"/><path d="m55 51 8 8"/></svg><strong>' +
+      emptyTitle +
+      '</strong><p>' +
+      emptyHelp +
+      '</p>' +
+      (files.length && filtering
+        ? '<button type="button" id="emptyViewAll">Xem tất cả ' + files.length + ' mục</button>'
+        : '') +
+      '</div>';
+    if ($('#emptyViewAll')) $('#emptyViewAll').onclick = () => $('#viewAll').click();
+  }
   $('#assetList')
     .querySelectorAll('[data-file]')
     .forEach((b) => {
@@ -337,6 +369,7 @@ function renderAssets() {
       chosen = 'code-summary';
       setResultPane('review');
       $('#typeLabel').textContent = 'CODE';
+      $('#previewKindIcon').innerHTML = icon('code');
       $('#previewName').textContent = 'Tóm tắt thay đổi';
       $('#previewTitle').textContent = `${run.changeCount} tệp có thay đổi`;
       $('#previewMeta').textContent = 'Không hiển thị mã nguồn, đường dẫn hay lệnh nội bộ.';
@@ -354,11 +387,60 @@ function releaseMedia(container) {
   container.replaceChildren();
 }
 const mediaDialog = $('#mediaDialog');
+let viewerTransfer = null;
+function playbackState(node) {
+  return node
+    ? {
+        time: node.currentTime || 0,
+        playing: !node.paused && !node.ended,
+        muted: node.muted,
+        volume: node.volume,
+        rate: node.playbackRate,
+      }
+    : null;
+}
+function applyPlayback(node, state, play) {
+  if (!node) return;
+  if (state) {
+    node.muted = state.muted;
+    try {
+      node.volume = state.volume;
+      node.playbackRate = state.rate;
+    } catch {}
+  }
+  const seek = () => {
+    if (state?.time > 0)
+      try {
+        node.currentTime = Number.isFinite(node.duration) ? Math.min(state.time, node.duration) : state.time;
+      } catch {}
+    if (play) node.play().catch(() => {});
+  };
+  if (node.readyState >= 1) seek();
+  else {
+    node.addEventListener('loadedmetadata', seek, { once: true });
+    if (play) node.play().catch(() => {});
+  }
+}
 mediaDialog.addEventListener('close', () => {
-  if (!mediaDialog.open) releaseMedia($('#mediaDialogStage'));
+  if (mediaDialog.open) return;
+  const stage = $('#mediaDialogStage'),
+    media = stage.querySelector('video,audio'),
+    transfer = viewerTransfer;
+  viewerTransfer = null;
+  const state = media?.readyState >= 1 ? playbackState(media) : transfer?.saved;
+  releaseMedia(stage);
+  if (
+    transfer &&
+    state &&
+    run?.id === transfer.taskId &&
+    chosen === transfer.fileId &&
+    transfer.inline?.isConnected
+  )
+    applyPlayback(transfer.inline, state, state.playing);
 });
 $('#mediaDialogClose').onclick = () => mediaDialog.close();
 function clearPreview() {
+  viewerTransfer = null;
   if (mediaDialog.open) {
     releaseMedia($('#mediaDialogStage'));
     mediaDialog.close();
@@ -373,9 +455,14 @@ function clearPreview() {
   $('#previewTitle').textContent = 'Chưa có kết quả';
   $('#previewMeta').textContent = 'Chọn tệp được chia sẻ.';
   $('#typeLabel').textContent = 'KẾT QUẢ';
+  $('#previewKindIcon').innerHTML = icon('preview');
 }
 const fileEndpoint = (taskId, fileId) => '/api/employee/tasks/' + urlId(taskId) + '/files/' + urlId(fileId);
-const fileMeta = (f) => f.format.toUpperCase() + ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' KB';
+const fileMeta = (f) =>
+  (f.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || f.format).toUpperCase() +
+  ' · ' +
+  Math.max(1, Math.round(f.size / 1024)) +
+  ' KB';
 function updateVideoMeta(node, target, f) {
   if (node.videoWidth && node.videoHeight)
     target.textContent =
@@ -404,9 +491,8 @@ function createMedia(f, taskId, { modal = false } = {}) {
     container.append(img);
   } else if (f.format === 'video' || f.format === 'audio') {
     const node = document.createElement(f.format);
-    node.controls = modal || f.format === 'audio';
+    node.controls = true;
     node.preload = !modal && f.format === 'video' ? 'auto' : 'metadata';
-    if (!modal && f.format === 'video') node.muted = true;
     node.playsInline = true;
     node.src = path + '/stream';
     node.className = 'native-media';
@@ -427,14 +513,19 @@ function createMedia(f, taskId, { modal = false } = {}) {
   if (!modal && ['video', 'image'].includes(f.format)) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'media-open-overlay';
-    button.setAttribute('aria-label', 'Mở ' + f.name);
+    button.className = f.format === 'video' ? 'media-inline-play' : 'media-open-overlay';
+    button.setAttribute('aria-label', f.format === 'video' ? 'Phát video' : 'Mở ảnh ' + f.name);
     button.innerHTML =
       '<span class="media-open-pill">' +
       icon(f.format === 'video' ? 'play' : 'expand') +
-      (f.format === 'video' ? ' Phát video' : ' Xem ảnh') +
+      (f.format === 'image' ? ' Xem ảnh' : '') +
       '</span>';
-    button.onclick = () => openMediaViewer(f.id);
+    if (f.format === 'video') {
+      const video = container.querySelector('video');
+      button.onclick = () => video.play().catch(() => {});
+      video.addEventListener('play', () => (button.hidden = true));
+      video.addEventListener('ended', () => (button.hidden = false));
+    } else button.onclick = () => openMediaViewer(f.id);
     container.append(button);
   }
   return container;
@@ -447,6 +538,15 @@ function choose(id, focusPane = true) {
     clearPreview();
     chosen = id;
     $('#typeLabel').textContent = f.format.toUpperCase();
+    $('#previewKindIcon').innerHTML = icon(
+      f.format === 'video'
+        ? 'video'
+        : f.format === 'web'
+          ? 'preview'
+          : f.format === 'audio'
+            ? 'play'
+            : 'preview',
+    );
     $('#previewName').textContent = f.name;
     $('#previewTitle').textContent = f.name;
     $('#previewMeta').textContent = fileMeta(f);
@@ -457,10 +557,14 @@ function choose(id, focusPane = true) {
   if (focusPane) setResultPane('review');
   renderAssets();
 }
-function openMediaViewer(id = chosen) {
+function openMediaViewer(id = chosen, preservePlayback = false) {
   const f = run?.files.find((x) => x.id === id);
   if (!f || !['image', 'video', 'audio', 'web'].includes(f.format)) return;
   const taskId = run.id;
+  const inline = chosen === id ? $('#screen').querySelector('video,audio') : null;
+  const saved = playbackState(inline);
+  inline?.pause();
+  viewerTransfer = inline ? { taskId, fileId: id, inline, saved } : null;
   releaseMedia($('#mediaDialogStage'));
   if (!mediaDialog.open) mediaDialog.showModal();
   $('#mediaDialogTitle').textContent = f.name;
@@ -469,8 +573,8 @@ function openMediaViewer(id = chosen) {
   $('#mediaDialogDownload').onclick = () => downloadAsset(f, taskId);
   const stage = $('#mediaDialogStage');
   stage.append(createMedia(f, taskId, { modal: true }));
-  const video = stage.querySelector('video');
-  if (video) video.play().catch(() => {});
+  const media = stage.querySelector('video,audio');
+  if (media) applyPlayback(media, saved, preservePlayback ? Boolean(saved?.playing) : f.format === 'video');
 }
 async function downloadAsset(f, id) {
   if (!f || f.format === 'web') return;
@@ -502,7 +606,7 @@ $('#assetSearch').oninput = renderAssets;
 $('#review').onclick = () => {
   $('#msg').focus();
 };
-$('#expand').onclick = () => openMediaViewer();
+$('#expand').onclick = () => openMediaViewer(chosen, true);
 $('#motion').onclick = () => {
   anim = !anim;
   if (run) renderFlow();
@@ -529,6 +633,7 @@ $('#attach').hidden = true;
 function requestAdminResume(taskId) {
   if (!adminView) return;
   $('#dialogTitle').textContent = 'Xác thực để tiếp tục';
+  $('#dialogSubtitle').textContent = 'Xác thực quyền của phiên Team';
   $('#dialogContent').innerHTML =
     '<form id="resumeAuthForm"><p class="small">Phiên này cần xác thực lại quyền quản trị. Yêu cầu đang soạn sẽ được giữ nguyên.</p><label>Mật khẩu máy chủ<input name="password" type="password" autocomplete="off" maxlength="1024" required></label><button class="side-new" type="submit">Tiếp tục phiên</button><p id="resumeError" role="alert" class="error"></p></form>';
   $('#drawer').classList.add('open');
@@ -594,18 +699,97 @@ $('#chatForm').onsubmit = async (e) => {
     if (run) renderRun();
   }
 };
+const memberDialog = $('#teamMembersDialog');
+let activeMemberId = null;
 function membersDialog(id) {
-  const t = selectedTeam(),
-    m = t?.members.find((m) => m.id === id) || t?.members[0];
-  $('#dialogTitle').textContent = 'Thành viên Team';
-  $('#dialogContent').innerHTML =
-    `<div class="readonly">${icon('lock')} Chỉ xem vai trò được quản trị viên chia sẻ</div><div class="members-list">${(t?.members || []).map((a) => `<div class="member-row"><img src="${logos[a.provider] || logos.harbor}"><div class="member-text"><strong>${esc(a.name)}</strong><p>${a.role === 'leader' ? 'Leader' : 'Worker'}</p></div><button data-md="${esc(a.id)}">Vai trò MD</button></div>`).join('')}</div>${m ? `<div class="role-panel"><strong>Vai trò MD</strong><pre>${esc(m.roleMd)}</pre></div>` : ''}`;
-  $('#dialogContent')
-    .querySelectorAll('[data-md]')
-    .forEach((b) => (b.onclick = () => membersDialog(b.dataset.md)));
-  $('#drawer').classList.add('open');
+  const team = selectedTeam();
+  const roster = [...(team?.members || [])].sort(
+    (a, b) => Number(b.role === 'leader') - Number(a.role === 'leader'),
+  );
+  const selectedMember = roster.find((m) => m.id === id) || roster[0];
+  activeMemberId = selectedMember?.id || null;
+  $('#teamMembersCount').textContent = roster.length + ' thành viên · Chỉ xem';
+  const list = $('#teamMembersList');
+  const scrollLeft = list.scrollLeft,
+    scrollTop = list.scrollTop;
+  list.innerHTML = roster.length
+    ? roster
+        .map((member) => {
+          const role = member.role === 'leader' ? 'Leader' : 'Worker';
+          const pressed = member.id === activeMemberId;
+          return (
+            '<button type="button" class="team-member-choice ' +
+            (pressed ? 'selected' : '') +
+            '" data-member-id="' +
+            esc(member.id) +
+            '" aria-pressed="' +
+            pressed +
+            '"><img src="' +
+            (logos[member.provider] || logos.harbor) +
+            '" alt=""><span class="team-member-label"><strong>' +
+            esc(member.name) +
+            '</strong><small>' +
+            role +
+            '</small></span>' +
+            icon('chevron') +
+            '</button>'
+          );
+        })
+        .join('')
+    : '<p class="team-members-empty">Chưa có thành viên được chia sẻ.</p>';
+  list.scrollLeft = scrollLeft;
+  list.scrollTop = scrollTop;
+  const detail = $('#teamMemberDetail');
+  if (selectedMember) {
+    const isLeader = selectedMember.role === 'leader';
+    detail.innerHTML =
+      '<div class="team-member-detail-head"><div class="team-member-detail-name"><h3>' +
+      esc(selectedMember.name) +
+      '</h3><span class="team-member-role ' +
+      (isLeader ? 'leader' : 'worker') +
+      '">' +
+      (isLeader ? 'Leader' : 'Worker') +
+      '</span></div><div class="team-members-notice">' +
+      icon('lock') +
+      ' Chỉ đọc</div></div><div class="team-member-role-card"><h4>Vai trò MD</h4><pre>' +
+      esc(selectedMember.roleMd || 'Chưa có mô tả vai trò được chia sẻ.') +
+      '</pre></div>';
+  } else detail.innerHTML = '<div class="team-members-empty">Chọn thành viên để xem vai trò.</div>';
+  list.querySelectorAll('[data-member-id]').forEach((b) => {
+    b.onclick = () => {
+      membersDialog(b.dataset.memberId);
+      [...list.querySelectorAll('[data-member-id]')]
+        .find((x) => x.dataset.memberId === activeMemberId)
+        ?.focus({ preventScroll: true });
+    };
+    b.onkeydown = (e) => {
+      if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const current = roster.findIndex((m) => m.id === b.dataset.memberId),
+        delta = ['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : -1;
+      const index =
+        e.key === 'Home'
+          ? 0
+          : e.key === 'End'
+            ? roster.length - 1
+            : (current + delta + roster.length) % roster.length;
+      membersDialog(roster[index].id);
+      [...list.querySelectorAll('[data-member-id]')]
+        .find((x) => x.dataset.memberId === activeMemberId)
+        ?.focus({ preventScroll: true });
+    };
+  });
+  if (!memberDialog.open) memberDialog.showModal();
 }
 $('#memberButton').onclick = () => membersDialog();
+$('#teamMembersClose').onclick = () => memberDialog.close();
+memberDialog.addEventListener('click', (e) => {
+  if (e.target === memberDialog) {
+    const r = memberDialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      memberDialog.close();
+  }
+});
 $('#closeDrawer').onclick = () => $('#drawer').classList.remove('open');
 $('#drawer').onclick = (e) => {
   if (e.target.id === 'drawer') e.currentTarget.classList.remove('open');
@@ -615,6 +799,7 @@ document.addEventListener('keydown', (e) => {
 });
 $('#sideNew').onclick = () => {
   $('#dialogTitle').textContent = 'Tạo task mới';
+  $('#dialogSubtitle').textContent = 'Gửi yêu cầu mới tới Team';
   const team = selectedTeam(),
     choices = adminView
       ? '<label>Dự án làm việc<select name="workspaceId" required>' +
@@ -670,6 +855,8 @@ $('#team').onchange = () => {
   $('#flow').innerHTML = '<div class="empty-state">Chưa có luồng Team.</div>';
   $('#assetCount').textContent = '0 mục';
   $('#assetSummary').textContent = '0 tệp kết quả';
+  $('#workspaceTabCount').textContent = '0';
+  $('#allAssetCount').textContent = '0';
   $('#resumeTask').hidden = true;
   $('#msg').disabled = true;
   $('.send').disabled = true;

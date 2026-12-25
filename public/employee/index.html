@@ -39,6 +39,14 @@
         <symbol id="i-folder" viewBox="0 0 24 24">
           <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" />
         </symbol>
+        <symbol id="i-switch-site" viewBox="0 0 24 24">
+          <path d="M3 7h16m-5-5 5 5-5 5M21 17H5m5-5-5 5 5 5" />
+        </symbol>
+        <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M10 12h11m-5-5 5 5-5 5" /></symbol>
+        <symbol id="i-video" viewBox="0 0 24 24">
+          <rect x="3" y="5" width="12" height="14" rx="2" />
+          <path d="m15 10 6-4v12l-6-4z" />
+        </symbol>
         <symbol id="i-play" viewBox="0 0 24 24">
           <path d="m8 5 12 7-12 7Z" fill="currentColor" stroke="none" />
         </symbol>
@@ -90,19 +98,20 @@
       </form>
     </div>
     <div class="app" id="employeeApp" hidden>
-      <header class="top">
-        <div class="brand">
-          <img src="/icons/agent-harbor-192.png" alt="" />
-          <div><strong>agentharbor</strong><small>YOUR LOCAL AGENT WORKSPACE</small></div>
-        </div>
-        <div class="vertical"></div>
-        <span class="workspace-label">Employee Workspace</span><span class="top-spacer"></span
-        ><span class="demo">EMPLOYEE</span>
-        <div class="profile">
-          <div class="userpic" id="employeeInitial">E</div>
-          <div><strong id="employeeName"></strong><small>Nhân viên</small></div>
-          <button id="adminReturn" hidden class="ghost" type="button">Chuyển site Admin</button
-          ><button id="employeeLogout" class="ghost" title="Đăng xuất">Đăng xuất</button>
+      <header class="top workspace-header">
+        <div class="header-team-controls">
+          <div class="select-box teamcontrol">
+            <svg class="icon"><use href="#i-team" /></svg>
+            <div>
+              <label for="team">TEAM</label
+              ><select id="team" aria-label="Team"></select>
+            </div>
+          </div>
+          <button class="member-btn" id="memberButton">
+            <div class="avatars"></div>
+            <span id="memberCount">0 thành viên</span>
+            <svg class="icon"><use href="#i-chevron" /></svg>
+          </button>
         </div>
       </header>
       <div class="workspace-shell" id="workspaceShell">
@@ -132,8 +141,28 @@
             </button>
             <div id="taskGroups"></div>
           </div>
-          <div class="side-foot">
-            <svg class="icon"><use href="#i-team" /></svg><span>Chỉ task của Team đã chọn</span>
+          <div class="sidebar-account">
+            <div class="sidebar-brand">
+              <img src="/icons/agent-harbor-192.png" alt="Agent Harbor" /><strong>agentharbor</strong>
+            </div>
+            <div class="profile sidebar-profile">
+              <div class="userpic" id="employeeInitial" aria-hidden="true">E</div>
+              <div class="profile-info"><strong id="employeeName"></strong><small>Nhân viên</small></div>
+            </div>
+            <div class="sidebar-account-actions">
+              <button
+                id="adminReturn"
+                hidden
+                type="button"
+                title="Chuyển site Admin"
+                aria-label="Chuyển site Admin"
+              >
+                <svg class="icon"><use href="#i-switch-site" /></svg><span>Chuyển site Admin</span>
+              </button>
+              <button id="employeeLogout" type="button" title="Đăng xuất" aria-label="Đăng xuất">
+                <svg class="icon"><use href="#i-logout" /></svg><span>Đăng xuất</span>
+              </button>
+            </div>
           </div>
         </aside>
         <div class="workspace-content">
@@ -142,18 +171,7 @@
               <h1 id="selectedTaskHeading">Chọn task làm việc</h1>
               <p id="taskBreadcrumb">Chọn Team</p>
             </div>
-            <div class="select-box teamcontrol">
-              <svg class="icon"><use href="#i-team" /></svg>
-              <div>
-                <label for="team">TEAM</label
-                ><select id="team" aria-label="Team"></select>
-              </div>
-            </div>
-            <button class="member-btn" id="memberButton">
-              <div class="avatars"></div>
-              <span id="memberCount">0 thành viên</span>
-              <svg class="icon"><use href="#i-chevron" /></svg></button
-            ><span class="status"><i class="dot"></i><span id="taskState">Chờ chọn task</span></span>
+            <span class="status"><i class="dot"></i><span id="taskState">Chờ chọn task</span></span>
           </div>
           <main class="grid">
             <section class="card" id="chat-card">
@@ -192,7 +210,6 @@
             </section>
             <section class="card results-card" id="results-card">
               <div class="results-tabbar" role="tablist" aria-label="Kết quả của task">
-                <span class="number">02</span>
                 <button
                   type="button"
                   role="tab"
@@ -220,36 +237,35 @@
                 role="tabpanel"
                 aria-labelledby="reviewPaneTab"
               >
-                <div class="card-head">
-                  <span class="number">02</span>
-                  <div>
-                    <h2>Review kết quả gần nhất</h2>
-                    <div class="subhead">Media · Code · Web preview</div>
+                <div class="review-file-header">
+                  <span class="review-file-icon" id="previewKindIcon"
+                    ><svg class="icon"><use href="#i-preview" /></svg
+                  ></span>
+                  <div class="review-file-info">
+                    <strong id="previewName">Chưa chọn tệp</strong>
+                    <p id="previewMeta">Chọn tệp được chia sẻ của task.</p>
+                    <span id="typeLabel" hidden>KẾT QUẢ</span
+                    ><span id="previewTitle" hidden>Chưa có kết quả</span>
                   </div>
-                  <div class="head-right">
-                    <span class="status" style="background: #233e36; color: var(--green); padding: 5px 8px"
-                      ><svg class="icon" style="width: 13px; height: 13px"><use href="#i-check" /></svg>Sẵn
-                      sàng xem</span
-                    ><button class="ghost" id="expand" title="Mở rộng">
-                      <svg class="icon"><use href="#i-expand" /></svg>
-                    </button>
-                  </div>
-                </div>
-                <div class="preview-tabs">
-                  <span class="pill" id="typeLabel">KẾT QUẢ</span
-                  ><span class="preview-name" id="previewName">Chưa chọn tệp</span>
+                  <button
+                    type="button"
+                    class="ghost review-expand"
+                    id="expand"
+                    aria-label="Phóng to"
+                    title="Phóng to"
+                    disabled
+                  >
+                    <svg class="icon"><use href="#i-expand" /></svg>
+                  </button>
                 </div>
                 <div class="preview-area">
                   <div class="screen" id="screen"></div>
                   <div class="preview-desc">
-                    <div>
-                      <strong id="previewTitle">Chưa có kết quả</strong>
-                      <p id="previewMeta">Chọn tệp được chia sẻ của task.</p>
-                    </div>
                     <div class="preview-actions">
                       <button class="thin-btn" id="download">
-                        <svg class="icon"><use href="#i-download" /></svg>Tải xuống</button
-                      ><button class="thin-btn" id="review">
+                        <svg class="icon"><use href="#i-download" /></svg>Tải xuống
+                      </button>
+                      <button class="thin-btn" id="review">
                         <svg class="icon"><use href="#i-chat" /></svg>Phản hồi
                       </button>
                     </div>
@@ -263,40 +279,37 @@
                 aria-labelledby="workspacePaneTab"
                 hidden
               >
-                <div class="card-head">
-                  <span class="number">04</span>
-                  <div>
-                    <h2>Workspace kết quả</h2>
-                    <div class="subhead">Tất cả sản phẩm của phiên</div>
+                <div class="asset-tools">
+                  <div class="tabs" id="tabs">
+                    <button class="active" data-filter="all">
+                      Tất cả <span id="allAssetCount" class="asset-filter-count">0</span>
+                    </button>
+                    <button data-filter="media">Media</button>
+                    <button data-filter="code">Code changes</button>
+                    <button data-filter="web">Web preview</button>
                   </div>
-                  <div class="head-right">
-                    <span class="small"><span id="assetCount">0 mục</span></span
-                    ><button class="ghost" id="viewAll" title="Tất cả">
+                  <div class="asset-search-row">
+                    <label class="asset-search"
+                      ><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg
+                      ><input
+                        id="assetSearch"
+                        type="search"
+                        placeholder="Tìm tệp..."
+                        aria-label="Tìm tệp kết quả"
+                    /></label>
+                    <button
+                      class="asset-folder-button"
+                      id="viewAll"
+                      title="Xem tất cả tệp"
+                      aria-label="Xem tất cả tệp"
+                    >
                       <svg class="icon"><use href="#i-folder" /></svg>
                     </button>
                   </div>
-                </div>
-                <div class="asset-tools">
-                  <div class="tabs" id="tabs">
-                    <button class="active" data-filter="all">Tất cả <span class="count">6</span></button
-                    ><button data-filter="media">Media <span class="count">3</span></button
-                    ><button data-filter="code">Code changes <span class="count">2</span></button
-                    ><button data-filter="web">Web preview <span class="count">1</span></button>
-                  </div>
-                  <label class="asset-search"
-                    ><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg
-                    ><input
-                      id="assetSearch"
-                      type="search"
-                      placeholder="Tìm tệp..."
-                      aria-label="Tìm tệp kết quả"
-                  /></label>
+                  <span id="assetCount" hidden>0 mục</span>
                 </div>
                 <div class="asset-list" id="assetList"></div>
-                <div class="asset-footer">
-                  <span><i class="mini-dot"></i><span id="assetSummary">Chưa có tệp</span></span
-                  ><span>Chọn một mục để xem ở vùng 02</span>
-                </div>
+                <span id="assetSummary" class="visually-hidden" role="status">Chưa có tệp</span>
               </div>
             </section>
             <section class="card" id="flow-card">
@@ -348,14 +361,37 @@
       </header>
       <div class="media-dialog-stage" id="mediaDialogStage"></div>
     </dialog>
-    <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Thành viên Team">
+    <dialog id="teamMembersDialog" class="team-members-dialog" aria-labelledby="teamMembersTitle">
+      <header class="team-members-head">
+        <div class="team-members-heading">
+          <h2 id="teamMembersTitle">Thành viên Team</h2>
+          <p id="teamMembersCount">0 thành viên · Chỉ xem</p>
+          <div class="team-members-notice">
+            <svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg
+            ><span>Vai trò MD được quản trị viên chia sẻ</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="teamMembersClose"
+          class="team-members-close"
+          title="Đóng"
+          aria-label="Đóng thành viên Team"
+        >
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </header>
+      <div class="team-members-split">
+        <nav id="teamMembersList" class="team-members-list" aria-label="Danh sách thành viên"></nav>
+        <section id="teamMemberDetail" class="team-member-detail" aria-label="Vai trò thành viên"></section>
+      </div>
+    </dialog>
+    <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
       <div class="dialog" id="dialog">
         <div class="dialog-head">
           <div>
             <h2 id="dialogTitle">Thành viên Team</h2>
-            <p class="small" style="margin-top: 5px">
-              Xem thông tin thành viên và Vai trò MD đã được phép chia sẻ
-            </p>
+            <p id="dialogSubtitle" class="small" style="margin-top: 5px"></p>
           </div>
           <button id="closeDrawer" title="Đóng">
             <svg class="icon"><use href="#i-close" /></svg>
