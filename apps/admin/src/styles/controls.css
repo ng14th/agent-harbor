@@ -375,3 +375,9 @@ button.primary{font-weight:700}
 #dialog-form .leader-helper-choices label:has(input:checked) { background:var(--mint-bg);border-color:var(--mint);color:var(--mint); }
 #dialog-form .leader-helper-choices input { width:14px; height:14px;min-height:14px;max-height:14px;padding:0;margin:0; accent-color:var(--mint); flex:none; }
 @media(max-width:500px){ #dialog-form .leader-helper-choices { gap:5px; } #dialog-form .leader-helper-choices label { gap:4px; padding:5px; font-size:.72rem; } }
+
+.team-settings-actions .team-default-workspace-path { flex:1 1 230px; align-self:center; min-width:0; max-width:100%; overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.8rem; }
+@media(max-width:760px) {
+  #team-panel-settings .team-settings-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #team-panel-settings .team-default-workspace-path { grid-column:1/-1; }
+}

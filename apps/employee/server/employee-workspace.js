@@ -379,6 +379,8 @@ export function installEmployeeWorkspace(
   db.exec(
     `CREATE TABLE IF NOT EXISTS employee_users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,password TEXT NOT NULL,assignment TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1);CREATE TABLE IF NOT EXISTS employee_logins(token TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS employee_tasks(id TEXT PRIMARY KEY,owner TEXT NOT NULL,team_id TEXT NOT NULL,name TEXT NOT NULL,messages TEXT NOT NULL);`,
   );
+  if (!db.prepare('PRAGMA table_info(employee_tasks)').all().some(column => column.name === 'working_cwd'))
+    db.exec('ALTER TABLE employee_tasks ADD COLUMN working_cwd TEXT');
   const cookie = 'harbor_employee_session',
     router = express.Router(),
     admin = express.Router(),
@@ -396,7 +398,7 @@ export function installEmployeeWorkspace(
       : JSON.parse(u.assignment);
   const taskRow = (id, userId) => {
     const r = db.prepare('SELECT * FROM employee_tasks WHERE id=? AND owner=?').get(id, userId);
-    return r ? { id: r.id, teamId: r.team_id, name: r.name, messages: JSON.parse(r.messages) } : null;
+    return r ? { id: r.id, teamId: r.team_id, name: r.name, messages: JSON.parse(r.messages), workingCwd: r.working_cwd || null } : null;
   };
   const session = (req) => {
     const token = cookieToken(req, cookie);
@@ -468,7 +470,25 @@ export function installEmployeeWorkspace(
     }
     return [...result.values()];
   }
-  function employeeWorkspace(teamId, group) {
+  function employeeWorkspace(teamId, group, adminView = false) {
+    const team = teams.folders.get(teamId);
+    if (team.defaultCwd) {
+      let cwd;
+      try { cwd = validateCwd(team.defaultCwd); } catch { throw safeError(409, 'Thư mục mặc định của Team không còn khả dụng. Liên hệ quản trị viên.'); }
+      if (cwd !== team.defaultCwd) throw safeError(409, 'Thư mục mặc định của Team đã thay đổi. Liên hệ quản trị viên.');
+      return { id: stableId(JSON.stringify([teamId, cwd])), name: approvedName(basename(cwd), 'Thư mục Team'), cwd };
+    }
+    // Backwards compatibility only for Teams that predate a configured default.
+    // Existing employees retain their explicit grant; Admin-view may use an
+    // already-used project until the Team default is set.
+    if (adminView) {
+      const previous = teams.list().filter(r => r.teamId === teamId).find(r => {
+        try { validateCwd(r.cwd); return true; } catch { return false; }
+      });
+      const cwd = previous && validateCwd(previous.cwd);
+      if (!cwd) throw safeError(409, 'Cấu hình thư mục làm việc mặc định của Team trước.');
+      return { id: stableId(JSON.stringify([teamId, cwd])), name: approvedName(basename(cwd), 'Dự án'), cwd };
+    }
     const cwd = validateCwd(group.cwd);
     return { id: stableId(JSON.stringify([teamId, cwd])), name: approvedName(basename(cwd), 'Phạm vi được cấp'), cwd };
   }
@@ -487,7 +507,10 @@ export function installEmployeeWorkspace(
     if (!allowExecution || !grant.allowExecution) return false;
     if(user.adminView)return true;
     let sameProject=false;
-    try{sameProject=Boolean(grant.cwd&&run.cwd&&realpathSync(grant.cwd)===realpathSync(run.cwd));}catch{}
+    try {
+      const authorized = own.workingCwd || grant.cwd;
+      sameProject = Boolean(authorized && run.cwd && realpathSync(authorized) === authorized && realpathSync(run.cwd) === authorized);
+    } catch {}
     return sameProject && run.employeeRestricted === true && !run.fullServerAccess &&
       !run.members?.some((m) => m.accessMode === 'full-access');
   }
@@ -530,7 +553,7 @@ export function installEmployeeWorkspace(
                 ? sent
                 : local.length
                   ? local
-                  : [{ text: 'Yêu cầu đã gửi tới Team.', at: r.createdAt }];
+                  : r.startEmpty ? [] : [{ text: 'Yêu cầu đã gửi tới Team.', at: r.createdAt }];
             })(),
           }
         : taskRow(req.params.id, req.employee.id);
@@ -594,11 +617,13 @@ export function installEmployeeWorkspace(
           try {
             const lib = teams.library(t.id, false, { resources: false, diagnostics: false });
             const leaderId = teamLeader(lib, t.id);
-            const workspaces = req.employee.adminView ? adminWorkspaceChoices(t.id) : [];
             let workspace = null;
-            if (!req.employee.adminView && g.allowExecution) {
-              try { const { cwd, ...visible } = employeeWorkspace(t.id, g); workspace = visible; } catch {}
+            if (g.allowExecution) {
+              try { const { cwd, ...visible } = employeeWorkspace(t.id, g, req.employee.adminView); workspace = visible; } catch {}
             }
+            const workspaces = req.employee.adminView
+              ? (t.defaultCwd ? (workspace ? [workspace] : []) : adminWorkspaceChoices(t.id).map(({ cwd, ...w }) => w))
+              : [];
             const support = leaderSupportDefaults(lib, leaderId);
             const members = lib.agents.filter(a => providers.has(a.provider));
             return [
@@ -610,8 +635,8 @@ export function installEmployeeWorkspace(
                   g.allowExecution === true &&
                   members.length >= 1 && members.length <= 10 &&
                   Boolean(leaderId) &&
-                  (req.employee.adminView ? workspaces.length > 0 : Boolean(workspace)),
-                ...(req.employee.adminView ? { workspaces: workspaces.map(({ cwd, ...w }) => w) } : { workspace }),
+                  Boolean(workspace),
+                workspace, ...(req.employee.adminView ? { workspaces } : {}),
                 leaderSupport: { enabled: support.enabled, maxConcurrent: support.settings.maxConcurrent },
                 members: lib.agents
                   .filter((a) => providers.has(a.provider))
@@ -657,7 +682,7 @@ export function installEmployeeWorkspace(
         );
       res.json(
         db
-          .prepare('SELECT id,team_id,name FROM employee_tasks WHERE owner=? ORDER BY rowid DESC')
+          .prepare('SELECT id,team_id,name,working_cwd FROM employee_tasks WHERE owner=? ORDER BY rowid DESC')
           .all(req.employee.id)
           .filter((t) => groups.has(t.team_id))
           .flatMap((t) => {
@@ -670,7 +695,7 @@ export function installEmployeeWorkspace(
                     name: t.name,
                     status: status(r.status),
                     createdAt: safeDate(r.createdAt),
-                    ...taskMenuControls(req.employee, { teamId: t.team_id }, r),
+                    ...taskMenuControls(req.employee, { teamId: t.team_id, workingCwd: t.working_cwd || null }, r),
                   },
                 ]
               : [];
@@ -683,7 +708,7 @@ export function installEmployeeWorkspace(
     const owned = new Set(db.prepare('SELECT id FROM employee_tasks WHERE owner=?').all(req.employee.id).map((r) => r.id));
     res.json(teams.records().filter((r) => r.archivedAt && groups.has(r.teamId) &&
       (req.employee.adminView || owned.has(r.sessionId))).map((r) => {
-      const own = { teamId: r.teamId };
+      const own = req.employee.adminView ? { teamId: r.teamId } : taskRow(r.sessionId, req.employee.id);
       const manage = canManageTask(req.employee, own, r);
       return { id: r.sessionId, teamId: r.teamId, name: approvedName(r.name), archivedAt: safeDate(r.archivedAt),
         canManage: manage, requiresAdminRestore: r.fullServerAccess !== false || !manage };
@@ -745,11 +770,15 @@ export function installEmployeeWorkspace(
       if (!Array.isArray(ids) || ids.length < 1 || ids.length > 10 || new Set(ids).size !== ids.length ||
           !ids.includes(leaderId) || ids.some(id => typeof id !== 'string' || !agents.some(a => a.id === id)))
         throw safeError(400, 'Chọn Leader và các nhân viên thuộc Team đã cấp.');
-      const selectedWorkspace = req.employee.adminView
-        ? adminWorkspaceChoices(teamId).find((w) => w.id === workspaceId)
-        : employeeWorkspace(teamId, group);
-      if (!selectedWorkspace || (!req.employee.adminView && workspaceId !== undefined && workspaceId !== selectedWorkspace.id))
-        throw safeError(400, 'Chọn phạm vi làm việc được cấp.');
+      const team = teams.folders.get(teamId);
+      // Only legacy Admin-view callers can supply an old workspace choice.
+      // A configured Team default is authoritative for ALL Employee-site tasks.
+      const legacyAdminChoice = req.employee.adminView && !team.defaultCwd && workspaceId !== undefined;
+      const selectedWorkspace = legacyAdminChoice
+        ? adminWorkspaceChoices(teamId).find(w => w.id === workspaceId)
+        : employeeWorkspace(teamId, group, req.employee.adminView);
+      if (!selectedWorkspace || (workspaceId !== undefined && workspaceId !== selectedWorkspace.id))
+        throw safeError(400, 'Thư mục mặc định đã thay đổi. Tải lại Team.');
       const cwd = selectedWorkspace.cwd;
       const defaults = leaderSupportDefaults(catalog, leaderId);
       // New client may change only the support switch/count. A legacy client
@@ -770,7 +799,10 @@ export function installEmployeeWorkspace(
       const user = session(req);
       if (!user || user.id !== req.employee.id) throw safeError(401, 'Vui lòng đăng nhập nhân viên.');
       const latestGroup = allowedTeam(user, teamId);
-      if (!latestGroup.allowExecution || (!user.adminView && employeeWorkspace(teamId, latestGroup).cwd !== cwd))
+      const latestTeam = teams.folders.get(teamId);
+      const stillLegacy = legacyAdminChoice && !latestTeam.defaultCwd;
+      if (!latestGroup.allowExecution || (!stillLegacy && employeeWorkspace(teamId, latestGroup, user.adminView).cwd !== cwd) ||
+          (stillLegacy && !adminWorkspaceChoices(teamId).some(w => w.id === workspaceId && w.cwd === cwd)))
         throw safeError(403, 'Phạm vi hoặc quyền thực thi đã thay đổi. Tải lại Team.');
       const input = {
         teamId, name: title, cwd, prompt: message,
@@ -788,12 +820,13 @@ export function installEmployeeWorkspace(
       } catch {
         throw safeError(409, 'Không tạo được task; kiểm tra trạng thái Team với quản trị viên.');
       }
-      db.prepare('INSERT INTO employee_tasks VALUES(?,?,?,?,?)').run(
+      db.prepare('INSERT INTO employee_tasks(id,owner,team_id,name,messages,working_cwd) VALUES(?,?,?,?,?,?)').run(
         r.session.id,
         req.employee.id,
         teamId,
         title,
         JSON.stringify(message ? [{ text: message, at: new Date(now()).toISOString() }] : []),
+        cwd,
       );
       res.status(201).json({ id: r.session.id, name: title });
     }),
@@ -1211,6 +1244,7 @@ export function installEmployeeWorkspace(
         teams: teams.folders.list().map((t) => ({
           id: t.id,
           name: t.name,
+          defaultCwd: t.defaultCwd || null,
           members: (() => {
             try {
               return teams
@@ -1245,10 +1279,11 @@ export function installEmployeeWorkspace(
       )
         throw safeError(400, 'Chọn ít nhất một team.');
       const grants = groups.map((g) => {
-        if (!teams.folders.list().some((t) => t.id === g.teamId)) throw safeError(400, 'Team không tồn tại.');
+        const team = teams.folders.list().find(t => t.id === g.teamId);
+        if (!team) throw safeError(400, 'Team không tồn tại.');
         return {
           teamId: g.teamId,
-          cwd: validateCwd(g.cwd),
+          cwd: employeeWorkspace(g.teamId, g).cwd,
           allowExecution: g.allowExecution === true,
           roles: Object.fromEntries(
             Object.entries(g.roles || {}).filter(

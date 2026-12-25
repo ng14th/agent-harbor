@@ -286,6 +286,15 @@ function keepTaskPins() {
   if (!pinStorageKey) return;
   try { localStorage.setItem(pinStorageKey, JSON.stringify([...taskPins].slice(0, 200))); } catch {}
 }
+function taskCreatedTime(at) {
+  const date = new Date(at);
+  if (!at || !Number.isFinite(date.getTime())) return '';
+  return date.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',hour12:false}) + ' · ' + date.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'}).replace('/', '-');
+}
+function taskCreatedMarkup(at) {
+  const value=taskCreatedTime(at);
+  return value ? '<time class="task-created-time" datetime="'+esc(new Date(at).toISOString())+'" title="Tạo lúc '+esc(value)+'">'+esc(value)+'</time>' : '';
+}
 function updateTasks() {
   const g = $('#taskGroups'), q = $('#taskSearch').value.toLocaleLowerCase();
   const items = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q));
@@ -294,7 +303,7 @@ function updateTasks() {
   taskListSignature = signature;
   closeTaskMenu();
   const groups = ['Đã ghim', 'Đang làm việc', 'Chờ lệnh', 'Tạm dừng', 'Đã kết thúc'];
-  const rowMarkup = (t) => `<div class="task-row-wrap"><button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button><button type="button" class="task-row-more" data-task-menu="${esc(t.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Thao tác ${esc(t.name)}" title="Thao tác task" ${taskActionsInFlight.has(t.id) ? 'disabled' : ''}>${icon('more')}</button></div>`;
+  const rowMarkup = (t) => `<div class="task-row-wrap"><button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><span class="task-meta"><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small>${taskCreatedMarkup(t.createdAt)}</span></span></button><button type="button" class="task-row-more" data-task-menu="${esc(t.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Thao tác ${esc(t.name)}" title="Thao tác task" ${taskActionsInFlight.has(t.id) ? 'disabled' : ''}>${icon('more')}</button></div>`;
   g.innerHTML = groups.map((group) => {
     const rows = items.filter((t) => group === 'Đã ghim' ? taskPins.has(t.id) : !taskPins.has(t.id) && groupTask(t)[0] === group);
     return rows.length ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map(rowMarkup).join('')}</section>` : '';
@@ -556,13 +565,16 @@ function teamHeader() {
   $('.side-title-text p').textContent = t?.name || 'Chưa có Team';
   $('#sideNew').disabled = !t?.canCreate;
 }
-function setTaskHeader(name, state) {
+function setTaskHeader(name, state, createdAt = null) {
   const heading = $('#selectedTaskHeading'),
     label = $('#taskState');
   heading.textContent = name || 'Chọn task làm việc';
   heading.title = heading.textContent;
   label.textContent = state ? sessionLabels[state] || 'Chờ lệnh' : 'Chờ chọn task';
   label.parentElement.dataset.tone = state ? sessionTone(state) : 'neutral';
+  const stamp = $('#taskCreatedAt'), created = taskCreatedTime(createdAt);
+  stamp.hidden = !created;
+  stamp.textContent = created ? ' · Tạo lúc ' + created : '';
 }
 async function selectTask(id) {
   if (selected) taskDrafts.set(selected, $('#msg').value);
@@ -574,7 +586,7 @@ async function selectTask(id) {
   renderFileReplyDrafts();
   resetAssetThumbs();
   const task = tasks.find((t) => t.id === id);
-  setTaskHeader(task?.name, task?.status);
+  setTaskHeader(task?.name, task?.status, task?.createdAt);
   tab = 'result';
   $('#assetSearch').value = '';
   run = null;
@@ -884,7 +896,7 @@ function questionBubble(view) {
 }
 function renderRun() {
   if (!run) return;
-  setTaskHeader(run.name, run.status);
+  setTaskHeader(run.name, run.status, run.createdAt);
   $('#liveStatus').textContent = sessionLabels[run.status] || 'Chờ lệnh';
   $('#liveStatus').dataset.tone = sessionTone(run.status);
   const issue = Boolean(run.hasError && run.error);
@@ -2445,9 +2457,8 @@ $('#sideNew').onclick = async () => {
   $('#dialogTitle').textContent = 'Tạo task mới';
   $('#dialogSubtitle').textContent = team.name;
   const members = [...team.members].sort((a,b) => Number(b.role === 'leader') - Number(a.role === 'leader'));
-  const workspaces = adminView ? team.workspaces || [] : team.workspace ? [team.workspace] : [];
+  const workspace = team.workspace || (adminView ? (team.workspaces || [])[0] : null);
   const initialSupport = team.leaderSupport || { enabled: false, maxConcurrent: 3 };
-  const options = workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
   const roster = members.map(m => `<div class="new-task-member"><button type="button" class="new-task-member-preview" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span></button>${m.role === 'leader' ? '<span class="new-task-leader-lock" title="Leader bắt buộc">' + icon('lock') + '</span>' : ''}<input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
   $('#dialogContent').innerHTML = `<form id="newTaskForm" class="new-task-form" novalidate>
     <div class="new-task-tabs" role="tablist" aria-label="Cấu hình task">
@@ -2457,7 +2468,7 @@ $('#sideNew').onclick = async () => {
     </div>
     <section role="tabpanel" id="new-task-info" aria-labelledby="new-task-tab-info" class="new-task-panel">
       <div class="new-task-card"><label for="new-task-name">Tên task</label><input id="new-task-name" name="name" maxlength="80" placeholder="Nhập tên task" required>
-      <label for="new-task-workspace">Phạm vi làm việc (folder)</label><div class="new-task-folder">${icon('folder')}<select id="new-task-workspace" name="workspaceId" required>${options}</select></div>
+      <label>Thư mục làm việc mặc định</label><div class="new-task-default-folder">${icon('folder')}<span>${esc(workspace?.name || 'Chưa cấu hình')}</span>${icon('lock')}</div>
       <p class="small">Task bắt đầu khi bạn gửi tin nhắn đầu tiên.</p></div>
     </section>
     <section role="tabpanel" id="new-task-members" aria-labelledby="new-task-tab-members" class="new-task-panel" hidden>
@@ -2493,9 +2504,9 @@ $('#sideNew').onclick = async () => {
   $('#cancelNewTask').onclick = () => $('#drawer').classList.remove('open');
   form.onsubmit = async e => {
     e.preventDefault();
-    const name=form.elements.name.value.trim(), workspaceId=form.elements.workspaceId.value, ids=selectedIds(), count=Number(limit.value);
+    const name=form.elements.name.value.trim(), workspaceId=workspace?.id, ids=selectedIds(), count=Number(limit.value);
     const error=$('#taskError'); error.textContent='';
-    if (!name || !workspaceId) {activate('info');error.textContent='Nhập tên task và chọn phạm vi làm việc.';return;}
+    if (!name || !workspaceId) {activate('info');error.textContent=!name?'Nhập tên task.':'Team chưa có thư mục làm việc mặc định.';return;}
     if (!ids.length || !ids.includes(members.find(m=>m.role==='leader')?.id)) {activate('members');error.textContent='Leader phải tham gia task.';return;}
     if (!Number.isInteger(count)||count<1||count>10) {activate('support');error.textContent='Số subagent tối đa từ 1 đến 10.';return;}
     const submit=form.querySelector('[type="submit"]'); submit.disabled=true;
@@ -2520,7 +2531,8 @@ try {
   if (Number.isFinite(stored) && stored > 0)
     preferredSidebarWidth = Math.max(sidebarMin, Math.min(480, stored));
 } catch {}
-const sidebarMax = () => Math.min(480, Math.max(sidebarMin, innerWidth - 530));
+const fixedRightWidth = () => innerWidth > 1150 ? Math.max(300, innerWidth * .304 - 84) : Math.min(280, Math.max(215, innerWidth * .32 - 66));
+const sidebarMax = () => Math.min(480, Math.max(sidebarMin, innerWidth - fixedRightWidth() - 292));
 function applySidebarWidth(width, persist = false) {
   const value = Math.round(Math.max(sidebarMin, Math.min(sidebarMax(), width)));
   shell.style.setProperty('--sidebar-preferred-width', value + 'px');

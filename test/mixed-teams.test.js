@@ -641,3 +641,51 @@ test('employee workspace executes a real team runner with isolated account/task 
   assert.equal((await call('/employee/tasks','GET',undefined,employee)).r.status,401);
   assert.equal((await call('/employee-admin/accounts/'+otherId,'DELETE',undefined,adminCookie)).r.status,200);
 });
+
+test('Team working directory defaults persist; Admin may override while employee tasks keep their own original scope', async () => {
+  const path = join(directory,'Default workspace team');
+  const cwdA = join(directory,'team-work-a'), cwdB = join(directory,'team-work-b'), override = join(directory,'team-work-override');
+  for (const cwd of [cwdA,cwdB,override]) mkdirSync(cwd,{recursive:true});
+  const created=await request('/teams','POST',{name:'Default workspace fixture',path,defaultCwd:cwdA,accountIds:sources.slice(0,2).map(a=>a.id)});
+  assert.equal(created.status,201,JSON.stringify(created.body));const id=created.body.id;
+  const runIds=[];let employeeId,employeeCookie;
+  const call=async (suffix,method='GET',body)=>{const r=await fetch(base+'/api/employee'+suffix,{method,headers:{Origin:base,Cookie:employeeCookie||'','Content-Type':'application/json',Connection:'close'},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.getSetCookie()};};
+  try {
+    assert.equal(created.body.defaultCwd,realpathSync(cwdA));
+    assert.equal(JSON.parse(readFileSync(join(path,'team.json'),'utf8')).defaultCwd,realpathSync(cwdA));
+    assert.equal((await request('/teams/'+id+'/workspace','PUT',{defaultCwd:created.body.agentsPath})).status,400);
+    const members=(await request('/agents?teamId='+id)).body.agents;
+    const leaderId=members[0].id;
+    assert.equal((await request('/teams/'+id+'/leader','PUT',{leaderId})).status,200);
+    const baseRun={name:'Admin default blank',teamId:id,leaderId,agentIds:members.map(m=>m.id),coordinationPrompt:'# Coordinate fixture'};
+    const adminDefault=await request('/team-runs','POST',baseRun);assert.equal(adminDefault.status,201,JSON.stringify(adminDefault.body));runIds.push(adminDefault.body.session.id);
+    assert.equal(adminDefault.body.run.cwd,realpathSync(cwdA));
+    const adminOverride=await request('/team-runs','POST',{...baseRun,name:'Admin override',cwd:override});assert.equal(adminOverride.status,201,JSON.stringify(adminOverride.body));runIds.push(adminOverride.body.session.id);
+    assert.equal(adminOverride.body.run.cwd,realpathSync(override));
+    const password='fixture-default-workspace-password';
+    const employee=await request('/employee-admin/accounts','POST',{username:'default-folder-fixture',password,assignment:[{teamId:id,allowExecution:true,roles:{}}]});
+    assert.equal(employee.status,201,JSON.stringify(employee.body));employeeId=employee.body.id;
+    const login=await call('/login','POST',{username:'default-folder-fixture',password});assert.equal(login.status,200);employeeCookie=login.cookie.find(c=>c.startsWith('harbor_employee_session=')).split(';')[0];
+    const catalog=await call('/teams');assert.equal(catalog.status,200);const workspace=catalog.body[0].workspace;
+    assert.equal(workspace.name,'team-work-a');assert.ok(!JSON.stringify(catalog.body).includes(cwdA));
+    const input={name:'Employee default A',teamId:id,agentIds:[leaderId],leaderSupport:{enabled:false,maxConcurrent:3}};
+    const e1=await call('/tasks','POST',{...input,cwd:'/etc'});assert.equal(e1.status,201,JSON.stringify(e1.body));runIds.push(e1.body.id);
+    assert.equal((await request('/team-runs/'+e1.body.id)).body.cwd,realpathSync(cwdA));
+    const changed=await request('/teams/'+id+'/workspace','PUT',{defaultCwd:cwdB});assert.equal(changed.status,200,JSON.stringify(changed.body));
+    assert.equal(changed.body.defaultCwd,realpathSync(cwdB));
+    assert.equal(JSON.parse(readFileSync(join(path,'team.json'),'utf8')).defaultCwd,realpathSync(cwdB));
+    assert.equal((await request('/team-runs/'+adminDefault.body.session.id)).body.cwd,realpathSync(cwdA));
+    assert.equal((await request('/team-runs/'+e1.body.id)).body.cwd,realpathSync(cwdA));
+    assert.equal((await call('/tasks/'+e1.body.id)).body.canSend,true);
+    assert.equal((await call('/tasks','POST',{...input,workspaceId:workspace.id})).status,400);
+    const e2=await call('/tasks','POST',{...input,name:'Employee default B'});assert.equal(e2.status,201,JSON.stringify(e2.body));runIds.push(e2.body.id);
+    assert.equal((await request('/team-runs/'+e2.body.id)).body.cwd,realpathSync(cwdB));
+    assert.equal((await call('/tasks/'+e2.body.id)).body.canSend,true);
+    assert.equal((await call('/teams')).body[0].workspace.name,'team-work-b');
+    const reopened=await request('/teams/import','POST',{path});assert.equal(reopened.status,200,JSON.stringify(reopened.body));assert.equal(reopened.body.defaultCwd,realpathSync(cwdB));
+  } finally {
+    for (const runId of runIds) await request('/team-runs/'+runId,'DELETE');
+    if(employeeId)await request('/employee-admin/accounts/'+employeeId,'DELETE');
+    await request('/teams/'+id,'DELETE');
+  }
+});

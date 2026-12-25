@@ -1,6 +1,6 @@
 # Agent Harbor monorepo
 
-One repository, three workspace packages, one existing shared runtime host.
+One Git repository in the primary terminal-monitor checkout, three workspace packages, one shared runtime host. Admin and Employee are modules in the same folder; neither needs a separate Git checkout.
 
 ```
 apps/

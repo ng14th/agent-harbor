@@ -42,6 +42,9 @@ function grant() {
   remove.type = 'button';
   remove.onclick = () => row.remove();
   const render = () => {
+    const team = catalog.find(t => t.id === select.value);
+    cwd.readOnly = Boolean(team?.defaultCwd);
+    cwd.value = team?.defaultCwd || '';
     roles.replaceChildren();
     for (const member of catalog.find((t) => t.id === select.value)?.members || []) {
       const ta = elem('textarea');
@@ -53,7 +56,7 @@ function grant() {
     }
   };
   select.onchange = render;
-  row.append(field('Team', select), field('Thư mục', cwd), l, roles, remove);
+  row.append(field('Team', select), field('Thư mục làm việc (theo Team)', cwd), l, roles, remove);
   row.getGrant = () => ({
     teamId: select.value,
     cwd: cwd.value,

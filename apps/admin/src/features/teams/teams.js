@@ -203,6 +203,13 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   settings.append(root.querySelector('.team-library'));
   const teamActions = document.createElement('div'); teamActions.className = 'team-settings-actions';
   root.querySelectorAll('.team-selector .directory-input>button:not(#new-team-folder)').forEach(button => teamActions.append(button));
+  const defaultFolderButton = document.createElement('button');
+  defaultFolderButton.type = 'button'; defaultFolderButton.id = 'team-default-folder'; defaultFolderButton.className = 'secondary';
+  defaultFolderButton.innerHTML = icon('folder', 16) + ui('Folder làm việc mặc định');
+  teamActions.insertBefore(defaultFolderButton, teamActions.querySelector('#delete-team-folder'));
+  const defaultFolderPath = document.createElement('span');
+  defaultFolderPath.id = 'team-default-folder-path'; defaultFolderPath.className = 'team-default-workspace-path';
+  teamActions.append(defaultFolderPath);
   settings.querySelector('.team-library').prepend(teamActions);
   const teamSelector = root.querySelector('.team-selector');
   const newTeam = teamSelector.querySelector('#new-team-folder');
@@ -406,6 +413,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   root.querySelector('#new-team-folder').onclick = createTeamFolder;
   root.querySelector('#add-team-members').onclick = addTeamMembers;
   root.querySelector('#rename-team-folder').onclick = renameTeamFolder;
+  defaultFolderButton.onclick = editTeamDefaultFolder;
   root.querySelector('#delete-team-folder').onclick = deleteTeamFolder;
   let skillsPickerTeam;
   const skillsBrowse = root.querySelector('#browse-agent-skills');
@@ -560,9 +568,10 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   function createTeamFolder() {
     const sources = availableAccounts.filter(account => !account.sourceAccountId && !account.cloneTeam && (!account.rootAccountId || account.rootAccountId === account.id) && ['codex', 'claude', 'gemini'].includes(account.provider));
     if (sources.length < 2) { toast(ui('Thêm ít nhất hai tài khoản agent trong Tài khoản agents trước.')); return; }
-    openDialog(ui('Tạo folder team'), ui`<div class="team-create-fields"><p class="dialog-description">Chọn tài khoản Codex, Claude hoặc Antigravity và folder trống cho team. Codex và Claude dùng bản sao hồ sơ riêng; Antigravity dùng trực tiếp hồ sơ gốc.</p><label>Tên team<input id="new-team-name" name="name" maxlength="80" required></label><label for="new-team-path">Folder team trên máy chủ</label><div class="directory-input"><input id="new-team-path" name="path" readonly placeholder="Chọn hoặc tạo folder mới"><button type="button" id="browse-new-team" class="secondary" aria-expanded="false" aria-controls="new-team-picker">${icon('folder', 16)}Chọn folder</button></div><section id="new-team-picker" class="folder-picker" aria-label="Chọn nơi lưu team" hidden></section><p class="directory-help">Dùng Tạo folder mới trong bộ duyệt để tự đặt tên folder.</p><div class="team-source-filters"><div class="search agent-account-search">${icon('search', 17)}<input id="new-team-source-search" type="search" aria-label="Tìm agent để tạo team" placeholder="Tìm tên agent hoặc đường dẫn…"></div><select id="new-team-source-provider" aria-label="Lọc theo loại agent"><option value="all">Tất cả loại agent</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="gemini">Antigravity</option></select></div><div class="team-source-accounts">${sources.map(account => `<label class="agent-pick"><input type="checkbox" name="sourceAccount" value="${esc(account.id)}" ${account.authenticationBusy || antigravityOwner(account) ? 'disabled' : ''}>${badge(account.provider)}<span><strong>${esc(account.name)}</strong><small>${esc(account.provider)} · ${esc(account.path)}${antigravityOwner(account) ? ui` · Đang thuộc team ${esc(antigravityOwner(account).name)}` : ''}</small></span></label>`).join('')}</div><p id="new-team-source-empty" class="directory-help" role="status" hidden>Không tìm thấy agent phù hợp.</p><p class="directory-help">Cảnh báo: Antigravity dùng hồ sơ gốc, không tạo clone. Model/effort có thể chọn tại Tài khoản hoặc Team và tự đồng bộ. Mỗi hồ sơ chỉ thuộc một team cho đến khi được gỡ khỏi team đó.</p></div>`, ui('Tạo team'), async (fields, onProgress) => {
+    openDialog(ui('Tạo folder team'), ui`<div class="team-create-fields"><p class="dialog-description">Chọn tài khoản Codex, Claude hoặc Antigravity và folder trống cho team. Codex và Claude dùng bản sao hồ sơ riêng; Antigravity dùng trực tiếp hồ sơ gốc.</p><label>Tên team<input id="new-team-name" name="name" maxlength="80" required></label><label for="new-team-path">Folder team trên máy chủ</label><div class="directory-input"><input id="new-team-path" name="path" readonly placeholder="Chọn hoặc tạo folder mới"><button type="button" id="browse-new-team" class="secondary" aria-expanded="false" aria-controls="new-team-picker">${icon('folder', 16)}Chọn folder</button></div><section id="new-team-picker" class="folder-picker" aria-label="Chọn nơi lưu team" hidden></section><p class="directory-help">Dùng Tạo folder mới trong bộ duyệt để tự đặt tên folder.</p><label for="new-team-default-cwd">Thư mục làm việc mặc định</label><div class="directory-input"><input id="new-team-default-cwd" name="defaultCwd" readonly value="${esc(defaultCwd())}" placeholder="Chọn folder project"><button type="button" id="browse-new-team-default-cwd" class="secondary" aria-expanded="false" aria-controls="new-team-default-picker">${icon('folder',16)}Chọn folder</button></div><section id="new-team-default-picker" class="folder-picker" aria-label="Chọn thư mục làm việc mặc định" hidden></section><p class="directory-help">Folder làm việc của phiên mới. Admin có thể thay đổi khi tạo phiên; Nhân viên dùng mặc định của Team.</p><div class="team-source-filters"><div class="search agent-account-search">${icon('search', 17)}<input id="new-team-source-search" type="search" aria-label="Tìm agent để tạo team" placeholder="Tìm tên agent hoặc đường dẫn…"></div><select id="new-team-source-provider" aria-label="Lọc theo loại agent"><option value="all">Tất cả loại agent</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="gemini">Antigravity</option></select></div><div class="team-source-accounts">${sources.map(account => `<label class="agent-pick"><input type="checkbox" name="sourceAccount" value="${esc(account.id)}" ${account.authenticationBusy || antigravityOwner(account) ? 'disabled' : ''}>${badge(account.provider)}<span><strong>${esc(account.name)}</strong><small>${esc(account.provider)} · ${esc(account.path)}${antigravityOwner(account) ? ui` · Đang thuộc team ${esc(antigravityOwner(account).name)}` : ''}</small></span></label>`).join('')}</div><p id="new-team-source-empty" class="directory-help" role="status" hidden>Không tìm thấy agent phù hợp.</p><p class="directory-help">Cảnh báo: Antigravity dùng hồ sơ gốc, không tạo clone. Model/effort có thể chọn tại Tài khoản hoặc Team và tự đồng bộ. Mỗi hồ sơ chỉ thuộc một team cho đến khi được gỡ khỏi team đó.</p></div>`, ui('Tạo team'), async (fields, onProgress) => {
       const accountIds = [...document.querySelectorAll('#dialog-form [name="sourceAccount"]:checked')].map(input => input.value);
-      const team = await api('/teams', { method: 'POST', onProgress, body: JSON.stringify({ name: fields.name, path: fields.path, accountIds }) });
+      if (!fields.defaultCwd?.trim()) throw new Error(ui('Chọn thư mục làm việc mặc định.'));
+      const team = await api('/teams', { method: 'POST', onProgress, body: JSON.stringify({ name: fields.name, path: fields.path, defaultCwd: fields.defaultCwd, accountIds }) });
       selectedTeamId = team.id; localStorage.setItem(teamStorageKey, team.id); skillsDirty = false; sharedDirty.clear(); libraryVersion = '';
       await refreshWorkspace(); toast(ui('Đã tạo team; Antigravity dùng hồ sơ gốc, Codex và Claude dùng bản sao riêng.'));
     }, { progress: true });
@@ -581,6 +590,23 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     bindFolderPicker({ api, esc, icon, input: document.querySelector('#new-team-path'), button: document.querySelector('#browse-new-team'), picker: document.querySelector('#new-team-picker'), allowCreate: true, onSelect: path => {
       const name = document.querySelector('#new-team-name'); if (!name.value.trim()) name.value = path.split('/').at(-1);
     } });
+    bindFolderPicker({ api, esc, icon, input: document.querySelector('#new-team-default-cwd'), button: document.querySelector('#browse-new-team-default-cwd'), picker: document.querySelector('#new-team-default-picker'), allowCreate: true });
+  }
+  function editTeamDefaultFolder() {
+    const team = teamFolders.find(row => row.id === selectedTeamId);
+    if (!team) return;
+    const suggestion = team.defaultCwd || (allRuns.find(r => r.teamId === team.id && r.cwd)?.cwd) || defaultCwd();
+    openDialog(ui('Thư mục làm việc mặc định') + ' · ' + esc(team.name), ui`<p class="dialog-description">Áp dụng cho phiên mới của Team ở cả Admin và Nhân viên. Không thay đổi thư mục của các phiên đã tạo.</p><label for="edit-team-default-cwd">Folder project mặc định</label><div class="directory-input"><input id="edit-team-default-cwd" name="defaultCwd" value="${esc(suggestion)}" readonly><button type="button" id="browse-edit-team-default-cwd" class="secondary" aria-expanded="false" aria-controls="edit-team-default-picker">${icon('folder',16)}Chọn folder</button></div><section id="edit-team-default-picker" class="folder-picker" aria-label="Thư mục làm việc mặc định" hidden></section>`, ui('Lưu cấu hình'), async fields => {
+      if (!fields.defaultCwd) throw new Error(ui('Chọn thư mục làm việc mặc định.'));
+      const updated = await api('/teams/' + encodeURIComponent(team.id) + '/workspace', { method: 'PUT', body: JSON.stringify({defaultCwd:fields.defaultCwd}) });
+      teamFolders = teamFolders.map(row => row.id === team.id ? {...row,...updated} : row);
+      if (selectedTeamId === team.id) {
+        defaultFolderPath.textContent = updated.defaultCwd;
+        defaultFolderPath.title = updated.defaultCwd;
+      }
+      await refreshWorkspace();toast(ui('Đã lưu thư mục mặc định của Team.'));
+    });
+    bindFolderPicker({ api, esc, icon, input: document.querySelector('#edit-team-default-cwd'), button: document.querySelector('#browse-edit-team-default-cwd'), picker: document.querySelector('#edit-team-default-picker'), allowCreate:true });
   }
   function addTeamMembers() {
     const team = teamFolders.find(row => row.id === selectedTeamId);
@@ -1294,6 +1320,9 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     root.querySelector('#rename-team-folder').disabled = !selectedTeamId;
     root.querySelector('#add-team-members').disabled = !selectedTeamId;
     const team = teamFolders.find(team => team.id === selectedTeamId);
+    defaultFolderButton.disabled = !team;
+    defaultFolderPath.textContent = team?.defaultCwd || ui('Chưa cấu hình folder làm việc mặc định');
+    defaultFolderPath.title = team?.defaultCwd || '';
     root.querySelector('#team-selected-name').textContent = team ? team.name + (team.profileLibrary ? ui(' · hồ sơ CLI') : team.legacy ? ui(' · thư viện cũ') : '') : ui('Chưa có team');
     const path = root.querySelector('#team-folder-path');
     path.textContent = team?.path || ui('Tạo team mới từ các tài khoản trong Tài khoản agents.');
@@ -1337,6 +1366,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   }
   function sessionDialog(configuration = null, sessionId = null) {
     let form, coordinationImporter;
+    const teamDefaultCwd = typeof teamFolders !== 'undefined' && typeof selectedTeamId !== 'undefined' ? teamFolders.find(t => t.id === selectedTeamId)?.defaultCwd : null;
+    const sessionCwd = configuration?.cwd || teamDefaultCwd || (typeof defaultCwd === 'function' ? defaultCwd() : '');
     const hasText = (fields, key) => typeof fields?.[key] === 'string' && Boolean(fields[key].trim());
     const detailsReady = fields => hasText(fields, 'name') && hasText(fields, 'cwd');
     const members = getSessionMembers(configuration, typeof library === 'undefined' ? {} : library);
@@ -1371,7 +1402,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     };
     function bindSessionFields() {
       form = document.querySelector('#dialog-form');
-      coordinationImporter = bindAgentMarkdownImport(form, { api, endpoint: '/agent-library/import-markdown' + (typeof selectedTeamId !== 'undefined' && selectedTeamId ? '?teamId=' + encodeURIComponent(selectedTeamId) : ''), initialPath: configuration?.cwd || (typeof defaultCwd === 'function' ? defaultCwd() : undefined), editorSelector: '[name="coordinationPrompt"]' });
+      coordinationImporter = bindAgentMarkdownImport(form, { api, endpoint: '/agent-library/import-markdown' + (typeof selectedTeamId !== 'undefined' && selectedTeamId ? '?teamId=' + encodeURIComponent(selectedTeamId) : ''), initialPath: sessionCwd || undefined, editorSelector: '[name="coordinationPrompt"]' });
     }
     const subagentsField = renderSubagentSettings(configuration || { leaderSubagentsEnabled: false, leaderSubagentSettings: members.find(m => m.id === initialLeader)?.leaderSubagentSettings }, esc);
     const catalog = typeof library === 'undefined' ? {} : library;
@@ -1395,7 +1426,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
 
     if (members.length < 2) { selectTab('settings'); toast(ui('Team cần ít nhất 2 agent. Thêm agents vào team trước khi tạo phiên.')); return; }
     const leaderField = `<input type="hidden" id="team-session-leader" name="leaderId" value="${esc(initialLeader)}">`;
-    openDialog(configuration ? ui('Cấu hình phiên team') : ui('Tạo phiên team'), ui`<p class="dialog-description">Chọn 2–10 agents và thư mục project. Team chờ tin nhắn đầu tiên để bắt đầu; tối đa 12 vòng phân công.</p><section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" maxlength="80" value="${esc(configuration?.name || '')}" required></label><label for="team-cwd">Folder project</label><div class="directory-input project-directory-input"><input id="team-cwd" name="cwd" value="${esc(configuration?.cwd || defaultCwd())}" readonly><button type="button" id="browse-team-cwd" class="secondary" aria-label="Chọn folder project" title="Chọn folder project" aria-expanded="false" aria-controls="team-cwd-picker">${icon('folder', 16)}<span>Chọn folder project</span></button></div><section id="team-cwd-picker" class="folder-picker" aria-label="Chọn thư mục làm việc của team trên máy chủ" hidden></section>${coordinationField}${configuration ? ui('<p class="directory-help">Cấu hình áp dụng từ yêu cầu tiếp theo. Lịch sử được giữ lại; các agent mở kết nối mới theo cấu hình đã lưu.</p>') : ''}<p class="directory-help">Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và effort mặc định lấy từ cấu hình từng agent; thay đổi trong lúc tạo chỉ áp dụng cho phiên này.</p></section><section class="session-config-section"><h3>Thành viên</h3>${leaderField}${memberRoster}</section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, configuration ? ui('Lưu cấu hình') : ui('Tạo phiên team'), async fields => {
+    openDialog(configuration ? ui('Cấu hình phiên team') : ui('Tạo phiên team'), ui`<p class="dialog-description">Chọn 2–10 agents và thư mục project. Team chờ tin nhắn đầu tiên để bắt đầu; tối đa 12 vòng phân công.</p><section class="session-config-section"><h3>Thông tin phiên</h3><label>Tên phiên<input name="name" maxlength="80" value="${esc(configuration?.name || '')}" required></label><label for="team-cwd">Folder project</label><div class="directory-input project-directory-input"><input id="team-cwd" name="cwd" value="${esc(sessionCwd)}" readonly><button type="button" id="browse-team-cwd" class="secondary" aria-label="Chọn folder project" title="Chọn folder project" aria-expanded="false" aria-controls="team-cwd-picker">${icon('folder', 16)}<span>Chọn folder project</span></button></div><section id="team-cwd-picker" class="folder-picker" aria-label="Chọn thư mục làm việc của team trên máy chủ" hidden></section>${coordinationField}${configuration ? ui('<p class="directory-help">Cấu hình áp dụng từ yêu cầu tiếp theo. Lịch sử được giữ lại; các agent mở kết nối mới theo cấu hình đã lưu.</p>') : ''}<p class="directory-help">Mỗi thành viên dùng CLI và hồ sơ riêng của mình trong cùng thư mục làm việc. Model và effort mặc định lấy từ cấu hình từng agent; thay đổi trong lúc tạo chỉ áp dụng cho phiên này.</p></section><section class="session-config-section"><h3>Thành viên</h3>${leaderField}${memberRoster}</section><section class="session-config-section"><h3>Subagents</h3>${subagentsField}</section>`, configuration ? ui('Lưu cấu hình') : ui('Tạo phiên team'), async fields => {
       const agentIds = selectedMemberIds();
       const memberSettings = readSessionMemberSettings(form, fields.leaderId);
       if (!memberSettings) throw new Error(ui('Timeout phải là số nguyên từ 1 đến 86400 giây.'));

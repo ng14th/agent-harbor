@@ -6537,3 +6537,28 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
     grid-template-columns:minmax(0,68fr) minmax(280px,32fr);
   }
 }
+
+/* Fix the right workspace to viewport width, not the resizable left sidebar.
+   The 20% narrowing remains, while dragging Task sidebar only resizes the chat. */
+@media(min-width:1151px) {
+  #workspaceShell:not(.results-column-collapsed) .grid,
+  #workspaceShell.tasks-collapsed:not(.results-column-collapsed) .grid {
+    grid-template-columns:minmax(0,1fr) max(300px,calc(30.4vw - 84px));
+  }
+}
+@media(min-width:721px) and (max-width:1150px) {
+  #workspaceShell:not(.results-column-collapsed) .grid,
+  #workspaceShell.tasks-collapsed:not(.results-column-collapsed) .grid {
+    grid-template-columns:minmax(0,1fr) clamp(215px,calc(32vw - 66px),280px);
+  }
+}
+.task-sidebar .task-meta { display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:5px; }
+.task-sidebar .task-meta .task-status-badge { margin-top:0; }
+.task-created-time { font-size:.69rem;color:#697664;white-space:nowrap;font-weight:550; }
+.chat-task-subhead { display:flex;flex-wrap:wrap;align-items:center;gap:3px; }
+#taskCreatedAt { font-size:inherit;white-space:nowrap; }
+#taskCreatedAt[hidden] { display:none; }
+.new-task-default-folder { display:flex;align-items:center;gap:8px;padding:10px 11px;margin-top:3px;border:1px solid #d7e0ce;border-radius:8px;background:#fffef9;color:#38573a;font-size:.875rem; }
+.new-task-default-folder span { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650; }
+.new-task-default-folder .icon { width:18px;height:18px;flex:none; }
+.new-task-default-folder .icon:last-child { color:#75836f;width:15px;height:15px; }

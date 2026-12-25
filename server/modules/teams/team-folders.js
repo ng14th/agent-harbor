@@ -1,16 +1,30 @@
 import { existsSync, realpathSync, statSync, lstatSync, readdirSync, readFileSync, mkdirSync, writeFileSync, chmodSync, rmSync, renameSync } from 'node:fs';
 import { join, dirname, basename, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import { profileFolders } from '../accounts/profile-folders.js';
 import { codexProfile, codexSelection } from '../accounts/codex-profile.js';
 import { originalTeamAccount, antigravityProfileKey } from './antigravity-profile.js';
 import { defaultAgentName } from '../../../common/agent-names.js';
 
+// Working directories are separate from the managed folder holding agent credentials.
+export function validateTeamWorkingDirectory(value, teamPath) {
+  try {
+    if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) throw new Error();
+    const cwd = realpathSync(value), home = realpathSync(homedir());
+    if (!statSync(cwd).isDirectory() || cwd === home || cwd.startsWith(home + '/.') ||
+        ['/', '/Users', '/home', '/root', '/tmp', '/var', '/etc', '/private', '/opt'].includes(cwd)) throw new Error();
+    if (teamPath && (cwd === teamPath || cwd.startsWith(teamPath + '/') || teamPath.startsWith(cwd + '/')))
+      throw new Error();
+    return cwd;
+  } catch { throw Object.assign(new Error('Chọn thư mục làm việc đang tồn tại, riêng biệt với folder lưu Team và hồ sơ agent.'), { status: 400 }); }
+}
+
 export function createTeamFolders(store, accounts, legacyLibrary, { busy = () => false, activeRuns = () => [] } = {}) {
   const records = () => store.get('teamFolders') || [];
   function list() {
     const legacy = store.get('agentLibrary');
-    return [...records(), ...(legacy?.path ? [{ id: 'legacy', name: legacy.name || 'Agents hiện có', path: legacy.path, agentsPath: legacy.path, legacy: true, additionalAccountIds: legacy.additionalAccountIds || [] }] : [])];
+    return [...records(), ...(legacy?.path ? [{ id: 'legacy', name: legacy.name || 'Agents hiện có', path: legacy.path, agentsPath: legacy.path, legacy: true, ...(legacy.defaultCwd ? { defaultCwd: legacy.defaultCwd } : {}), additionalAccountIds: legacy.additionalAccountIds || [] }] : [])];
   }
   function get(id) {
     const team = list().find(row => row.id === id);
@@ -37,7 +51,8 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     const team = get(id);
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name || name.length > 80) throw new Error('Tên team phải có từ 1 đến 80 ký tự.');
-    const updated = { ...team, name };
+    const workspace = Object.hasOwn(input, 'defaultCwd') ? { defaultCwd: validateTeamWorkingDirectory(input.defaultCwd, team.path) } : {};
+    const updated = { ...team, name, ...workspace };
     const manifest = !team.legacy && !team.profileLibrary ? join(team.path, 'team.json') : null;
     const original = manifest ? readFileSync(manifest, 'utf8') : null;
     const temp = manifest ? join(team.path, `.team-${randomUUID()}.tmp`) : null;
@@ -47,10 +62,10 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       if (manifest) {
         const saved = JSON.parse(original);
         if (saved.id !== team.id) throw new Error('Folder team đã thay đổi. Mở lại folder trước khi đổi tên.');
-        writeFileSync(temp, JSON.stringify({ ...saved, name }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
+        writeFileSync(temp, JSON.stringify({ ...saved, name, ...workspace }, null, 2) + '\n', { mode: statSync(manifest).mode & 0o777, flag: 'wx' });
         renameSync(temp, manifest); replaced = true;
       }
-      if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), name });
+      if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), name, ...workspace });
       else store.set('teamFolders', records().map(row => row.id === id ? updated : row));
       store.db.exec('COMMIT');
       return updated;
@@ -59,6 +74,9 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       if (replaced) writeFileSync(manifest, original);
       throw error;
     } finally { if (temp) rmSync(temp, { force: true }); }
+  }
+  function setDefaultCwd(id, value) {
+    return rename(id, { name: get(id).name, defaultCwd: value });
   }
   function remove(id) {
     const team = get(id);
@@ -116,6 +134,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     if (typeof input.path !== 'string' || !isAbsolute(input.path) || input.path.includes('\0')) throw new Error('Chọn folder riêng cho team.');
     const path = join(realpathSync(dirname(input.path)), basename(input.path));
     if (existsSync(path) && (lstatSync(path).isSymbolicLink() || !statSync(path).isDirectory() || readdirSync(path).some(name => name !== '.DS_Store'))) throw new Error('Chọn folder trống cho team mới; dùng Mở folder team nếu team đã có.');
+    const workspace = input.defaultCwd === undefined ? {} : { defaultCwd: validateTeamWorkingDirectory(input.defaultCwd, path) };
     const inherited = legacyLibrary().agents;
     const id = `team-${randomUUID()}`, createdAt = new Date().toISOString();
     const madeRoot = !existsSync(path);
@@ -126,7 +145,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     try {
       mkdirSync(agentsPath, { mode: 0o700 });
       const members = sources.map((source, index) => copyMember(source, { id, name: input.name.trim() }, agentsPath, index + 1, inherited, undefined, stage => progress(stage, index + 1, sources.length)));
-      const team = { id, name: input.name.trim(), path, agentsPath, createdAt, members };
+      const team = { id, name: input.name.trim(), path, agentsPath, createdAt, members, ...workspace };
       writeFileSync(join(path, 'team.json'), JSON.stringify({ ...team, coordinationPrompt: input.coordinationPrompt || legacyLibrary().coordinationPrompt }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
       store.set('teamFolders', [...records(), team]);
       const prepared = legacyLibrary(id).agents;
@@ -156,7 +175,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         const sources = profileFolders(path, accounts).map(profile => accounts.registerProfile({ ...profile, name: basename(profile.folder) }));
         assertAvailable(sources, records().find(row => row.path === path)?.id, path);
         const existing = records().find(row => row.path === path);
-        const folder = { id: existing?.id || `folder-${randomUUID()}`, name: existing?.name || basename(path), path, agentsPath: path, profileLibrary: true, additionalAccountIds: existing?.additionalAccountIds || [], createdAt: existing?.createdAt || new Date().toISOString() };
+        const folder = { id: existing?.id || `folder-${randomUUID()}`, name: existing?.name || basename(path), path, agentsPath: path, profileLibrary: true, additionalAccountIds: existing?.additionalAccountIds || [], ...(existing?.defaultCwd ? { defaultCwd: existing.defaultCwd } : {}), createdAt: existing?.createdAt || new Date().toISOString() };
         store.set('teamFolders', [...records().filter(row => row.id !== folder.id), folder]);
         store.db.exec('COMMIT');
         return folder;
@@ -182,7 +201,11 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       }
     }
     assertAvailable(saved.members.map(member => accounts.get(member.accountId)), saved.id, agentsPath);
-    const team = { id: saved.id, name: saved.name, createdAt: saved.createdAt, path, agentsPath, members: saved.members };
+    let workspace = {};
+    if (saved.defaultCwd) {
+      try { workspace.defaultCwd = validateTeamWorkingDirectory(saved.defaultCwd, path); } catch {}
+    }
+    const team = { id: saved.id, name: saved.name, createdAt: saved.createdAt, path, agentsPath, members: saved.members, ...workspace };
     store.set('teamFolders', [...records().filter(row => row.id !== team.id), team]);
     return team;
   }
@@ -361,5 +384,5 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       throw error;
     } finally { for (const update of staged) rmSync(update.temp, { force: true }); }
   }
-  return { list, get, create, open, remove, addMembers, removeMember, detachAccounts, rename, assertAvailable };
+  return { list, get, create, open, remove, addMembers, removeMember, detachAccounts, rename, setDefaultCwd, assertAvailable };
 }

@@ -1368,6 +1368,10 @@ export async function createMonitor(options = {}) {
     try { res.json(teams.folders.rename(req.params.id, req.body || {})); }
     catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
+  app.put('/api/teams/:id/workspace', (req, res) => {
+    try { res.json(teams.folders.setDefaultCwd(req.params.id, req.body?.defaultCwd)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
   app.delete('/api/teams/:id', (req, res) => {
     try {
       teams.folders.get(req.params.id);
@@ -1540,6 +1544,10 @@ export async function createMonitor(options = {}) {
     if (req.body) delete req.body.sudoPassword;
     let grant, sessionId;
     try {
+      if (input.cwd === undefined || input.cwd === '') {
+        const team = teams.folders.list().find(t => t.id === (input.teamId || 'legacy'));
+        if (team?.defaultCwd) input.cwd = team.defaultCwd;
+      }
       teams.validateLeader(input, input.teamId || 'legacy');
       const modelOverrides = await teams.validateSessionModelOverrides(input);
       rejectSessionPassword(sudoPassword);
