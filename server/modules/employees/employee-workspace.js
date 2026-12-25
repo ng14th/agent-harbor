@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { estimateTeamRemaining } from '../../../shared/team-remaining.js';
 import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import { createTeamReply, appendTeamReply, readTeamReply } from '../../../shared/team-message-reply.js';
 import {
   attachmentCount,
   attachmentBytes,
@@ -150,6 +151,8 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   const current = status(run.status);
   const rstatus = request ? status(request.status) : current;
   const completed = rstatus === 'completed' || current === 'completed';
+  const direct =
+    request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
   const timingVisible =
     current === 'running' &&
     rstatus === 'running' &&
@@ -176,21 +179,28 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   const failed = tasks.filter((t) => ['failed', 'blocked', 'rejected', 'interrupted'].includes(t.status));
   const error =
     failed.length > 0 || ['failed', 'incomplete', 'interrupted'].includes(rstatus) || current === 'failed';
-  const steps = [
-    { title: 'Đã tiếp nhận yêu cầu', status: 'completed' },
-    {
-      title: 'Lập kế hoạch và phân công',
-      status: tasks.length || completed ? 'completed' : current === 'running' ? 'running' : 'pending',
-    },
-    {
-      title: 'Thực hiện nhiệm vụ',
-      status: reported || completed ? 'completed' : error ? 'failed' : tasks.length ? 'running' : 'pending',
-    },
-    {
-      title: 'Leader kiểm tra và tổng hợp',
-      status: completed ? 'completed' : reported ? 'running' : error ? 'failed' : 'pending',
-    },
-  ];
+  const steps =
+    direct && completed
+      ? [
+          { title: 'Đã tiếp nhận yêu cầu', status: 'completed' },
+          { title: 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)', status: 'completed' },
+        ]
+      : [
+          { title: 'Đã tiếp nhận yêu cầu', status: 'completed' },
+          {
+            title: 'Lập kế hoạch và phân công',
+            status: tasks.length || completed ? 'completed' : current === 'running' ? 'running' : 'pending',
+          },
+          {
+            title: 'Thực hiện nhiệm vụ',
+            status:
+              reported || completed ? 'completed' : error ? 'failed' : tasks.length ? 'running' : 'pending',
+          },
+          {
+            title: 'Leader kiểm tra và tổng hợp',
+            status: completed ? 'completed' : reported ? 'running' : error ? 'failed' : 'pending',
+          },
+        ];
   const start = Date.parse(request?.startedAt),
     finish = Date.parse(request?.finishedAt);
   const elapsed =
@@ -221,6 +231,8 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     status: current,
     requestStatus: rstatus,
     requestId: request?.id || null,
+    directResult: Boolean(direct && completed),
+    resultAt: request?.finishedAt ? safeDate(request.finishedAt) : null,
     revision: Number.isSafeInteger(run.revision) ? run.revision : 0,
     timingVisible,
     eta,
@@ -244,39 +256,73 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
       .map((m) => ({ text: employeeText(m.text, 6000), at: safeDate(m.at) })),
     result: {
       title: completed
-        ? 'Đã hoàn tất yêu cầu'
+        ? direct
+          ? 'Tổng kết của Harbor'
+          : 'Đã hoàn tất yêu cầu'
         : rstatus === 'running'
           ? 'Đang xử lý yêu cầu'
           : files.length
             ? 'Đã có kết quả để xem'
             : 'Chưa có kết quả',
       description: completed
-        ? tasks.length
-          ? `Team đã kết thúc lượt làm việc. Đã nghiệm thu ${accepted}/${tasks.length} nhiệm vụ. Xem các tệp kết quả được chia sẻ.`
-          : 'Team đã kết thúc lượt làm việc. Xem các tệp kết quả được chia sẻ.'
+        ? direct
+          ? 'Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker.'
+          : tasks.length
+            ? `Team đã kết thúc lượt làm việc. Đã nghiệm thu ${accepted}/${tasks.length} nhiệm vụ. Xem các tệp kết quả được chia sẻ.`
+            : 'Team đã kết thúc lượt làm việc. Xem các tệp kết quả được chia sẻ.'
         : rstatus === 'running'
           ? 'Kết quả của lượt này sẽ xuất hiện khi Team hoàn tất.'
           : files.length
             ? 'Các tệp kết quả của task đã sẵn sàng xem trước.'
             : 'Agent Harbor đang xử lý hoặc chờ nhiệm vụ tiếp theo.',
-      verified: completed && tasks.length > 0 && accepted === tasks.length,
+      verified: completed && !direct && tasks.length > 0 && accepted === tasks.length,
     },
     members,
     files: files.map(artifactPublic),
     changeCount,
   };
 }
-function employeeQuestion(run, record, request, adminView) {
-  if (!request) return record.messages?.at(-1)?.text ? employeeText(record.messages.at(-1).text, 6000) : '';
+function employeeQuestionDetails(run, record, request, adminView) {
+  if (!request) {
+    const m = record.messages?.at(-1);
+    return {
+      question: m?.text ? employeeText(readTeamReply(m.text).text, 6000) : '',
+      questionAt: m?.at ? safeDate(m.at) : null,
+      questionReply: null,
+    };
+  }
   const matched = (run.messages || []).find((m) => m.kind === 'task' && m.requestId === request.id);
   const userText = typeof request.userText === 'string' ? request.userText : matched?.text;
-  if (adminView) return employeeText(userText || 'Yêu cầu đã gửi tới Team.', 6000);
   const own = (record.messages || []).find(
     (m) =>
       m.requestId === request.id ||
-      (typeof userText === 'string' && employeeText(m.text, 6000) === employeeText(userText, 6000)),
+      (typeof userText === 'string' &&
+        employeeText(readTeamReply(m.text).text, 6000) === employeeText(readTeamReply(userText).text, 6000)),
   );
-  return own ? employeeText(own.text, 6000) : 'Yêu cầu đã gửi tới Team.';
+  const source = adminView ? userText || 'Yêu cầu đã gửi tới Team.' : own?.text || 'Yêu cầu đã gửi tới Team.';
+  const decoded = readTeamReply(source);
+  const quoted = decoded.quote || (adminView && matched ? readTeamReply(matched.text).quote : null);
+  const at = (adminView ? matched?.at : own?.at) || request.startedAt;
+  return {
+    question: employeeText(decoded.text, 6000),
+    questionAt: at ? safeDate(at) : null,
+    questionReply: quoted ? { author: quoted.author, excerpt: employeeText(quoted.excerpt, 361) } : null,
+  };
+}
+function employeeReply(run, record, target, adminView) {
+  if (target == null) return null;
+  if (typeof target.requestId !== 'string' || !['user', 'harbor'].includes(target.author))
+    throw safeError(400, 'Tin nhắn trả lời không hợp lệ.');
+  const request = (run.harness?.requests || []).find((r) => r.id === target.requestId);
+  if (!request) throw safeError(404, 'Không tìm thấy tin nhắn trong task.');
+  const details = employeeQuestionDetails(run, record, request, adminView);
+  if (target.author === 'user') return createTeamReply('user', details.question);
+  if (!['completed', 'failed', 'incomplete', 'cancelled', 'interrupted'].includes(request.status))
+    throw safeError(409, 'Lượt này chưa có kết quả để trả lời.');
+  const value = adminView
+    ? employeeText(request.result || 'Báo cáo của Harbor cho yêu cầu: ' + details.question, 6000)
+    : 'Báo cáo của Harbor cho yêu cầu: ' + details.question;
+  return createTeamReply('harbor', value);
 }
 function employeeHistory(run, record, files, adminView) {
   const requests = (run.harness?.requests || []).slice(-100);
@@ -287,7 +333,7 @@ function employeeHistory(run, record, files, adminView) {
     return {
       ...view,
       requestId: request.id || 'earlier-' + index,
-      question: employeeQuestion(run, record, request, adminView),
+      ...employeeQuestionDetails(run, record, request, adminView),
       adminResultParts: parts,
     };
   });
@@ -658,7 +704,7 @@ export function installEmployeeWorkspace(
       const { own, run } = safeTask(req);
       res.json({
         ...employeeRunView(run, own),
-        question: employeeQuestion(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
+        ...employeeQuestionDetails(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
         ...taskControls(req.employee, own, run),
       });
     }),
@@ -682,7 +728,7 @@ export function installEmployeeWorkspace(
           : [];
       res.json({
         ...employeeRunView(run, own, files),
-        question: employeeQuestion(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
+        ...employeeQuestionDetails(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
         history: employeeHistory(run, own, files, req.employee.adminView),
         ...taskControls(req.employee, own, run),
         ...(req.employee.adminView
@@ -826,12 +872,16 @@ export function installEmployeeWorkspace(
       const text = validateText(req.body?.prompt || (ids.length ? 'Xem tệp đính kèm.' : ''), 6000, 'Yêu cầu');
       if (/^\/status$/i.test(text.trim()))
         throw safeError(400, 'Dùng lệnh /status để xem tiến độ, không gửi tới agent.');
+      const quote = employeeReply(run, own, req.body?.reply, req.employee.adminView);
+      const requestId = randomUUID();
+      const displayText = appendTeamReply(text, quote);
       let published;
       try {
         if (ids.length) published = attachments.publish(run.id, ids);
         const refs = published?.items || [];
-        const prompt = attachmentPrompt(text, refs);
-        if (controls.queueSupported) teams.addPrompt(own.id, { text, prompt, attachments: refs });
+        const prompt = appendTeamReply(attachmentPrompt(text, refs), quote);
+        if (controls.queueSupported)
+          teams.addPrompt(own.id, { id: requestId, text: displayText, prompt, attachments: refs });
         else if (!ids.length) teams.followup(own.id, { prompt }, operationLocks());
         else throw safeError(409, 'Phiên chưa hỗ trợ hàng đợi đính kèm.');
         published?.release();
@@ -845,7 +895,11 @@ export function installEmployeeWorkspace(
       }
       if (taskRow(own.id, req.employee.id))
         db.prepare('UPDATE employee_tasks SET messages=? WHERE id=? AND owner=?').run(
-          JSON.stringify([...own.messages, { text, at: new Date(now()).toISOString() }].slice(-100)),
+          JSON.stringify(
+            [...own.messages, { text: displayText, requestId, at: new Date(now()).toISOString() }].slice(
+              -100,
+            ),
+          ),
           own.id,
           req.employee.id,
         );

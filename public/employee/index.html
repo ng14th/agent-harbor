@@ -115,7 +115,6 @@
             <strong>agentharbor</strong><small>YOUR LOCAL AGENT WORKSPACE</small>
           </div>
         </div>
-        <div class="vertical header-brand-divider" aria-hidden="true"></div>
         <div class="header-team-controls">
           <div class="select-box teamcontrol">
             <svg class="icon"><use href="#i-team" /></svg>
@@ -199,6 +198,17 @@
               </div>
               <div class="composer">
                 <button type="button" class="resume-task" id="resumeTask" hidden>Tiếp tục phiên</button>
+                <div id="employeeReplyDraft" class="employee-reply-draft" aria-live="polite" hidden>
+                  <div><strong id="employeeReplyAuthor"></strong><span id="employeeReplyExcerpt"></span></div>
+                  <button
+                    id="employeeReplyCancel"
+                    type="button"
+                    title="Bỏ trả lời tin nhắn"
+                    aria-label="Bỏ trả lời tin nhắn"
+                  >
+                    <svg class="icon"><use href="#i-close" /></svg>
+                  </button>
+                </div>
                 <div id="employeeQueue" class="employee-queue" role="status" hidden></div>
                 <div id="employeeAttachments" class="employee-attachments" hidden></div>
                 <input type="file" multiple id="employeeFileInput" hidden />

@@ -551,6 +551,12 @@ test('employee workspace executes a real team runner with isolated account/task 
   await until(async()=>{const state=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return state.status==='idle'&&state.queueCount===0&&state.queueActiveId===null;});
   const q=monitor.store.get('prompt-queue:team:'+state.id);assert.equal(q.last.text,'Second employee fixture');assert.equal(q.last.attachments.length,1);assert.equal(readFileSync(q.last.attachments[0].path,'utf8'),'fixture');
   const history=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.ok(history.history.some(h=>h.question==='Complete employee fixture'));assert.ok(history.history.some(h=>h.question==='EMPLOYEE_QUEUE_FLOW'));assert.match(history.question,/Second employee fixture/);assert.ok(history.history.every(h=>h.requestStatus==='completed'&&h.adminResultParts.length===0));assert.ok(!JSON.stringify(history).includes(cwd));
+  assert.ok(history.history.every(h=>h.questionAt&&h.resultAt));assert.ok(history.questionAt&&history.resultAt);
+  const replyTarget=history.history[0].requestId;
+  const invalidReply=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Bad reply',reply:{requestId:'invalid-request',author:'user'}},employee);assert.equal(invalidReply.r.status,404);
+  const replied=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Reply fixture',reply:{requestId:replyTarget,author:'user'}},employee);assert.equal(replied.r.status,202,JSON.stringify(replied.body));
+  await until(async()=>{const d=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null&&d.question==='Reply fixture';});
+  const repliedHistory=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.equal(repliedHistory.question,'Reply fixture');assert.equal(repliedHistory.questionReply.author,'user');assert.match(repliedHistory.questionReply.excerpt,/Complete employee fixture/);assert.ok(!JSON.stringify(repliedHistory).includes(cwd));
   assert.equal((await call('/employee-admin/accounts/'+employeeId,'DELETE',undefined,adminCookie)).r.status,200);
   assert.equal((await call('/employee/tasks','GET',undefined,employee)).r.status,401);
   assert.equal((await call('/employee-admin/accounts/'+otherId,'DELETE',undefined,adminCookie)).r.status,200);

@@ -5531,3 +5531,196 @@ body {
 .employee-report .report-time strong {
   overflow-wrap: anywhere;
 }
+
+/* Conversation spacing and reply controls align with Admin, using Employee palette. */
+#chat-card .employee-chat {
+  gap: 12px;
+  padding-top: 13px;
+  padding-bottom: 14px;
+}
+#chat-card .employee-chat .employee-question {
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding-top: 7px;
+}
+#chat-card .employee-question .bubble {
+  max-width: min(86%, 740px);
+  width: fit-content;
+  white-space: pre-wrap;
+}
+.employee-question-meta,
+.employee-result-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: #6a7967;
+}
+.employee-question-meta strong {
+  color: #354633;
+  font-weight: 700;
+}
+.employee-result-meta {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.employee-result-meta:empty {
+  display: none;
+}
+.employee-result-meta > span {
+  text-align: right;
+}
+.employee-message-reply {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 26px;
+  padding: 3px 7px;
+  color: #64755f;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+.employee-message-reply .icon {
+  width: 14px;
+  height: 14px;
+}
+.employee-message-reply:hover,
+.employee-message-reply:focus-visible {
+  color: #34562e;
+  background: #e4eddc;
+  border-color: #d1dfc7;
+}
+.employee-report .report-result > .employee-message-reply {
+  margin-top: 5px;
+}
+.employee-reply-draft {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 9px;
+  border-left: 3px solid #75a063;
+  background: #edf3e7;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+.employee-reply-draft > div {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.75rem;
+}
+.employee-reply-draft strong {
+  color: #45653c;
+  font-weight: 700;
+}
+.employee-reply-draft span {
+  color: #586b53;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.employee-reply-draft button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: #637662;
+}
+.employee-reply-draft button .icon {
+  width: 16px;
+  height: 16px;
+}
+.employee-question-quote {
+  display: grid;
+  gap: 2px;
+  border-left: 2px solid #739c64;
+  background: #e9efe1;
+  padding: 5px 7px;
+  border-radius: 4px;
+  margin-bottom: 5px;
+  font-size: 0.75rem;
+  color: #52684d;
+}
+
+/* Review: stronger hierarchy without oversized typography. */
+#results-card .results-heading-copy h2 {
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #382719;
+}
+#results-card .review-file-info strong {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  color: #39271d;
+}
+#results-card .review-file-info p {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #805c43;
+}
+#results-card #reviewHeaderStatus {
+  font-weight: 750;
+  font-size: 0.75rem;
+}
+#results-card .review-file-actions .review-action {
+  border-color: #e1ae86;
+  color: #945c32;
+  font-weight: 700;
+}
+#results-card .review-file-actions .review-action .icon {
+  stroke-width: 1.9;
+}
+@media (max-width: 600px) {
+  #chat-card .employee-chat {
+    gap: 10px;
+  }
+  .employee-question-meta,
+  .employee-result-meta {
+    font-size: 0.6875rem;
+  }
+  #results-card .results-heading-copy h2 {
+    font-size: 0.875rem;
+  }
+  #results-card .review-file-info strong {
+    font-size: 0.8125rem;
+  }
+  #results-card .review-file-info p {
+    font-size: 0.6875rem;
+  }
+}
+
+/* Clear brand separation, more room for team names, consistent member badges. */
+@media (min-width: 721px) {
+  .header-team-controls .teamcontrol {
+    max-width: min(350px, 55vw);
+  }
+  .header-team-controls .teamcontrol select {
+    max-width: 300px;
+  }
+}
+.team-member-label .team-member-role.leader {
+  align-self: flex-start;
+  display: inline-flex;
+  padding: 3px 7px;
+  color: #355b2e;
+  font-size: 0.75rem;
+  font-weight: 750;
+  background: #dcebcf;
+  border: 1px solid #c8dfb8;
+}
+.team-member-detail-name .member-detail-logo {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex: none;
+}

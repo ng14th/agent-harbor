@@ -53,6 +53,7 @@ function reportTone(value) {
 }
 function reportLabel(value) {
   if (value.requestStatus === 'running') return 'Đang xử lý yêu cầu';
+  if (value.directResult && value.requestStatus === 'completed') return 'Đã có kết quả trực tiếp';
   if (reportTone(value) === 'error') return 'Có lỗi';
   return labels[value.requestStatus] || 'Chưa bắt đầu';
 }
@@ -101,7 +102,8 @@ let resultPane = 'review',
 const taskDrafts = new Map(),
   attachmentDrafts = new Map(),
   statusSnapshots = new Map(),
-  historyTabs = new Map();
+  historyTabs = new Map(),
+  replyDrafts = new Map();
 let anim = true,
   adminView = false,
   sending = false;
@@ -143,6 +145,7 @@ function renderLogin() {
   attachmentDrafts.clear();
   statusSnapshots.clear();
   historyTabs.clear();
+  replyDrafts.clear();
   $('#employeeApp').hidden = true;
   $('#authView').hidden = false;
   run = null;
@@ -278,6 +281,7 @@ async function selectTask(id) {
   $('#msg').value = taskDrafts.get(id) || '';
   showComposerError('');
   renderAttachmentDrafts();
+  renderReplyDraft();
   resetAssetThumbs();
   const task = tasks.find((t) => t.id === id);
   setTaskHeader(task?.name, task?.status);
@@ -401,15 +405,97 @@ function resultMarkup(view = run) {
     '</div>'
   );
 }
+function messageTime(at) {
+  const d = new Date(at);
+  if (!at || !Number.isFinite(d.getTime())) return '';
+  const time = d.toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  const date = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }).replace('/', '-');
+  return '<time datetime="' + esc(d.toISOString()) + '">' + esc(time + ' · ' + date) + '</time>';
+}
+function replyButton(view, author) {
+  if (
+    !view.requestId ||
+    view.requestId.startsWith('earlier-') ||
+    (author === 'harbor' &&
+      !['completed', 'failed', 'incomplete', 'cancelled', 'interrupted'].includes(view.requestStatus))
+  )
+    return '';
+  return (
+    '<button type="button" class="employee-message-reply" data-reply-id="' +
+    esc(view.requestId) +
+    '" data-reply-author="' +
+    author +
+    '">' +
+    icon('reply') +
+    ' Trả lời tin nhắn</button>'
+  );
+}
+function renderReplyDraft() {
+  const quote = replyDrafts.get(selected),
+    root = $('#employeeReplyDraft');
+  root.hidden = !quote;
+  if (quote) {
+    $('#employeeReplyAuthor').textContent = quote.author === 'user' ? 'Trả lời bạn' : 'Trả lời Agent Harbor';
+    $('#employeeReplyExcerpt').textContent = quote.excerpt;
+  }
+}
+$('#employeeReplyCancel').onclick = () => {
+  replyDrafts.delete(selected);
+  renderReplyDraft();
+  $('#msg').focus();
+};
+function setMessageReply(id, author) {
+  const view = [...(run?.history || []), run].find((x) => x?.requestId === id);
+  if (!view) return;
+  const result = (view.adminResultParts || [])
+    .map((p) => p.text || p.name || '')
+    .join(' ')
+    .trim();
+  const excerpt =
+    author === 'user' ? view.question : result || view.result.description + ' · ' + view.question;
+  replyDrafts.set(selected, {
+    requestId: id,
+    author,
+    excerpt: String(excerpt || '')
+      .replace(/\s+/g, ' ')
+      .slice(0, 360),
+  });
+  renderReplyDraft();
+  $('#msg').focus();
+}
 function reportCard(view, current = true) {
   const key = view.requestId || 'current';
   const issue = Boolean(view.hasError && view.error);
   const selectedTab = issue && (current ? tab : historyTabs.get(key)) === 'error' ? 'error' : 'result';
   const completed = view.steps.filter((s) => s.status === 'completed').length;
-  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(view.result.title)}</strong></div><p>${esc(view.result.description)}</p>${resultMarkup(view)}${current && view.requestStatus !== 'running' && view.files.length && !(view.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>' : ''}</div><div class="result-line"><strong>${esc(view.result.title)}</strong></div><p>${esc(view.result.description)}</p>${resultMarkup(view)}${current && view.requestStatus !== 'running' && view.files.length && !(view.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
 }
-const questionBubble = (text) =>
-  text ? '<div class="message user"><div class="bubble">' + esc(text) + '</div></div>' : '';
+function questionBubble(view) {
+  const text = view.question || view.text;
+  if (!text) return '';
+  const quote = view.questionReply;
+  return (
+    '<div class="message user employee-question"><div class="employee-question-meta"><strong>Bạn</strong>' +
+    messageTime(view.questionAt || view.at) +
+    '</div><div class="bubble">' +
+    (quote
+      ? '<div class="employee-question-quote"><strong>' +
+        esc(quote.author === 'user' ? 'Bạn' : 'Agent Harbor') +
+        '</strong><span>' +
+        esc(quote.excerpt) +
+        '</span></div>'
+      : '') +
+    esc(text) +
+    '</div>' +
+    replyButton(view, 'user') +
+    '</div>'
+  );
+}
 function renderRun() {
   if (!run) return;
   setTaskHeader(run.name, run.status);
@@ -420,6 +506,9 @@ function renderRun() {
   const signature = JSON.stringify([
     run.messages,
     run.question,
+    run.questionAt,
+    run.questionReply,
+    run.resultAt,
     run.history,
     run.requestId,
     run.steps,
@@ -439,10 +528,8 @@ function renderRun() {
       wasBottom = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 24;
     const history = run.history || [];
     chat.innerHTML =
-      history.map((view) => questionBubble(view.question) + reportCard(view, false)).join('') +
-      (run.question
-        ? questionBubble(run.question)
-        : run.messages.map((m) => questionBubble(m.text)).join('')) +
+      history.map((view) => questionBubble(view) + reportCard(view, false)).join('') +
+      (run.question ? questionBubble(run) : run.messages.map((m) => questionBubble(m)).join('')) +
       reportCard(run, true);
     const snapshot = statusSnapshots.get(run.id);
     if (snapshot)
@@ -474,6 +561,12 @@ function renderRun() {
       );
     });
 
+    chat
+      .querySelectorAll('[data-reply-id]')
+      .forEach(
+        (button) =>
+          (button.onclick = () => setMessageReply(button.dataset.replyId, button.dataset.replyAuthor)),
+      );
     if ($('#openLatest'))
       $('#openLatest').onclick = () => {
         const id = run.files[0]?.id;
@@ -1306,6 +1399,7 @@ function updateComposer() {
       : run?.composerPaused
         ? 'Tiếp tục phiên để gửi yêu cầu…'
         : 'Nhắn cho Team…';
+  $('#employeeReplyCancel').disabled = sending;
   $('#attach').disabled = !active || !run.canAttach || sending || run.composerPaused;
   const stop = active && (run.canCancel || run.canceling) && !text && !files.length;
   $('#stopRequest').hidden = !stop;
@@ -1416,7 +1510,8 @@ $('#chatForm').onsubmit = async (e) => {
   const input = $('#msg'),
     text = input.value.trim(),
     files = [...draftAttachments()],
-    id = selected;
+    id = selected,
+    reply = replyDrafts.get(id);
   if (!id || !run || sending) return;
   if (/^\/status$/i.test(text)) {
     sending = true;
@@ -1459,13 +1554,19 @@ $('#chatForm').onsubmit = async (e) => {
     for (const file of files) await uploadDraftFile(id, file, staged);
     await api('/tasks/' + urlId(id) + '/messages', {
       method: 'POST',
-      body: JSON.stringify({ prompt: text, attachmentIds: staged }),
+      body: JSON.stringify({
+        prompt: text,
+        attachmentIds: staged,
+        ...(reply ? { reply: { requestId: reply.requestId, author: reply.author } } : {}),
+      }),
     });
     taskDrafts.delete(id);
     attachmentDrafts.delete(id);
+    replyDrafts.delete(id);
     if (selected === id) {
       input.value = '';
       renderAttachmentDrafts();
+      renderReplyDraft();
       await refreshLive().catch(() => {});
       refreshRun();
     }
@@ -1508,7 +1609,9 @@ function membersDialog(id) {
             (logos[member.provider] || logos.harbor) +
             '" alt=""><span class="team-member-label"><strong>' +
             esc(member.name) +
-            '</strong><small>' +
+            '</strong><small class="' +
+            (role === 'Leader' ? 'team-member-role leader' : '') +
+            '">' +
             role +
             '</small></span>' +
             icon('chevron') +
@@ -1523,7 +1626,9 @@ function membersDialog(id) {
   if (selectedMember) {
     const isLeader = selectedMember.role === 'leader';
     detail.innerHTML =
-      '<div class="team-member-detail-head"><div class="team-member-detail-name"><h3>' +
+      '<div class="team-member-detail-head"><div class="team-member-detail-name"><img class="member-detail-logo" src="' +
+      (logos[selectedMember.provider] || logos.harbor) +
+      '" alt=""><h3>' +
       esc(selectedMember.name) +
       '</h3><span class="team-member-role ' +
       (isLeader ? 'leader' : 'worker') +
@@ -1697,6 +1802,7 @@ $('#team').onchange = () => {
   selected = null;
   $('#msg').value = '';
   renderAttachmentDrafts();
+  renderReplyDraft();
   run = null;
   clearPreview();
   $('#assetList').innerHTML = '<div class="empty-state">Chưa có tệp.</div>';
