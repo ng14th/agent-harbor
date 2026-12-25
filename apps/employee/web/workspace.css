@@ -6185,3 +6185,85 @@ body {
 
 .employee-attachment-menu{width:290px;max-width:calc(100vw - 16px)}.employee-attachment-menu button{white-space:normal;line-height:1.4}
 .employee-attachment-dialog{width:min(470px,calc(100vw - 24px));padding:16px;border:1px solid #d5e0cc;border-radius:13px;background:#fffef8;color:#33452f;box-shadow:0 15px 50px #25332540}.employee-attachment-dialog::backdrop{background:#25332555}.employee-attachment-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px}.employee-attachment-dialog header button{min-height:28px;padding:3px 9px}.employee-attachment-dialog button{color:#30482f;background:#edf3e7;border-color:#d5dfcd}.employee-host-dialog{max-height:80vh}.host-picker-toolbar{display:flex;gap:6px;margin-top:12px}.employee-host-rows{max-height:42vh;overflow:auto;border:1px solid #e0e6d9;border-radius:8px;padding:5px}.employee-host-row{display:flex;align-items:center;gap:8px;padding:3px 5px}.employee-host-row button{min-width:0;flex:1;justify-content:flex-start;background:transparent;border:0;font-size:.875rem}.employee-host-row button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.employee-host-row button:disabled{opacity:1;cursor:default}.employee-host-dialog [data-path]{overflow-wrap:anywhere;color:#61765a}.employee-host-dialog [data-confirm]{width:100%;margin-top:8px}
+
+/* Alternate hierarchical Team view. Keep the free-flow canvas and its saved positions independent. */
+#flow-card .flow-mode-button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 5px;
+  border: 1px solid #d9e3d0;
+  border-radius: 8px;
+  background: #f0f5e9;
+  color: #4c6745;
+}
+#flow-card .flow-mode-button[aria-pressed='true'] {
+  border-color: #94b58d;
+  background: #e0edd8;
+  color: #2e673b;
+}
+#flow-card .flow-mode-button .icon { width: 19px; height: 19px; }
+#flow-card .head-right { flex-shrink: 0; gap: 6px; }
+#flow-card[data-flow-mode='tree'] .flow-scene { overflow: auto; }
+.workspace-content .grid:has(#flow-card[data-flow-mode='tree']),
+.workspace-shell.tasks-collapsed .grid:has(#flow-card[data-flow-mode='tree']) {
+  grid-template-rows: minmax(350px, 1.4fr) minmax(405px, 1fr);
+}
+.flow-tree {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: max(230px, calc(var(--tree-columns) * 126px + 16px));
+  min-height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 10px 8px;
+}
+.flow-tree-level { display: flex; justify-content: center; align-items: stretch; gap: 12px; position: relative; z-index: 1; }
+.flow-tree-node {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 7px;
+  width: 142px;
+  min-width: 114px;
+  max-width: 174px;
+  height: 54px;
+  padding: 5px 7px;
+  border: 1px solid var(--tone-border);
+  background: #fffef9;
+  border-radius: 9px;
+  color: #293d2b;
+  box-shadow: 0 1px 4px #566e4312;
+  flex: 0 1 142px;
+}
+button.flow-tree-node:hover { background: var(--tone-surface); border-color: var(--tone-ink); }
+.flow-tree-node:focus-visible { outline: 2px solid #5b8754; outline-offset: 2px; }
+.tree-avatar {
+  width: 31px; height: 31px; flex: none; display: grid; place-items: center;
+  background: var(--tone-surface); border: 1px solid var(--tone-border); border-radius: 8px;
+  color: var(--tone-ink);
+}
+.tree-avatar img, .tree-avatar .icon { width: 24px; height: 24px; object-fit: contain; }
+.tree-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; gap: 2px; }
+.tree-copy strong { font-size: .75rem; font-weight: 800; white-space: nowrap; }
+.tree-name { font-size: .68rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #4b5c49; }
+.tree-state { display: inline-flex; align-items: center; gap: 3px; font-size: .625rem; color: var(--tone-ink); white-space: nowrap; }
+.tree-state i { background: currentColor; width: 5px; height: 5px; border-radius: 50%; flex: none; }
+.flow-tree .edge { stroke: #9aaf90; stroke-width: 1.5; stroke-dasharray: none; stroke-linejoin: round; }
+.flow-tree .edge.active { stroke: var(--employee-state-processing); stroke-width: 2; stroke-dasharray: 5 5; }
+@media (max-width: 720px) {
+  .workspace-content .grid:has(#flow-card[data-flow-mode='tree']),
+  .workspace-shell.tasks-collapsed .grid:has(#flow-card[data-flow-mode='tree']) { grid-template-rows: 500px 440px 420px; }
+  #flow-card .head-right { gap: 4px; }
+  #flow-card[data-flow-mode='tree'] .flow-footer { flex-wrap: wrap; gap: 4px 8px; }
+  #flow-card[data-flow-mode='tree'] .flow-legend { flex-wrap: wrap; gap: 7px; }
+  #flow-card[data-flow-mode='tree'] .flow-legend span { white-space: nowrap; }
+  #flow-card[data-flow-mode='tree'] .small-flow { margin-left: auto; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) { .flow-tree .edge.active { animation: none; } }

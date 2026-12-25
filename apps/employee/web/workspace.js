@@ -895,7 +895,7 @@ function renderRun() {
     if (wasBottom) chat.scrollTop = chat.scrollHeight;
   }
   if ($('#reportTiming')) $('#reportTiming').textContent = reportTiming(run);
-  const nextFlow = JSON.stringify([run.status, run.members, anim]);
+  const nextFlow = JSON.stringify([run.status, run.members, anim, flowMode]);
   if (nextFlow !== flowSignature) {
     flowSignature = nextFlow;
     renderFlow();
@@ -914,6 +914,28 @@ function setTab(v) {
   $('#errorPanel').hidden = v !== 'error';
 }
 const flowLayoutKey = 'harbor.employee.flowLayouts.v1';
+const flowModeKey = 'harbor.employee.flowMode.v1';
+let flowMode = 'network';
+try { if (localStorage.getItem(flowModeKey) === 'tree') flowMode = 'tree'; } catch {}
+function syncFlowMode() {
+  const tree = flowMode === 'tree';
+  const button = $('#flowMode');
+  button.setAttribute('aria-pressed', String(tree));
+  button.title = tree ? 'Chuyển sang luồng tự do' : 'Sơ đồ tổ chức';
+  button.setAttribute('aria-label', button.title);
+  button.innerHTML = icon(tree ? 'flow-network' : 'flow-tree');
+  $('#flowSubtitle').textContent = tree ? 'Sơ đồ tổ chức · Realtime flow' : 'Agent ↔ Harness · Realtime flow';
+  $('#flow-card').dataset.flowMode = flowMode;
+}
+syncFlowMode();
+$('#flowMode').onclick = () => {
+  flowMode = flowMode === 'tree' ? 'network' : 'tree';
+  try { localStorage.setItem(flowModeKey, flowMode); } catch {}
+  resetFlowLayout();
+  flowSignature = '';
+  syncFlowMode();
+  if (run) renderFlow();
+};
 const flowLayouts = new Map();
 let flowDrag = null,
   flowResizeObserver = null;
@@ -1026,6 +1048,64 @@ function bindFlowNode(network, node, key, defaultPos, taskId, layout) {
     if (flowDrag?.node !== node) positionFlowNode(network, node, layout.get(key) || defaultPos);
   };
 }
+function drawTreeEdges(tree) {
+  const svg = tree.querySelector('.flow-lines');
+  const bounds = tree.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  svg.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+  const nodes = [...tree.querySelectorAll('.flow-tree-node')];
+  tree.querySelectorAll('.edge').forEach((edge) => {
+    const source = nodes[Number(edge.dataset.from)], target = nodes[Number(edge.dataset.to)];
+    if (!source || !target) return;
+    const a = source.getBoundingClientRect(), b = target.getBoundingClientRect();
+    const x1 = a.left + a.width / 2 - bounds.left, y1 = a.bottom - bounds.top;
+    const x2 = b.left + b.width / 2 - bounds.left, y2 = b.top - bounds.top;
+    const y = (y1 + y2) / 2;
+    edge.setAttribute('d', `M${x1} ${y1} V${y} H${x2} V${y2}`);
+  });
+}
+function renderFlowTree(members) {
+  const leader = members.find((member) => member.role === 'leader');
+  const workers = members.filter((member) => member.role !== 'leader');
+  const levels = [
+    [{ name: 'Bạn', provider: 'client', status: 'accepted', title: 'Bạn' }],
+    [{ name: 'Harbor', provider: 'harbor', status: run.status, title: 'Harbor' }],
+    ...(leader ? [[{ ...leader, title: 'Leader' }]] : []),
+    ...(workers.length ? [workers.map((worker, i) => ({ ...worker, title: workers.length === 1 ? 'Worker' : 'Worker ' + (i + 1) }))] : []),
+  ];
+  let index = 0, parent = 0;
+  const edges = [];
+  const rows = levels.map((level, depth) => {
+    const first = index;
+    const html = level.map((node) => {
+      const i = index++;
+      if (depth) {
+        const activity = node.provider === 'harbor' ? run.status === 'running' : ['running', 'reported'].includes(node.status);
+        edges.push(`<path class="edge ${anim && activity ? 'active' : ''}" data-from="${parent}" data-to="${i}"/>`);
+      }
+      const state = node.provider === 'harbor' ? sessionLabels[node.status] || 'Chờ lệnh' : labels[node.status] || 'Chờ lệnh';
+      const tag = node.id ? 'button' : 'div';
+      return `<${tag} class="flow-tree-node" data-tone="${sessionTone(node.status)}" ${node.id ? 'type="button" data-role="' + esc(node.id) + '"' : ''} title="${esc(node.title + (node.title === node.name ? '' : ' · ' + node.name) + ' · ' + state)}">
+        <span class="tree-avatar">${node.provider === 'client' ? icon('user') : `<img src="${logos[node.provider] || logos.harbor}" alt="" draggable="false">`}</span>
+        <span class="tree-copy"><strong>${esc(node.title)}</strong>${node.title === node.name ? '' : `<span class="tree-name">${esc(node.name)}</span>`}<small class="tree-state"><i></i>${esc(state)}</small></span>
+      </${tag}>`;
+    }).join('');
+    parent = first;
+    return `<div class="flow-tree-level" data-level="${depth}">${html}</div>`;
+  }).join('');
+  const scene = $('#flow');
+  const wasTree = Boolean(scene.querySelector('.flow-tree'));
+  const scroll = scene.scrollLeft;
+  scene.innerHTML = `<div class="flow-tree" aria-label="Sơ đồ tổ chức Team" style="--tree-columns:${Math.max(1, workers.length)}"><svg class="flow-lines" aria-hidden="true" preserveAspectRatio="none">${edges.join('')}</svg>${rows}</div>`;
+  const tree = scene.querySelector('.flow-tree');
+  tree.querySelectorAll('button[data-role]').forEach((node) => node.onclick = () => membersDialog(node.dataset.role));
+  const redraw = () => drawTreeEdges(tree);
+  redraw();
+  flowResizeObserver = new ResizeObserver(redraw);
+  flowResizeObserver.observe(tree);
+  tree.querySelectorAll('.flow-tree-node').forEach((node) => flowResizeObserver.observe(node));
+  scene.scrollLeft = wasTree ? scroll : (scene.scrollWidth - scene.clientWidth) / 2;
+}
 function renderFlow() {
   if (flowDrag?.taskId === run.id) {
     // Realtime updates must not replace a button while it owns the pointer.
@@ -1034,6 +1114,12 @@ function renderFlow() {
   }
   resetFlowLayout();
   const members = run.members || [];
+  $('#flowStatus').textContent =
+    run.status === 'running' ? 'Luồng đang hoạt động' : 'Không có hoạt động hiện tại';
+  if (flowMode === 'tree') {
+    renderFlowTree(members);
+    return;
+  }
   const taskId = run.id;
   const nodes = [
     { name: 'Client', provider: 'client', status: 'accepted', key: 'client' },
@@ -1063,8 +1149,6 @@ function renderFlow() {
   redraw();
   flowResizeObserver = new ResizeObserver(redraw);
   flowResizeObserver.observe(network);
-  $('#flowStatus').textContent =
-    run.status === 'running' ? 'Luồng đang hoạt động' : 'Không có hoạt động hiện tại';
 }
 // Browser-decoded thumbnails use only the existing authenticated Range endpoint.
 // Decode visible media in at most three jobs; retain bounded JPEGs by opaque file ID.

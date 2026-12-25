@@ -62,6 +62,15 @@
         <symbol id="i-play" viewBox="0 0 24 24">
           <path d="m8 5 12 7-12 7Z" fill="currentColor" stroke="none" />
         </symbol>
+        <symbol id="i-flow-tree" viewBox="0 0 24 24">
+          <rect x="9" y="2" width="6" height="5" rx="1.2"/><rect x="9" y="10" width="6" height="5" rx="1.2"/>
+          <rect x="2" y="18" width="6" height="4" rx="1"/><rect x="16" y="18" width="6" height="4" rx="1"/>
+          <path d="M12 7v3m0 5v2M5 18v-1h14v1"/>
+        </symbol>
+        <symbol id="i-flow-network" viewBox="0 0 24 24">
+          <circle cx="4" cy="12" r="2.5"/><circle cx="12" cy="12" r="2.5"/><circle cx="20" cy="5" r="2.5"/><circle cx="20" cy="19" r="2.5"/>
+          <path d="M6.5 12h3m4.5-2 4-3m-4 7 4 3"/>
+        </symbol>
         <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3" /></symbol>
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3" /></symbol>
         <symbol id="i-reply" viewBox="0 0 24 24"><path d="m10 7-5 5 5 5m-5-5h8a5 5 0 0 1 5 5v2" /></symbol>
@@ -446,11 +455,13 @@
               <div class="card-head">
                 <div>
                   <h2>Luồng Team</h2>
-                  <div class="subhead">Agent ↔ Harness · Realtime flow</div>
+                  <div class="subhead" id="flowSubtitle">Agent ↔ Harness · Realtime flow</div>
                 </div>
                 <div class="head-right">
                   <span class="status" id="liveStatus">Chờ task</span
-                  ><button class="ghost" id="motion" title="Bật/tắt animation">
+                  ><button type="button" class="ghost flow-mode-button" id="flowMode" title="Sơ đồ tổ chức" aria-label="Sơ đồ tổ chức" aria-pressed="false">
+                    <svg class="icon"><use href="#i-flow-tree" /></svg>
+                  </button><button class="ghost" id="motion" title="Bật/tắt animation" aria-label="Bật/tắt chuyển động">
                     <svg class="icon"><use href="#i-pause" /></svg>
                   </button>
                 </div>
