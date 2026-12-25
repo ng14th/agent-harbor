@@ -86,3 +86,14 @@ test('status snapshots collapse by default with localized status, counts and tim
   }
   assert.equal(renderTeamProgress(null, esc), '');
 });
+
+test('Leader-only completed progress has no missing Worker warning',async()=>{
+  setLanguage('en');
+  const state=run(),request=state.harness.requests[0];
+  Object.assign(request,{resultVerification:'leader-unverified',requiresWorkerAcceptance:false,tasks:[],rounds:0});
+  const markup=renderTeamHarness(state,esc);
+  assert.match(markup,/Leader result/);assert.doesNotMatch(markup,/No Worker acceptance/);
+  const progress=await readTeamProgress(async()=>state,'test');
+  assert.equal(progress.workerAcceptanceRequired,false);
+  assert.doesNotMatch(renderTeamProgress(progress,esc),/No Worker acceptance/);
+});

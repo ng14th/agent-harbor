@@ -1,4 +1,5 @@
 import { teamProgressCards, renderRequestProgress } from '../src/features/teams/team-request-progress.js';
+import { requestPreviewFiles, renderRequestPreviewLinks } from '../src/features/teams/team-result-links.js';
 import { renderTeamHarness } from '../src/features/teams/team-harness.js';
 import { renderTeamReportParts, renderTeamReportStatistics } from '../src/features/teams/team-report.js';
 import { renderTeamLiveActivity } from '../src/features/teams/team-live-activity.js';
@@ -87,7 +88,7 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const start = source.indexOf('    const markup = ui`'), end = source.indexOf('    if (reuseComposer)', start);
   const textStart = source.indexOf('    const text = ', source.indexOf('  function renderRun(')), textEnd = source.indexOf('    const agentList', textStart);
   const render = value => vm.runInNewContext(source.slice(textStart, textEnd) + source.slice(start, end) + '\nmarkup', {
-    composerPaused: teamSessionPaused(value.status), ui, teamProgressCards, renderRequestProgress, renderTeamHarness, selectedProgress: new Map(), selectedResults: new Map(), renderTeamReportParts, renderTeamReportStatistics, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
+    composerPaused: teamSessionPaused(value.status), resultMedia: [], requestPreviewFiles, renderRequestPreviewLinks, ui, teamProgressCards, renderRequestProgress, renderTeamHarness, selectedProgress: new Map(), selectedResults: new Map(), renderTeamReportParts, renderTeamReportStatistics, renderTeamLiveActivity, renderTeamTime, createTeamReply, readTeamReply, sending: new Set(), run: value, header: '', turns: conversationTurns(value), timeline: teamConversationTimeline(value, progress, value.status === 'running', { compact: true }),
     expanded: new Set(), previousId: value.sessionId, paused: false, memberName: id => id, badge: provider => `<span data-provider="${provider}"></span>`, icon: () => '',
     renderMarkdown: value => `<p>${value}</p>`, esc: value => String(value), localizeSteerStatus, renderTeamProgress: value => `<pre>${value.at}</pre>`,
   });
@@ -136,7 +137,8 @@ test('the actual Team chat markup interleaves status snapshots, messages and wor
   const direct = render({ ...run, status: 'idle', leaderId: 'leader', canContinue: true, messages: [
     task('Direct task'), { kind: 'leader_result', agentId: 'leader', text: 'A direct result with [a file](result.md)' },
   ] });
-  assert.match(direct, /Leader trả kết quả · Chưa nghiệm thu qua Worker/);
+  assert.match(direct, /Leader trả kết quả/);
+  assert.doesNotMatch(direct, /chưa nghiệm thu qua Worker/i);
   assert.match(direct, /team-report-main[^]*?A direct result/);
   assert.doesNotMatch(direct, /Theo Leader:|team-report-debate/);
   assert.equal((direct.match(/data-team-reply="/g) || []).length, 2);
@@ -160,7 +162,7 @@ test('live updates wait for native conversation selection and resume after it is
   const code = source.slice(start, end) + "    return 'render';\n  }\nrenderRun(run);";
   const inside = {}, outside = {}, run = { sessionId: 'one', revision: 2, members: [] };
   const render = (selection, sessionId = 'one') => vm.runInNewContext(code, {
-    run, deletedRuns: new Set(), teamAgentName: value => value, requestTokenSnapshot: () => ({}), onActivity() {},
+    run, deletedRuns: new Set(), teamAgentName: value => value, requestTokenSnapshot: () => ({}), requestMediaSnapshot: () => [], onActivity() {},
     currentRun: { sessionId, revision: 1 }, allRuns: [], runVersion: '',
     root: { querySelector: () => ({ querySelector: () => ({ contains: node => node === inside }) }) },
     document: { getSelection: () => selection }, renderRunList() {},

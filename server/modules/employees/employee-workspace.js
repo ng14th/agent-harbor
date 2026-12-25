@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { estimateTeamRemaining } from '../../../shared/team-remaining.js';
 import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
 import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import { workerAcceptanceRequired } from '../../../shared/team-worker-acceptance.js';
 import { requestOwnedMedia } from '../../../shared/team-request-media.js';
 import { createTeamReply, appendTeamReply, readTeamReply } from '../../../shared/team-message-reply.js';
 import {
@@ -159,6 +160,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   }));
   const direct =
     request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
+  const needsAcceptance = direct && workerAcceptanceRequired(request);
   const timingVisible =
     current === 'running' &&
     rstatus === 'running' &&
@@ -189,7 +191,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     direct && completed
       ? [
           { title: 'Đã tiếp nhận yêu cầu', status: 'completed' },
-          { title: 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)', status: 'completed' },
+          { title: needsAcceptance ? 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)' : 'Kết quả trực tiếp', status: 'completed' },
         ]
       : [
           { title: 'Đã tiếp nhận yêu cầu', status: 'completed' },
@@ -240,6 +242,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     directPrompt: run.directPrompt?{id:run.directPrompt.id,text:employeeText(readTeamReply(run.directPrompt.text).text,6000),at:safeDate(run.directPrompt.at)}:null,
     previewFiles,
     directResult: Boolean(direct && completed),
+    workerAcceptanceRequired: Boolean(needsAcceptance && completed),
     resultAt: request?.finishedAt ? safeDate(request.finishedAt) : null,
     revision: Number.isSafeInteger(run.revision) ? run.revision : 0,
     timingVisible,
@@ -274,7 +277,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
             : 'Chưa có kết quả',
       description: completed
         ? direct
-          ? 'Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker.'
+          ? (needsAcceptance ? 'Leader trực tiếp trả kết quả; chưa nghiệm thu qua Worker.' : 'Leader trực tiếp trả kết quả.')
           : tasks.length
             ? `Team đã kết thúc lượt làm việc. Đã nghiệm thu ${accepted}/${tasks.length} nhiệm vụ.${previewFiles.length ? ' Xem các tệp kết quả được chia sẻ.' : ''}`
             : 'Team đã kết thúc lượt làm việc.' +

@@ -52,7 +52,7 @@ export function mountSessionArchives(host, { api, esc, icon, badge, names = {}, 
       const direct = message.kind === 'leader_result';
       const author = direct ? (members.get(message.agentId) || 'Leader') : message.kind === 'result' ? 'Agent Harbor' : label(message.agentId);
       const target = members.get(message.target);
-      return `<article class="archive-team-message${message.agentId === 'user' ? ' is-user' : ''}${message.kind === 'error' ? ' is-error' : ''}"><header><strong>${esc(author)}${target && target !== author ? ' → ' + esc(target) : ''}</strong><small>${esc(viewDate(message.at))}</small></header>${direct ? ui('<p class="team-report-note">Leader trả kết quả · Chưa nghiệm thu qua Worker</p>') : ''}<div class="archive-message-body">${esc(message.text)}</div></article>`;
+      return `<article class="archive-team-message${message.agentId === 'user' ? ' is-user' : ''}${message.kind === 'error' ? ' is-error' : ''}"><header><strong>${esc(author)}${target && target !== author ? ' → ' + esc(target) : ''}</strong><small>${esc(viewDate(message.at))}</small></header>${direct ? ui(message.workerAcceptanceRequired === false ? '<p class="team-report-note">Leader trả kết quả</p>' : '<p class="team-report-note">Leader trả kết quả · Chưa nghiệm thu qua Worker</p>') : ''}<div class="archive-message-body">${esc(message.text)}</div></article>`;
     }).join('');
   }
   function renderList() {

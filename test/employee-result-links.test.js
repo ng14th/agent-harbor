@@ -34,3 +34,17 @@ test('employee preview buttons belong only to the completed request, without bor
   assert.doesNotMatch(employeeRunView(run,record,[item]).result.description,/Xem các tệp/);
   assert.deepEqual(employeeRunView({...run,harness:{requests:[first]}},record,[item]).previewFiles,[{fileId:'generated-image',name:'Ảnh AI tạo'}]);
 });
+
+test('Leader-only result omits the Worker warning; delegated but unverified result retains it',()=>{
+  const record={id:'safe-task',name:'Fixture',teamId:'team',messages:[]};
+  const base={id:'direct',status:'completed',resultVerification:'leader-unverified',requiresWorkerAcceptance:false,rounds:0,tasks:[]};
+  const view=request=>employeeRunView({status:'idle',harness:{requests:[request]}},record);
+  const solo=view(base);
+  assert.equal(solo.directResult,true);assert.equal(solo.workerAcceptanceRequired,false);assert.equal(solo.result.verified,false);
+  assert.doesNotMatch(JSON.stringify([solo.steps,solo.result]),/chưa nghiệm thu qua Worker/i);
+  const delegated=view({...base,requiresWorkerAcceptance:true,rounds:1,tasks:[{status:'failed'}]});
+  assert.equal(delegated.workerAcceptanceRequired,true);assert.equal(delegated.result.verified,false);
+  assert.match(JSON.stringify([delegated.steps,delegated.result]),/chưa nghiệm thu qua Worker/i);
+  assert.equal(view({...base,requiresWorkerAcceptance:undefined}).workerAcceptanceRequired,false);
+  assert.equal(view({...base,requiresWorkerAcceptance:undefined,tasks:undefined}).workerAcceptanceRequired,true);
+});

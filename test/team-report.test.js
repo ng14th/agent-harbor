@@ -256,3 +256,15 @@ test('Team result separates actual conclusion from issue-only content; existing 
   const [success]=report(run([task('OK'),final('Output ready')]));
   assert.equal(renderTeamReportParts(success,opts).issues,'');
 });
+
+test('direct Leader warning uses the exact request ledger and never borrows another turn',()=>{
+  const messages=[{...task('delegated'),requestId:'a'},msg('assignment','lead','work','one'),msg('leader_result','lead','partial'),
+    {...task('solo'),requestId:'b'},msg('leader_result','lead','direct')];
+  const [delegated,solo]=report(run(messages,{harness:{requests:[{id:'a',requiresWorkerAcceptance:true,tasks:[{}]},{id:'b',requiresWorkerAcceptance:false,tasks:[]}]}}));
+  assert.equal(delegated.workerAcceptanceRequired,true);assert.equal(solo.workerAcceptanceRequired,false);
+  assert.match(html(delegated),/did not go through Worker acceptance/);
+  assert.doesNotMatch(html(solo),/did not go through Worker acceptance/);
+  assert.match(html(solo),/The Leader returned this result directly/);
+  const [ledgerOnly]=report(run([{...task('delegate'),requestId:'a'},msg('leader_result','lead','direct')],{harness:{requests:[{id:'a',requiresWorkerAcceptance:true,tasks:[]}]}}));
+  assert.equal(ledgerOnly.workerAcceptanceRequired,true);
+});

@@ -1,4 +1,5 @@
 import { ui, locale } from '../../app/i18n.js';
+import { workerAcceptanceRequired } from '../../../shared/team-worker-acceptance.js';
 import { estimateTeamRemaining } from '../../../shared/team-remaining.js';
 export { estimateTeamRemaining };
 
@@ -34,6 +35,8 @@ function taskState(task, status) {
 
 export function teamRequestOverview({ run, request, questionReceived, final, current, working, cancelled = false, now = serverTime(run) }) {
   const direct = final?.kind === 'leader_result' || directResult(request);
+  const needsAcceptance = final?.report?.workerAcceptanceRequired ?? workerAcceptanceRequired(request);
+  const directLabel = needsAcceptance ? 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)' : 'Kết quả trực tiếp';
   const hasResult = final && ['result', 'leader_result'].includes(final.kind);
   const requestFinished = request?.status === 'completed' && typeof request.result === 'string' && request.result.trim();
   let status = cancelled || request?.status === 'cancelled' ? 'cancelled'
@@ -53,9 +56,9 @@ export function teamRequestOverview({ run, request, questionReceived, final, cur
       attempts: task.attempts?.length || 0 });
     const allAccepted = tasks.every(task => task.status === 'accepted');
     const phase = status === 'completed' ? 'done' : status === 'running' && allAccepted ? 'running' : terminal.has(status) ? status === 'cancelled' ? 'cancelled' : 'incomplete' : 'pending';
-    steps.push({ label: direct && status === 'completed' ? 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)' : 'Tổng hợp kết quả', state: phase });
+    steps.push({ label: direct && status === 'completed' ? directLabel : 'Tổng hợp kết quả', state: phase });
   } else {
-    steps.push({ label: status === 'completed' && direct ? 'Kết quả trực tiếp (chưa nghiệm thu qua Worker)' : status === 'completed' ? 'Kết quả đã được ghi nhận' : 'Xử lý yêu cầu',
+    steps.push({ label: status === 'completed' && direct ? directLabel : status === 'completed' ? 'Kết quả đã được ghi nhận' : 'Xử lý yêu cầu',
       state: status === 'completed' ? 'done' : status });
   }
   // Counts reflect observed milestones and accepted work, never agent events

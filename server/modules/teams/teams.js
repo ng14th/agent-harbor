@@ -30,6 +30,7 @@ import { clearSessionReviews } from '../workspace/workspace-review.js';
 import { questionReviewVersion } from '../workspace/question-reviews.js';
 import { readPromptLog, promptLogVersion } from './team-prompt-log.js';
 import { readTeamRequestTokens } from './team-request-tokens.js';
+import { turnWorkerAcceptanceRequired } from '../../../shared/team-worker-acceptance.js';
 import { teamFirstQuestion } from '../../../shared/team-session-title.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { harnessVersion } from './team-harness.js';
@@ -679,7 +680,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const { kind, text, at, agentId, target } = saved[index - 1];
       const body = text.length > 256 * 1024 ? text.slice(0, 256 * 1024) + '…' : text;
       if (messages.length && size + body.length > 256 * 1024) break;
-      messages.push({ kind, text: body, at, agentId, target });
+      const start = saved.slice(0, index - 1).findLastIndex(message => message.kind === 'task');
+      const acceptance = kind === 'leader_result' ? { workerAcceptanceRequired: turnWorkerAcceptanceRequired({ ...payload.state, messages: saved }, start, index - 1) } : {};
+      messages.push({ kind, text: body, at, agentId, target, ...acceptance });
       size += body.length; index--;
     }
     // Only displayed messages, never agent context, role files, jobs or credentials.

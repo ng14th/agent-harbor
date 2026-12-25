@@ -5669,6 +5669,9 @@ body {
   color: #805c43;
 }
 #results-card #reviewHeaderStatus {
+  background: #e5f3e5;
+  border-color: #b9d7b9;
+  color: #27743b;
   font-weight: 750;
   font-size: 0.75rem;
 }

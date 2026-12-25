@@ -1,4 +1,5 @@
 import { ui, locale } from '../../app/i18n.js';
+import { turnWorkerAcceptanceRequired } from '../../../shared/team-worker-acceptance.js';
 import { layoutHarborResultLinks } from './team-result-links.js';
 
 const providerName = { codex: 'Codex', claude: 'Claude', gemini: 'Antigravity' };
@@ -122,7 +123,7 @@ export function teamReport(run, turn, final) {
     statistics: Number.isInteger(final.index) ? run.requestStatistics?.[final.index] || null : null,
     statisticsKey: Number.isInteger(final.index) ? 'statistics:' + final.index : 'statistics:legacy:' + turn.index,
     leader: { id: knownLeader, name: prefix?.[1] || leaderMeta?.name || knownLeader, provider: leaderMeta?.provider, model: leaderMeta?.model, quote: leaderQuote, interim: leaderQuote?.kind === 'leader_report' },
-    workers, outcome, debate, resultContent, facts, system: ['failure', 'unattributed'].includes(outcome) ? source(final) : null,
+    workers, outcome, workerAcceptanceRequired: direct && turnWorkerAcceptanceRequired(run, turn.index, final.index), debate, resultContent, facts, system: ['failure', 'unattributed'].includes(outcome) ? source(final) : null,
   };
 }
 
@@ -208,7 +209,7 @@ function renderTeamReportContent(report, { esc, text, badge, expanded = new Set(
   const renderMain = evidence => `<section class="team-report-main"><header class="team-report-heading"><h3>${ui('Tổng kết của Harbor')}</h3>${statsMarkup}</header>
   ${main}
   ${evidence}
-  <p class="team-report-conclusion${report.outcome === 'leader-direct' ? ' team-report-conclusion-direct' : ''}"><strong>${ui(outcomes[report.outcome])}</strong>${report.workers.length ? ' ' + ui`Có báo cáo từ ${report.workers.length - missing}/${report.workers.length} Worker được giao việc trong lượt này.` : ''}</p>
+  <p class="team-report-conclusion${report.outcome === 'leader-direct' ? ' team-report-conclusion-direct' : ''}"><strong>${ui(report.outcome === 'leader-direct' && report.workerAcceptanceRequired === false ? 'Leader trực tiếp trả kết quả.' : outcomes[report.outcome])}</strong>${report.workers.length ? ' ' + ui`Có báo cáo từ ${report.workers.length - missing}/${report.workers.length} Worker được giao việc trong lượt này.` : ''}</p>
   ${result ? renderSource(result) : ''}
   </section>`;
   // Team request results keep the conclusion and its citations in the result
