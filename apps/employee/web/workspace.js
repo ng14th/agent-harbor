@@ -2468,8 +2468,7 @@ $('#sideNew').onclick = async () => {
     </div>
     <section role="tabpanel" id="new-task-info" aria-labelledby="new-task-tab-info" class="new-task-panel">
       <div class="new-task-card"><label for="new-task-name">Tên task</label><input id="new-task-name" name="name" maxlength="80" placeholder="Nhập tên task" required>
-      <label>Thư mục làm việc mặc định</label><div class="new-task-default-folder">${icon('folder')}<span>${esc(workspace?.name || 'Chưa cấu hình')}</span>${icon('lock')}</div>
-      <p class="small">Task bắt đầu khi bạn gửi tin nhắn đầu tiên.</p></div>
+      </div>
     </section>
     <section role="tabpanel" id="new-task-members" aria-labelledby="new-task-tab-members" class="new-task-panel" hidden>
       <div class="new-task-card"><div class="new-task-card-head"><strong>Thành viên tham gia</strong><span id="newTaskMemberCount"></span></div><div class="new-task-roster">${roster}</div></div>
@@ -2519,83 +2518,6 @@ $('#sideNew').onclick = async () => {
     finally {submit.disabled=false;}
   };
 };
-const shell = $('#workspaceShell');
-const resizeHandle = $('#taskSidebarResize');
-const sidebarWidthKey = 'harbor.employee.taskSidebarWidth';
-const sidebarMin = 230,
-  sidebarDefault = 230;
-let preferredSidebarWidth = sidebarDefault,
-  sidebarDrag = null;
-try {
-  const stored = Number(localStorage.getItem(sidebarWidthKey));
-  if (Number.isFinite(stored) && stored > 0)
-    preferredSidebarWidth = Math.max(sidebarMin, Math.min(480, stored));
-} catch {}
-const fixedRightWidth = () => innerWidth > 1150 ? Math.max(300, innerWidth * .304 - 84) : Math.min(280, Math.max(215, innerWidth * .32 - 66));
-const sidebarMax = () => Math.min(480, Math.max(sidebarMin, innerWidth - fixedRightWidth() - 292));
-function applySidebarWidth(width, persist = false) {
-  const value = Math.round(Math.max(sidebarMin, Math.min(sidebarMax(), width)));
-  shell.style.setProperty('--sidebar-preferred-width', value + 'px');
-  resizeHandle.setAttribute('aria-valuemax', String(sidebarMax()));
-  resizeHandle.setAttribute('aria-valuenow', String(value));
-  if (persist) {
-    preferredSidebarWidth = value;
-    try {
-      localStorage.setItem(sidebarWidthKey, String(value));
-    } catch {}
-  }
-  return value;
-}
-const canResizeSidebar = () => innerWidth > 720;
-applySidebarWidth(preferredSidebarWidth);
-resizeHandle.addEventListener('pointerdown', (e) => {
-  if (!canResizeSidebar() || e.button !== 0) return;
-  e.preventDefault();
-  resizeHandle.setPointerCapture(e.pointerId);
-  sidebarDrag = {
-    pointerId: e.pointerId,
-    x: e.clientX,
-    width: $('#taskSidebar').getBoundingClientRect().width,
-    last: $('#taskSidebar').getBoundingClientRect().width,
-  };
-  shell.classList.add('sidebar-resizing');
-});
-resizeHandle.addEventListener('pointermove', (e) => {
-  if (!sidebarDrag || sidebarDrag.pointerId !== e.pointerId) return;
-  sidebarDrag.last = applySidebarWidth(sidebarDrag.width + e.clientX - sidebarDrag.x);
-});
-function finishSidebarDrag(e) {
-  if (!sidebarDrag || sidebarDrag.pointerId !== e.pointerId) return;
-  applySidebarWidth(sidebarDrag.last, true);
-  sidebarDrag = null;
-  shell.classList.remove('sidebar-resizing');
-  if (resizeHandle.hasPointerCapture(e.pointerId)) resizeHandle.releasePointerCapture(e.pointerId);
-}
-resizeHandle.addEventListener('pointerup', finishSidebarDrag);
-resizeHandle.addEventListener('pointercancel', finishSidebarDrag);
-resizeHandle.addEventListener('lostpointercapture', finishSidebarDrag);
-resizeHandle.addEventListener('dblclick', () => {
-  if (canResizeSidebar()) applySidebarWidth(sidebarDefault, true);
-});
-resizeHandle.addEventListener('keydown', (e) => {
-  if (!canResizeSidebar() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-  e.preventDefault();
-  const width = parseInt(resizeHandle.getAttribute('aria-valuenow'), 10) || sidebarDefault;
-  applySidebarWidth(
-    e.key === 'Home'
-      ? sidebarMin
-      : e.key === 'End'
-        ? sidebarMax()
-        : width + (e.key === 'ArrowRight' ? 16 : -16),
-    true,
-  );
-});
-window.addEventListener('resize', () => {
-  if (!sidebarDrag) applySidebarWidth(preferredSidebarWidth);
-  resizeHandle.tabIndex = canResizeSidebar() ? 0 : -1;
-});
-
-resizeHandle.tabIndex = canResizeSidebar() ? 0 : -1;
 $('#taskSearch').oninput = updateTasks;
 $('#team').onchange = () => {
   teamHeader();
