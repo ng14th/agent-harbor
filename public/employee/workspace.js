@@ -1,3 +1,4 @@
+import { storedZip } from './zip-store.js';
 const $ = (id) => document.querySelector(id);
 const esc = (value) =>
   String(value ?? '').replace(
@@ -103,7 +104,8 @@ const taskDrafts = new Map(),
   attachmentDrafts = new Map(),
   statusSnapshots = new Map(),
   historyTabs = new Map(),
-  replyDrafts = new Map();
+  replyDrafts = new Map(),
+  fileReplyDrafts = new Map();
 let anim = true,
   adminView = false,
   sending = false;
@@ -132,6 +134,10 @@ function toast(text) {
 }
 function renderLogin() {
   setTaskHeader(null, null);
+  closeTaskMenu();
+  closeAttachmentMenu();
+  taskListSignature = '';
+  taskPins.clear();
   resetAssetThumbs();
   setEmployeeAccountMenu(false);
   hideTeamPicker();
@@ -147,10 +153,12 @@ function renderLogin() {
   statusSnapshots.clear();
   historyTabs.clear();
   replyDrafts.clear();
+  fileReplyDrafts.clear();
   $('#employeeApp').hidden = true;
   $('#authView').hidden = false;
   run = null;
   selected = null;
+  resetFlowLayout();
   chosen = null;
   teams = [];
   tasks = [];
@@ -252,21 +260,173 @@ function taskIcon(name) {
         ? 'code'
         : 'briefcase';
 }
-function updateTasks() {
-  const g = $('#taskGroups'),
-    q = $('#taskSearch').value.toLocaleLowerCase();
-  const items = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q));
-  g.innerHTML =
-    ['Đang làm việc', 'Chờ lệnh', 'Đã kết thúc']
-      .map((group) => {
-        const rows = items.filter((t) => groupTask(t)[0] === group);
-        return rows.length
-          ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map((t) => `<button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button>`).join('')}</section>`
-          : '';
-      })
-      .join('') || '<div class="task-empty">Chưa có task</div>';
-  g.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => selectTask(b.dataset.task)));
+let employeeTaskMenuAnchor = null, taskListSignature = '', pinStorageKey = '';
+const taskPins = new Set(), taskActionsInFlight = new Set();
+function closeTaskMenu(restore = false) {
+  $('#employeeTaskMenu').hidden = true;
+  employeeTaskMenuAnchor?.setAttribute('aria-expanded', 'false');
+  if (restore && employeeTaskMenuAnchor?.isConnected) employeeTaskMenuAnchor.focus({ preventScroll: true });
+  employeeTaskMenuAnchor = null;
 }
+function positionTaskMenu() {
+  const menu = $('#employeeTaskMenu'), anchor = employeeTaskMenuAnchor;
+  if (menu.hidden || !anchor?.isConnected) return;
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + 'px';
+  menu.style.top = Math.max(8, Math.min(innerHeight - menu.offsetHeight - 8, r.bottom + 5)) + 'px';
+}
+function keepTaskPins() {
+  if (!pinStorageKey) return;
+  try { localStorage.setItem(pinStorageKey, JSON.stringify([...taskPins].slice(0, 200))); } catch {}
+}
+function updateTasks() {
+  const g = $('#taskGroups'), q = $('#taskSearch').value.toLocaleLowerCase();
+  const items = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q));
+  const signature = JSON.stringify([items, selected, [...taskPins], [...taskActionsInFlight]]);
+  if (signature === taskListSignature) return;
+  taskListSignature = signature;
+  closeTaskMenu();
+  const groups = ['Đã ghim', 'Đang làm việc', 'Chờ lệnh', 'Đã kết thúc'];
+  const rowMarkup = (t) => `<div class="task-row-wrap"><button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button><button type="button" class="task-row-more" data-task-menu="${esc(t.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Thao tác ${esc(t.name)}" title="Thao tác task" ${taskActionsInFlight.has(t.id) ? 'disabled' : ''}>${icon('more')}</button></div>`;
+  g.innerHTML = groups.map((group) => {
+    const rows = items.filter((t) => group === 'Đã ghim' ? taskPins.has(t.id) : !taskPins.has(t.id) && groupTask(t)[0] === group);
+    return rows.length ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map(rowMarkup).join('')}</section>` : '';
+  }).join('') || '<div class="task-empty">Chưa có task</div>';
+  g.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => selectTask(b.dataset.task)));
+  g.querySelectorAll('[data-task-menu]').forEach((b) => (b.onclick = () => openTaskMenu(b)));
+}
+function openTaskMenu(anchor) {
+  if (employeeTaskMenuAnchor === anchor && !$('#employeeTaskMenu').hidden) return closeTaskMenu(true);
+  closeTaskMenu();
+  const task = tasks.find((t) => t.id === anchor.dataset.taskMenu);
+  if (!task) return;
+  const resumable = ['paused','stopped','hibernated'].includes(task.status);
+  const items = [
+    ['pin', 'pin', taskPins.has(task.id) ? 'Bỏ ghim' : 'Ghim', false],
+    [resumable ? 'resume' : 'pause', resumable ? 'play' : 'pause', resumable ? 'Tiếp tục' : 'Tạm dừng', resumable ? !task.canResume : !task.canPause],
+    ['archive', 'archive', 'Lưu trữ', !task.canArchive],
+    ['delete', 'trash', 'Xóa', !task.canManage],
+  ];
+  const menu = $('#employeeTaskMenu');
+  menu.innerHTML = items.map(([action,glyph,label,disabled]) => `<button type="button" role="menuitem" data-action="${action}" ${action === 'delete' ? 'class="task-delete-action"' : ''} ${disabled ? 'disabled' : ''}>${icon(glyph)}<span>${label}</span></button>`).join('');
+  employeeTaskMenuAnchor = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  menu.hidden = false;
+  positionTaskMenu();
+  menu.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+    const action = b.dataset.action;
+    closeTaskMenu(true);
+    handleTaskAction(task.id, action);
+  }));
+  menu.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+}
+$('#employeeTaskMenu').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); closeTaskMenu(true); return; }
+  if (!['ArrowUp','ArrowDown','Home','End'].includes(e.key)) return;
+  e.preventDefault();
+  const buttons = [...$('#employeeTaskMenu').querySelectorAll('button:not(:disabled)')];
+  const i = buttons.indexOf(document.activeElement);
+  buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!$('#employeeTaskMenu').hidden && !$('#employeeTaskMenu').contains(e.target) && !employeeTaskMenuAnchor?.contains(e.target)) closeTaskMenu();
+});
+window.addEventListener('resize', () => closeTaskMenu());
+document.addEventListener('scroll', () => closeTaskMenu(), true);
+async function reloadTaskList() {
+  tasks = await api('/tasks');
+  updateTasks();
+  if (selected && !tasks.some((t) => t.id === selected)) {
+    $('#team').dispatchEvent(new Event('change', { bubbles: true }));
+  } else await refreshRun();
+}
+async function handleTaskAction(id, action) {
+  const task = tasks.find((t) => t.id === id);
+  if (!task || taskActionsInFlight.has(id)) return;
+  if (action === 'pin') {
+    if (taskPins.has(id)) taskPins.delete(id); else taskPins.add(id);
+    keepTaskPins(); updateTasks(); return;
+  }
+  let confirmName;
+  if (action === 'pause' && (!task.canPause || !confirm('Tạm dừng task này? Lịch sử được giữ để tiếp tục.'))) return;
+  if (action === 'archive' && (!task.canArchive || !confirm('Lưu trữ task này? Lịch sử và kết quả được giữ lại.'))) return;
+  if (action === 'resume' && !task.canResume) return;
+  if (action === 'delete') {
+    if (!task.canManage) return;
+    confirmName = prompt('Xóa vĩnh viễn task, lịch sử và tệp do ứng dụng quản lý. Nhập đúng tên task để xác nhận: ' + task.name);
+    if (confirmName === null) return;
+    if (confirmName !== task.name) return toast('Tên xác nhận không khớp.');
+  }
+  taskActionsInFlight.add(id); updateTasks();
+  try {
+    await api('/tasks/' + urlId(id) + (action === 'delete' ? '' : '/' + action), {
+      method: action === 'delete' ? 'DELETE' : 'POST',
+      ...(action === 'delete' ? { body: JSON.stringify({ confirmName }) } : {}),
+    });
+    if (action === 'delete') {
+      taskPins.delete(id); keepTaskPins(); taskDrafts.delete(id); attachmentDrafts.delete(id);
+    }
+    toast({ pause: 'Đã tạm dừng task.', resume: 'Đã yêu cầu tiếp tục task.', archive: 'Đã lưu trữ task.', delete: 'Đã xóa task.' }[action]);
+    await reloadTaskList();
+  } catch (error) {
+    if (action === 'resume' && error.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    else toast(error.message);
+  } finally { taskActionsInFlight.delete(id); updateTasks(); }
+}
+async function openTaskArchives() {
+  closeTaskMenu();
+  const teamId = $('#team').value;
+  $('#dialogTitle').textContent = 'Task lưu trữ';
+  $('#dialogSubtitle').textContent = 'Lịch sử task của Team';
+  $('#dialogContent').innerHTML = '<p class="small">Đang tải…</p>';
+  $('#drawer').classList.add('open');
+  try {
+    const rows = (await api('/archives')).filter((row) => row.teamId === teamId);
+    if ($('#dialogTitle').textContent !== 'Task lưu trữ') return;
+    $('#dialogContent').innerHTML = rows.length ? rows.map((row) =>
+      `<article class="employee-archive-row"><strong>${esc(row.name)}</strong><small>${esc(new Date(row.archivedAt).toLocaleString('vi-VN'))}</small><div class="employee-archive-actions"><button type="button" data-archive-view="${esc(row.id)}">Xem lịch sử</button><button type="button" data-archive-restore="${esc(row.id)}" ${!row.canManage || row.requiresAdminRestore ? 'disabled' : ''}>Tiếp tục</button><button type="button" class="task-delete-action" data-archive-delete="${esc(row.id)}" ${!row.canManage ? 'disabled' : ''}>Xóa</button></div>${row.requiresAdminRestore ? '<small>Khôi phục từ Admin khi cần cấp quyền.</small>' : ''}</article>`).join('') : '<div class="task-empty">Chưa có task lưu trữ.</div>';
+    const content = $('#dialogContent');
+    content.querySelectorAll('[data-archive-view]').forEach((button) => (button.onclick = async () => {
+      const row = rows.find((r) => r.id === button.dataset.archiveView);
+      if (!row) return;
+      await showArchivedHistory(row);
+    }));
+    content.querySelectorAll('[data-archive-restore]').forEach((button) => (button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await api('/archives/' + urlId(button.dataset.archiveRestore) + '/restore', { method: 'POST' });
+        $('#drawer').classList.remove('open');
+        tasks = await api('/tasks'); await selectTask(button.dataset.archiveRestore); toast('Đã mở lại task.');
+      } catch (error) { toast(error.message); button.disabled = false; }
+    }));
+    content.querySelectorAll('[data-archive-delete]').forEach((button) => (button.onclick = async () => {
+      const row = rows.find((r) => r.id === button.dataset.archiveDelete);
+      if (!row || prompt('Xóa vĩnh viễn task lưu trữ. Nhập đúng tên task: ' + row.name) !== row.name) return;
+      button.disabled = true;
+      try { await api('/archives/' + urlId(row.id), { method: 'DELETE', body: JSON.stringify({ confirmName: row.name }) }); taskPins.delete(row.id); keepTaskPins(); toast('Đã xóa task lưu trữ.'); await openTaskArchives(); }
+      catch (error) { toast(error.message); button.disabled = false; }
+    }));
+  } catch (error) { $('#dialogContent').textContent = error.message; }
+}
+async function showArchivedHistory(row) {
+  try {
+    const data = await api('/archives/' + urlId(row.id) + '/conversation');
+    $('#dialogTitle').textContent = row.name;
+    $('#dialogSubtitle').textContent = 'Lịch sử lưu trữ · Chỉ xem';
+    $('#dialogContent').innerHTML = '<button type="button" id="archiveBack">← Task lưu trữ</button><div id="archiveMessages"></div><button type="button" id="archiveEarlier" hidden>Xem lịch sử trước</button>';
+    $('#archiveBack').onclick = openTaskArchives;
+    let before = data.before;
+    const markup = (messages) => messages.map((m) => `<article class="employee-archive-row"><strong>${esc(m.author)}</strong><small>${esc(new Date(m.at).toLocaleString('vi-VN'))}</small><p>${esc(m.text)}</p></article>`).join('');
+    $('#archiveMessages').innerHTML = markup(data.messages);
+    $('#archiveEarlier').hidden = before === null;
+    $('#archiveEarlier').onclick = async () => {
+      if (before == null) return;
+      const earlier = await api('/archives/' + urlId(row.id) + '/conversation?before=' + before);
+      before = earlier.before; $('#archiveMessages').insertAdjacentHTML('afterbegin', markup(earlier.messages)); $('#archiveEarlier').hidden = before == null;
+    };
+  } catch (error) { toast(error.message); }
+}
+$('#taskArchives').onclick = openTaskArchives;
 function hideTeamPicker(restore = false) {
   $('#teamPickerList').hidden = true;
   $('#teamPickerButton').setAttribute('aria-expanded', 'false');
@@ -375,12 +535,15 @@ async function selectTask(id) {
   showComposerError('');
   renderAttachmentDrafts();
   renderReplyDraft();
+  renderFileReplyDrafts();
   resetAssetThumbs();
   const task = tasks.find((t) => t.id === id);
   setTaskHeader(task?.name, task?.status);
   tab = 'result';
   $('#assetSearch').value = '';
   run = null;
+  updateComposer();
+  resetFlowLayout();
   chosen = null;
   currentSignature = '';
   flowSignature = '';
@@ -726,29 +889,156 @@ function setTab(v) {
   $('#resultPanel').hidden = v !== 'result';
   $('#errorPanel').hidden = v !== 'error';
 }
+const flowLayoutKey = 'harbor.employee.flowLayouts.v1';
+const flowLayouts = new Map();
+let flowDrag = null,
+  flowResizeObserver = null;
+try {
+  const saved = JSON.parse(localStorage.getItem(flowLayoutKey) || '[]');
+  if (Array.isArray(saved)) {
+    for (const [taskId, positions] of saved.slice(-40)) {
+      if (typeof taskId !== 'string' || !Array.isArray(positions)) continue;
+      flowLayouts.set(taskId, new Map(positions.filter(([key, pos]) =>
+        typeof key === 'string' && Number.isFinite(pos?.x) && Number.isFinite(pos?.y) &&
+        pos.x >= 0 && pos.x <= 1 && pos.y >= 0 && pos.y <= 1).slice(0, 64)));
+    }
+  }
+} catch {}
+function resetFlowLayout() {
+  flowDrag = null;
+  flowResizeObserver?.disconnect();
+  flowResizeObserver = null;
+}
+function persistFlowLayout(taskId, layout) {
+  flowLayouts.delete(taskId);
+  flowLayouts.set(taskId, layout);
+  while (flowLayouts.size > 40) flowLayouts.delete(flowLayouts.keys().next().value);
+  try {
+    localStorage.setItem(flowLayoutKey, JSON.stringify([...flowLayouts].map(([id, positions]) => [id, [...positions]])));
+  } catch {}
+}
+function drawFlowEdges(network) {
+  const svg = network.querySelector('.flow-lines');
+  const bounds = network.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  svg.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+  const centers = [...network.querySelectorAll('.flow-node .head')].map((head) => {
+    const rect = head.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2 - bounds.left, y: rect.top + rect.height / 2 - bounds.top };
+  });
+  network.querySelectorAll('.edge').forEach((edge, i) => {
+    const a = centers[i === 0 ? 0 : 1], b = centers[i + 1];
+    if (!a || !b) return;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const bend = Math.min(46, length * 0.27) * (i % 2 === 0 ? -1 : 1);
+    const cx = Math.max(3, Math.min(bounds.width - 3, (a.x + b.x) / 2 - dy / length * bend));
+    const cy = Math.max(3, Math.min(bounds.height - 3, (a.y + b.y) / 2 + dx / length * bend));
+    edge.setAttribute('d', `M${a.x} ${a.y} Q${cx} ${cy} ${b.x} ${b.y}`);
+  });
+}
+function positionFlowNode(network, node, position) {
+  const w = network.clientWidth, h = network.clientHeight;
+  if (!w || !h) return position;
+  const padX = Math.min(0.5, (node.offsetWidth / 2 + 5) / w);
+  const padY = Math.min(0.5, (node.offsetHeight / 2 + 5) / h);
+  const x = Math.max(padX, Math.min(1 - padX, position.x));
+  const y = Math.max(padY, Math.min(1 - padY, position.y));
+  node.style.left = `${x * 100}%`;
+  node.style.top = `${y * 100}%`;
+  return { x, y };
+}
+function bindFlowNode(network, node, key, defaultPos, taskId, layout) {
+  let suppressClick = false;
+  const current = () => ({ x: parseFloat(node.style.left) / 100, y: parseFloat(node.style.top) / 100 });
+  const save = (position) => {
+    layout.set(key, position);
+    persistFlowLayout(taskId, layout);
+  };
+  node.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || flowDrag) return;
+    suppressClick = false;
+    node.setPointerCapture(e.pointerId);
+    flowDrag = { taskId, node, pointerId: e.pointerId, x: e.clientX, y: e.clientY, origin: current(), moved: false };
+  });
+  node.addEventListener('pointermove', (e) => {
+    const drag = flowDrag;
+    if (!drag || drag.node !== node || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    suppressClick = true;
+    node.classList.add('dragging');
+    e.preventDefault();
+    positionFlowNode(network, node, { x: drag.origin.x + dx / network.clientWidth, y: drag.origin.y + dy / network.clientHeight });
+    drawFlowEdges(network);
+  });
+  function endDrag(e) {
+    const drag = flowDrag;
+    if (!drag || drag.node !== node || drag.pointerId !== e.pointerId) return;
+    flowDrag = null;
+    node.classList.remove('dragging');
+    if (drag.moved) save(current());
+    if (node.hasPointerCapture(e.pointerId)) node.releasePointerCapture(e.pointerId);
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) node.addEventListener(type, endDrag);
+  node.addEventListener('click', (e) => {
+    if (suppressClick && e.detail !== 0) {
+      suppressClick = false;
+      e.preventDefault();
+      return;
+    }
+    if (node.dataset.role) membersDialog(node.dataset.role);
+  });
+  node.addEventListener('keydown', (e) => {
+    const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!delta || flowDrag) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 24 : 8, pos = current();
+    save(positionFlowNode(network, node, { x: pos.x + delta[0] * step / network.clientWidth, y: pos.y + delta[1] * step / network.clientHeight }));
+    drawFlowEdges(network);
+  });
+  return () => {
+    if (flowDrag?.node !== node) positionFlowNode(network, node, layout.get(key) || defaultPos);
+  };
+}
 function renderFlow() {
+  if (flowDrag?.taskId === run.id) {
+    // Realtime updates must not replace a button while it owns the pointer.
+    flowSignature = '';
+    return;
+  }
+  resetFlowLayout();
   const members = run.members || [];
+  const taskId = run.id;
   const nodes = [
-    { name: 'Client', provider: 'client', status: 'accepted' },
-    { name: 'Harbor Harness', provider: 'harbor', status: run.status },
-    ...members,
+    { name: 'Client', provider: 'client', status: 'accepted', key: 'client' },
+    { name: 'Harbor Harness', provider: 'harbor', status: run.status, key: 'harbor' },
+    ...members.map((member) => ({ ...member, key: 'member:' + member.id })),
   ];
   const n = nodes.length,
     step = 78 / Math.max(1, n - 1),
     x = (i) => 11 + i * step;
+  const layout = flowLayouts.get(taskId) || new Map();
   let edges = '';
   for (let i = 1; i < n; i++) {
-    const from = i === 1 ? 0 : 1;
     const activity = i === 1 ? run.status === 'running' : ['running', 'reported'].includes(nodes[i].status);
-    edges += `<path class="edge ${anim && activity ? 'active' : ''}" d="M${x(from) * 6} 120 Q${(x(from) + x(i)) * 3} ${i % 2 ? 35 : 205} ${x(i) * 6} 120"/>`;
+    edges += `<path class="edge ${anim && activity ? 'active' : ''}"/>`;
   }
   const scroll = $('#flow').scrollLeft;
   $('#flow').innerHTML =
-    `<div class="flow-network" style="min-width:${Math.max(320, n * 80)}px"><div class="floor"></div><svg class="flow-lines" viewBox="0 0 600 240" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" data-tone="${sessionTone(m.status)}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(m.provider === 'harbor' ? sessionLabels[m.status] || 'Chờ lệnh' : labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}</div>`;
+    `<div class="flow-network" style="min-width:${Math.max(320, n * 80)}px"><div class="floor"></div><svg class="flow-lines" aria-hidden="true" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button type="button" class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" data-tone="${sessionTone(m.status)}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" title="${esc(m.name)} · Kéo để di chuyển${i > 1 ? ' · Nhấn để xem thành viên' : ''}" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="" draggable="false">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(m.provider === 'harbor' ? sessionLabels[m.status] || 'Chờ lệnh' : labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}</div>`;
   $('#flow').scrollLeft = scroll;
-  $('#flow')
-    .querySelectorAll('[data-role]')
-    .forEach((b) => (b.onclick = () => membersDialog(b.dataset.role)));
+  const network = $('#flow .flow-network');
+  const reposition = [...network.querySelectorAll('.flow-node')].map((node, i) =>
+    bindFlowNode(network, node, nodes[i].key, { x: x(i) / 100, y: 0.52 }, taskId, layout));
+  const redraw = () => {
+    reposition.forEach((fn) => fn());
+    drawFlowEdges(network);
+  };
+  redraw();
+  flowResizeObserver = new ResizeObserver(redraw);
+  flowResizeObserver.observe(network);
   $('#flowStatus').textContent =
     run.status === 'running' ? 'Luồng đang hoạt động' : 'Không có hoạt động hiện tại';
 }
@@ -1340,16 +1630,24 @@ $('#download').onclick = () =>
   );
 $('#assetSearch').oninput = renderAssets;
 ['assetFormat', 'assetCreator', 'assetSort'].forEach((id) => ($('#' + id).onchange = renderAssets));
+function renderFileReplyDrafts() {
+  const root = $('#employeeFileReplies'), files = fileReplyDrafts.get(selected) || [];
+  root.hidden = !files.length;
+  root.innerHTML = files.map((file) => `<div class="employee-file-reply-chip"><span title="${esc(file.name)}">Phản hồi về tệp: ${esc(file.name)}</span><button type="button" aria-label="Bỏ phản hồi tệp" data-remove-reply-file="${esc(file.id)}" ${sending?'disabled':''}>${icon('close')}</button></div>`).join('');
+  root.querySelectorAll('[data-remove-reply-file]').forEach(button=>button.onclick=()=>{
+    if(sending)return;fileReplyDrafts.set(selected,files.filter(file=>file.id!==button.dataset.removeReplyFile));renderFileReplyDrafts();updateComposer();$('#msg').focus();
+  });
+}
 function replyToAsset(f, taskId) {
-  if (!f || run?.id !== taskId) return;
-  const input = $('#msg');
-  const prefix = 'Phản hồi về tệp "' + f.name.replace(/[\r\n]+/g, ' ') + '": ';
-  if (!input.value.includes(prefix)) input.value = (input.value ? input.value + ' ' : '') + prefix;
-  if (input.disabled) toast('Đã chuẩn bị phản hồi. Tiếp tục phiên để gửi.');
-  else {
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+  if (!f || run?.id !== taskId || sending) return;
+  const files=fileReplyDrafts.get(taskId)||[];
+  if(!files.some(file=>file.id===f.id)){
+    if(files.length>=12)return toast('Mỗi lượt phản hồi hỗ trợ tối đa 12 tệp.');
+    fileReplyDrafts.set(taskId,[...files,{id:f.id,name:f.name}]);
   }
+  renderFileReplyDrafts();updateComposer();
+  if ($('#msg').disabled) toast('Đã chuẩn bị phản hồi. Tiếp tục phiên để gửi.');
+  else $('#msg').focus();
 }
 function openAssetTab(f, taskId) {
   if (!f || run?.id !== taskId) return;
@@ -1423,7 +1721,6 @@ $('#viewAll').onclick = () => {
   $('#assetSort').value = 'newest';
   $('#tabs [data-filter=all]').click();
 };
-$('#history').onclick = () => $('#chat').scrollTo({ top: 0, behavior: 'smooth' });
 
 function requestAdminResume(taskId) {
   if (!adminView) return;
@@ -1506,24 +1803,29 @@ const draftAttachments = () => attachmentDrafts.get(selected) || [];
 function updateComposer() {
   const input = $('#msg'),
     text = input.value.trim(),
-    files = draftAttachments();
+    files = draftAttachments(), fileReplies=fileReplyDrafts.get(selected)||[];
   const active = Boolean(run && run.id === selected),
     canSend = Boolean(active && run.canSend);
   const command = /^\/status$/i.test(text);
   input.disabled = Boolean(!active || sending);
+  $('#chatForm').dataset.composeState = sending ? 'sending' : canSend ? 'ready' : active ? 'restricted' : 'unavailable';
   input.placeholder =
-    run?.status === 'running'
+    !active
+      ? 'Chọn task để nhắn…'
+      : run?.status === 'running'
       ? '/status để xem tiến độ hoạt động của team'
       : run?.composerPaused
         ? 'Tiếp tục phiên để gửi yêu cầu…'
-        : 'Nhắn cho Team…';
+        : canSend ? 'Nhắn cho Team…' : '/status để xem tiến độ';
   $('#employeeReplyCancel').disabled = sending;
   $('#attach').disabled = !active || !run.canAttach || sending || run.composerPaused;
-  const stop = active && (run.canCancel || run.canceling) && !text && !files.length;
+  if($('#attach').disabled)closeAttachmentMenu();
+  const stop = active && (run.canCancel || run.canceling) && !text && !files.length && !fileReplies.length;
   $('#stopRequest').hidden = !stop;
   $('#stopRequest').disabled = sending || run?.canceling || !run?.canCancel;
   $('#sendButton').hidden = Boolean(stop);
-  $('#sendButton').disabled = !active || sending || (!command && (!canSend || (!text && !files.length)));
+  $('#sendButton').disabled = !active || sending || (!command && (!canSend || (!text && !files.length && !fileReplies.length)));
+  $('#sendButton').title = canSend && !text && !files.length && !fileReplies.length ? 'Nhập tin nhắn hoặc đính kèm tệp để gửi' : 'Gửi';
   const q = $('#employeeQueue');
   q.hidden = !run?.queueCount && !run?.canceling;
   q.textContent = run?.canceling ? 'Đang hủy yêu cầu…' : (run?.queueCount || 0) + ' yêu cầu trong hàng đợi';
@@ -1572,11 +1874,100 @@ function addDraftFiles(list) {
   renderAttachmentDrafts();
   updateComposer();
 }
-$('#attach').onclick = () => $('#employeeFileInput').click();
-$('#employeeFileInput').onchange = (e) => {
-  addDraftFiles(e.target.files);
-  e.target.value = '';
+let attachmentPickerScope = null;
+function closeAttachmentMenu(restore=false) {
+  $('#employeeAttachmentMenu').hidden=true; $('#attach').setAttribute('aria-expanded','false');
+  if(restore)$('#attach').focus();
+}
+function openAttachmentMenu(){
+  if($('#attach').disabled)return;
+  const menu=$('#employeeAttachmentMenu');
+  if(!menu.hidden)return closeAttachmentMenu(true);
+  const options=[['media','preview','Ảnh và video từ thiết bị này'],['device','folder','Tệp / thư mục từ thiết bị này'],['host','server','Tệp / thư mục từ máy chủ gốc']];
+  menu.innerHTML=options.map(([action,glyph,label])=>`<button type="button" role="menuitem" data-attach-choice="${action}">${icon(glyph)}<span>${label}</span></button>`).join('');
+  menu.hidden=false;$('#attach').setAttribute('aria-expanded','true');
+  const rect=$('#attach').getBoundingClientRect();
+  menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,rect.left))+'px';
+  menu.style.top=Math.max(8,rect.top-menu.offsetHeight-6)+'px';
+  menu.querySelectorAll('button').forEach(button=>button.onclick=()=>{
+    attachmentPickerScope=selected;closeAttachmentMenu();
+    if(button.dataset.attachChoice==='media')$('#employeeMediaInput').click();
+    else if(button.dataset.attachChoice==='device')chooseDeviceAttachment();
+    else openHostAttachmentPicker(selected);
+  });
+  menu.querySelector('button')?.focus();
+}
+$('#attach').onclick=openAttachmentMenu;
+document.addEventListener('pointerdown',e=>{if(!$('#employeeAttachmentMenu').hidden&&!$('#employeeAttachmentMenu').contains(e.target)&&!$('#attach').contains(e.target))closeAttachmentMenu();});
+$('#employeeAttachmentMenu').onkeydown=e=>{
+  if(e.key==='Escape'){e.preventDefault();closeAttachmentMenu(true);return;}
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();
+  const buttons=[...$('#employeeAttachmentMenu').querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
+  buttons[(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
 };
+function chooseDeviceAttachment(){
+  const dialog=document.createElement('dialog');
+  dialog.className='employee-attachment-dialog';
+  dialog.innerHTML='<header><strong>Tệp / thư mục từ thiết bị này</strong><button type="button" data-close>×</button></header><p>Thư mục được đóng gói ZIP, tối đa 64 MiB.</p><div><button type="button" data-device-file>Chọn tệp</button><button type="button" data-device-folder>Chọn thư mục</button></div>';
+  document.body.append(dialog);
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  dialog.querySelector('[data-device-file]').onclick=()=>{dialog.close();$('#employeeFileInput').click();};
+  dialog.querySelector('[data-device-folder]').onclick=()=>{dialog.close();$('#employeeFolderInput').click();};
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+}
+for(const inputId of ['employeeFileInput','employeeMediaInput']){
+  $('#'+inputId).onchange=e=>{
+    if(selected===attachmentPickerScope)addDraftFiles(e.target.files);e.target.value='';
+  };
+}
+$('#employeeFolderInput').onchange=async e=>{
+  const picked=[...e.target.files],scope=attachmentPickerScope;e.target.value='';
+  if(!picked.length||scope!==selected)return;
+  try{
+    const files=picked.filter(f=>!f.webkitRelativePath.split('/').some(part=>part.startsWith('.')||part==='node_modules'));
+    if(!files.length||files.length>1000||files.reduce((n,f)=>n+f.size,0)>64*1024*1024)throw new Error('Thư mục tối đa 1.000 tệp và 64 MiB (không gồm tệp ẩn).');
+    const entries=[];
+    for(const f of files)entries.push({name:f.webkitRelativePath,data:new Uint8Array(await f.arrayBuffer())});
+    const zip=storedZip(entries),name=(files[0].webkitRelativePath.split('/')[0]||'folder').slice(0,116)+'.zip';
+    if(selected===scope)addDraftFiles([new File([zip],name,{type:'application/zip'})]);
+  }catch(error){showComposerError(error.message);}
+};
+async function openHostAttachmentPicker(taskId){
+  if(!taskId||selected!==taskId)return;
+  const dialog=document.createElement('dialog');dialog.className='employee-attachment-dialog employee-host-dialog';
+  dialog.innerHTML='<header><strong>Tệp / thư mục từ máy chủ gốc</strong><button type="button" data-close>×</button></header><div class="host-picker-toolbar"><button type="button" data-home>Thư mục dự án</button><button type="button" data-parent>Thư mục cha</button></div><p data-path></p><div data-host-rows class="employee-host-rows"></div><p role="alert" data-host-error class="error"></p><button type="button" data-confirm>Thêm mục đã chọn</button>';
+  document.body.append(dialog);dialog.showModal();
+  const chosen=new Map();let current,loading=false;
+  const error=dialog.querySelector('[data-host-error]'),confirmButton=dialog.querySelector('[data-confirm]'),list=dialog.querySelector('[data-host-rows]');
+  function render(){
+    confirmButton.disabled=loading||!chosen.size;confirmButton.textContent='Thêm mục đã chọn ('+chosen.size+')';
+    dialog.querySelector('[data-parent]').disabled=loading||current?.parent==null;
+    dialog.querySelector('[data-home]').disabled=loading;
+    if(!current)return;
+    dialog.querySelector('[data-path]').textContent=current.label;
+    const items=[{name:'Chọn thư mục này',path:current.path,folder:true},...current.items];
+    list.innerHTML=items.map((item,index)=>`<div class="employee-host-row"><input type="checkbox" data-host-check="${index}" ${chosen.has(item.path)?'checked':''} aria-label="Chọn ${esc(item.name)}"><button type="button" data-host-browse="${index}" ${!item.folder||index===0?'disabled':''}>${icon(item.folder?'folder':'file')}<span>${esc(item.name)}</span></button></div>`).join('');
+    list.querySelectorAll('[data-host-check]').forEach(check=>check.onchange=()=>{
+      const item=items[Number(check.dataset.hostCheck)];
+      if(check.checked&&chosen.size+draftAttachments().length>=10){check.checked=false;error.textContent='Mỗi lượt hỗ trợ tối đa 10 đính kèm.';return;}
+      if(check.checked)chosen.set(item.path,item);else chosen.delete(item.path);
+      confirmButton.disabled=!chosen.size;confirmButton.textContent='Thêm mục đã chọn ('+chosen.size+')';
+    });
+    list.querySelectorAll('[data-host-browse]').forEach(button=>button.onclick=()=>browse(items[Number(button.dataset.hostBrowse)].path));
+  }
+  async function browse(path=''){
+    if(loading)return;loading=true;error.textContent='';render();
+    try{current=await api('/tasks/'+urlId(taskId)+'/attachment-browser?'+new URLSearchParams({path}));}catch(failure){error.textContent=failure.message;}finally{loading=false;if(dialog.open)render();}
+  }
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-home]').onclick=()=>browse();
+  dialog.querySelector('[data-parent]').onclick=()=>browse(current.parent);
+  confirmButton.onclick=()=>{
+    if(selected===taskId)addDraftFiles([...chosen.values()].map(item=>({name:item.folder?(item.name==='Chọn thư mục này'?'Thư mục đã chọn':item.name)+'.zip':item.name,size:0,host:true,path:item.path,folder:item.folder})));
+    dialog.close();
+  };
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  await browse();
+}
 $('#msg').oninput = () => {
   if (selected) taskDrafts.set(selected, $('#msg').value);
   showComposerError('');
@@ -1607,6 +1998,7 @@ $('#stopRequest').onclick = async () => {
 };
 async function uploadDraftFile(taskId, file, staged) {
   const path = '/tasks/' + urlId(taskId) + '/attachments';
+  if(file.host){const {id}=await api(path+'/host',{method:'POST',body:JSON.stringify({path:file.path,folder:file.folder})});staged.push(id);return id;}
   const { id, chunkSize } = await api(path, {
     method: 'POST',
     body: JSON.stringify({ name: file.name, size: file.size }),
@@ -1629,7 +2021,7 @@ $('#chatForm').onsubmit = async (e) => {
     text = input.value.trim(),
     files = [...draftAttachments()],
     id = selected,
-    reply = replyDrafts.get(id);
+    reply = replyDrafts.get(id), assetReplies=fileReplyDrafts.get(id)||[];
   if (!id || !run || sending) return;
   if (/^\/status$/i.test(text)) {
     sending = true;
@@ -1663,7 +2055,7 @@ $('#chatForm').onsubmit = async (e) => {
     }
     return;
   }
-  if (!run.canSend || (!text && !files.length)) return;
+  if (!run.canSend || (!text && !files.length && !assetReplies.length)) return;
   sending = true;
   showComposerError('');
   updateComposer();
@@ -1675,16 +2067,19 @@ $('#chatForm').onsubmit = async (e) => {
       body: JSON.stringify({
         prompt: text,
         attachmentIds: staged,
+        assetReplyIds: assetReplies.map(file=>file.id),
         ...(reply ? { reply: { requestId: reply.requestId, author: reply.author } } : {}),
       }),
     });
     taskDrafts.delete(id);
     attachmentDrafts.delete(id);
     replyDrafts.delete(id);
+    fileReplyDrafts.delete(id);
     if (selected === id) {
       input.value = '';
       renderAttachmentDrafts();
       renderReplyDraft();
+      renderFileReplyDrafts();
       await refreshLive().catch(() => {});
       refreshRun();
     }
@@ -1921,6 +2316,7 @@ $('#team').onchange = () => {
   $('#msg').value = '';
   renderAttachmentDrafts();
   renderReplyDraft();
+  renderFileReplyDrafts();
   run = null;
   clearPreview();
   $('#assetList').innerHTML = '<div class="empty-state">Chưa có tệp.</div>';
@@ -1930,9 +2326,8 @@ $('#team').onchange = () => {
   $('#workspaceTabCount').textContent = '0';
   $('#allAssetCount').textContent = '0';
   $('#resumeTask').hidden = true;
-  $('#msg').disabled = true;
-  $('#sendButton').disabled = true;
-  $('#stopRequest').hidden = true;
+  resetFlowLayout();
+  updateComposer();
   $('#chat').innerHTML = '<div class="empty-state">Chọn task để bắt đầu.</div>';
   setTaskHeader(null, null);
   updateTasks();
@@ -1943,9 +2338,7 @@ async function refresh() {
   if (fetching || $('#employeeApp').hidden) return;
   fetching = true;
   try {
-    tasks = await api('/tasks');
-    updateTasks();
-    await refreshRun();
+    await reloadTaskList();
   } catch (e) {
     if (!$('#employeeApp').hidden) toast(e.message);
   } finally {
@@ -1959,6 +2352,10 @@ async function initialize() {
     return;
   }
   adminView = auth.adminView === true;
+  pinStorageKey = 'harbor.employee.pins.' + auth.id;
+  taskPins.clear();
+  try { const pins = JSON.parse(localStorage.getItem(pinStorageKey) || '[]'); if (Array.isArray(pins)) pins.filter((id) => typeof id === 'string').slice(0,200).forEach((id) => taskPins.add(id)); } catch {}
+  taskListSignature = '';
   $('#authView').hidden = true;
   $('#employeeApp').hidden = false;
   if ($('#adminReturn')) {
@@ -1979,8 +2376,7 @@ async function initialize() {
   if (t) await selectTask(t.id);
   else {
     clearPreview();
-    $('#msg').disabled = true;
-    $('.send').disabled = true;
+    updateComposer();
   }
   clearInterval(timer);
   timer = setInterval(refresh, 4000);

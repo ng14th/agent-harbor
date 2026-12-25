@@ -15,9 +15,7 @@ const itemOrigin = file => file.origin || (file.format === 'legacy-image' ? '' :
 const itemTime = file => Number(file.createdAt ?? file.updatedAt) || 0;
 const maximum = 64 * 1024 * 1024;
 
-export function appendMediaReferences(input, files) {
-  if (!input || input.disabled || input.readOnly) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
-  const lines = [...new Set(files.map(file => {
+export function mediaReferenceLine(file) {
     if (/^harbor-(?:image|file|folder):[a-f0-9-]{36}$/.test(file.source || '')) return attachmentLink(file);
     const key = file.source || file.name;
     const output = key.startsWith('output:');
@@ -25,7 +23,11 @@ export function appendMediaReferences(input, files) {
     if (segments.some(part => !part || part === '.' || part === '..' || /[\x00-\x1f\x7f]/.test(part))) throw new Error(ui('Đường dẫn tệp không hợp lệ.'));
     const source = (output ? 'output:' : './') + segments.map(part => encodeURIComponent(part).replaceAll('(', '%28').replaceAll(')', '%29')).join('/');
     return attachmentLink({ ...file, source });
-  }))].filter(line => !input.value.split('\n').includes(line));
+}
+
+export function appendMediaReferences(input, files) {
+  if (!input || input.disabled || input.readOnly) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
+  const lines = [...new Set(files.map(mediaReferenceLine))].filter(line => !input.value.split('\n').includes(line));
   if (lines.length) {
     const at = input.value.trimEnd().length;
     const draft = input.value.trimEnd() + '\n\n' + lines.join('\n');

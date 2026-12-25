@@ -60,10 +60,10 @@ import { createTerminalOutput } from './features/terminals/terminal-output.js';
 import { createTerminalUsage } from './features/terminals/terminal-usage.js';
 import { createServerControls } from './features/servers/servers.js';
 import { trackWorkspaceViewport } from './app/workspace-viewport.js';
-import { appendMediaReferences } from './features/workspace/session-media.js';
 import { createSessionTools } from './features/workspace/session-tools.js';
 import { clearMediaReturn, clearMediaWorkspace, readMediaReturn, readMediaWorkspace, rememberMediaWorkspace } from './features/workspace/media-return.js';
 import './features/workspace/session-tools.css';
+import './features/workspace/media-reply-chips.css';
 import { renderServerMonitoring } from './features/servers/server-monitoring.js';
 import './features/servers/server-monitoring.css';
 import './components/voice-input.css';
@@ -327,7 +327,7 @@ function renderShell(preserveUI = false) {
   sessionTools?.dispose();
   sessionTools = createSessionTools({ api, serverId: selectedServer, triggerIcon: 'checklist', menuGroup: 'terminal-header-menu', onMediaReply: (session, files) => {
     if (view !== 'terminals' || selected !== session.id || session.provider === 'shell') throw new Error(ui('Mở phiên để phản hồi cho agent.'));
-    return appendMediaReferences(root.querySelector('#terminal-command'), files);
+    return terminalInput.addMediaReply(files);
   } });
   const inputState = preserveUI ? terminalInput?.captureState() : undefined;
   const teamState = preserveUI ? teamsView?.captureState() : undefined;

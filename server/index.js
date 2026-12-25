@@ -352,7 +352,7 @@ export async function createMonitor(options = {}) {
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
-  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
+  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
   app.use('/api', requireLogin);
   // Sudo secrets must never cross plaintext LAN or an unverified TLS hop.
   // Requests without passwords still use the normal authenticated transport.
@@ -498,6 +498,42 @@ export async function createMonitor(options = {}) {
       ws.close(4003, 'Session archived');
     }
   }
+  async function performSessionArchive(row, team) {
+    if (!row) throw archiveError(404, 'Không tìm thấy phiên hỗ trợ lưu trữ.');
+    const id = team ? row.sessionId : row.id, terminalId = team ? row.terminalId || row.sessionId : id;
+    const ids = new Set([id, terminalId]);
+    if (archivePending.has(id)) throw archiveBusy();
+    const captureScope = mediaScope(id);
+    for (const key of ids) archivePending.add(key);
+    archivePendingAccounts.set(id, team ? row.accountIds || [] : [row.accountId]);
+    try {
+      if (captureScope && !captureScope.archived) await media.capture(captureScope, true);
+      const result = team ? await teams.archive(id) : await terminalPrompts.archiveSession(id, () => terminals.archive(id));
+      disconnectArchived(ids);
+      revokeSudo(terminalId);
+      if (id !== terminalId) revokeSudo(id);
+      return result;
+    } catch (error) {
+      if (!team && archiveTerminal(id)) disconnectArchived(ids);
+      throw error;
+    } finally {
+      for (const key of ids) archivePending.delete(key);
+      archivePendingAccounts.delete(id);
+    }
+  }
+  async function restoreEmployeeTeamArchive(id) {
+    if (archivePending.has(id)) throw archiveBusy();
+    if (teams.archiveRequiresSudo(id)) throw archiveError(409, 'Phiên yêu cầu khôi phục từ Admin.');
+    const options = teams.archiveRestoreOptions(id);
+    if (options.replacementsRequired?.length) throw archiveError(409, 'Cần chọn agent thay thế tại Admin.');
+    archivePending.add(id);
+    try {
+      const locks = operationLocks();
+      for (const active of terminals.list()) if (active.accountId && active.status === 'running' && ['login','logout','check','install'].includes(active.kind)) locks.add(active.accountId);
+      if (terminals.list().filter(item => item.status === 'running').length >= 32) throw archiveError(409, 'Tối đa 32 phiên đang chạy.');
+      return await teams.restoreArchive(id, { accountLocks: locks, replacements: {} });
+    } finally { archivePending.delete(id); }
+  }
   function registerArchiveRoutes() {
     app.get('/api/session-archives', (_req, res) => res.json({ terminals: terminals.listArchives(), teams: teams.listArchives() }));
     app.get('/api/session-archives/:id/output', (req, res) => {
@@ -533,29 +569,8 @@ export async function createMonitor(options = {}) {
       });
       app.post(prefix + '/archive', async (req, res) => {
         const row = team ? teamArchiveRecord(req.params.id) : [...terminals.records(), ...terminals.listArchives()].find(item => item.id === req.params.id && item.kind === 'agent');
-        if (!row) return archiveResponseError(res, archiveError(404, 'Không tìm thấy phiên hỗ trợ lưu trữ.'));
-        const id = team ? row.sessionId : row.id, terminalId = team ? row.terminalId || row.sessionId : id;
-        const ids = new Set([id, terminalId]);
-        if (archivePending.has(id)) return archiveResponseError(res, archiveBusy());
-        const captureScope = mediaScope(id);
-        for (const key of ids) archivePending.add(key);
-        archivePendingAccounts.set(id, team ? row.accountIds || [] : [row.accountId]);
-        try {
-          if (captureScope && !captureScope.archived) await media.capture(captureScope, true);
-          const result = team ? await teams.archive(id) : await terminalPrompts.archiveSession(id, () => terminals.archive(id));
-          disconnectArchived(ids);
-          revokeSudo(terminalId);
-          if (id !== terminalId) revokeSudo(id);
-          res.json(result);
-        } catch (error) {
-          // Failed preflight leaves sockets attached. Only a committed terminal
-          // that's still shutting down after an error must be disconnected.
-          if (!team && archiveTerminal(id)) disconnectArchived(ids);
-          archiveResponseError(res, error);
-        } finally {
-          for (const key of ids) archivePending.delete(key);
-          archivePendingAccounts.delete(id);
-        }
+        try { res.json(await performSessionArchive(row, team)); }
+        catch (error) { archiveResponseError(res, error); }
       });
       app.get(prefix + '/restore-archive', (req, res) => {
         res.set('Cache-Control', 'no-store');
@@ -1290,22 +1305,28 @@ export async function createMonitor(options = {}) {
     sendSetupProgress(req, res, progress => teams.setSkills(req.body || {}, req.query.teamId, progress));
   });
   app.get('/api/team-runs', (req, res) => res.json(teams.list()));
+  async function removeTeamSession(id) {
+    if (archivePending.has(id)) throw archiveBusy();
+    const result = await teams.remove(id);
+    for (const scope of result.imageScopeIds) {
+      images.clear(scope); await clearMedia(scope); sudoSessions.get(scope)?.close(); sudoSessions.delete(scope);
+      for (const ws of wss.clients) if (!ws.serverId && (ws.teamRunId === scope || ws.sessionId === scope)) ws.close(4003, 'Session deleted');
+    }
+    return result;
+  }
+  function stopTeamSession(id) {
+    if (archiveBlocked(id)) throw archiveBusy();
+    const result = teams.stop(id);
+    revokeSudo(result.run.terminalId);
+    return result;
+  }
   app.delete('/api/team-runs/:id', async (req, res) => {
-    try {
-      const result = await teams.remove(req.params.id);
-      for (const id of result.imageScopeIds) {
-        images.clear(id); await clearMedia(id); sudoSessions.get(id)?.close(); sudoSessions.delete(id);
-        for (const ws of wss.clients) if (!ws.serverId && (ws.teamRunId === id || ws.sessionId === id)) ws.close(4003, 'Session deleted');
-      }
-      res.json(result);
-    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không xóa được phiên team.' : error.message }); }
+    try { res.json(await removeTeamSession(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không xóa được phiên team.' : error.message }); }
   });
   app.post('/api/team-runs/:id/stop', (req, res) => {
-    try {
-      const result = teams.stop(req.params.id), id = result.run.terminalId;
-      revokeSudo(id);
-      res.json(result);
-    } catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không dừng được phiên team.' : error.message }); }
+    try { res.json(stopTeamSession(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.code ? 'Không dừng được phiên team.' : error.message }); }
   });
   app.get('/api/team-runs/:id', (req, res) => {
     const run = teams.get(req.params.id);

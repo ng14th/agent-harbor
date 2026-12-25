@@ -560,6 +560,39 @@ test('employee workspace executes a real team runner with isolated account/task 
   const replied=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Reply fixture',reply:{requestId:replyTarget,author:'user'}},employee);assert.equal(replied.r.status,202,JSON.stringify(replied.body));
   await until(async()=>{const d=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null&&d.question==='Reply fixture';});
   const repliedHistory=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.equal(repliedHistory.question,'Reply fixture');assert.equal(repliedHistory.questionReply.author,'user');assert.match(repliedHistory.questionReply.excerpt,/Complete employee fixture/);assert.ok(!JSON.stringify(repliedHistory).includes(cwd));
+  // Actual employee lifecycle and host picker share the Admin runtime, but remain owner-scoped.
+  writeFileSync(join(cwd,'attachment.txt'),'host attachment fixture');
+  const listing=await call('/employee/tasks/'+id+'/attachment-browser','GET',undefined,employee);
+  assert.equal(listing.r.status,200,JSON.stringify(listing.body));assert.ok(listing.body.items.some(x=>x.name==='attachment.txt'));assert.ok(!JSON.stringify(listing.body).includes(cwd));
+  assert.equal((await call('/employee/tasks/'+id+'/attachment-browser?path='+encodeURIComponent('/etc'),'GET',undefined,employee)).r.status,403);
+  assert.equal((await call('/employee/tasks/'+id+'/attachment-browser','GET',undefined,other)).r.status,404);
+  const hostUpload=await call('/employee/tasks/'+id+'/attachments/host','POST',{path:'attachment.txt',folder:false},employee);
+  assert.equal(hostUpload.r.status,201,JSON.stringify(hostUpload.body));
+  const assetReplied=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Reply to authorized output',assetReplyIds:[got.body.files[0].id],attachmentIds:[hostUpload.body.id]},employee);
+  // Existing result media revision may have changed in a later turn; if so the stale ID is safely rejected.
+  if(assetReplied.r.status===404) {
+    const current=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;
+    const reply=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Reply to authorized output',assetReplyIds:[current.files[0].id],attachmentIds:[hostUpload.body.id]},employee);
+    assert.equal(reply.r.status,202,JSON.stringify(reply.body));
+  }else assert.equal(assetReplied.r.status,202,JSON.stringify(assetReplied.body));
+  await until(async()=>{const d=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null;});
+  assert.equal((await call('/employee/tasks/'+id+'/pause','POST',{},other)).r.status,404);
+  assert.equal((await call('/employee/tasks/'+id+'/pause','POST',{},employee)).r.status,200);
+  assert.equal((await call('/employee/tasks/'+id+'/resume','POST',{},employee)).r.status,202);
+  await until(async()=>{const d=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return d.status==='idle';});
+  assert.equal((await call('/employee/tasks/'+id+'/archive','POST',{},other)).r.status,404);
+  const archived=await call('/employee/tasks/'+id+'/archive','POST',{},employee);assert.equal(archived.r.status,200,JSON.stringify(archived.body));
+  assert.equal((await call('/employee/tasks/'+id,'GET',undefined,employee)).r.status,404);
+  assert.equal((await call('/employee/archives','GET',undefined,other)).body.length,0);
+  assert.ok((await call('/employee/archives','GET',undefined,employee)).body.some(row=>row.id===id));
+  const archivedHistory=await call('/employee/archives/'+id+'/conversation','GET',undefined,employee);
+  assert.equal(archivedHistory.r.status,200);assert.ok(!JSON.stringify(archivedHistory.body).includes(cwd));
+  assert.equal((await call('/employee/archives/'+id+'/restore','POST',{},other)).r.status,404);
+  const restored=await call('/employee/archives/'+id+'/restore','POST',{},employee);assert.equal(restored.r.status,200,JSON.stringify(restored.body));
+  assert.equal((await call('/employee/tasks/'+id,'DELETE',{confirmName:'wrong'},employee)).r.status,400);
+  assert.equal((await call('/employee/tasks/'+id,'DELETE',{confirmName:'Employee work'},other)).r.status,404);
+  const removed=await call('/employee/tasks/'+id,'DELETE',{confirmName:'Employee work'},employee);assert.equal(removed.r.status,200,JSON.stringify(removed.body));
+  assert.equal((await call('/employee/tasks/'+id,'GET',undefined,employee)).r.status,404);
   assert.equal((await call('/employee-admin/accounts/'+employeeId,'DELETE',undefined,adminCookie)).r.status,200);
   assert.equal((await call('/employee/tasks','GET',undefined,employee)).r.status,401);
   assert.equal((await call('/employee-admin/accounts/'+otherId,'DELETE',undefined,adminCookie)).r.status,200);

@@ -25,7 +25,7 @@ import { renderMarkdown } from '../../components/chat-content.js';
 import { renderTeamUsage, teamUsageAccounts } from './team-usage.js';
 import { matchesAgentName } from '../../components/agent-search.js';
 import { orderedTeamAgents, filterTeamAgents } from './team-agent-filter.js';
-import { appendMediaReferences } from '../workspace/session-media.js';
+import { createMediaReplyDrafts, renderMediaReplyChips, mergeMediaReplyText, splitMediaReplyText } from '../workspace/media-reply-chips.js';
 import { createSessionTools } from '../workspace/session-tools.js';
 import { sessionMediaSource } from '../../../shared/session-media-links.js';
 import { hasTeamResultLink, requestPreviewFiles, renderRequestPreviewLinks } from './team-result-links.js';
@@ -88,7 +88,10 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   const root = document.querySelector('#teams-view');
   const sessionTools = createSessionTools({ api, serverId, kind: 'team', triggerIcon: 'checklist', menuGroup: 'team-header-menu', onMediaReply: (session, files) => {
     if (currentRun?.sessionId !== session.id || !currentRun.canContinue) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
-    return appendMediaReferences(root.querySelector('#team-followup-prompt'), files);
+    const input = root.querySelector('#team-followup-prompt');
+    if (!input || input.disabled) throw new Error(ui('Mở phiên để phản hồi cho agent.'));
+    mediaReplies.add(session.id, files); showMediaReplies(session.id); updateTeamSend();
+    return () => input.focus({ preventScroll: false });
   } });
   const memberUsage = createTeamMemberUsage(api, () => { closeInfo(); selectTab('usage'); }, badge);
   const deletedRuns = new Set();
@@ -120,6 +123,13 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
   let promptQueue;
   const editBackups = new Map(initialState?.editBackups);
   const replyDrafts = new Map(initialState?.replyDrafts);
+  const mediaReplies = createMediaReplyDrafts(initialState?.mediaReplies);
+  function showMediaReplies(id) {
+    if (currentRun?.sessionId !== id) return;
+    renderMediaReplyChips(root.querySelector('#team-followup-form'), mediaReplies.get(id), line => {
+      mediaReplies.remove(id,line); showMediaReplies(id); updateTeamSend(); root.querySelector('#team-followup-prompt')?.focus();
+    }, sending.has(id) || teamSessionPaused(currentRun.status));
+  }
   function showReplyDraft(id) {
     const form = root.querySelector('#team-followup-form'), bar = form?.querySelector('.team-reply-draft');
     if (!bar || currentRun?.sessionId !== id) return;
@@ -142,7 +152,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     if (!form || !currentRun) return;
     const legacyBusy = ['running', 'paused', 'pausing'].includes(currentRun.status) || currentRun.pending;
     const text = form.querySelector('textarea').value, statusQuery = isTeamStatusQuery(text);
-    renderComposerAction(form.querySelector('[type="submit"], [data-action]'), { text, hasAttachments: images.hasImages, state: promptQueue?.state, disabled: teamSessionPaused(currentRun.status) || sending.has(currentRun.sessionId) || !statusQuery && (images.blocked || promptQueue?.checking || promptQueue?.busy || !promptQueue?.supported && legacyBusy) }, action => promptQueue.control(action));
+    renderComposerAction(form.querySelector('[type="submit"], [data-action]'), { text, hasAttachments: images.hasImages || mediaReplies.get(currentRun.sessionId).length > 0, state: promptQueue?.state, disabled: teamSessionPaused(currentRun.status) || sending.has(currentRun.sessionId) || !statusQuery && (images.blocked || promptQueue?.checking || promptQueue?.busy || !promptQueue?.supported && legacyBusy) }, action => promptQueue.control(action));
   }
   promptQueue = createComposerQueue({
     api, initialState: initialState?.queue, onState: updateTeamSend,
@@ -154,16 +164,16 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       if (kind === 'cancel') {
         const backup = editBackups.get(id); editBackups.delete(id);
         textarea.value = backup?.text || ''; images.restoreState([[id, backup?.images || []]]);
-        setReplyDraft(id, backup?.quote);
+        setReplyDraft(id, backup?.quote); mediaReplies.set(id,backup?.media);
       } else {
-        if (!editBackups.has(id)) editBackups.set(id, { text: textarea.value, images: images.snapshot(), quote: replyDrafts.get(id) });
+        if (!editBackups.has(id)) editBackups.set(id, { text: textarea.value, images: images.snapshot(), quote: replyDrafts.get(id), media: mediaReplies.get(id) });
         await images.restoreAttachments(id, item.attachments);
         if (disposed || currentRun?.sessionId !== id || activeRun !== id) return;
         const saved = readTeamReply(item.prompt || item.text);
         setReplyDraft(id, saved.quote);
-        textarea.value = saved.quote && item.text === item.prompt ? saved.text : item.text;
+        const split=splitMediaReplyText(saved.quote && item.text === item.prompt ? saved.text : item.text); textarea.value=split.text; mediaReplies.set(id,split.entries);
       }
-      drafts.set(id, textarea.value); textarea.oninput(); updateTeamSend(); textarea.focus({ preventScroll: true });
+      showMediaReplies(id); drafts.set(id, textarea.value); textarea.oninput(); updateTeamSend(); textarea.focus({ preventScroll: true });
     },
   });
   if (initialState?.images) images.restoreState(initialState.images);
@@ -1066,6 +1076,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     attachmentInput.inert = composerPaused;
     form.querySelector('.team-reply-cancel').disabled = composerPaused;
     showReplyDraft(run.sessionId);
+    showMediaReplies(run.sessionId);
     form.querySelector('.team-reply-cancel').onclick = () => { setReplyDraft(run.sessionId, null); textarea.focus(); };
     conversation.querySelectorAll('[data-team-reply]').forEach(button => { button.onclick = () => {
       if (currentRun?.sessionId !== run.sessionId || activeRun !== run.sessionId) return;
@@ -1110,17 +1121,17 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       }
       if (images.blocked || busy && !promptQueue.supported || sending.has(run.sessionId) || promptQueue.checking || promptQueue.busy) return;
       voice.stop();
-      const draft = textarea.value; if (!draft.trim() && !images.hasImages) return;
+      const draft = textarea.value, media=mediaReplies.get(run.sessionId); if (!draft.trim() && !images.hasImages && !media.length) return;
       const attached = images.snapshot(), quote = replyDrafts.get(run.sessionId);
       const button = form.querySelector('[type="submit"], [data-action]'); sending.add(run.sessionId); button.disabled = true;
-      images.setSending(run.sessionId, true);
+      images.setSending(run.sessionId, true); showMediaReplies(run.sessionId);
       try {
-        const prepared = await images.prepare(run.sessionId, attached), prompt = appendTeamReply(images.prompt(draft, prepared), quote);
+        const prepared = await images.prepare(run.sessionId, attached), textWithMedia=mergeMediaReplyText(draft,media), prompt = appendTeamReply(images.prompt(textWithMedia, prepared), quote);
         if (prompt.length > 6000) throw new Error(ui('Nội dung kèm đính kèm vượt 6.000 ký tự.'));
         if (disposed || activeRun !== run.sessionId || currentRun?.sessionId !== run.sessionId || teamSessionPaused(currentRun.status)) return;
-        if (promptQueue.supported) await promptQueue.submit({ text: draft, prompt, attachments: prepared });
+        if (promptQueue.supported) await promptQueue.submit({ text: textWithMedia, prompt, attachments: prepared });
         else await api(`/team-runs/${encodeURIComponent(run.sessionId)}/messages`, { method: 'POST', body: JSON.stringify({ prompt }) });
-        images.clear(run.sessionId, attached);
+        images.clear(run.sessionId, attached); mediaReplies.clear(run.sessionId); showMediaReplies(run.sessionId);
         if (replyDrafts.get(run.sessionId) === quote) setReplyDraft(run.sessionId, null);
         editBackups.delete(run.sessionId);
         if (drafts.get(run.sessionId) === draft) drafts.delete(run.sessionId);
@@ -1128,7 +1139,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
         reading.set(run.sessionId, { ...reading.get(run.sessionId), bottom: true });
         await refreshWorkspace();
       } catch (error) { if (form.isConnected) form.querySelector('#team-followup-error').textContent = error.message; }
-      finally { sending.delete(run.sessionId); images.setSending(run.sessionId, false); updateTeamSend(); }
+      finally { sending.delete(run.sessionId); images.setSending(run.sessionId, false); showMediaReplies(run.sessionId); updateTeamSend(); }
     };
     updateTeamSend();
   }
@@ -1136,7 +1147,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     return archives.confirm(`/team-runs/${encodeURIComponent(run.sessionId)}/archive`, async () => {
       const id = run.sessionId;
       allRuns = allRuns.filter(row => row.sessionId !== id); runs = runs.filter(row => row.sessionId !== id);
-      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id); replyDrafts.delete(id);
+      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id); replyDrafts.delete(id); mediaReplies.clear(id);
       promptQueue.forget(id);
       if (activeRun === id) {
         voice.stop(); closeInfo(); memberUsage.close(); sessionTools.close();
@@ -1186,7 +1197,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     openDialog(ui(archived ? 'Xóa phiên đã lưu trữ?' : 'Kết thúc phiên team?'), ui`<p class="dialog-description">Xóa phiên, lịch sử hội thoại, bộ nhớ, hàng đợi và đính kèm do ứng dụng quản lý. Không thể tiếp tục lại phiên sau khi xóa.</p>${confirmation.markup}`, ui(archived ? 'Xóa phiên' : 'Kết thúc phiên'), async () => {
       const result = await api(`/team-runs/${encodeURIComponent(id)}`, { method: 'DELETE' });
       deletedRuns.add(id);
-      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id); replyDrafts.delete(id);
+      drafts.delete(id); reading.delete(id); editBackups.delete(id); sending.delete(id); progressReplies.delete(id); replyDrafts.delete(id); mediaReplies.clear(id);
       promptQueue.forget(id);
       for (const scope of result.imageScopeIds || []) {
         clearImageScope(scope);
@@ -1447,5 +1458,5 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       button: document.querySelector('#browse-team-cwd'), picker: document.querySelector('#team-cwd-picker'),
     });
   }
-  return { get busy() { return voice.active || images.busy || taskImages?.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, agentSearch: agentSearchField.value, agentFilter: agentFilterType.value, drafts: [...drafts], replyDrafts: [...replyDrafts], reading: [...reading], progressReplies: [...progressReplies], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, async restoreMedia(state) { if (await openRun(state.id)) sessionTools.restoreMedia(state); }, deleteRun, openSessionRowActions, openArchived, listRunGroups, renderRunList, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { closeArchiveWorkspace(); voice.stop(); closeSessionMenu(); closeInfo(); sessionTools.close(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose(options) { closeArchiveWorkspace(); disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); desktopTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(options); taskImages?.dispose(); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
+  return { get busy() { return voice.active || images.busy || taskImages?.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, agentSearch: agentSearchField.value, agentFilter: agentFilterType.value, drafts: [...drafts], replyDrafts: [...replyDrafts], mediaReplies: mediaReplies.capture(), reading: [...reading], progressReplies: [...progressReplies], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, async restoreMedia(state) { if (await openRun(state.id)) sessionTools.restoreMedia(state); }, deleteRun, openSessionRowActions, openArchived, listRunGroups, renderRunList, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { closeArchiveWorkspace(); voice.stop(); closeSessionMenu(); closeInfo(); sessionTools.close(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose(options) { closeArchiveWorkspace(); disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); desktopTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(options); taskImages?.dispose(); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
 }

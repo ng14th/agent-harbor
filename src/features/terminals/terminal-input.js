@@ -1,4 +1,5 @@
 import { ui } from '../../app/i18n.js';
+import { createMediaReplyDrafts, renderMediaReplyChips, mergeMediaReplyText, splitMediaReplyText } from '../workspace/media-reply-chips.js';
 import { createImageInput } from '../workspace/images.js';
 import { createVoiceInput } from '../../components/voice-input.js';
 import { pasteComposerText } from '../../components/composer-paste.js';
@@ -63,6 +64,7 @@ export function terminalControlKey(key, { ctrl = false, shift = false, alt = fal
 
 export function createTerminalInput(root, { send, sendPrompt, bracketed, applicationCursor = () => false, interaction = () => false, onDirect, api, initialState, promptControls = false, queueRoot, queueControlsRoot }) {
   const drafts = new Map(initialState?.drafts);
+  const mediaReplies = createMediaReplyDrafts(initialState?.mediaReplies);
   const streamed = new Map(initialState?.streamed);
   const cursors = new Map(initialState?.cursors);
   const modifiers = { ctrl: false, shift: false, alt: false };
@@ -78,9 +80,10 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
   const images = api ? createImageInput(api, () => imagesAvailable ? currentId : null, updateSubmit) : null;
   if (initialState?.images) images?.restoreState(initialState.images);
   images?.bind(input, attachmentInput, { attachmentMenu: true });
+  function showMediaReplies() { renderMediaReplyChips(form,mediaReplies.get(currentId),line=>{mediaReplies.remove(currentId,line);showMediaReplies();updateSubmit();input.focus();},sending||sessionPaused); }
   function updateSubmit() {
     if (!promptControls || !imagesAvailable) { submit.disabled = !connected || sending || Boolean(images?.blocked); return; }
-    renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages, state: queue?.state, disabled: !connected || !sessionAvailable || sending || images?.blocked || queue?.checking || queue?.busy }, action => queue.control(action));
+    renderComposerAction(submit, { text: input.value, hasAttachments: images?.hasImages || mediaReplies.get(currentId).length > 0, state: queue?.state, disabled: !connected || !sessionAvailable || sending || images?.blocked || queue?.checking || queue?.busy }, action => queue.control(action));
   }
   if (promptControls && api) queue = createComposerQueue({
     api, controlsRoot: queueControlsRoot, initialState: initialState?.queue, onState() { updateSubmit(); if (!sending && !composing) syncDraft(input.value); }, onError: message => { status.textContent = message; },
@@ -88,14 +91,14 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       const id = currentId;
       if (kind === 'cancel') {
         const backup = editBackups.get(id); editBackups.delete(id);
-        input.value = backup?.text || ''; images?.restoreState([[id, backup?.images || []]]);
+        input.value = backup?.text || ''; images?.restoreState([[id, backup?.images || []]]); mediaReplies.set(id,backup?.media);
       } else {
-        if (!editBackups.has(id)) editBackups.set(id, { text: input.value, images: images?.snapshot() || [] });
+        if (!editBackups.has(id)) editBackups.set(id, { text: input.value, images: images?.snapshot() || [],media:mediaReplies.get(id) });
         await images?.restoreAttachments(id, item.attachments);
         if (disposed || currentId !== id) return;
-        input.value = item.text; streamed.delete(id);
+        const split=splitMediaReplyText(item.text);input.value=split.text;mediaReplies.set(id,split.entries);streamed.delete(id);
       }
-      drafts.set(id, input.value); resize(); updateDirect(); updateSubmit(); input.focus({ preventScroll: true });
+      showMediaReplies();drafts.set(id, input.value); resize(); updateDirect(); updateSubmit(); input.focus({ preventScroll: true });
     },
   });
   const keys = ['Enter', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Ctrl+C'];
@@ -166,7 +169,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     }
     const data = terminalControlKey(key, { ...pressed, applicationCursor: applicationCursor() });
     if (data === null) return;
-    if (!interaction() && data === '\r' && input.value) { resetModifiers(); form.requestSubmit(); return; }
+    if (!interaction() && data === '\r' && (input.value || mediaReplies.get(currentId).length)) { resetModifiers(); form.requestSubmit(); return; }
     if (!interaction() && input.value && !direct.checked && data !== '\x03') { status.textContent = ui('Gửi hoặc xóa nội dung trước khi dùng phím điều khiển.'); return; }
     if (!connected || !send(data)) { status.textContent = ui('Chưa kết nối terminal.'); return; }
     receiveDirectInput(data);
@@ -179,7 +182,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       if (!event.type || event.type === 'keydown') sendControl(event.key, { ctrl: event.ctrlKey, shift: event.shiftKey, alt: event.altKey });
       return true;
     }
-    if (disposed || sending || composing || event.isComposing || event.keyCode === 229 || event.metaKey || input.value || images?.hasImages || !keys.includes(event.key)) return false;
+    if (disposed || sending || composing || event.isComposing || event.keyCode === 229 || event.metaKey || input.value || images?.hasImages || mediaReplies.get(currentId).length || !keys.includes(event.key)) return false;
     event.preventDefault();
     if (!event.type || event.type === 'keydown') sendControl(event.key, {
       ctrl: modifiers.ctrl || event.ctrlKey,
@@ -209,20 +212,20 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     event.preventDefault();
     voice.stop();
     if (sessionPaused || queue?.checking || queue?.busy) return;
-    if (sending || composing || (!input.value.trim() && !images?.hasImages)) return;
+    if (sending || composing || (!input.value.trim() && !images?.hasImages && !mediaReplies.get(currentId).length)) return;
     if (images?.blocked) return;
-    const id = currentId, text = input.value, attached = images?.snapshot() || [];
+    const id = currentId, text = input.value, attached = images?.snapshot() || [], media=mediaReplies.get(id);
     sending = true; submit.disabled = true; input.readOnly = true;
-    images?.setSending(id, true);
+    images?.setSending(id, true);showMediaReplies();
     try {
       const prepared = images ? await images.prepare(id, attached) : [];
-      const prompt = images ? images.prompt(text, prepared) : text;
+      const textWithMedia=mergeMediaReplyText(text,media), prompt = images ? images.prompt(textWithMedia, prepared) : textWithMedia;
       if (prompt.length > 32000) throw new Error(ui('Nội dung kèm đính kèm vượt 32.000 ký tự.'));
       if (disposed || currentId !== id || sessionPaused) return;
       if (!alignCursor()) { status.textContent = ui('Chưa kết nối terminal. Nội dung nhập được giữ lại.'); return; }
       const live = !queue?.supported && syncDraft(prompt);
-      const sent = queue?.supported ? connected && await queue.submit({ text, prompt, attachments: prepared, streamedCharacters: [...(streamed.get(id) || '')].length }) : connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
-      if (sent) { streamed.delete(id); cursors.delete(id); images?.clear(id, attached); }
+      const sent = queue?.supported ? connected && await queue.submit({ text:textWithMedia, prompt, attachments: prepared, streamedCharacters: [...(streamed.get(id) || '')].length }) : connected && (live || eraseDraft()) && await (sendPrompt ? sendPrompt(prompt, { streamed: live }) : send(live ? '\r' : terminalPayload(prompt, bracketed())));
+      if (sent) { streamed.delete(id); cursors.delete(id); images?.clear(id, attached);mediaReplies.clear(id); }
       if (disposed || currentId !== id) return;
       if (!sent) { status.textContent = ui('Chưa kết nối terminal. Nội dung nhập được giữ lại.'); return; }
       if (input.value === text) { input.value = ''; drafts.delete(id); }
@@ -230,7 +233,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       status.textContent = ''; resize(); updateDirect(); input.focus({ preventScroll: true });
     } catch (error) {
       if (currentId === id) status.textContent = `${ui('Chưa gửi được. Nội dung nhập được giữ lại.')}${error.message ? ' ' + error.message : ''}`;
-    } finally { sending = false; input.readOnly = false; images?.setSending(id, false); updateSubmit(); }
+    } finally { sending = false; input.readOnly = false; images?.setSending(id, false);showMediaReplies(); updateSubmit(); }
   };
   tools.querySelectorAll('[data-terminal-key]').forEach(button => { button.onclick = () => {
     const key = keys[Number(button.dataset.terminalKey)];
@@ -277,11 +280,12 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
     mountTools(target) { target.append(tools); },
     receiveDirectInput,
     get busy() { return sending || composing || voice.active || Boolean(images?.busy || queue?.busy); },
-    captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], streamed: [...streamed], cursors: [...cursors], direct: direct.checked, images: images?.captureState(), queue: queue?.captureState(), editBackups: [...editBackups] }; },
+    addMediaReply(files) { if(input.disabled || !currentId || sending) throw new Error(ui('Mở phiên để phản hồi cho agent.')); mediaReplies.add(currentId,files);showMediaReplies();updateSubmit();return ()=>input.focus(); },
+    captureState() { if (currentId) drafts.set(currentId, input.value); return { drafts: [...drafts], mediaReplies:mediaReplies.capture(), streamed: [...streamed], cursors: [...cursors], direct: direct.checked, images: images?.captureState(), queue: queue?.captureState(), editBackups: [...editBackups] }; },
     dispose(options) { disposed = true; voice.dispose(); images?.dispose(options); queue?.dispose(); drafts.clear(); streamed.clear(); cursors.clear(); },
     stopVoice() { voice.stop(); },
     resetStream(id) { streamed.delete(id); cursors.delete(id); if (id === currentId) pendingSequence = ''; },
-    cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); pendingSequence = ''; input.value = ''; resize(); updateDirect(); },
+    cancelDraft() { voice.stop(); streamed.delete(currentId); cursors.delete(currentId); drafts.delete(currentId); mediaReplies.clear(currentId);showMediaReplies();pendingSequence = ''; input.value = ''; resize(); updateDirect(); },
     pasteImages(event) { if (sessionPaused || !images?.paste(event)) return false; input.focus({ preventScroll: true }); return true; },
     pasteText(event) { return !sessionPaused && pasteComposerText(input, event); },
     get direct() { return directEnabled(); },
@@ -303,6 +307,7 @@ export function createTerminalInput(root, { send, sendPrompt, bracketed, applica
       if (currentId !== id) { resetModifiers(); pendingSequence = ''; if (currentId) drafts.set(currentId, input.value); currentId = id; input.value = drafts.get(id) || ''; resize(); }
       updateDirect();
       images?.render();
+      showMediaReplies();
       submit.disabled = !connected || sending;
       queue?.mount(queueRoot, promptEndpoint, id, Boolean(id && allowImages));
       tools.querySelectorAll('[data-terminal-key]').forEach(button => { button.disabled = !connected; });
