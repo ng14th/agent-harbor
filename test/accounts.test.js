@@ -334,7 +334,7 @@ test('a failed CLI logout keeps the named profile active and preserves its crede
   assert.equal(readFileSync(join(path, 'auth.json'), 'utf8'), original);
 });
 
-test('new agent terminals start Codex and Claude with full access and Antigravity in sandboxed Auto mode', async () => {
+test('new agent terminals omit full-access flags until server permission is enabled', async () => {
   const flags = { codex: ['--dangerously-bypass-approvals-and-sandbox'], claude: ['--dangerously-skip-permissions'], gemini: ['--mode', 'auto', '--sandbox'] };
   for (const [provider, expected] of Object.entries(flags)) {
     const name = `${provider} startup mode`;
@@ -347,8 +347,10 @@ test('new agent terminals start Codex and Claude with full access and Antigravit
       const marker = join(profile, ...(provider === 'gemini' ? ['.gemini'] : []), 'agent-start.json');
       await until(() => existsSync(marker));
       const started = JSON.parse(readFileSync(marker, 'utf8'));
-      const required = [...monitor.accounts.args(account), ...expected];
+      const required = monitor.accounts.args(account);
       assert.deepEqual(started.args.slice(0, required.length), required);
+      assert.ok(expected.every(flag => !started.args.includes(flag)), JSON.stringify(started.args));
+      assert.equal(monitor.terminals.serverAccess(result.body.id).enabled, false);
       if (provider === 'gemini') assert.ok(!started.args.includes('--dangerously-skip-permissions'));
       assert.ok(monitor.store.get('terminalLifecycle')[result.body.id].activityFile);
       // Login, model discovery and team transports keep their own permission settings.

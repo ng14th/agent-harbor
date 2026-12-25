@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { ui, setLanguage } from '../apps/admin/src/app/i18n.js';
 import { renderModelEffort, bindModelEffort } from '../apps/admin/src/components/model-effort.js';
+import { agentProbeStatus } from '../apps/admin/src/features/accounts/agent-probe-ui.js';
 
 const source = readFileSync(new URL('../apps/admin/src/main.js', import.meta.url), 'utf8');
 const body = source.slice(source.indexOf('function accountBody(account)'), source.indexOf('function cloneSection('));
@@ -11,7 +12,7 @@ const editor = source.slice(source.indexOf('async function editAccountModel(id)'
 
 test('every supported account exposes its saved model/effort and an enabled settings button', () => {
   setLanguage('vi');
-  const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountQuota: () => '', icon: () => '', accountStates: () => ({ unknown: 'Unknown' }) });
+  const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountProbeResults: new Map(), selectedServer: 'local', agentProbeStatus, accountQuota: () => '', icon: () => '', accountStates: () => ({ unknown: 'Unknown' }) });
   vm.runInContext(body, context);
   for (const provider of ['codex', 'claude', 'gemini']) {
     const html = context.accountBody({ id: provider, provider, name: provider, installed: true, busy: true, path: '/profile', modelSelection: { model: 'pro', effort: 'high' } });
@@ -49,7 +50,7 @@ test('all account editors save the selected values and catalog revision; Antigra
 
 
 test('model and effort use the same cube and brain glyphs on account cards and editors', () => {
-  const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountQuota: () => '', icon: name => `<i>${name}</i>`, accountStates: () => ({ unknown: 'Unknown' }), expandedAccountDetails: new Set(), accountStatusLabel: () => 'Saved' });
+  const context = vm.createContext({ ui, esc: String, overview: { sessions: [] }, accountBusy: new Set(), accountProbeResults: new Map(), selectedServer: 'local', agentProbeStatus, accountQuota: () => '', icon: name => `<i>${name}</i>`, accountStates: () => ({ unknown: 'Unknown' }), expandedAccountDetails: new Set(), accountStatusLabel: () => 'Saved' });
   vm.runInContext(body, context);
   const account = {id:'codex', provider:'codex', name:'Test', installed:true, path:'/profile', modelSelection:{model:'pro', effort:'high'}};
   assert.match(context.accountBody(account), /<i>model<\/i><span class="account-model-label">Model<\/span><span class="account-model-value" title="pro">pro/);

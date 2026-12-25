@@ -57,13 +57,14 @@ const send=message=>console.log(JSON.stringify(message));
 let claudeId=args[args.indexOf(args.includes('--resume')?'--resume':'--session-id')+1];
 function respond(id,text,leader,done){
  const thread=sessions[id];thread.history+=text+'\\n';save();const input=harnessDecision.readPrompt(thread.history);
- const expected=leader?'plan':provider==='claude'?'acceptEdits':'accept-edits';
+ const fullAccess=provider==='claude'?args.includes('--allow-dangerously-skip-permissions'):provider==='gemini'?args.includes('--dangerously-skip-permissions'):false;
+ const expected=fullAccess?(provider==='claude'?'bypassPermissions':'default'):leader?'plan':provider==='claude'?'acceptEdits':'accept-edits';
  if(!home||!fs.existsSync(path.join(home,provider==='codex'?'auth.json':provider==='claude'?'.credentials.json':'.gemini/antigravity-cli/antigravity-oauth-token'))||process.env[({codex:'OPENAI_API_KEY',claude:'ANTHROPIC_API_KEY',gemini:'GEMINI_API_KEY'})[provider]])process.exit(8);
- if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||args.includes('--no-session-persistence')))process.exit(9);
+ if(provider==='claude'&&(args[args.indexOf('--permission-mode')+1]!==expected||leader&&!fullAccess&&args[args.indexOf('--tools')+1]!=='Read,Glob,Grep'||fullAccess&&args.includes('--tools')||args.includes('--no-session-persistence')))process.exit(9);
  if(provider==='gemini'&&(args[0]!=='acp'||thread.mode!==expected))process.exit(10);
- if(provider==='claude'&&(leader?args[args.indexOf('--permission-prompts')+1]!=='none':args[args.indexOf('--permission-prompt-tool')+1]!=='stdio'))process.exit(12);
- if(args.some(a=>/bypass|yolo/.test(a)))process.exit(11);
- fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,pid:process.pid,sessionId:id,prompt:text})+'\\n');
+ if(provider==='claude'&&(leader&&!fullAccess?args[args.indexOf('--permission-prompts')+1]!=='none':args[args.indexOf('--permission-prompt-tool')+1]!=='stdio'))process.exit(12);
+ if(args.some(a=>/yolo/.test(a))||args.includes('bypassPermissions')&&!fullAccess)process.exit(11);
+ fs.appendFileSync(path.join(process.cwd(),'mixed-calls.jsonl'),JSON.stringify({provider,home,leader,fullAccess,pid:process.pid,sessionId:id,prompt:text})+'\\n');
  const task=[...input.matchAll(/USER TASK:\\n([\\s\\S]*?)\\n\\n(?:TEAM:|SHARED CONVERSATION)/g)].at(-1)[1];
  if(!leader&&task.startsWith('QUESTION_REVIEW_'))fs.writeFileSync(path.join(process.cwd(),'review.txt'),task+'\\n');
  if(!leader&&task==='HOLD_WORKER'){fs.writeFileSync(path.join(process.cwd(),'mixed-held-pid'),String(process.pid));return;}
@@ -93,20 +94,22 @@ let pending='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>
  if(m.method?.startsWith('account/'))send({id:m.id,error:{code:-32601,message:'Fixture unsupported'}});
  if(['thread/start','session/new'].includes(m.method)){
   if(provider==='gemini'&&!fs.existsSync(path.join(home,'.gemini/antigravity-cli/antigravity-oauth-token'))){send({id:m.id,error:{code:-32000,message:'Authentication required'}});continue;}
-  const id=crypto.randomUUID();sessions[id]={history:''};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,configOptions:modelOptions(),modes:{currentModeId:'default'}}});
+  const id=crypto.randomUUID();sessions[id]={history:'',mode:'default'};save();send({id:m.id,result:provider==='codex'?{thread:{id}}:{sessionId:id,configOptions:modelOptions(),modes:{currentModeId:'default'}}});
  }
  if(['thread/resume','session/load'].includes(m.method)){
   const id=m.params.threadId||m.params.sessionId;
   if(!sessions[id]){send({id:m.id,error:{code:404,message:'Missing native session'}});continue;}
-  if(provider==='gemini')send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OLD_REPLAY_SHOULD_NOT_BE_FINAL'}}}});
+  if(provider==='gemini'){sessions[id].mode='default';save();}if(provider==='gemini')send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OLD_REPLAY_SHOULD_NOT_BE_FINAL'}}}});
   send({id:m.id,result:provider==='codex'?{thread:{id}}:{configOptions:modelOptions(),modes:{currentModeId:'default'}}});
  }
  if(m.method==='session/set_mode'){sessions[m.params.sessionId].mode=m.params.modeId;save();send({id:m.id,result:{}});}
  if(m.method==='session/set_config_option'){if(m.params.configId==='model')selectedModel=m.params.value;send({id:m.id,result:{configOptions:modelOptions()}});}
  if(m.method==='session/set_model')send({id:m.id,result:{}});
  if(['turn/start','session/prompt'].includes(m.method)){
-  const id=m.params.threadId||m.params.sessionId,leader=provider==='codex'?!!m.params.outputSchema:sessions[id].mode==='plan';
+  const id=m.params.threadId||m.params.sessionId;
   const text=provider==='codex'?m.params.input[0].text:m.params.prompt[0].text,turnId=crypto.randomUUID();
+  if(provider==='gemini'){try{const envelope=JSON.parse(text);if(envelope.team)sessions[id].leader=true;else if(envelope.agent)sessions[id].leader=false;}catch{}save();}
+  const leader=provider==='codex'?!!m.params.outputSchema:sessions[id].leader??(sessions[id].mode==='plan');
   const blocks=provider==='codex'?m.params.input:m.params.prompt;if(blocks.length>1)fs.appendFileSync(path.join(process.cwd(),'image-inputs.jsonl'),JSON.stringify({provider,blocks})+'\\n');
   if(provider==='codex')send({id:m.id,result:{turn:{id:turnId,status:'inProgress'}}});
   respond(id,text,leader,result=>{
@@ -229,9 +232,15 @@ test('Team agent timeout defaults persist, Employee inherits trusted values and 
 
 async function launch(provider, prompt = 'Complete mixed fixture', cwd = directory) {
   const leader = agents.find(row => row.provider === provider);
+  // Session creation now honors the Team's configured Leader. Change the
+  // fixture Team explicitly before exercising a different provider as Leader.
+  const configured = await request('/teams/' + team.id + '/leader', 'PUT', { leaderId: leader.id });
+  assert.equal(configured.status, 200, JSON.stringify(configured.body));
   const result = await request('/team-runs', 'POST', { name: 'Mixed run', teamId: team.id, cwd, prompt, coordinationPrompt: 'Delegate to each worker then summarize.', leaderId: leader.id, agentIds: agents.map(row => row.id) });
   assert.equal(result.status, 201, JSON.stringify(result.body));
   assert.equal(result.body.session.provider, provider);
+  const assigned=(await request('/team-runs/'+result.body.session.id)).body;
+  assert.equal(assigned.members.find(member=>member.id===leader.id).accessMode,'full-access');
   return result.body.session.id;
 }
 async function idle(id) { await until(async () => (await request(`/team-runs/${id}`)).body.status === 'idle'); return (await request(`/team-runs/${id}`)).body; }
@@ -334,6 +343,10 @@ test('each CLI can coordinate a mixed team and accept follow-ups across service 
   for (const provider of ['codex', 'claude', 'gemini']) {
     assert.ok(calls.some(row => row.provider === provider && row.leader));
     assert.ok(calls.some(row => row.provider === provider && !row.leader));
+    if(provider!=='codex'){
+      assert.ok(calls.some(row=>row.provider===provider&&row.leader&&row.fullAccess));
+      assert.ok(calls.filter(row=>row.provider===provider&&!row.leader).every(row=>!row.fullAccess));
+    }
     const member = agents.find(agent => agent.provider === provider);
     assert.ok(calls.filter(row => row.provider === provider).every(row => row.home === monitor.accounts.configPath(monitor.accounts.get(member.accountId))));
   }

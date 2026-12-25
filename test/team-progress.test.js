@@ -59,7 +59,7 @@ test('status remains sendable while work or queue controls are busy', () => {
   const context = vm.createContext({
     teamSessionPaused,
     root: { querySelector: () => ({ querySelector: selector => selector === 'textarea' ? textarea : {} }) },
-    currentRun: run(), sending: new Set(), images: { hasImages: false }, isTeamStatusQuery,
+    currentRun: run(), sending: new Set(), images: { hasImages: false }, mediaReplies: { get: () => [] }, isTeamStatusQuery,
     promptQueue: { supported: false, checking: true, busy: true }, renderComposerAction: (_button, value) => options.push(value),
   });
   const from = source.indexOf('  function updateTeamSend() {');

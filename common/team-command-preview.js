@@ -169,7 +169,7 @@ function safeCommand(tokens,cwd) {
     else return false;
     return flags(args,['--','--silent','--quiet','--no-audit','--offline','--no-fund','--watch=false','--runInBand'],false,cwd);
   }
-  if(base==='go')return ['test','build','vet','fmt','list'].includes(args[0])&&flags(args.slice(1),['-v','-race','-count=1','-trimpath','-mod=readonly','...'],true,cwd);
+  if(base==='go')return ['test','build','vet','fmt','list'].includes(args[0])&&flags(args.slice(1),['-v','-race','-count=1','-trimpath','-mod=readonly','...','./...'],true,cwd);
   if(base==='cargo')return ['test','build','check','clippy','fmt'].includes(args[0])&&flags(args.slice(1),['--release','--all','--workspace','--all-targets','--all-features','--offline','--locked','--check','-q'],false,cwd);
   if(base==='make')return flags(args,['all','build','test','check','clean','-j','-n','-s','-j2','-j4','-j8'],false,cwd);
   if(base==='cmake')return flags(args,['--build','--parallel','--configure','-S','-B','--target','build','test'],true,cwd);
