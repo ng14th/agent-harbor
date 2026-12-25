@@ -847,7 +847,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       (account?.provider === 'gemini' || ['running', 'idle', 'paused', 'pausing'].includes(state(record).status) || existsSync(join(dataDir, 'team-runs', record.id, 'next-prompt.json')))
     ));
   }
-  function prepareRun(input, accountLocks, creating = false, modelOverrides = null) {
+  function prepareRun(input, accountLocks, creating = false, modelOverrides = null, employeeRestricted = false) {
     if (input.leaderSubagentsEnabled !== undefined && typeof input.leaderSubagentsEnabled !== 'boolean') throw new Error('Tùy chọn subagents không hợp lệ.');
     subagentSettings(input.leaderSubagentSettings);
     const name = text(input.name, 'Tên phiên', 80);
@@ -866,9 +866,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (account.archivedAt) throw new Error(`Tài khoản ${account.name} đã bị xóa. Chọn tài khoản đang kết nối trước khi mở phiên.`);
       const command = account.connectionMode === 'api' ? process.execPath : accounts.cliCommand(account);
       if (!command) throw new Error(`${providers[account.provider].name} chưa được cài trên Mac.`);
-      return { ...agent, libraryAccessMode: agent.accessMode, ...(id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
+      return { ...agent, libraryAccessMode: agent.accessMode, ...(employeeRestricted ? { accessMode: 'default' } : id === catalog.leaderId && id === input.leaderId ? { accessMode: 'full-access' } : {}), command, scope: accounts.environment(account), args: accounts.args(account) };
     });
-    members = memberPolicies(members, input.leaderId, input.memberSettings, { forceLeader: catalog.leaderId === input.leaderId, modelOverrides });
+    members = memberPolicies(members, input.leaderId, input.memberSettings, { forceLeader: !employeeRestricted && catalog.leaderId === input.leaderId, modelOverrides });
     folders.assertAvailable(members.map(member => accounts.get(member.accountId)), input.teamId || 'legacy', catalog.path);
     if (!members.some(member => member.id === input.leaderId)) throw new Error('Trưởng nhóm phải thuộc các agent đã chọn.');
     const active = terminals.list().filter(session => session.status === 'running');
@@ -892,12 +892,14 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     member.sharedInstructions = '';
     member.sharedResourcePath = '';
   }
-  function start(input, accountLocks, sudoEnvironment = null, modelOverrides = null) {
+  function start(input, accountLocks, sudoEnvironment = null, modelOverrides = null, policy = null) {
+    const employeeRestricted = policy?.employeeRestricted === true;
+    if (employeeRestricted && (input.fullServerAccess || input.leaderSubagentsEnabled || sudoEnvironment)) throw new Error('Employee task không được cấp quyền nâng cao.');
     if (input.fullServerAccess && !sudoEnvironment) throw new Error('Cần xác thực mật khẩu sudo trước khi tạo phiên toàn quyền.');
     const missionPrompt = text(input.prompt, 'Nhiệm vụ', 6000);
     let prompt = missionPrompt;
     if (!Array.isArray(input.attachments || []) || (input.attachments || []).length > attachmentCount) throw new Error('Mỗi lượt hỗ trợ tối đa 10 đính kèm.');
-    const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun(input, accountLocks, true, modelOverrides);
+    const { name, cwd, coordinationPrompt, promptLanguage, members, command } = prepareRun(input, accountLocks, true, modelOverrides, employeeRestricted);
     for (const member of members) bindMemberProfile(member);
     const id = randomUUID();
     const path = join(dataDir, 'team-runs', id);
@@ -915,11 +917,11 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     } catch (error) { published?.rollback(); imageStore.clear(id); throw error; }
     try {
       mkdirSync(path, { recursive: true, mode: 0o700 });
-      const job = { id, name, cwd, prompt, attachments, taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() }, coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
+      const job = { id, name, cwd, prompt, attachments, ...(employeeRestricted ? { employeeRestricted: true } : {}), taskMission: { prompt: missionPrompt, attachments: attachments.map(resolvedMissionAttachment), revision: randomUUID() }, coordinationPrompt, promptLanguage, dataDir, harnessVersion, leaderSubagentsEnabled: input.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings), leaderSubagentModels: input.leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess: input.fullServerAccess === true, ...(sudoEnvironment ? { sudoEnvironment } : {}), leaderId: input.leaderId, members, command, path, teamId: input.teamId || 'legacy' };
       writeFileSync(join(path, 'job.json'), JSON.stringify(job), { mode: 0o600 });
       const leader = members.find(member => member.id === input.leaderId);
       const session = terminals.create({ name: `Team · ${name}`.slice(0, 80), provider: leader.provider, cwd, accountId: leader.accountId }, 'team', { command: process.execPath, args: [fileURLToPath(new URL('./team-runner.js', import.meta.url)), join(path, 'job.json')] });
-      const run = { id, sessionId: session.id, name, firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
+      const run = { id, sessionId: session.id, name, ...(employeeRestricted ? { employeeRestricted: true } : {}), firstQuestion: prompt, lastActiveAt: now(), cwd, fullServerAccess: job.fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, teamId: input.teamId || 'legacy', createdAt: session.createdAt, leaderId: leader.id, members: members.map(exportMember), accountIds: [...new Set(members.map(member => member.accountId))] };
       store.set('teamRuns', [run, ...records()]);
       published.release();
       return { session, run: { ...run, status: 'running' } };

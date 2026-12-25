@@ -16,6 +16,7 @@ import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
 import { createAccounts } from './modules/accounts/accounts.js';
 import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
+import { installEmployeeWorkspace } from './modules/employees/employee-workspace.js';
 import { readAgentMarkdown } from './modules/teams/agent-markdown.js';
 import { createCompletionReader } from './modules/notifications/completions.js';
 import { createWebPush } from './modules/notifications/web-push.js';
@@ -296,9 +297,9 @@ export async function createMonitor(options = {}) {
   const setupAllowed = req => options.allowSetup !== false && (loopback(req.socket.remoteAddress) || dockerSetupHost && req.headers.host === dockerSetupHost)
     && ([`localhost:${port}`, `127.0.0.1:${port}`, ...(localPort ? [`localhost:${localPort}`, `127.0.0.1:${localPort}`] : [])].includes(req.headers.host) || dockerSetupHost && req.headers.host === dockerSetupHost)
     && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
-  function setCookie(req, res, token, expires) {
+  function setCookie(req, res, token, expires, name = sessionCookieName) {
     const secure = Boolean(req.socket.encrypted) || (new URL(origin).protocol === 'https:' && req.headers.host === new URL(origin).host);
-    res.cookie(sessionCookieName, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
+    res.cookie(name, token, { httpOnly: true, sameSite: 'strict', secure, path: '/', expires: new Date(expires) });
   }
   function loggedIn(req) { return store.authorized(sessionToken(req)); }
   function requireLogin(req, res, next) {
@@ -348,6 +349,7 @@ export async function createMonitor(options = {}) {
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
+  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, operationLocks, setCookie, requireAdmin: requireLogin, getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
   app.use('/api', requireLogin);
   // Sudo secrets must never cross plaintext LAN or an unverified TLS hop.
   // Requests without passwords still use the normal authenticated transport.

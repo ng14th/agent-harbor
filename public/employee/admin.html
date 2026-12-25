@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Agent Harbor · Nhân viên</title>
+    <link rel="stylesheet" href="/employee/admin.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/">← Admin Workspace</a><strong>Agent Harbor / Nhân viên</strong
+      ><a href="/employee/">Employee Workspace ↗</a>
+    </header>
+    <main>
+      <h1>Quản lý nhân viên</h1>
+      <p>Chỉ quản trị viên được tạo tài khoản, gán Team và chia sẻ Vai trò MD.</p>
+      <div class="grid">
+        <section>
+          <h2>Tạo tài khoản</h2>
+          <form id="create">
+            <label
+              >Username<input
+                name="username"
+                autocomplete="off"
+                required
+                minlength="3"
+                maxlength="64" /></label
+            ><label
+              >Mật khẩu<input
+                type="password"
+                name="password"
+                autocomplete="new-password"
+                required
+                minlength="12"
+                maxlength="256"
+            /></label>
+            <h3>Team được cấp quyền</h3>
+            <div id="grants"></div>
+            <button type="button" id="add">+ Thêm Team</button>
+            <p class="warning">
+              Chỉ bật thực thi với Team và thư mục riêng đã kiểm tra. Agent CLI chạy với tài khoản hệ điều
+              hành của máy chủ; quyền mặc định không thay thế sandbox cấp hệ điều hành. Không cấp thư mục chứa
+              bí mật hoặc dữ liệu dùng chung.
+            </p>
+            <button class="primary">Tạo tài khoản</button>
+          </form>
+        </section>
+        <section>
+          <h2>Tài khoản hiện có</h2>
+          <div id="accounts">Đang tải…</div>
+        </section>
+      </div>
+      <p id="notice" role="status"></p>
+    </main>
+    <script type="module" src="/employee/admin.js"></script>
+  </body>
+</html>

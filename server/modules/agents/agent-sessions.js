@@ -241,9 +241,9 @@ async function connect(member, record, job, structured, schema, changed, exited,
   const connection = new Connection({ ...member, scope, command: member.command || job.command }, args, job.cwd, exited, sudoAuthorized);
   connection.fullAccess = access === 'full-access';
   const readOnly = explicitApproval || restricted;
-  const approvalPolicy = asksLeader ? 'on-request' : 'never';
-  if (provider === 'codex' && (connection.fullAccess || asksLeader)) {
-    const sandboxPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : readOnly ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd], networkAccess: false };
+  const approvalPolicy = job.employeeRestricted ? 'never' : asksLeader ? 'on-request' : 'never';
+  if (provider === 'codex' && (connection.fullAccess || asksLeader || job.employeeRestricted)) {
+    const sandboxPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : readOnly ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd, ...(job.employeeRestricted && output ? [output] : [])], networkAccess: false };
     connection.turnPolicy = { approvalPolicy, sandboxPolicy };
   }
   const fileChanges = new Map();

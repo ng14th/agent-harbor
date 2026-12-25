@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync, existsSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync, existsSync, renameSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { WebSocket } from 'ws';
@@ -486,4 +486,43 @@ test('native workers consult each provider leader and resume the same task befor
     const records = JSON.parse(readFileSync(join(directory, 'team-runs', run.id, 'agent-sessions.json'), 'utf8'));
     for (const record of Object.values(records)) assert.equal(record.promptState.version, teamPromptVersion);
   }
+});
+
+test('employee workspace executes a real team runner with isolated account/task visibility and safe outputs', async () => {
+  const adminCookie = cookie;
+  monitor.store.set('admin',{username:'fixture-admin'});
+  const leader = agents.find(a=>a.provider==='codex');
+  assert.equal((await request('/teams/'+team.id+'/leader','PUT',{leaderId:leader.id})).status,200);
+  const cwd=join(directory,'employee-project');mkdirSync(cwd,{recursive:true});
+  const employeePassword='fixture-password-123456';
+  const provision=async username => {
+    const p=await request('/employee-admin/accounts','POST',{username,password:employeePassword,assignment:[{teamId:team.id,cwd,allowExecution:true,roles:{[leader.id]:'# Leader\nNghiệm thu kết quả'}}]});
+    assert.equal(p.status,201,JSON.stringify(p.body));return p.body.id;
+  };
+  const employeeId=await provision('employee-fixture'),otherId=await provision('employee-other');
+  const call=async(path,method='GET',body,token='')=>{
+    const r=await fetch(base+'/api'+path,{method,headers:{Origin:base,Cookie:token,'Content-Type':'application/json',Connection:'close'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    return {r,body:await r.json()};
+  };
+  const login=async username=>{const {r}=await call('/employee/login','POST',{username,password:employeePassword});assert.equal(r.status,200);return r.headers.getSetCookie().find(c=>c.startsWith('harbor_employee_session=')).split(';')[0]};
+  assert.equal((await call('/employee/teams')).r.status,401);
+  const employee=await login('employee-fixture'),other=await login('employee-other');
+  const adminView=await call('/employee/auth','GET',undefined,adminCookie);assert.equal(adminView.body.adminView,true);assert.equal(adminView.body.username,'fixture-admin');assert.equal((await call('/employee/teams','GET',undefined,adminCookie)).body[0].canCreate,false);
+  const catalog=await call('/employee/teams','GET',undefined,employee);
+  assert.equal(catalog.r.status,200);assert.equal(catalog.body.length,1);assert.equal(catalog.body[0].members.length,3);assert.ok(catalog.body[0].canCreate);
+  assert.ok(!JSON.stringify(catalog.body).includes('PRIVATE_SECRET'));assert.ok(!JSON.stringify(catalog.body).includes(cwd));
+  for(const path of ['/teams','/agents','/team-runs','/employee-admin/accounts','/terminals'])assert.equal((await call(path,'GET',undefined,employee)).r.status,401,path);
+  const made=await call('/employee/tasks','POST',{name:'Employee work',teamId:team.id,prompt:'Complete employee fixture',cwd:'/etc',fullServerAccess:true,leaderSubagentsEnabled:true},employee);
+  assert.equal(made.r.status,201,JSON.stringify(made.body));
+  const id=made.body.id;assert.equal((await call('/employee/tasks/'+id,'GET',undefined,other)).r.status,404);assert.deepEqual((await call('/employee/tasks','GET',undefined,other)).body,[]);
+  const state=await idle(id);assert.equal(state.employeeRestricted,true);assert.equal(state.cwd,realpathSync(cwd));assert.equal(state.fullServerAccess,false);assert.ok(state.members.every(m=>m.accessMode==='default'));
+  const output=join(directory,'session-media',state.id,'output');mkdirSync(output,{recursive:true});
+  writeFileSync(join(output,'preview.html'),'<h1>Employee web preview</h1><script>fetch("/api/teams")</script>');writeFileSync(join(output,'private.txt'),'PRIVATE_SECRET');
+  const got=await call('/employee/tasks/'+id,'GET',undefined,employee);assert.equal(got.r.status,200);assert.equal(got.body.result.verified,true,JSON.stringify(got.body));assert.equal(got.body.requestStatus,'completed');assert.ok(got.body.accepted>0);assert.equal(got.body.files.length,1);assert.equal(got.body.files[0].format,'web');
+  const json=JSON.stringify(got.body);for(const secret of [cwd,'PRIVATE_SECRET','firstQuestion','coordinationPrompt','accountId','output:','private.txt','TEAM_OK'])assert.ok(!json.includes(secret),secret);
+  const web=await fetch(base+'/api/employee/tasks/'+id+'/files/'+got.body.files[0].id+'/web',{headers:{Cookie:employee,Origin:base}});assert.equal(web.status,200);assert.match(web.headers.get('content-security-policy'),/^sandbox;/);assert.match(await web.text(),/Employee web preview/);
+  const followup=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Second employee fixture'},employee);assert.equal(followup.r.status,202,JSON.stringify(followup.body));await idle(id);
+  assert.equal((await call('/employee-admin/accounts/'+employeeId,'DELETE',undefined,adminCookie)).r.status,200);
+  assert.equal((await call('/employee/tasks','GET',undefined,employee)).r.status,401);
+  assert.equal((await call('/employee-admin/accounts/'+otherId,'DELETE',undefined,adminCookie)).r.status,200);
 });

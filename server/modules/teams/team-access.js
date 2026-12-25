@@ -5,6 +5,7 @@ export function accessMode(value = 'default') {
   return value;
 }
 export function executionAccess(member, job, structured) {
+  if (job.employeeRestricted === true) return member.id === job.leaderId || structured ? 'default' : 'ask-leader';
   if (job.fullServerAccess === true && member.id === job.leaderId) return 'full-access';
   const mode = accessMode(member.accessMode);
   if (member.id === job.leaderId) return mode === 'default' ? 'default' : 'full-access';

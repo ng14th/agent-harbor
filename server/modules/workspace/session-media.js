@@ -248,7 +248,7 @@ export function createSessionMedia(getScope, images, dataDir) {
   const directory = key => sessionMediaDirectory(dataDir, key);
   async function nativeOutput(session) {
     if (!dataDir) return [];
-    const root = join(directory(session.key), 'output');
+    const root = join(sessionMediaDirectory(await realpath(dataDir),session.key), 'output');
     try { if (await realpath(root) !== root) return []; } catch (error) {
       if (error.code === 'ENOENT') return [];
       throw error;
@@ -443,6 +443,9 @@ export function createSessionMedia(getScope, images, dataDir) {
         finally { discovered.delete(key); }
       });
     },
+    async listOutput(id) {
+      return { items: (await nativeOutput(scopeFor(id))).map(publicItem).sort((a,b) => b.updatedAt-a.updatedAt) };
+    },
     async list(id) {
       const session = scopeFor(id);
       const files = [...await workspace(session, true), ...await uploads(session)];
@@ -460,7 +463,7 @@ export function createSessionMedia(getScope, images, dataDir) {
       if (typeof key !== 'string' || key.length > 4096 || typeof version !== 'string') throw fail(400, 'Tệp phương tiện không hợp lệ.');
       const row = /^harbor-(?:image|file|folder):/.test(key)
         ? (await uploads(session, key))[0]
-        : (await workspace(session)).find(item => item.key === key);
+        : (await (key.startsWith('output:') ? nativeOutput(session) : workspace(session))).find(item => item.key === key);
       if (!row) throw fail(404, 'Không tìm thấy tệp phương tiện trong phiên.');
       if (row.version !== version) throw fail(409, 'Tệp đã thay đổi. Hãy làm mới danh sách.');
       if (!(poster ? ['image', 'video'] : ['audio', 'video']).includes(row.format)) throw fail(415, 'Tệp không hỗ trợ phát trực tiếp.');
@@ -486,7 +489,7 @@ export function createSessionMedia(getScope, images, dataDir) {
       if (session.archived && purpose === 'reply') throw fail(409, 'Hãy bỏ lưu trữ phiên trước khi phản hồi.');
       const row = /^harbor-(?:image|file|folder):/.test(key)
         ? (await uploads(session, key))[0]
-        : (await workspace(session)).find(item => item.key === key);
+        : (await (key.startsWith('output:') ? nativeOutput(session) : workspace(session))).find(item => item.key === key);
       if (!row) {
         const item = (session.archived ? [] : images.list(id).images || []).find(item => item.source === key && item.version === version);
         if (!item || item.kind === 'workspace' && !(await outsideRepositories([{ path: item.source }])).length) throw fail(404, 'Không tìm thấy tệp phương tiện trong phiên.');
