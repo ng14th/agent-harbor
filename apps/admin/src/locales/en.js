@@ -747,6 +747,8 @@ export const english = {
   "Không đọc được ảnh.": "Could not read the image.",
   "Khởi động lại máy nếu được yêu cầu, mở Ubuntu và hoàn tất tạo tài khoản Linux. Sau đó chạy trong Ubuntu:": "Restart if requested, open Ubuntu, and finish creating your Linux user. Then run in Ubuntu:",
   "Kiểm tra": "Check",
+  "Kiểm tra theo cấu hình Team đã lưu": "Check using the saved Team configuration",
+  "Timeout mặc định cho phiên mới của Team. Admin có thể chỉnh riêng khi tạo phiên, Nhân viên dùng mặc định.": "Default timeout for new Team sessions. Admin can override it per session; employees use the default.",
   "Kiểm tra agent": "Check agent",
   "Kiểm tra agent gốc": "Check root agent",
   "Kiểm tra lại trạng thái trong Tài khoản agents.": "Check the status again in Agent accounts.",

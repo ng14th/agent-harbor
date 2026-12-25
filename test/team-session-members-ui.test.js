@@ -179,3 +179,12 @@ test('edit-session permission radiogroup retains a single selection, keyboard na
   lead.choices[0].dispatchEvent(new Event('click'));assert.equal(lead.access.value,'full-access');
   assert.equal(readSessionMemberSettings(form,'one').two.accessMode,'ask-leader');
 });
+
+test('new Admin roster has independent checks and uses configured default timeout, while edit retains snapshot',()=>{
+  const members=[{id:'one',name:'Lead',timeoutSeconds:240},{id:'two',name:'Worker',timeoutSeconds:330}];
+  const opts={members,initial:new Set(['one','two']),leaderId:'one',fixedLeader:'one',esc,badge:()=>'',providerNames:{}};
+  const created=renderSessionMemberRoster({...opts,editing:false});
+  assert.equal((created.match(/data-session-agent-probe="/g)||[]).length,2);assert.match(created,/data-session-agent-probe="one"[^>]*><svg[^>]*><path d="M3 12h3/);
+  assert.match(created,/data-session-member-timeout value="240"/);assert.match(created,/data-session-member-timeout value="330"/);
+  assert.doesNotMatch(renderSessionMemberRoster({...opts,editing:true}),/data-session-agent-probe="/);
+});

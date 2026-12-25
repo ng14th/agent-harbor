@@ -1,3 +1,4 @@
+import { agentTimeoutSeconds, defaultAgentTimeoutSeconds, maxAgentTimeoutSeconds } from '../common/team-member-settings.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ function fixture(api, { model = 'pro', provider = 'codex', effort = 'high', shar
   nodes['#dialog-form'] = { querySelector: selector => nodes[selector] };
   let save, html = '';
   const context = vm.createContext({ selectedTeamId: 'team', library: { agents: [agent] }, root: { isConnected: true },
-    api, ui, renderModelEffort, bindModelEffort, icon: () => '', esc: String, scoped: path => path + '?teamId=team', renderAgentAccessChoices, renderAgentMarkdownImport, bindAgentMarkdownImport,
+    api, ui, agentTimeoutSeconds, defaultAgentTimeoutSeconds, maxAgentTimeoutSeconds, renderModelEffort, bindModelEffort, icon: () => '', esc: String, scoped: path => path + '?teamId=team', renderAgentAccessChoices, renderAgentMarkdownImport, bindAgentMarkdownImport,
     document: { querySelector: selector => nodes[selector] }, openDialog(_title, markup, _label, callback) { save = callback; html = markup; modelInput.disabled = /id="agent-model" disabled/.test(markup); effortInput.disabled = /id="agent-effort" disabled/.test(markup); },
     refreshWorkspace: async () => {}, toast() {},
   });
@@ -44,7 +45,9 @@ test('Antigravity keeps model and effort selectable and explains account synchro
   assert.match(f.html, /agent-info-dialog-content agent-info-document/);
   assert.match(f.html, /data-agent-md-device/); assert.match(f.html, /data-agent-md-host/);
   assert.equal((f.html.match(/class="agent-info-card"/g)||[]).length,4);
-  await f.save({ instructions: 'Updated role' });
+  assert.match(f.html,/name="timeoutSeconds"[^>]*value="1800"/);
+  await f.save({ instructions: 'Updated role', timeoutSeconds: '240' });
+  assert.equal(saved.timeoutSeconds,240);
   assert.equal(saved.model, 'pro'); assert.equal(saved.effort, 'high'); assert.equal(saved.instructions, 'Updated role');
 });
 
@@ -89,7 +92,7 @@ test('catalog failures preserve existing selections while allowing role-only edi
 test('team creation lists original accounts only and disables Antigravity profiles held by another team', () => {
   setLanguage('vi'); let markup;
   const nodes = new Map();
-  const context = vm.createContext({ ui, esc: String, icon: () => '', badge: () => '', toast() {}, bindFolderPicker() {}, api() {},
+  const context = vm.createContext({ ui, esc: String, icon: () => '', badge: () => '', toast() {}, bindFolderPicker() {}, api() {}, defaultCwd: () => '/project',
     teamFolders: [{ id: 'owner', name: 'Existing team', sharedAccountIds: ['original'] }],
     availableAccounts: [
       { id: 'original', rootAccountId: 'original', provider: 'gemini', name: 'Original', path: '/original' },

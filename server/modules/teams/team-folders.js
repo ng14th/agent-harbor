@@ -1,3 +1,4 @@
+import { agentTimeoutSeconds } from '../../../common/team-member-settings.js';
 import { existsSync, realpathSync, statSync, lstatSync, readdirSync, readFileSync, mkdirSync, writeFileSync, chmodSync, rmSync, renameSync } from 'node:fs';
 import { join, dirname, basename, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -116,7 +117,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     const selection = sharedProfile || source.provider === 'claude' && !role ? accounts.modelSelection(account) : source.provider === 'codex' && source.connectionMode !== 'api' ? codexSelection(codexProfile(accounts.configPath(account)), role) : { model: source.connectionMode === 'api' ? source.model : role?.model || 'default', effort: role?.effort || null };
     progress('agent-role');
     writeFileSync(join(folder, 'agent.md'), role?.instructions || `# ${name}\n\nThực hiện nhiệm vụ theo prompt điều phối. Khi là trưởng nhóm, phân công và tổng hợp; khi là thành viên, làm việc được giao và báo cáo kết quả cùng kiểm tra.\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ ...(source.system ? { name } : {}), provider: source.provider, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}), model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(folder, 'config.json'), JSON.stringify({ ...(source.system ? { name } : {}), provider: source.provider, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}), model: selection.model, effort: selection.effort, accessMode: role?.accessMode || 'default', timeoutSeconds: agentTimeoutSeconds(role?.timeoutSeconds), skillsPath: role?.skillsPath || '', skillsPaths: role?.skillsPaths || (role?.skillsPath ? [role.skillsPath] : []), sharedCodexPath: role?.sharedCodexPath || '', sharedClaudePath: role?.sharedClaudePath || '', sharedGeminiPath: role?.sharedGeminiPath || '' }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     return { id: memberId, name, accountId: account.id, sourceAccountId: source.id, ...(sharedProfile ? { sharedProfile: true } : {}) };
   }
   function create(input, progress = () => {}) {

@@ -1,6 +1,7 @@
 import { ui } from '../app/i18n.js';
 
 const paths = {
+  activity: '<path d="M3 12h3l3-7 4 14 3-7h5"/>',
   terminal: '<path d="m5 7 5 5-5 5m8 0h6"/>',
   team: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 2a5 5 0 0 1 3 5v2"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',

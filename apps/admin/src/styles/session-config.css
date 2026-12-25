@@ -196,3 +196,14 @@
   #dialog-form .session-member-timeout-help>summary{width:16px}
   #dialog-form .session-member-timeout-help>summary svg{width:13px;height:13px}
 }
+
+/* Separate check action, outside the membership label and its switch. */
+#dialog-form .session-member-probe-row{display:flex;align-items:center;gap:8px;min-width:0;margin-top:-5px;margin-inline-start:52px;}
+#dialog-form .session-member-probe{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:3px 9px;font-size:.75rem;font-weight:650;white-space:nowrap;border:1px solid var(--control-border,var(--line));border-radius:7px;background:var(--control-secondary,var(--panel));color:var(--control-ink,var(--text));flex:none;}
+#dialog-form .session-member-probe:hover:not(:disabled){border-color:var(--mint);background:var(--mint-bg);color:var(--mint);}
+#dialog-form .session-member-probe[data-probe-tone="complete"]{color:var(--mint);border-color:var(--mint);}
+#dialog-form .session-member-probe[data-probe-tone="processing"]{color:var(--state-processing,#2b6ca7);opacity:1;cursor:wait;}
+#dialog-form .session-member-probe-row .agent-probe-status{min-width:0;overflow-wrap:anywhere;}
+#dialog-form .session-member-probe-row .agent-probe-status[hidden]{display:none;}
+@media(prefers-reduced-motion:no-preference){#dialog-form .session-member-probe[data-probe-tone="processing"] svg{animation:agent-probe-heartbeat 1s ease-in-out infinite;}}
+@media(max-width:720px){#dialog-form .session-member-probe-row{margin-inline-start:41px;}#dialog-form .session-member-probe{min-height:32px;}}

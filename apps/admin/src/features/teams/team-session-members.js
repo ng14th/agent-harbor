@@ -1,3 +1,4 @@
+import { agentProbeMessage } from '../accounts/agent-probe-ui.js';
 import { sessionModelOverride, bindSessionMemberModels } from './team-session-models.js';
 import { ui } from '../../app/i18n.js';
 import { sessionConfigIcon } from '../../components/session-config-tabs.js';
@@ -37,6 +38,7 @@ export function renderSessionMemberRoster({ members, initial, leaderId, fixedLea
     const joined = initial.has(member.id), isLeader = member.id === leaderId, access = memberAccess(member);
     const title = esc(member.name || member.id), subtitle = esc(providerNames[member.provider] || member.provider || '') + ' · ' + esc(member.model || ui('Mặc định'));
     const info = `<span class="session-member-provider-tile" aria-hidden="true">${badge(member.provider)}</span><span class="session-agent-info"><span class="session-member-title"><strong title="${title}">${title}</strong></span><small title="${subtitle}">${subtitle}</small><span class="session-leader-label" data-session-member-leader ${isLeader ? '' : 'hidden'}>Leader</span></span>`;
+    const probeRow = editing ? '' : `<div class="session-member-probe-row"><button type="button" class="session-member-probe" data-session-agent-probe="${esc(member.id)}" data-probe-tone="neutral" aria-busy="false" title="${esc(ui('Kiểm tra theo cấu hình Team đã lưu'))}" aria-label="${esc(ui('Kiểm tra phản hồi agent')+': '+(member.name||member.id))}" ${member.metadataPending?'disabled':''}>${sessionConfigIcon('activity',16)}<span>${ui('Kiểm tra')}</span></button><span class="agent-probe-status" data-session-agent-probe-result role="status" hidden></span></div>`;
     const membershipLocked = member.id === fixedLeader || editing && (isLeader || (joined ? count <= 2 : count >= 10));
     const checkbox = `<input type="checkbox" role="switch" class="session-switch" name="sessionAgent" value="${esc(member.id)}" ${joined ? 'checked' : ''} ${membershipLocked ? 'disabled' : ''} ${editing ? 'data-session-member-editing="true"' : ''} aria-label="${title}">`;
     const fieldId = 'session-member-timeout-' + index, hintId = fieldId + '-hint';
@@ -51,8 +53,27 @@ export function renderSessionMemberRoster({ members, initial, leaderId, fixedLea
       ? ui`<label class="session-member-model-field">${modelCaption}<input value="${esc(model)}" readonly title="${esc(model)}"></label><label class="session-member-effort-field">${effortCaption}<input value="${esc(effort || ui('Mặc định'))}" readonly title="${esc(effort || ui('Mặc định'))}"></label>`
       : ui`<label class="session-member-model-field">${modelCaption}<select data-session-member-model disabled><option value="${esc(model)}">${esc(model)}</option></select></label><label class="session-member-effort-field">${effortCaption}<select data-session-member-effort disabled><option value="${esc(effort)}">${esc(effort || ui('Mặc định'))}</option></select></label>`;
     const status = editable ? '<p class="directory-help session-member-model-status" data-session-model-status role="status"></p>' : `<p class="directory-help session-member-model-status">${esc(ui(warning))}</p>`;
-    return ui`<div class="session-agent-row session-member-card" data-session-member="${esc(member.id)}" data-initial-model="${esc(model)}" data-initial-effort="${esc(effort)}" data-model-revision="${esc(revision || '')}" data-saved-session-member="${savedMember}" data-model-connection="${esc(member.connectionMode || 'cli')}"><div class="session-member-header"><label class="agent-pick">${info}${checkbox}</label></div><div class="session-member-options">${modelFields}${timeoutField}${status}${editing ? ui`<div class="session-member-access-field"><span class="session-member-field-caption">${sessionConfigIcon('shield',14)}<span>Quyền thực thi</span></span><input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}"><div class="agent-access-choices" data-session-member-access-group role="radiogroup" aria-label="${esc(ui('Quyền thực thi') + ': ' + (member.name || member.id))}" aria-disabled="${!joined || isLeader}">${accessModes.map(mode => `<button type="button" role="radio" data-session-member-access-choice="${mode}" aria-checked="${mode === (isLeader ? 'full-access' : access)}" tabindex="${mode === (isLeader ? 'full-access' : access) && joined && !isLeader ? 0 : -1}" ${!joined || isLeader ? 'disabled' : ''}>${esc(accessLabel(mode))}</button>`).join('')}</div></div>` : `<input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}">`}</div></div>`;
+    return ui`<div class="session-agent-row session-member-card" data-session-member="${esc(member.id)}" data-initial-model="${esc(model)}" data-initial-effort="${esc(effort)}" data-model-revision="${esc(revision || '')}" data-saved-session-member="${savedMember}" data-model-connection="${esc(member.connectionMode || 'cli')}"><div class="session-member-header"><label class="agent-pick">${info}${checkbox}</label></div>${probeRow}<div class="session-member-options">${modelFields}${timeoutField}${status}${editing ? ui`<div class="session-member-access-field"><span class="session-member-field-caption">${sessionConfigIcon('shield',14)}<span>Quyền thực thi</span></span><input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}"><div class="agent-access-choices" data-session-member-access-group role="radiogroup" aria-label="${esc(ui('Quyền thực thi') + ': ' + (member.name || member.id))}" aria-disabled="${!joined || isLeader}">${accessModes.map(mode => `<button type="button" role="radio" data-session-member-access-choice="${mode}" aria-checked="${mode === (isLeader ? 'full-access' : access)}" tabindex="${mode === (isLeader ? 'full-access' : access) && joined && !isLeader ? 0 : -1}" ${!joined || isLeader ? 'disabled' : ''}>${esc(accessLabel(mode))}</button>`).join('')}</div></div>` : `<input type="hidden" data-session-member-access data-worker-access="${access}" value="${isLeader ? 'full-access' : access}">`}</div></div>`;
   }).join('')}</fieldset>`;
+}
+
+// Probe controls never change membership or unsaved session model/timeout values.
+export function bindSessionMemberProbes(form,{request,getProbe=()=>null}) {
+  for(const button of form.querySelectorAll?.('[data-session-agent-probe]')||[]){
+    const id=button.dataset.sessionAgentProbe,status=button.parentElement.querySelector('[data-session-agent-probe-result]');
+    const unavailable=button.disabled;
+    const render=(probe,busy=false,error='')=>{
+      const tone=busy?'processing':error?'error':!probe?'neutral':probe.status==='responded'?(probe.verified?'complete':'warning'):'error';
+      button.dataset.probeTone=tone;button.disabled=unavailable||busy;button.setAttribute('aria-busy',String(busy));
+      status.dataset.probeTone=tone;status.textContent=busy?ui('Đang kiểm tra…'):error||agentProbeMessage(probe);status.hidden=!status.textContent;
+    };
+    render(getProbe(id));
+    button.onclick=async()=>{
+      if(button.disabled)return;render(null,true);
+      try{const result=await request(id);render(result.probe);}
+      catch(error){render(null,false,error.message||ui('Không kiểm tra được agent.'));}
+    };
+  }
 }
 
 export function readSessionMemberSettings(form, leaderId) {

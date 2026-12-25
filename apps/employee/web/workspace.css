@@ -6595,7 +6595,7 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .employee-question-image img[hidden] { display:none; }
 @media(max-width:720px){.employee-question-image{max-width:min(180px,100%)}.employee-question-image img{max-height:120px}}
 
-/* Compact, independently clickable heartbeat beside each agent name. */
+/* Clearly labeled agent checks: detail header and separate task roster row. */
 .employee-agent-name-row{display:flex;align-items:center;min-width:0;gap:5px;}
 .employee-agent-name-row>.employee-agent-name-select{display:flex;align-items:center;min-width:0;max-width:100%;width:auto;height:auto;min-height:0;padding:0;border:0;background:transparent;color:inherit;text-align:left;box-shadow:none;font:inherit;}
 .employee-agent-name-select strong{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -6603,7 +6603,7 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .team-member-choice{cursor:pointer;}
 .new-task-member-preview .new-task-member-avatar{cursor:pointer;}
 .new-task-member-preview:hover .new-task-member-name strong{text-decoration:none;}
-.employee-agent-probe{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;min-width:28px;min-height:28px;padding:3px;border:1px solid #a9bfa4;border-radius:7px;background:#eef4e8;color:#396445;box-shadow:none;cursor:pointer;}
+.employee-agent-probe{display:inline-flex;flex:none;align-items:center;justify-content:center;width:auto;height:28px;min-width:28px;min-height:28px;padding:3px 8px;gap:5px;font-size:.75rem;font-weight:700;white-space:nowrap;border:1px solid #a9bfa4;border-radius:7px;background:#eef4e8;color:#396445;box-shadow:none;cursor:pointer;}
 .employee-agent-probe .icon{width:16px;height:16px;stroke-width:1.8;}
 .employee-agent-probe:hover:not(:disabled){background:#d9ead3;border-color:#699b6b;}
 .employee-agent-probe:focus-visible{outline:2px solid #397744;outline-offset:2px;}
@@ -6621,4 +6621,7 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 .team-member-detail-head>.employee-agent-probe-result:not([hidden]){margin-top:5px;}
 @keyframes employee-probe-pulse{50%{opacity:.35;transform:scale(.88)}}
 @media(prefers-reduced-motion:no-preference){.employee-agent-probe[data-tone="processing"] .icon{animation:employee-probe-pulse 1s ease-in-out infinite;}}
-@media(max-width:720px){.team-member-choice{flex-basis:190px;}.employee-agent-probe{width:30px;height:30px;min-width:30px;min-height:30px;}}
+ .team-member-detail-name>.employee-agent-probe{margin-inline-start:auto;}
+.employee-agent-check-row{display:flex;align-items:center;gap:6px;min-width:0;align-self:stretch;margin-top:2px;}
+.employee-agent-check-row .employee-agent-probe-result{flex:1;min-width:0;}
+@media(max-width:720px){.employee-agent-probe{height:30px;min-height:30px;}.team-member-detail-name{gap:6px;}.team-member-detail-name h3{flex:0 1 auto;}}

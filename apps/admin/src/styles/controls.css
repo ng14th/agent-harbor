@@ -381,3 +381,7 @@ button.primary{font-weight:700}
   #team-panel-settings .team-settings-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #team-panel-settings .team-default-workspace-path { grid-column:1/-1; }
 }
+
+#dialog-form .agent-info-card .agent-basic-fields{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:end;gap:10px;}
+#dialog-form .agent-info-card .agent-basic-fields input{width:100%;min-width:0;}
+@media(max-width:480px){#dialog-form .agent-info-card .agent-basic-fields{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:7px;}}

@@ -2457,7 +2457,7 @@ function agentProbeButton(team,member) {
   const allowed=team?.canProbe===true&&member.canProbe!==false;
   const probe=agentProbes.get(probeKey(team?.id,member.id));
   const view=probePresentation(probe),label=allowed?view.label+' · '+member.name:'Chưa được cấp quyền kiểm tra agent';
-  return `<button type="button" class="employee-agent-probe" data-probe-team="${esc(team?.id)}" data-probe-agent="${esc(member.id)}" data-probe-name="${esc(member.name)}" data-probe-allowed="${allowed}" data-tone="${view.tone}" aria-label="${esc(label)}" title="${esc(label)}" aria-busy="${Boolean(probe?.pending)}" ${!allowed||probe?.pending?'disabled':''}>${probeHeartbeat}</button>`;
+  return `<button type="button" class="employee-agent-probe" data-probe-team="${esc(team?.id)}" data-probe-agent="${esc(member.id)}" data-probe-name="${esc(member.name)}" data-probe-allowed="${allowed}" data-tone="${view.tone}" aria-label="${esc(label)}" title="${esc(label)}" aria-busy="${Boolean(probe?.pending)}" ${!allowed||probe?.pending?'disabled':''}>${probeHeartbeat}<span>Kiểm tra</span></button>`;
 }
 function agentProbeResult(team,member){const view=probePresentation(agentProbes.get(probeKey(team?.id,member.id)));return `<span class="employee-agent-probe-result" data-probe-result-team="${esc(team?.id)}" data-probe-result-agent="${esc(member.id)}" data-tone="${view.tone}" role="status" title="${esc(view.short)}" ${view.short?'':'hidden'}>${esc(view.short)}</span>`;}
 function paintAgentProbe(teamId,agentId){
@@ -2501,7 +2501,7 @@ function membersDialog(id, { single = false } = {}) {
         .map((member) => {
           const role = member.role === 'leader' ? 'Leader' : 'Worker';
           const pressed = member.id === activeMemberId;
-          return `<div class="team-member-choice ${pressed?'selected':''}" data-member-row="${esc(member.id)}"><img src="${logos[member.provider]||logos.harbor}" alt=""><span class="team-member-label"><span class="employee-agent-name-row"><button type="button" class="employee-agent-name-select" data-member-id="${esc(member.id)}" aria-pressed="${pressed}"><strong>${esc(member.name)}</strong></button>${agentProbeButton(team,member)}</span><small class="${role==='Leader'?'team-member-role leader':''}">${role}</small>${agentProbeResult(team,member)}</span>${icon('chevron')}</div>`;
+          return `<div class="team-member-choice ${pressed?'selected':''}" data-member-row="${esc(member.id)}"><img src="${logos[member.provider]||logos.harbor}" alt=""><span class="team-member-label"><span class="employee-agent-name-row"><button type="button" class="employee-agent-name-select" data-member-id="${esc(member.id)}" aria-pressed="${pressed}"><strong>${esc(member.name)}</strong></button></span><small class="${role==='Leader'?'team-member-role leader':''}">${role}</small></span>${icon('chevron')}</div>`;
         })
         .join('')
     : '<p class="team-members-empty">Chưa có thành viên được chia sẻ.</p>';
@@ -2515,11 +2515,11 @@ function membersDialog(id, { single = false } = {}) {
       (logos[selectedMember.provider] || logos.harbor) +
       '" alt=""><h3>' +
       esc(selectedMember.name) +
-      '</h3>' + agentProbeButton(team,selectedMember) + '<span class="team-member-role ' +
+      '</h3><span class="team-member-role ' +
       (isLeader ? 'leader' : 'worker') +
       '">' +
       (isLeader ? 'Leader' : 'Worker') +
-      '</span></div><div class="team-members-notice">' +
+      '</span>' + agentProbeButton(team,selectedMember) + '</div><div class="team-members-notice">' +
       icon('lock') +
       ' Chỉ đọc</div>' + agentProbeResult(team,selectedMember) + '</div><div class="team-member-role-card"><h4>Vai trò MD</h4><pre>' +
       esc(selectedMember.roleMd || 'Chưa có mô tả vai trò được chia sẻ.') +
@@ -2587,7 +2587,7 @@ $('#sideNew').onclick = async () => {
   const members = [...team.members].sort((a,b) => Number(b.role === 'leader') - Number(a.role === 'leader'));
   const workspace = team.workspace || (adminView ? (team.workspaces || [])[0] : null);
   const initialSupport = team.leaderSupport || { enabled: false, maxConcurrent: 3 };
-  const roster = members.map(m => `<div class="new-task-member"><div class="new-task-member-preview" data-preview-row="${esc(m.id)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><span class="employee-agent-name-row"><button type="button" class="employee-agent-name-select" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><strong>${esc(m.name)}</strong></button>${agentProbeButton(team,m)}</span><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small>${agentProbeResult(team,m)}</span></div>${m.role === 'leader' ? '<span class="new-task-leader-lock" title="Leader bắt buộc">' + icon('lock') + '</span>' : ''}<input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
+  const roster = members.map(m => `<div class="new-task-member"><div class="new-task-member-preview" data-preview-row="${esc(m.id)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><span class="employee-agent-name-row"><button type="button" class="employee-agent-name-select" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><strong>${esc(m.name)}</strong></button></span><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small><span class="employee-agent-check-row">${agentProbeButton(team,m)}${agentProbeResult(team,m)}</span></span></div>${m.role === 'leader' ? '<span class="new-task-leader-lock" title="Leader bắt buộc">' + icon('lock') + '</span>' : ''}<input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
   $('#dialogContent').innerHTML = `<form id="newTaskForm" class="new-task-form" novalidate>
     <div class="new-task-tabs" role="tablist" aria-label="Cấu hình task">
       <button type="button" role="tab" id="new-task-tab-info" aria-controls="new-task-info" aria-selected="true" data-new-task-tab="info">${icon('briefcase')}<span>Thông tin Task</span></button>

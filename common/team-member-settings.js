@@ -1,4 +1,4 @@
-// Session-only agent settings. No account or library permissions are changed.
+// Agent default and per-session timeout validation. No permissions are changed.
 export const defaultAgentTimeoutSeconds = 1800;
 export const maxAgentTimeoutSeconds = 86400;
 export function agentTimeoutSeconds(value = defaultAgentTimeoutSeconds) {

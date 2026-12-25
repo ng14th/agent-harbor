@@ -204,6 +204,29 @@ test('employee agent probe is assigned-team-only, execution gated, redacted and 
   assert.equal((await request('/team-runs')).body.length,prior);
 });
 
+test('Team agent timeout defaults persist, Employee inherits trusted values and Admin can override per session',async()=>{
+  const leader=agents.find(a=>a.provider==='codex'),worker=agents.find(a=>a.provider==='claude');
+  assert.equal((await request('/teams/'+team.id+'/leader','PUT',{leaderId:leader.id})).status,200);
+  const cwd=join(directory,'timeout-project');mkdirSync(cwd,{recursive:true});
+  const path='/agents/'+worker.id+'?teamId='+team.id;
+  const load=async()=>(await request('/agents?teamId='+team.id)).body.agents.find(a=>a.id===worker.id);
+  const save=(row,timeoutSeconds)=>request(path,'PUT',{revision:row.revision,name:row.name,model:row.model,effort:row.effort,instructions:row.instructions,accessMode:row.accessMode,timeoutSeconds});
+  const before=await load();assert.equal(before.timeoutSeconds,1800);
+  const invalid=await save(before,0);assert.equal(invalid.status,400);
+  const changed=await save(before,245);assert.equal(changed.status,200,JSON.stringify(changed.body));assert.equal(changed.body.timeoutSeconds,245);assert.equal((await load()).timeoutSeconds,245);
+  const ids=[];
+  try{
+    const password='fixture-timeout-password';const created=await request('/employee-admin/accounts','POST',{username:'timeout-executor',password,assignment:[{teamId:team.id,cwd,allowExecution:true,roles:{}}]});assert.equal(created.status,201);
+    const login=await fetch(base+'/api/employee/login',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({username:'timeout-executor',password})});const employee=login.headers.getSetCookie().find(c=>c.startsWith('harbor_employee_session=')).split(';')[0];
+    const made=await fetch(base+'/api/employee/tasks',{method:'POST',headers:{Origin:base,Cookie:employee,'Content-Type':'application/json'},body:JSON.stringify({name:'Timeout default fixture',teamId:team.id,agentIds:[leader.id,worker.id],memberSettings:{[worker.id]:{timeoutSeconds:1}}})});
+    const payload=await made.json();assert.equal(made.status,201,JSON.stringify(payload));ids.push(payload.id);
+    const e=(await request('/team-runs/'+payload.id+'/configuration')).body;assert.equal(e.members.find(a=>a.id===worker.id).timeoutSeconds,245);assert.equal(e.members.find(a=>a.id===leader.id).timeoutSeconds,1800);
+    const admin=await request('/team-runs','POST',{name:'Timeout override fixture',coordinationPrompt:'Coordinate and report.',teamId:team.id,cwd,leaderId:leader.id,agentIds:[leader.id,worker.id],memberSettings:{[worker.id]:{timeoutSeconds:321}}});assert.equal(admin.status,201,JSON.stringify(admin.body));ids.push(admin.body.session.id);
+    const actual=(await request('/team-runs/'+admin.body.session.id+'/configuration')).body;assert.equal(actual.members.find(a=>a.id===worker.id).timeoutSeconds,321);assert.equal((await load()).timeoutSeconds,245);
+    assert.equal((await save(await load(),246)).status,200);const preserved=(await request('/team-runs/'+payload.id+'/configuration')).body;assert.equal(preserved.members.find(a=>a.id===worker.id).timeoutSeconds,245);
+  }finally{for(const id of ids)await request('/team-runs/'+id,'DELETE');assert.equal((await save(await load(),before.timeoutSeconds)).status,200);}
+});
+
 async function launch(provider, prompt = 'Complete mixed fixture', cwd = directory) {
   const leader = agents.find(row => row.provider === provider);
   const result = await request('/team-runs', 'POST', { name: 'Mixed run', teamId: team.id, cwd, prompt, coordinationPrompt: 'Delegate to each worker then summarize.', leaderId: leader.id, agentIds: agents.map(row => row.id) });

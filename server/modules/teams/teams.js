@@ -204,7 +204,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         const sharedSource = { [sharedField]: config[sharedField] ? (resources ? directory(config[sharedField]) : config[sharedField]) : '' };
         const effort = parseEffort(selection.effort, account.provider);
         if (account.provider === 'claude' && effort && !providerEfforts[account.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
-        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, ...(account.id !== config.accountId ? { metadataAccountId: config.accountId } : {}), ...(sharedProfile ? { sharedProfile: true, profilePath: accounts.configPath(account), modelRevision: sharedSelection.revision } : {}), model, effort, accessMode: accessMode(config.accessMode), leaderSubagentSettings: subagentSettings(config.leaderSubagentSettings), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || '') + '\0' + (sharedSelection?.revision || ''), instructions) });
+        result.agents.push({ id: entry.name, name: config.name === undefined ? teamAgentName({ id: entry.name, name: entry.name }) : text(config.name, 'Tên agent', 80), path, provider: account.provider, connectionMode: account.connectionMode, authMode: account.authMode, instructions, accountId: account.id, accountName: account.name, ...(account.id !== config.accountId ? { metadataAccountId: config.accountId } : {}), ...(sharedProfile ? { sharedProfile: true, profilePath: accounts.configPath(account), modelRevision: sharedSelection.revision } : {}), model, effort, timeoutSeconds: agentTimeoutSeconds(config.timeoutSeconds), accessMode: accessMode(config.accessMode), leaderSubagentSettings: subagentSettings(config.leaderSubagentSettings), ...sharedSource, metadataPending: missing.length > 0, revision: revision(path, configText + '\0' + (profile?.content || '') + '\0' + (sharedSelection?.revision || ''), instructions) });
         legacySkills.set(entry.name, { rawSkills, appliedSkills });
       } catch (error) {
         result.errors.push({ folder: entry.name, error: error instanceof SyntaxError ? 'config.json không đúng định dạng JSON.' : error.code ? 'Không đọc được agent.md, config.json hoặc thư mục skills.' : error.message });
@@ -258,7 +258,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function ensureMetadata(agent) {
     const files = [
-      ['config.json', JSON.stringify({ provider: agent.provider, accountId: agent.accountId, model: agent.model, effort: agent.effort, accessMode: agent.accessMode, skillsPath: '' }, null, 2) + '\n'],
+      ['config.json', JSON.stringify({ provider: agent.provider, accountId: agent.accountId, model: agent.model, effort: agent.effort, timeoutSeconds: agent.timeoutSeconds, accessMode: agent.accessMode, skillsPath: '' }, null, 2) + '\n'],
       ['agent.md', agent.instructions],
     ];
     for (const [name, content] of files) if (!existsSync(join(agent.path, name))) writeFileSync(join(agent.path, name), content, { mode: 0o600, flag: 'wx' });
@@ -375,6 +375,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const syncModel = agent.sharedProfile && (model !== agent.model || effort !== agent.effort);
     if (syncModel || agent.provider === 'claude' && agent.connectionMode !== 'api' && (model !== agent.model || effort !== agent.effort)) await accountModels.validate(accounts.get(agent.accountId), { model, effort });
     const mode = accessMode(input.accessMode === undefined ? agent.accessMode : input.accessMode);
+    const timeoutSeconds = agentTimeoutSeconds(input.timeoutSeconds === undefined ? agent.timeoutSeconds : input.timeoutSeconds);
     const helperApply = input.leaderSubagentApply ?? 'future';
     if (!['future','active'].includes(helperApply) || (helperApply === 'active' && input.leaderSubagentSettings === undefined))
       throw new Error('Phạm vi áp dụng cấu hình subagents không hợp lệ.');
@@ -441,7 +442,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     // rewrite agent.md/native model configuration or refresh resources here.
     // The original complete agent and model/role revision must still match.
     if (metadataOnly && nativeReady) {
-      if (name === agent.name && mode === agent.accessMode && !helperChanged) return finish(verified);
+      if (name === agent.name && mode === agent.accessMode && timeoutSeconds === agent.timeoutSeconds && !helperChanged) return finish(verified);
       progress('apply-config');
       const configFile = realpathSync(join(agent.path, 'config.json')), roleFile = realpathSync(join(agent.path, 'agent.md'));
       const configText = readSmall(configFile), role = readSmall(roleFile);
@@ -452,6 +453,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const config = JSON.parse(configText);
       if (name !== agent.name) config.name = name;
       if (mode !== agent.accessMode) config.accessMode = mode;
+      if (timeoutSeconds !== agent.timeoutSeconds) config.timeoutSeconds = timeoutSeconds;
       if (helperChanged) config.leaderSubagentSettings = helperDefaults;
       const updates = [{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: role, content: role }];
       if (profile) {
@@ -466,7 +468,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const configFile = realpathSync(join(agent.path, 'config.json'));
     const roleFile = realpathSync(join(agent.path, 'agent.md'));
     const configText = readSmall(configFile), instructions = readSmall(roleFile);
-    const config = { ...JSON.parse(configText), name, model, effort, accessMode: mode, ...(helperChanged ? { leaderSubagentSettings: helperDefaults } : {}) };
+    const config = { ...JSON.parse(configText), name, model, effort, timeoutSeconds, accessMode: mode, ...(helperChanged ? { leaderSubagentSettings: helperDefaults } : {}) };
     const updates = [{ file: configFile, original: configText, content: JSON.stringify(config, null, 2) + '\n' }, { file: roleFile, original: instructions, content: input.instructions }];
     if (agent.provider === 'codex' && agent.connectionMode !== 'api') {
       const profile = codexProfile(accounts.configPath(accounts.get(agent.accountId)));
