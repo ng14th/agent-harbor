@@ -169,23 +169,18 @@
           </div>
         </aside>
         <div class="workspace-content">
-          <div class="toolbar">
-            <div class="heading">
-              <h1 id="selectedTaskHeading">Chọn task làm việc</h1>
-              <p id="taskBreadcrumb">Chọn Team</p>
-            </div>
-            <span class="status"><i class="dot"></i><span id="taskState">Chờ chọn task</span></span>
-          </div>
           <main class="grid">
             <section class="card" id="chat-card">
               <div class="card-head">
-                <span class="number">01</span>
-                <div>
-                  <h2>Hội thoại</h2>
+                <div class="chat-heading">
+                  <h2 id="selectedTaskHeading">Chọn task làm việc</h2>
                   <div class="subhead">Client ↔ Team</div>
                 </div>
-                <div class="head-right">
-                  <button class="ghost" title="Lịch sử phiên" id="history">
+                <div class="head-right chat-heading-actions">
+                  <span class="status chat-task-status" data-tone="neutral" role="status"
+                    ><i class="dot" aria-hidden="true"></i><span id="taskState">Chờ chọn task</span></span
+                  >
+                  <button class="ghost" title="Lịch sử phiên" id="history" aria-label="Lịch sử phiên">
                     <svg class="icon"><use href="#i-more" /></svg>
                   </button>
                 </div>
@@ -213,7 +208,6 @@
             </section>
             <section class="card results-card" id="results-card">
               <div class="card-head results-heading">
-                <span class="number">02</span>
                 <div class="results-heading-copy">
                   <h2 id="resultsHeadingTitle">Review kết quả gần nhất</h2>
                   <div class="subhead" id="resultsHeadingSubtitle">Media · Code · Web preview</div>
@@ -296,13 +290,28 @@
                 hidden
               >
                 <div class="asset-tools">
-                  <div class="tabs" id="tabs">
-                    <button class="active" data-filter="all">
+                  <div class="tabs asset-categories" id="tabs" aria-label="Loại kết quả">
+                    <button class="active" data-filter="all" type="button">
                       Tất cả <span id="allAssetCount" class="asset-filter-count">0</span>
                     </button>
-                    <button data-filter="media">Media</button>
-                    <button data-filter="code">Code changes</button>
-                    <button data-filter="web">Web preview</button>
+                    <button data-filter="image" type="button">
+                      Hình ảnh <span class="asset-filter-count" data-count="image">0</span>
+                    </button>
+                    <button data-filter="video" type="button">
+                      Video <span class="asset-filter-count" data-count="video">0</span>
+                    </button>
+                    <button data-filter="audio" type="button">
+                      Audio <span class="asset-filter-count" data-count="audio">0</span>
+                    </button>
+                    <button data-filter="other" type="button">
+                      Khác <span class="asset-filter-count" data-count="other">0</span>
+                    </button>
+                    <button data-filter="code" type="button">
+                      Code changes <span class="asset-filter-count" data-count="code">0</span>
+                    </button>
+                    <button data-filter="web" type="button">
+                      Web preview <span class="asset-filter-count" data-count="web">0</span>
+                    </button>
                   </div>
                   <div class="asset-search-row">
                     <label class="asset-search"
@@ -310,17 +319,42 @@
                       ><input
                         id="assetSearch"
                         type="search"
-                        placeholder="Tìm tệp..."
+                        placeholder="Tìm theo tên tệp..."
                         aria-label="Tìm tệp kết quả"
                     /></label>
                     <button
                       class="asset-folder-button"
                       id="viewAll"
-                      title="Xem tất cả tệp"
-                      aria-label="Xem tất cả tệp"
+                      title="Đặt lại bộ lọc"
+                      aria-label="Đặt lại bộ lọc"
                     >
                       <svg class="icon"><use href="#i-folder" /></svg>
                     </button>
+                  </div>
+                  <div class="asset-refine">
+                    <label
+                      ><strong>Định dạng</strong
+                      ><select id="assetFormat" aria-label="Định dạng">
+                        <option value="">Tất cả</option>
+                      </select></label
+                    >
+                    <label
+                      ><strong>Tạo bởi</strong
+                      ><select id="assetCreator" aria-label="Tạo bởi">
+                        <option value="">Tất cả</option>
+                        <option value="agent">Do AI tạo</option>
+                        <option value="user">Bạn gửi</option>
+                      </select></label
+                    >
+                    <label
+                      ><strong>Sắp xếp</strong
+                      ><select id="assetSort" aria-label="Sắp xếp">
+                        <option value="newest">Mới nhất</option>
+                        <option value="oldest">Cũ nhất</option>
+                        <option value="name">Tên A–Z</option>
+                        <option value="name-desc">Tên Z–A</option>
+                      </select></label
+                    >
                   </div>
                   <span id="assetCount" hidden>0 mục</span>
                 </div>
@@ -330,7 +364,6 @@
             </section>
             <section class="card" id="flow-card">
               <div class="card-head">
-                <span class="number">04</span>
                 <div>
                   <h2>Luồng Team</h2>
                   <div class="subhead">Agent ↔ Harness · Realtime flow</div>

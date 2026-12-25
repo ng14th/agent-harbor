@@ -121,6 +121,8 @@ function toast(text) {
   t.timer = setTimeout(() => t.classList.remove('on'), 2800);
 }
 function renderLogin() {
+  setTaskHeader(null, null);
+  resetAssetThumbs();
   setEmployeeAccountMenu(false);
   if ($('#teamMembersDialog')?.open) $('#teamMembersDialog').close();
   adminView = false;
@@ -248,11 +250,21 @@ function teamHeader() {
     .map((m) => `<span><img src="${logos[m.provider] || logos.harbor}" alt=""></span>`)
     .join('');
   $('.side-title-text p').textContent = t?.name || 'Chưa có Team';
-  $('#taskBreadcrumb').textContent = t ? 'Task đang chọn · ' + t.name : 'Chưa được cấp Team';
   $('#sideNew').disabled = !t?.canCreate;
+}
+function setTaskHeader(name, state) {
+  const heading = $('#selectedTaskHeading'),
+    label = $('#taskState');
+  heading.textContent = name || 'Chọn task làm việc';
+  heading.title = heading.textContent;
+  label.textContent = state ? sessionLabels[state] || 'Chờ lệnh' : 'Chờ chọn task';
+  label.parentElement.dataset.tone = state ? sessionTone(state) : 'neutral';
 }
 async function selectTask(id) {
   selected = id;
+  resetAssetThumbs();
+  const task = tasks.find((t) => t.id === id);
+  setTaskHeader(task?.name, task?.status);
   tab = 'result';
   $('#assetSearch').value = '';
   run = null;
@@ -296,6 +308,8 @@ function setResultPane(value) {
   toggle.setAttribute('aria-pressed', String(workspace));
   toggle.title = workspace ? 'Về Review kết quả' : 'Workspace kết quả';
   toggle.setAttribute('aria-label', toggle.title);
+  if (workspace) setupAssetThumbs();
+  else stopAssetThumbs();
 }
 $('#workspacePaneTab').onclick = () => setResultPane(resultPane === 'workspace' ? 'review' : 'workspace');
 function resultMarkup() {
@@ -322,9 +336,7 @@ function resultMarkup() {
 }
 function renderRun() {
   if (!run) return;
-  $('#selectedTaskHeading').textContent = run.name;
-  $('#taskState').textContent = sessionLabels[run.status] || 'Chờ lệnh';
-  $('#taskState').parentElement.dataset.tone = sessionTone(run.status);
+  setTaskHeader(run.name, run.status);
   $('#liveStatus').textContent = sessionLabels[run.status] || 'Chờ lệnh';
   $('#liveStatus').dataset.tone = sessionTone(run.status);
   const issue = Boolean(run.hasError && run.error);
@@ -411,61 +423,323 @@ function renderFlow() {
   $('#flowStatus').textContent =
     run.status === 'running' ? 'Luồng đang hoạt động' : 'Không có hoạt động hiện tại';
 }
+// Browser-decoded thumbnails use only the existing authenticated Range endpoint.
+// Decode visible media in at most three jobs; retain bounded JPEGs by opaque file ID.
+let assetSignature = '',
+  thumbState = null;
+const thumbCache = new Map();
+function stopAssetThumbs() {
+  thumbState?.controller.abort();
+  thumbState?.observer?.disconnect();
+  thumbState = null;
+}
+function resetAssetThumbs() {
+  stopAssetThumbs();
+  assetSignature = '';
+  for (const url of thumbCache.values()) URL.revokeObjectURL(url);
+  thumbCache.clear();
+}
+function thumbnailJPEG(source, format, signal) {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(null);
+      return;
+    }
+    const media = document.createElement(format === 'video' ? 'video' : 'img');
+    let finished = false,
+      capturing = false,
+      blobUrl = null;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      media.onloadedmetadata = media.onloadeddata = media.onseeked = media.onerror = media.onload = null;
+      if (format === 'video') {
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+      } else media.removeAttribute('src');
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      resolve(result);
+    };
+    const cancel = () => finish(null),
+      timer = setTimeout(cancel, 7000);
+    const capture = () => {
+      if (finished || capturing || (format === 'video' && (media.seeking || media.readyState < 2))) return;
+      const w = format === 'video' ? media.videoWidth : media.naturalWidth,
+        h = format === 'video' ? media.videoHeight : media.naturalHeight;
+      if (!w || !h) return;
+      if (w * h > 32000000) {
+        cancel();
+        return;
+      }
+      capturing = true;
+      try {
+        const canvas = document.createElement('canvas'),
+          scale = Math.min(1, 256 / Math.max(w, h));
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        canvas.getContext('2d').drawImage(media, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => finish(blob?.size <= 65536 ? blob : null), 'image/jpeg', 0.72);
+      } catch {
+        cancel();
+      }
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    media.onerror = cancel;
+    if (format === 'video') {
+      media.muted = true;
+      media.playsInline = true;
+      media.preload = 'auto';
+      media.onloadedmetadata = () => {
+        if (Number.isFinite(media.duration) && media.duration > 0.2)
+          try {
+            media.currentTime = Math.min(0.5, media.duration * 0.25);
+          } catch {
+            capture();
+          }
+      };
+      media.onloadeddata = media.onseeked = capture;
+      media.src = source;
+    } else {
+      fetch(source, { signal, cache: 'no-store' })
+        .then((r) => {
+          if (!r.ok || !r.headers.get('content-type')?.startsWith('image/')) throw new Error();
+          return r.blob();
+        })
+        .then((blob) => {
+          if (finished) return;
+          if (!blob.size || blob.size > 16 * 1024 * 1024) {
+            cancel();
+            return;
+          }
+          blobUrl = URL.createObjectURL(blob);
+          media.onload = capture;
+          media.src = blobUrl;
+        })
+        .catch(cancel);
+    }
+  });
+}
+function attachAssetThumb(tile, url) {
+  if (!tile?.isConnected || !url) return;
+  const thumb = tile.querySelector('.thumb');
+  if (!thumb || thumb.querySelector('img')) return;
+  const img = new Image();
+  img.alt = '';
+  img.className = 'asset-thumbnail';
+  img.src = url;
+  thumb.prepend(img);
+  thumb.classList.add('has-thumbnail');
+}
+function setupAssetThumbs() {
+  if (thumbState || resultPane !== 'workspace' || !run) return;
+  const state = {
+    controller: new AbortController(),
+    pending: [],
+    working: 0,
+    observer: null,
+    taskId: run.id,
+  };
+  thumbState = state;
+  const next = async () => {
+    if (thumbState !== state || state.working >= 3 || !state.pending.length) return;
+    const [tile, file] = state.pending.shift();
+    if (!tile.isConnected) return next();
+    state.working++;
+    try {
+      let url = thumbCache.get(file.id);
+      if (!url) {
+        const blob = await thumbnailJPEG(
+          fileEndpoint(state.taskId, file.id) + '/stream',
+          file.format,
+          state.controller.signal,
+        );
+        if (thumbState !== state || !blob || !tile.isConnected) return;
+        url = URL.createObjectURL(blob);
+        if (thumbCache.size >= 64) {
+          const first = thumbCache.keys().next().value;
+          URL.revokeObjectURL(thumbCache.get(first));
+          thumbCache.delete(first);
+        }
+        thumbCache.set(file.id, url);
+      }
+      if (thumbState === state) attachAssetThumb(tile, url);
+    } finally {
+      state.working--;
+      void next();
+    }
+  };
+  const tiles = [...$('#assetList').querySelectorAll('[data-file]')];
+  const byTile = new Map();
+  for (const tile of tiles) {
+    const file = run.files.find((f) => f.id === tile.dataset.file);
+    if (
+      !file ||
+      !['video', 'image'].includes(file.format) ||
+      !file.size ||
+      file.size > (file.format === 'image' ? 16 : 64) * 1024 * 1024
+    )
+      continue;
+    const cached = thumbCache.get(file.id);
+    if (cached) {
+      attachAssetThumb(tile, cached);
+      continue;
+    }
+    byTile.set(tile, file);
+  }
+  if (globalThis.IntersectionObserver) {
+    state.observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries)
+          if (e.isIntersecting) {
+            state.observer.unobserve(e.target);
+            const f = byTile.get(e.target);
+            if (f) state.pending.push([e.target, f]);
+          }
+        for (let i = 0; i < 3; i++) void next();
+      },
+      { root: $('#assetList'), rootMargin: '120px' },
+    );
+    for (const tile of byTile.keys()) state.observer.observe(tile);
+  } else {
+    state.pending = [...byTile.entries()];
+    for (let i = 0; i < 3; i++) void next();
+  }
+}
+const assetExtension = (f) => (f.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || f.format).toLowerCase();
+const assetGroup = (f) => (['image', 'video', 'audio', 'web'].includes(f.format) ? f.format : 'other');
 function renderAssets() {
   if (!run) return;
-  let files = run.files || [];
-  const normalized = (v) =>
-    String(v || '')
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '')
-      .toLocaleLowerCase();
+  const files = run.files || [],
+    normalized = (v) =>
+      String(v || '')
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .toLocaleLowerCase();
   const query = normalized($('#assetSearch').value.trim());
-  const match = (f) => normalized(f.name).includes(query);
-  const rows = files.filter(
+  const formatMenu = $('#assetFormat'),
+    creator = $('#assetCreator').value,
+    sort = $('#assetSort').value;
+  const groupFiles = files.filter((f) => filter === 'all' || assetGroup(f) === filter);
+  const formats = [...new Set(groupFiles.map(assetExtension))].sort();
+  const previousFormat = formatMenu.value;
+  const choices = JSON.stringify(formats);
+  if (formatMenu.dataset.options !== choices) {
+    formatMenu.dataset.options = choices;
+    formatMenu.replaceChildren(new Option('Tất cả', ''), ...formats.map((ext) => new Option('.' + ext, ext)));
+    formatMenu.value = formats.includes(previousFormat) ? previousFormat : '';
+  }
+  const format = formatMenu.value;
+  const rows = groupFiles.filter(
     (f) =>
-      match(f) &&
-      (filter === 'all' ||
-        (filter === 'media' && f.format !== 'web') ||
-        (filter === 'web' && f.format === 'web')),
+      normalized(f.name).includes(query) &&
+      (!format || assetExtension(f) === format) &&
+      (!creator || (f.origin || 'agent') === creator),
   );
-  const filtering = query || filter !== 'all';
+  rows.sort((a, b) => {
+    if (sort === 'oldest') return (a.updatedAt || 0) - (b.updatedAt || 0);
+    if (sort === 'name') return a.name.localeCompare(b.name, 'vi');
+    if (sort === 'name-desc') return b.name.localeCompare(a.name, 'vi');
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+  const filtering = query || filter !== 'all' || format || creator;
+  const codeVisible =
+    (filter === 'code' || filter === 'all') &&
+    (!query || normalized('Thay đổi mã nguồn code changes').includes(query)) &&
+    !format &&
+    creator !== 'user' &&
+    Number.isInteger(run.changeCount) &&
+    run.changeCount > 0;
   $('#workspaceTabCount').textContent = files.length;
   $('#allAssetCount').textContent = files.length;
+  for (const badge of document.querySelectorAll('[data-count]')) {
+    const k = badge.dataset.count;
+    badge.textContent = k === 'code' ? run.changeCount || 0 : files.filter((f) => assetGroup(f) === k).length;
+  }
   $('#assetCount').textContent = (filtering ? rows.length + '/' + files.length : files.length) + ' mục';
   $('#assetSummary').textContent = filtering
     ? 'Tìm thấy ' + rows.length + '/' + files.length + ' tệp'
     : files.length + ' tệp kết quả';
+  const signature = JSON.stringify([
+    run.id,
+    rows.map((f) => [f.id, f.name, f.size, f.format]),
+    chosen,
+    query,
+    filter,
+    format,
+    creator,
+    sort,
+    codeVisible,
+    run.changeCount,
+  ]);
+  if (signature === assetSignature) {
+    if (resultPane === 'workspace') setupAssetThumbs();
+    return;
+  }
+  assetSignature = signature;
+  stopAssetThumbs();
   $('#assetList').innerHTML = rows
-    .map(
-      (a) =>
-        `<button class="asset ${a.id === chosen ? 'selected' : ''}" data-file="${esc(a.id)}"><span class="thumb ${esc(a.format)}">${icon(a.format === 'video' ? 'play' : 'preview')}</span><span class="asset-meta"><span class="asset-title" style="display:block">${esc(a.name)}</span><span class="asset-sub" style="display:block">${esc(a.format.toUpperCase())} · ${Math.round(a.size / 1024)} KB</span></span></button>`,
-    )
+    .map((a) => {
+      const glyph =
+        a.format === 'video'
+          ? 'play'
+          : a.format === 'audio'
+            ? 'play'
+            : a.format === 'image'
+              ? 'preview'
+              : a.format === 'web'
+                ? 'browser'
+                : 'file';
+      return (
+        '<button type="button" class="asset gallery-asset ' +
+        (a.id === chosen ? 'selected' : '') +
+        '" data-file="' +
+        esc(a.id) +
+        '" title="' +
+        esc(a.name) +
+        '"><span class="thumb ' +
+        esc(a.format) +
+        '"><span class="asset-thumb-icon">' +
+        icon(glyph) +
+        '</span></span><span class="asset-meta"><strong class="asset-title">' +
+        esc(a.name) +
+        '</strong><span class="asset-sub">.' +
+        esc(assetExtension(a)) +
+        ' · ' +
+        Math.max(1, Math.round(a.size / 1024)) +
+        ' KB <span class="asset-origin">' +
+        ((a.origin || 'agent') === 'agent' ? 'AI' : 'Bạn') +
+        '</span></span></span></button>'
+      );
+    })
     .join('');
-  if (
-    (filter === 'code' || filter === 'all') &&
-    (!query || normalized('Thay đổi mã nguồn code changes').includes(query)) &&
-    Number.isInteger(run.changeCount) &&
-    run.changeCount > 0
-  )
+  if (codeVisible)
     $('#assetList').insertAdjacentHTML(
       'beforeend',
-      `<button class="asset" id="codeSummary"><span class="thumb code">${icon('code')}</span><span class="asset-meta"><span class="asset-title">Thay đổi mã nguồn</span><span class="asset-sub">${run.changeCount} tệp thay đổi · chỉ tóm tắt</span></span></button>`,
+      '<button class="asset gallery-asset" id="codeSummary"><span class="thumb code"><span class="asset-thumb-icon">' +
+        icon('code') +
+        '</span></span><span class="asset-meta"><strong class="asset-title">Thay đổi mã nguồn</strong><span class="asset-sub">' +
+        run.changeCount +
+        ' tệp thay đổi · chỉ tóm tắt</span></span></button>',
     );
   $('#assetList').classList.toggle('is-empty', !$('#assetList').children.length);
   if (!$('#assetList').children.length) {
     const emptyTitle = query
       ? 'Không tìm thấy tệp'
-      : filter === 'web'
-        ? 'Chưa có web preview'
-        : filter === 'media'
-          ? 'Chưa có media'
-          : filter === 'code'
-            ? 'Chưa có thay đổi mã nguồn'
-            : 'Chưa có kết quả';
+      : {
+          web: 'Chưa có web preview',
+          image: 'Chưa có hình ảnh',
+          video: 'Chưa có video',
+          audio: 'Chưa có audio',
+          other: 'Chưa có tệp khác',
+          code: 'Chưa có thay đổi mã nguồn',
+        }[filter] || 'Chưa có kết quả';
     const emptyHelp = query
       ? 'Thử tìm với từ khóa khác.'
-      : filter !== 'all'
-        ? 'Thử chọn loại kết quả khác.'
+      : filtering
+        ? 'Thử chọn bộ lọc khác.'
         : 'Kết quả mới của Team sẽ xuất hiện ở đây.';
     $('#assetList').innerHTML =
       '<div class="asset-empty-state"><svg class="asset-empty-icon" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18V13a5 5 0 0 1 5-5h16l7 7h18a5 5 0 0 1 5 5v8M7 23h51M7 23v28a5 5 0 0 0 5 5h26"/><circle cx="47" cy="43" r="11"/><path d="m55 51 8 8"/></svg><strong>' +
@@ -499,11 +773,14 @@ function renderAssets() {
       $('#typeLabel').textContent = 'CODE';
       $('#previewKindIcon').innerHTML = icon('code');
       $('#previewName').textContent = 'Tóm tắt thay đổi';
-      $('#previewTitle').textContent = `${run.changeCount} tệp có thay đổi`;
+      $('#previewTitle').textContent = run.changeCount + ' tệp có thay đổi';
       $('#previewMeta').textContent = 'Không hiển thị mã nguồn, đường dẫn hay lệnh nội bộ.';
       $('#screen').innerHTML =
-        `<div class="filtered-preview"><strong>${run.changeCount} tệp thay đổi</strong><p>Chỉ tóm tắt thay đổi được phép.</p></div>`;
+        '<div class="filtered-preview"><strong>' +
+        run.changeCount +
+        ' tệp thay đổi</strong><p>Chỉ tóm tắt thay đổi được phép.</p></div>';
     };
+  if (resultPane === 'workspace') setupAssetThumbs();
 }
 function releaseMedia(container) {
   container.querySelectorAll('video,audio').forEach((node) => {
@@ -731,6 +1008,7 @@ $('#download').onclick = () =>
     run?.id,
   );
 $('#assetSearch').oninput = renderAssets;
+['assetFormat', 'assetCreator', 'assetSort'].forEach((id) => ($('#' + id).onchange = renderAssets));
 $('#review').onclick = () => {
   $('#msg').focus();
 };
@@ -754,6 +1032,9 @@ $('#tabs')
   });
 $('#viewAll').onclick = () => {
   $('#assetSearch').value = '';
+  $('#assetFormat').value = '';
+  $('#assetCreator').value = '';
+  $('#assetSort').value = 'newest';
   $('#tabs [data-filter=all]').click();
 };
 $('#history').onclick = () => $('#chat').scrollTo({ top: 0, behavior: 'smooth' });
@@ -976,6 +1257,7 @@ collapse();
 $('#taskSearch').oninput = updateTasks;
 $('#team').onchange = () => {
   teamHeader();
+  resetAssetThumbs();
   selected = null;
   run = null;
   clearPreview();
@@ -989,7 +1271,7 @@ $('#team').onchange = () => {
   $('#msg').disabled = true;
   $('.send').disabled = true;
   $('#chat').innerHTML = '<div class="empty-state">Chọn task để bắt đầu.</div>';
-  $('#selectedTaskHeading').textContent = 'Chọn task làm việc';
+  setTaskHeader(null, null);
   updateTasks();
   const t = tasks.find((t) => t.teamId === $('#team').value);
   if (t) selectTask(t.id);
