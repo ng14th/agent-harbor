@@ -162,11 +162,13 @@ For development, use `npm ci`, then `npm run install:native` (or `npm run build:
 
 ## Versions and updates
 
-Current release: [v1.3.0](https://github.com/ng14th/agent-harbor/releases/tag/v1.3.0) · [Release notes](docs/release/v1.3.0.md)
+Current release: [v1.4.0](https://github.com/ng14th/agent-harbor/releases/tag/v1.4.0) · [Release notes](docs/release/v1.4.0.md)
 
 Run `agent-harbor update` from a clean checkout with a tracking branch. It fast-forwards Git, installs the matching native runtimes, rebuilds the app, and **automatically restarts the running service** for that checkout on macOS (launchd) or Linux (systemd user). Custom labels/unit names are supported when their working directory and direct Node entrypoint identify this checkout. The service configuration, port and data are left unchanged. If the service is stopped, update leaves it stopped; if no matching user service is found, register one for this checkout or restart a manual process yourself. `agent-harbor restart` also recognizes a matching custom service. A failed build never triggers a restart. If server-wide Full access + sudo is enabled, reauthorize it once in Server information after the web service restarts; individual pause/resume does not require a password. The app checks for updates but does not install them until you run the command. When upgrading from an older updater that did not recognize custom services, run the updated command again if the first run still reports a manual restart.
 
 ## Configuration
+
+- **Persistence:** SQLite remains the default. Versioned migrations and repositories are described in [Persistence architecture](docs/persistence.md). PostgreSQL/MySQL are future adapters, not supported database selections yet.
 
 - **Servers:** add this machine or an [SSH host](docs/user-guide.en.md#en-servers).
 - **Agents and Teams:** configure [profiles](docs/user-guide.en.md#en-agents), [Team roles and skills](docs/user-guide.en.md#en-teams), and [subagents](docs/terminal-subagents.md).
