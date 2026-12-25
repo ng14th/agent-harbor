@@ -172,7 +172,7 @@ export function renderTeamReportStatistics(report, { esc, badge, expanded = new 
     </div></details>`;
 }
 
-function renderTeamReportContent(report, { esc, text, badge, expanded = new Set(), includeStatistics = true }, split) {
+function renderTeamReportContent(report, { esc, text, badge, expanded = new Set(), includeStatistics = true, reviewRequired = false }, split) {
   const renderSource = citation => Number.isInteger(citation.index)
     ? ui`<button type="button" class="text-button team-report-source" data-flow-message="${citation.index}">Xem nguồn</button>` : '';
   const identity = actorInfo => `${actorInfo.provider ? badge(actorInfo.provider) : ''}<span>${esc(actorInfo.name || ui('Không rõ tên'))}${[providerName[actorInfo.provider] || actorInfo.provider, actorInfo.model].filter(Boolean).map(value => ' · ' + esc(value)).join('')}</span>`;
@@ -197,7 +197,7 @@ function renderTeamReportContent(report, { esc, text, badge, expanded = new Set(
   };
   const entry = (key, label, actorInfo, preview, body) => ui`<details class="team-report-debate-entry" data-exchanges="${esc(key)}" ${expanded.has(key) ? 'open' : ''}><summary><span class="team-report-speaker">${ui(label)}: ${esc(actorInfo.name || ui('Không rõ tên'))}</span><span class="team-report-debate-line" title="${esc(oneLine(preview))}">${esc(oneLine(preview))}</span></summary><div class="team-report-entry-body"><div class="team-report-identity">${identity(actorInfo)}</div>${body}</div></details>`;
   const factSection = (title, items) => items?.length ? `<section class="team-report-facts"><h4>${ui(title)}</h4>${items.map(value => text(value)).join('')}</section>` : '';
-  const debateMarkup = debate ? ui`<section class="team-report-debate"><h3>Trao đổi cuối khi có lỗi</h3>
+  const debateMarkup = debate ? ui`<section class="team-report-debate"><h3>${ui(reviewRequired?'Trao đổi khi cần nghiệm thu':'Trao đổi cuối khi có lỗi')}</h3>
   ${debate.leader ? entry(debate.key + ':leader', 'Theo Leader', report.leader, debate.leader.text, (debate.leader.kind === 'leader_report' ? ui('<p class="team-report-note">Báo cáo giữa lượt, chưa phải kết quả cuối.</p>') : '') + quote(debate.leader, false)) : ''}
   ${debate.workers.map(worker => entry(debate.key + ':worker:' + worker.id, worker.evidence.some(item => !item.diagnostic) ? 'Theo Worker' : 'Worker', worker, worker.evidence.at(-1)?.text || ui('Chưa có báo cáo kết quả từ Worker này.'), worker.evidence.map(item => `${item.diagnostic ? ui('<p class="team-report-note">Chẩn đoán, không phải báo cáo của Worker.</p>') : item.consultation ? ui('<p class="team-report-note">Trao đổi với Leader, chưa phải báo cáo kết quả.</p>') : item.permission ? ui('<p class="team-report-note">Lý do xin quyền, chưa phải báo cáo kết quả.</p>') : ''}${quote(item, item.diagnostic)}`).join('') + (worker.hasReport ? '' : ui('<p class="team-report-note">Chưa có báo cáo kết quả từ Worker này.</p>')))).join('')}
   </section>` : '';
@@ -209,7 +209,7 @@ function renderTeamReportContent(report, { esc, text, badge, expanded = new Set(
   const renderMain = evidence => `<section class="team-report-main"><header class="team-report-heading"><h3>${ui('Tổng kết của Harbor')}</h3>${statsMarkup}</header>
   ${main}
   ${evidence}
-  <p class="team-report-conclusion${report.outcome === 'leader-direct' ? ' team-report-conclusion-direct' : ''}"><strong>${ui(report.outcome === 'leader-direct' && report.workerAcceptanceRequired === false ? 'Leader trực tiếp trả kết quả.' : outcomes[report.outcome])}</strong>${report.workers.length ? ' ' + ui`Có báo cáo từ ${report.workers.length - missing}/${report.workers.length} Worker được giao việc trong lượt này.` : ''}</p>
+  <p class="team-report-conclusion${report.outcome === 'leader-direct' ? ' team-report-conclusion-direct' : ''}"><strong>${ui(reviewRequired?'Cần người dùng xem và nghiệm thu kết quả.':report.outcome === 'leader-direct' && report.workerAcceptanceRequired === false ? 'Leader trực tiếp trả kết quả.' : outcomes[report.outcome])}</strong>${report.workers.length ? ' ' + ui`Có báo cáo từ ${report.workers.length - missing}/${report.workers.length} Worker được giao việc trong lượt này.` : ''}</p>
   ${result ? renderSource(result) : ''}
   </section>`;
   // Team request results keep the conclusion and its citations in the result

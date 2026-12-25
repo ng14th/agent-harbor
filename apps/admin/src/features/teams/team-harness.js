@@ -1,10 +1,11 @@
+import { requestNeedsUserAcceptance } from '../../../../../common/team-request-review.js';
 import { workerAcceptanceRequired } from '../../../../../common/team-worker-acceptance.js';
 import { ui, locale } from '../../app/i18n.js';
 
 const stateLabels = () => ({
   running: ui('Đang làm việc'), reported: ui('Chờ nghiệm thu'), accepted: ui('Đã nghiệm thu'), rejected: ui('Cần sửa lại'),
   blocked: ui('Đang bị chặn'), failed: ui('Có lỗi'), interrupted: ui('Đã ngắt'), cancelled: ui('Đã hủy yêu cầu'), paused: ui('Tạm dừng'), stopped: ui('Tạm dừng'),
-  completed: ui('Đã hoàn tất'), incomplete: ui('Chưa hoàn tất'), idle: ui('Chờ lệnh'), pausing: ui('Đang tạm dừng…'),
+  completed: ui('Đã hoàn tất'), incomplete: ui('Chưa hoàn tất'), 'needs-review':ui('Cần nghiệm thu'), idle: ui('Chờ lệnh'), pausing: ui('Đang tạm dừng…'),
 });
 
 export const isDirectLeaderRequest = request => request?.status === 'completed' && (request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified');
@@ -15,7 +16,9 @@ export function renderTeamHarness(run, esc, expanded = new Set(), selected) {
   const labels = stateLabels();
   const current = request.id === harness?.currentRequestId;
   const offline = current && ['stopped', 'hibernated'].includes(run.status);
+  const review=requestNeedsUserAcceptance(request);
   const status = value => {
+    if(review && ['incomplete','reported','rejected'].includes(value))return 'needs-review';
     if (value !== 'running') return value;
     if (offline) return 'interrupted';
     return current && ['paused', 'pausing'].includes(run.status) ? run.status : value;

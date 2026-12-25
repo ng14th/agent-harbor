@@ -65,3 +65,19 @@ test('employee EST is the same request-wide envelope through working and approva
  const terminal=employeeRunView({status:'idle',harness:{requests:[{...request,status:'completed',finishedAt:stamp(end)}]}},record);
  assert.equal(terminal.timingVisible,false);assert.equal(terminal.eta,null);assert.equal(terminal.elapsed,110);
 });
+
+test('Employee projection separates delivered but unaccepted work from execution failures',()=>{
+ const record={id:'safe-task',name:'Fixture',teamId:'team',messages:[]};
+ const task={id:'one',memberId:'worker',status:'rejected',attempts:[{status:'reported',report:'Delivered video'}],review:{passed:false}};
+ const request={id:'req',status:'incomplete',stopReason:'leader_incomplete',tasks:[task],result:'Video ready'};
+ const run={status:'idle',members:[{id:'worker',name:'Worker',provider:'claude'},{id:'leader',name:'Leader',provider:'codex'}],leaderId:'leader',harness:{requests:[request]}};
+ const view=employeeRunView(run,record);
+ assert.equal(view.reviewRequired,true);assert.equal(view.hasError,false);assert.equal(view.error,null);
+ assert.equal(view.review.title,'Cần người dùng nghiệm thu');
+ assert.deepEqual(view.steps.map(s=>s.status),['completed','completed','completed','needs-review']);
+ for(const bad of ['failed','blocked','interrupted']){
+  const req={...request,tasks:[task,{id:'two',memberId:'worker',status:bad,attempts:[{status:bad,error:'Failure'}]}]};
+  const invalid=employeeRunView({...run,harness:{requests:[req]}},record);
+  assert.equal(invalid.reviewRequired,false);assert.equal(invalid.hasError,true);assert.ok(invalid.error);
+ }
+});

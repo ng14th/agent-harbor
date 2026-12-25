@@ -1,4 +1,5 @@
 import { ui, locale } from '../../app/i18n.js';
+import { requestNeedsUserAcceptance } from '../../../../../common/team-request-review.js';
 import { workerAcceptanceRequired } from '../../../../../common/team-worker-acceptance.js';
 import { estimateTeamRemaining, teamEstimateWaiting } from '../../../../../common/team-remaining.js';
 export { estimateTeamRemaining };
@@ -9,7 +10,7 @@ const taskLabels = {
   accepted: 'Đã nghiệm thu', reported: 'Chờ nghiệm thu', running: 'Đang làm việc',
   rejected: 'Cần sửa lại', failed: 'Có lỗi', interrupted: 'Đã ngắt', blocked: 'Đang bị chặn',
   paused: 'Tạm dừng', pausing: 'Đang tạm dừng…', cancelled: 'Đã hủy yêu cầu',
-  pending: 'Chưa bắt đầu', done: 'Đã hoàn tất', completed: 'Đã hoàn tất', incomplete: 'Chưa hoàn tất',
+  pending: 'Chưa bắt đầu', done: 'Đã hoàn tất', completed: 'Đã hoàn tất', incomplete: 'Chưa hoàn tất', 'needs-review':'Cần nghiệm thu',
 };
 const directResult = request => request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
 
@@ -25,6 +26,7 @@ const serverTime = run => Number.isFinite(run?.serverNow) ? run.serverNow : Date
 
 
 function taskState(task, status) {
+  if(status==='needs-review' && ['reported','rejected'].includes(task.status))return 'needs-review';
   if (task.status !== 'running') return Object.hasOwn(taskLabels, task.status) ? task.status : 'pending';
   if (status === 'paused' || status === 'pausing') return status;
   if (status === 'cancelled') return 'cancelled';
@@ -46,6 +48,7 @@ export function teamRequestOverview({ run, request, questionReceived, final, cur
     : current && run.status === 'running' ? 'running'
     : current && (run.status === 'failed' || run.lastStatus === 'failed') ? 'failed'
     : 'pending';
+  if(status==='incomplete' && requestNeedsUserAcceptance(request))status='needs-review';
   const tasks = Array.isArray(request?.tasks) ? request.tasks : [];
   const steps = [];
   if (questionReceived) steps.push({ label: 'Đã tiếp nhận yêu cầu', state: 'done' });
@@ -54,7 +57,7 @@ export function teamRequestOverview({ run, request, questionReceived, final, cur
     for (const task of tasks) steps.push({ label: String(task.task || task.id || ''), literal: true, state: taskState(task, status),
       attempts: task.attempts?.length || 0 });
     const allAccepted = tasks.every(task => task.status === 'accepted');
-    const phase = status === 'completed' ? 'done' : status === 'running' && allAccepted ? 'running' : terminal.has(status) ? status === 'cancelled' ? 'cancelled' : 'incomplete' : 'pending';
+    const phase = status === 'completed' ? 'done' : status === 'needs-review' ? 'needs-review' : status === 'running' && allAccepted ? 'running' : terminal.has(status) ? status === 'cancelled' ? 'cancelled' : 'incomplete' : 'pending';
     steps.push({ label: direct && status === 'completed' ? directLabel : 'Tổng hợp kết quả', state: phase });
   } else {
     steps.push({ label: status === 'completed' && direct ? directLabel : status === 'completed' ? 'Kết quả đã được ghi nhận' : 'Xử lý yêu cầu',
@@ -138,7 +141,7 @@ function statusTone(overview) {
   if (overview.status === 'running') return 'processing';
   if (overview.status === 'completed') return 'complete';
   if (overview.status === 'failed' || overview.status === 'incomplete' && overview.steps.some(step => teamProgressStepKind(step.state, overview.status) === 'error')) return 'error';
-  if (overview.status === 'incomplete') return 'warning';
+  if (overview.status === 'incomplete' || overview.status === 'needs-review') return 'warning';
   return 'neutral';
 }
 const statusLabel = overview => overview.approving ? 'Đang duyệt quyền thao tác…' : overview.status === 'running' ? 'Đang xử lý yêu cầu'
@@ -151,7 +154,7 @@ export function teamProgressStepKind(state, requestStatus) {
   // operation failure. Never turn those lifecycle events into a red error.
   if (['cancelled','paused','pausing'].includes(requestStatus)) return state === 'blocked' ? 'warning' : 'neutral';
   if (['failed','rejected','interrupted'].includes(state)) return 'error';
-  if (state === 'blocked' || ['failed','incomplete','interrupted'].includes(requestStatus) && ['pending','incomplete','reported'].includes(state)) return 'warning';
+  if (state === 'needs-review' || state === 'blocked' || ['failed','incomplete','interrupted'].includes(requestStatus) && ['pending','incomplete','reported'].includes(state)) return 'warning';
   return state === 'running' ? 'running' : 'neutral';
 }
 
@@ -187,7 +190,7 @@ export function renderRequestProgress(card, { esc, detailMarkup = '', resultMark
   </section>
   ${resultMarkup ? ui`<section id="${id}-result" aria-labelledby="${id}-result-heading" class="team-request-result" data-request-result="${esc(key)}" data-selected-result-tab="${resultChoice}"><div class="team-request-result-tabs" role="tablist" aria-label="Kết quả">
     <button type="button" id="${id}-result-heading" role="tab" data-result-tab="result" aria-selected="${resultChoice === 'result'}" aria-controls="${id}-result-main" tabindex="${resultChoice === 'result' ? 0 : -1}">Kết quả</button>
-    <button type="button" id="${id}-issues-tab" role="tab" data-result-tab="issues" aria-selected="${resultChoice === 'issues'}" ${issueMarkup ? `aria-controls="${id}-result-issues"` : 'disabled aria-disabled="true"'} tabindex="${resultChoice === 'issues' ? 0 : -1}">Chi tiết lỗi</button>
+    <button type="button" id="${id}-issues-tab" role="tab" data-result-tab="issues" aria-selected="${resultChoice === 'issues'}" ${issueMarkup ? `aria-controls="${id}-result-issues"` : 'disabled aria-disabled="true"'} tabindex="${resultChoice === 'issues' ? 0 : -1}">${ui(o.status==='needs-review'?'Chi tiết nghiệm thu':'Chi tiết lỗi')}</button>
   </div><div id="${id}-result-main" role="tabpanel" aria-labelledby="${id}-result-heading" ${resultChoice !== 'result' ? 'hidden' : ''}>${resultMarkup}</div>${issueMarkup ? `<div id="${id}-result-issues" role="tabpanel" aria-labelledby="${id}-issues-tab" ${resultChoice !== 'issues' ? 'hidden' : ''}>${issueMarkup}</div>` : ''}</section>` : ''}`;
 }
 

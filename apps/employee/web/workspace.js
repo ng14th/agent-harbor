@@ -1,4 +1,5 @@
 import { storedZip } from './zip-store.js';
+import { employeeNeedsUserAcceptance } from './team-request-review.js';
 import { bindTeamCommands } from './team-command-input.js';
 const $ = (id) => document.querySelector(id);
 const teamCommands = bindTeamCommands($('#msg'),{showExact:true});
@@ -38,6 +39,7 @@ const labels = {
   pending: 'Chưa bắt đầu',
   cancelled: 'Đã hủy yêu cầu',
   incomplete: 'Chưa hoàn tất',
+  'needs-review': 'Cần nghiệm thu',
   interrupted: 'Đã ngắt',
 };
 const sessionLabels = { ...labels, running: 'Đang xử lý', completed: 'Chờ lệnh', failed: 'Lỗi' };
@@ -50,6 +52,7 @@ function sessionTone(state) {
   return 'neutral';
 }
 function reportTone(value) {
+  if(employeeNeedsUserAcceptance(value))return 'warning';
   if (value.requestStatus === 'running') return 'processing';
   if (['completed', 'accepted'].includes(value.requestStatus)) return 'complete';
   if (
@@ -61,12 +64,14 @@ function reportTone(value) {
   return 'neutral';
 }
 function reportLabel(value) {
+  if(employeeNeedsUserAcceptance(value))return 'Cần nghiệm thu';
   if (value.requestStatus === 'running') return 'Đang xử lý yêu cầu';
   if (value.directResult && value.requestStatus === 'completed') return 'Đã có kết quả trực tiếp';
   if (reportTone(value) === 'error') return 'Có lỗi';
   return labels[value.requestStatus] || 'Chưa bắt đầu';
 }
 function stepTone(state, requestState) {
+  if(state==='needs-review')return 'warning';
   if (['completed', 'done', 'accepted'].includes(state)) return 'complete';
   if (['cancelled', 'paused', 'pausing'].includes(requestState))
     return state === 'blocked' ? 'warning' : 'neutral';
@@ -896,11 +901,14 @@ function viewResultPresentation(view) {
 }
 function reportCard(view, current = true) {
   const key = view.requestId || 'current';
-  const issue = Boolean(view.hasError && view.error);
+  const review=employeeNeedsUserAcceptance(view);
+  const details=review?(view.review||{title:'Cần người dùng nghiệm thu',description:'Worker đã gửi kết quả; Leader chưa nghiệm thu đầy đủ.',action:'Xem kết quả và phản hồi nếu cần điều chỉnh.'}):view.error;
+  const issue = Boolean(review || view.hasError && view.error);
+  const steps=review?view.steps.map(step=>step.title==='Thực hiện nhiệm vụ'?{...step,status:'completed'}:step.title==='Leader kiểm tra và tổng hợp'?{...step,status:'needs-review'}:step):view.steps;
   const selectedTab = issue && (current ? tab : historyTabs.get(key)) === 'error' ? 'error' : 'result';
-  const completed = view.steps.filter((s) => s.status === 'completed').length;
+  const completed = steps.filter((s) => s.status === 'completed').length;
   const presentation=viewResultPresentation(view);
-  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? (view.workerAcceptanceRequired === false ? '<span>Leader trả kết quả</span>' : '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>') : ''}</div><div class="result-line"><strong>${esc(presentation.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(presentation.description)}</p>${fallbackResultMarkup(view)}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, steps.length)) * 100}%"></span></div><div class="milestones">${steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>${review?'Chi tiết nghiệm thu':'Chi tiết lỗi'} ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? (view.workerAcceptanceRequired === false ? '<span>Leader trả kết quả</span>' : '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>') : ''}</div><div class="result-line"><strong>${esc(presentation.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(presentation.description)}</p>${fallbackResultMarkup(view)}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${details ? `<strong>${esc(details.title)}</strong><p>${esc(details.description)}</p><p>${esc(details.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
 }
 function questionBubble(view) {
   const text = view.question || view.text;
@@ -928,7 +936,7 @@ function renderRun() {
   setTaskHeader(run.name, run.status, run.createdAt);
   $('#liveStatus').textContent = sessionLabels[run.status] || 'Chờ lệnh';
   $('#liveStatus').dataset.tone = sessionTone(run.status);
-  const issue = Boolean(run.hasError && run.error);
+  const issue = Boolean(employeeNeedsUserAcceptance(run) || run.hasError && run.error);
   if (!issue && tab === 'error') tab = 'result';
   const signature = JSON.stringify([
     run.messages,
@@ -946,6 +954,9 @@ function renderRun() {
     run.adminResult,
     run.adminResultParts,
     run.error,
+    run.reviewRequired,
+    run.review,
+    run.members,
     run.requestStatus,
     run.status,
     issue,
@@ -2177,8 +2188,10 @@ $('#employeeAttachmentMenu').onkeydown=e=>{
 };
 function chooseDeviceAttachment(){
   const dialog=document.createElement('dialog');
-  dialog.className='employee-attachment-dialog';
-  dialog.innerHTML='<header><strong>Tệp / thư mục từ thiết bị này</strong><button type="button" data-close>×</button></header><p>Thư mục được đóng gói ZIP, tối đa 64 MiB.</p><div><button type="button" data-device-file>Chọn tệp</button><button type="button" data-device-folder>Chọn thư mục</button></div>';
+  dialog.className='employee-attachment-dialog employee-device-dialog';
+  dialog.setAttribute('aria-labelledby','employee-device-heading');
+  dialog.setAttribute('aria-describedby','employee-device-description');
+  dialog.innerHTML=`<header class="employee-device-heading"><span class="employee-device-symbol" aria-hidden="true">${icon('file-zip')}</span><div class="employee-device-copy"><h2 id="employee-device-heading">Tệp / thư mục từ thiết bị này</h2><p id="employee-device-description">Thư mục được đóng gói ZIP, tối đa 64 MiB.</p></div><button type="button" data-close aria-label="Đóng" title="Đóng">${icon('close')}</button></header><div class="employee-device-actions"><button type="button" data-device-file autofocus>${icon('upload')}<span>Chọn tệp</span></button><button type="button" data-device-folder>${icon('folder')}<span>Chọn thư mục</span></button></div>`;
   document.body.append(dialog);
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
   dialog.querySelector('[data-device-file]').onclick=()=>{dialog.close();$('#employeeFileInput').click();};

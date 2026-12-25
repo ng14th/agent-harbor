@@ -222,3 +222,23 @@ test('total EST remains stable between planning, worker execution, review and ov
  }
  setLanguage('en');
 });
+
+test('a received Worker result awaiting acceptance is yellow, not an execution error',()=>{
+ setLanguage('vi');
+ const delivered={...task('rejected'),attempts:[{status:'reported',report:'Video delivered; visual acceptance pending'}],review:{passed:false}};
+ const reported={...delivered,status:'reported'};
+ for(const pending of [delivered,reported]){
+   const req={...current,status:'incomplete',stopReason:'leader_incomplete',result:'Result ready',tasks:[pending]};
+   const o=overview({request:req,run:{...run,status:'idle'},final:{kind:'error',report:{outcome:'incomplete'}}});
+   assert.equal(o.status,'needs-review');assert.equal(o.timingVisible,false);
+   assert.deepEqual(o.steps.map(s=>s.state),['done','done','needs-review','needs-review']);
+   const html=renderRequestProgress({key:'review',overview:o},{esc,resultMarkup:'<p>File available</p>',issueMarkup:'<p>Review details</p>'});
+   assert.match(html,/data-status-tone="warning">Cần nghiệm thu/);
+   assert.match(html,/data-step-state="needs-review" data-step-kind="warning"/);
+   assert.match(html,/Chi tiết nghiệm thu/);assert.doesNotMatch(html,/data-step-kind="error"|Chi tiết lỗi/);
+ }
+ const failure=overview({request:{...current,status:'incomplete',stopReason:'leader_incomplete',tasks:[delivered,{...task('failed'),attempts:[{status:'failed',error:'render crashed'}]}]}});
+ assert.equal(failure.status,'incomplete');
+ assert.match(renderRequestProgress({key:'failure',overview:failure},{esc}),/data-status-tone="error"/);
+ setLanguage('en');
+});

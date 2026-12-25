@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { estimateTeamRemaining, teamEstimateWaiting } from '../../../common/team-remaining.js';
 import { sanitizeTeamEstimate } from '../../../common/team-estimate.js';
 import { attachmentPrompt, attachmentLink } from '../../../common/attachment-prompt.js';
+import { requestNeedsUserAcceptance } from '../../../common/team-request-review.js';
 import { workerAcceptanceRequired } from '../../../common/team-worker-acceptance.js';
 import { hostAttachmentPicker } from './employee-host-attachments.js';
 import { subagentSettings } from '../../../common/leader-subagent-settings.js';
@@ -178,11 +179,12 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
       ? sanitizeTeamEstimate(storedEstimate)
       : null;
 
+  const reviewRequired=requestNeedsUserAcceptance(request);
   const accepted = tasks.filter((t) => t.status === 'accepted').length;
   const reported = tasks.length > 0 && tasks.every((t) => ['accepted', 'reported'].includes(t.status));
   const failed = tasks.filter((t) => ['failed', 'blocked', 'rejected', 'interrupted'].includes(t.status));
   const error =
-    failed.length > 0 || ['failed', 'incomplete', 'interrupted'].includes(rstatus) || current === 'failed';
+    !reviewRequired && (failed.length > 0 || ['failed', 'incomplete', 'interrupted'].includes(rstatus) || current === 'failed');
   const steps =
     direct && completed
       ? [
@@ -198,11 +200,11 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
           {
             title: 'Thực hiện nhiệm vụ',
             status:
-              reported || completed ? 'completed' : error ? 'failed' : tasks.length ? 'running' : 'pending',
+              reviewRequired || reported || completed ? 'completed' : error ? 'failed' : tasks.length ? 'running' : 'pending',
           },
           {
             title: 'Leader kiểm tra và tổng hợp',
-            status: completed ? 'completed' : reported ? 'running' : error ? 'failed' : 'pending',
+            status: completed ? 'completed' : reviewRequired ? 'needs-review' : reported ? 'running' : error ? 'failed' : 'pending',
           },
         ];
   const start = Date.parse(request?.startedAt),
@@ -250,6 +252,8 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     steps,
     accepted,
     totalTasks: tasks.length,
+    reviewRequired,
+    review: reviewRequired ? {title:'Cần người dùng nghiệm thu',description:'Worker đã gửi kết quả; Leader chưa nghiệm thu đầy đủ.',action:'Xem kết quả và phản hồi nếu cần điều chỉnh.'} : null,
     hasError: error,
     error: error
       ? {

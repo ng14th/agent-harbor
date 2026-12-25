@@ -17,6 +17,8 @@ export const uiGlyphs = Object.freeze({
   "flow-tree": "<rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1.2\"/><rect x=\"9\" y=\"10\" width=\"6\" height=\"5\" rx=\"1.2\"/><rect x=\"2\" y=\"18\" width=\"6\" height=\"4\" rx=\"1\"/><rect x=\"16\" y=\"18\" width=\"6\" height=\"4\" rx=\"1\"/><path d=\"M12 7v3m0 5v2M5 18v-1h14v1\"/>",
   "flow-network": "<circle cx=\"4\" cy=\"12\" r=\"2.5\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/><circle cx=\"20\" cy=\"5\" r=\"2.5\"/><circle cx=\"20\" cy=\"19\" r=\"2.5\"/><path d=\"M6.5 12h3m4.5-2 4-3m-4 7 4 3\"/>",
   "pause": "<path d=\"M9 6v12m6-12v12\"/>",
+  "upload": "<path d=\"M12 16V3m-4 4 4-4 4 4M4 15v5h16v-5\"/>",
+  "file-zip": "<path d=\"M6 3h8l4 4v14H6zM14 3v5h4M11 3v3m-2 0h2v2h-2v2h2v2h-2v2h2m-2 0v3a2 2 0 0 0 4 0v-3Z\"/>",
   "download": "<path d=\"M12 3v11m-4-4 4 4 4-4M5 15v5h14v-5\"/>",
   "reply": "<path d=\"m10 7-5 5 5 5m-5-5h8a5 5 0 0 1 5 5v2\"/>",
   "external": "<path d=\"M13 5h6v6m0-6-8 8m-2-7H5v13h13v-4\"/>",
@@ -82,5 +84,5 @@ export const uiGlyphs = Object.freeze({
 const aliases = Object.freeze({"chat": "message", "flow": "workflow", "preview": "image", "creator": "user", "trash": "delete", "agent": "robot"});
 export function uiGlyph(name) { const key = Object.hasOwn(aliases,name) ? aliases[name] : name; return Object.hasOwn(uiGlyphs,key) ? uiGlyphs[key] : ''; }
 export function renderUiIcon(name,size=20) { return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+uiGlyph(name)+'</svg>'; }
-const employeeIds = ["archive", "attach", "back", "briefcase", "browser", "chat", "check", "chevron", "close", "code", "collapse", "delete", "download", "expand", "external", "file", "film", "flow", "flow-network", "flow-tree", "folder", "globe", "info", "list", "lock", "logout", "more", "panel-collapse", "panel-expand", "scale-up", "scale-down", "pause", "pin", "play", "plus", "preview", "reply", "resume", "search", "send", "server", "switch-site", "team", "trash", "unpin", "user", "video"];
+const employeeIds = ["archive", "attach", "back", "briefcase", "browser", "chat", "check", "chevron", "close", "code", "collapse", "delete", "download", "expand", "external", "file", "file-zip", "film", "flow", "flow-network", "flow-tree", "folder", "globe", "info", "list", "lock", "logout", "more", "panel-collapse", "panel-expand", "scale-up", "scale-down", "pause", "pin", "play", "plus", "preview", "reply", "resume", "search", "send", "server", "switch-site", "team", "trash", "unpin", "upload", "user", "video"];
 export function employeeIconSprite() { return '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'+employeeIds.map(name=>'<symbol id="i-'+name+'" viewBox="0 0 24 24">'+uiGlyph(name === 'play' ? 'media-play' : name)+'</symbol>').join('')+'</defs></svg>'; }

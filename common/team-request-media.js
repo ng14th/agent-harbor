@@ -1,3 +1,4 @@
+import { requestNeedsUserAcceptance } from './team-request-review.js';
 import { sessionMediaSource } from './session-media-links.js';
 
 export function requestOwnedMedia(
@@ -6,7 +7,7 @@ export function requestOwnedMedia(
   items,
   formats = ['image', 'legacy-image', 'video', 'audio', 'pdf', 'web'],
 ) {
-  if (!request?.id || request.status !== 'completed') return [];
+  if (!request?.id || (request.status !== 'completed' && !requestNeedsUserAcceptance(request))) return [];
   const start = Date.parse(request.startedAt),
     finish = Date.parse(request.finishedAt);
   if (!Number.isFinite(start) || !Number.isFinite(finish) || finish < start) return [];
