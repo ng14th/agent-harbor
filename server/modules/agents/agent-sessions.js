@@ -232,7 +232,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
   if (provider === 'codex') {
     const profile = member.scope?.values?.CODEX_HOME ? codexProfile(member.scope.values.CODEX_HOME) : null;
     args = [...member.args, ...(profile?.catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(profile.catalog)] : []), 'app-server', '--stdio'];
-  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : explicitApproval ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(explicitApproval ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(schema ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
+  } else if (provider === 'claude') args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(access === 'default' ? ['--permission-prompts', 'none'] : ['--permission-prompt-tool', 'stdio']), '--permission-mode', access === 'full-access' ? 'bypassPermissions' : explicitApproval ? 'default' : structured ? 'plan' : 'acceptEdits', ...(access === 'full-access' ? ['--allow-dangerously-skip-permissions'] : []), ...(explicitApproval ? ['--settings', JSON.stringify({ permissions: { ask: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*'] } })] : []), ...(job.probe ? ['--no-session-persistence','--tools',''] : restricted ? ['--tools', 'Read,Glob,Grep'] : []), ...(schema ? ['--json-schema', JSON.stringify(schema)] : []), ...model, ...(member.effort ? ['--effort', member.effort] : []), ...(record.sessionId ? ['--resume', record.sessionId] : ['--session-id', record.sessionId = randomUUID()])];
   else if (provider === 'gemini') args = ['acp', ...(access === 'full-access' ? ['--dangerously-skip-permissions'] : [])];
   else throw new Error('Loại agent không được hỗ trợ.');
   const output = job.dataDir && job.id ? join(sessionMediaDirectory(job.dataDir, job.id), 'output') : '';
@@ -242,7 +242,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
   connection.fullAccess = access === 'full-access';
   const readOnly = explicitApproval || restricted;
   const approvalPolicy = job.employeeRestricted && !job.employeeTeamPolicy ? 'never' : asksLeader ? 'on-request' : 'never';
-  if (provider === 'codex' && (connection.fullAccess || asksLeader || job.employeeRestricted)) {
+  if (provider === 'codex' && (connection.fullAccess || asksLeader || job.employeeRestricted || job.probe)) {
     const sandboxPolicy = connection.fullAccess ? { type: 'dangerFullAccess' } : readOnly ? { type: 'readOnly' } : { type: 'workspaceWrite', writableRoots: [job.cwd, ...(job.employeeRestricted && output ? [output] : [])], networkAccess: false };
     connection.turnPolicy = { approvalPolicy, sandboxPolicy };
   }
@@ -281,7 +281,7 @@ async function connect(member, record, job, structured, schema, changed, exited,
       await connection.request('initialize', { clientInfo: { name: 'agent-harbor-team', version: '0.2.0' }, capabilities: { experimentalApi: true } });
       connection.send({ method: 'initialized' });
       const settings = { cwd: job.cwd, approvalPolicy, ...(asksLeader ? { approvalsReviewer: 'user' } : {}), sandbox: connection.fullAccess ? 'danger-full-access' : readOnly ? 'read-only' : 'workspace-write', ...(model.length ? { model: member.model } : {}) };
-      const result = await connection.request(record.sessionId ? 'thread/resume' : 'thread/start', { ...settings, ...(record.sessionId ? { threadId: record.sessionId, excludeTurns: true } : { ephemeral: false }) });
+      const result = await connection.request(record.sessionId ? 'thread/resume' : 'thread/start', { ...settings, ...(record.sessionId ? { threadId: record.sessionId, excludeTurns: true } : { ephemeral: job.probe === true }) });
       if (!sessionId(result?.thread?.id) || record.sessionId && result.thread.id !== record.sessionId) throw new Error('Codex không khôi phục đúng thread đã lưu.');
       record.sessionId = result.thread.id;
     } else if (provider === 'gemini') {

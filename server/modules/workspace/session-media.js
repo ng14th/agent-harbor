@@ -443,6 +443,9 @@ export function createSessionMedia(getScope, images, dataDir) {
         finally { discovered.delete(key); }
       });
     },
+    async listInputs(id, key) {
+      return {items:(await uploads(scopeFor(id),key)).map(publicItem)};
+    },
     async listOutput(id) {
       return { items: (await nativeOutput(scopeFor(id))).map(publicItem).sort((a,b) => b.updatedAt-a.updatedAt) };
     },

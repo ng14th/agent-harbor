@@ -1,3 +1,4 @@
+import { agentProbeStatus } from '../accounts/agent-probe-ui.js';
 import { ui } from '../../app/i18n.js';
 import { renderAgentAccessChoices } from '../../components/agent-access.js';
 import { renderAgentMarkdownImport, bindAgentMarkdownImport } from './agent-markdown-import.js';
@@ -35,7 +36,7 @@ export function renderTeamAddAgentCard(team, { icon }) {
   return ui`<button type="button" class="team-agent-add-card" data-add-team-agent><span class="team-agent-add-icon">${icon('users',24)}</span><strong>Thêm agents</strong><span class="team-agent-add-description">Thêm tài khoản agent vào team</span><span class="team-agent-add-cta">${icon('plus',16)}Thêm agents</span></button>`;
 }
 
-export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderSaving, skillsPaths, providerNames, sharedFields }) {
+export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderSaving, skillsPaths, providerNames, sharedFields, probe, probeBusy = false }) {
   const leader = agent.id === leaderId;
   const provider = providerNames[agent.provider] || 'Codex';
   const pathOptions=(kind,label)=>({esc,id:'team-agent-path-'+agent.id+'-'+kind,label:ui(label)});
@@ -45,7 +46,7 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
   const path = esc(agent.path);
   const id = esc(agent.id);
   return ui`<article class="account-card agent-folder team-agent-card" data-agent-folder-id="${id}">
-    <header class="agent-folder-heading"><div class="agent-pick">${badge(agent.provider)}<div class="team-agent-identity"><strong title="${esc(agent.name)}">${esc(agent.name)}</strong><span>${esc(provider)}${agent.connectionMode === 'api' ? ui(' · API trực tiếp') : ' · CLI'}</span></div></div>
+    <header class="agent-folder-heading"><div class="agent-pick">${badge(agent.provider)}<div class="team-agent-identity"><div class="team-agent-name-row"><strong title="${esc(agent.name)}">${esc(agent.name)}</strong><button type="button" class="icon-button team-agent-probe" data-team-agent-probe="${id}" title="${esc(ui('Kiểm tra phản hồi agent'))}" aria-label="${esc(ui('Kiểm tra phản hồi agent')+': '+agent.name)}" ${probeBusy||agent.metadataPending?'disabled':''}>${probeBusy?'<span class="agent-probe-spinner" aria-hidden="true"></span>':icon('play',14)}</button></div><span>${esc(provider)}${agent.connectionMode === 'api' ? ui(' · API trực tiếp') : ' · CLI'}</span>${agentProbeStatus(probe,esc)}</div></div>
       <button type="button" class="session-leader-toggle team-leader-toggle" role="switch" data-team-leader="${id}" aria-label="Leader: ${esc(agent.name)}" aria-checked="${leader}" ${leaderSaving ? 'disabled' : ''}><span>Leader</span><span class="session-leader-switch" aria-hidden="true"></span></button>
     </header>
     <div class="agent-folder-info"><p class="team-agent-path" title="${path}">${icon('folder',17)}<span>${path}</span></p>

@@ -628,19 +628,35 @@ test('employee workspace executes a real team runner with isolated account/task 
   const uploadId=staged.body.id;
   const forbidden=await fetch(base+'/api/employee/tasks/'+id+'/attachments/'+uploadId+'?offset=0&last=1',{method:'PUT',headers:{Cookie:other,Origin:base,'Content-Type':'application/octet-stream'},body:Buffer.from('fixture')});assert.equal(forbidden.status,404);
   const uploaded=await fetch(base+'/api/employee/tasks/'+id+'/attachments/'+uploadId+'?offset=0&last=1',{method:'PUT',headers:{Cookie:employee,Origin:base,'Content-Type':'application/octet-stream'},body:Buffer.from('fixture')});assert.equal(uploaded.status,200,await uploaded.text());
-  const queued=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Second employee fixture',attachmentIds:[uploadId]},employee);assert.equal(queued.r.status,202,JSON.stringify(queued.body));
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WZkAAAAASUVORK5CYII=','base64');
+  const stagedImage=await call('/employee/tasks/'+id+'/attachments','POST',{name:'pasted.png',size:png.length},employee);assert.equal(stagedImage.r.status,201);
+  const imageUpload=await fetch(base+'/api/employee/tasks/'+id+'/attachments/'+stagedImage.body.id+'?offset=0&last=1',{method:'PUT',headers:{Cookie:employee,Origin:base,'Content-Type':'application/octet-stream'},body:png});assert.equal(imageUpload.status,200);
+  const queued=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Second employee fixture',attachmentIds:[uploadId,stagedImage.body.id]},employee);assert.equal(queued.r.status,202,JSON.stringify(queued.body));
   const busyEmployee=monitor.store.get('prompt-queue:team:'+state.id);assert.ok(busyEmployee.items.some(x=>x.text==='Second employee fixture'));
   assert.equal((await call('/employee/tasks/'+id+'/messages','POST',{prompt:'/status'},employee)).r.status,400);
   const live=await call('/employee/tasks/'+id+'/live','GET',undefined,employee);assert.equal(live.r.status,200);assert.ok(!JSON.stringify(live.body).includes(cwd));assert.ok(!JSON.stringify(live.body).includes('harbor-file:'));assert.equal((await call('/employee/tasks/'+id+'/live','GET',undefined,other)).r.status,404);
   await until(async()=>{const state=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return state.status==='idle'&&state.queueCount===0&&state.queueActiveId===null;});
-  const q=monitor.store.get('prompt-queue:team:'+state.id);assert.equal(q.last.text,'Second employee fixture');assert.equal(q.last.attachments.length,1);assert.equal(readFileSync(q.last.attachments[0].path,'utf8'),'fixture');
+  const q=monitor.store.get('prompt-queue:team:'+state.id);assert.equal(q.last.text,'Second employee fixture');assert.equal(q.last.attachments.length,2);assert.equal(readFileSync(q.last.attachments[0].path,'utf8'),'fixture');assert.deepEqual(readFileSync(q.last.attachments[1].path),png);
   const history=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.ok(history.history.some(h=>h.question==='Complete employee fixture'));assert.ok(history.history.some(h=>h.question==='EMPLOYEE_QUEUE_FLOW'));assert.match(history.question,/Second employee fixture/);assert.ok(history.history.every(h=>h.requestStatus==='completed'&&h.adminResultParts.length===0));assert.ok(!JSON.stringify(history).includes(cwd));
   assert.ok(history.history.every(h=>h.questionAt&&h.resultAt));assert.ok(history.questionAt&&history.resultAt);
+  assert.equal(history.question,'Second employee fixture');
+  assert.equal(history.questionImages.length,1);assert.equal(history.questionImages[0].name,'pasted.png');
+  assert.ok(history.files.every(f=>f.name!=='pasted.png'),'input remains outside result gallery');
+  const imageRoute=base+'/api/employee/tasks/'+id+'/questions/'+history.requestId+'/images/'+history.questionImages[0].id;
+  const imageResponse=await fetch(imageRoute+'/stream',{headers:{Cookie:employee,Origin:base}});
+  assert.equal(imageResponse.status,200);assert.match(imageResponse.headers.get('content-type'),/^image\/png/);assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()),png);
+  const preview=await fetch(imageRoute+'/thumbnail',{headers:{Cookie:employee,Origin:base}});
+  assert.ok([200,204].includes(preview.status));if(preview.status===200)assert.match(preview.headers.get('content-type'),/^image\/jpeg/);
+  assert.equal((await fetch(imageRoute+'/stream',{headers:{Cookie:other,Origin:base}})).status,404);
+  assert.equal((await fetch(imageRoute.replace(history.requestId,history.history[0].requestId)+'/stream',{headers:{Cookie:employee,Origin:base}})).status,404);
+  const adminImages=(await call('/employee/tasks/'+id,'GET',undefined,adminCookie)).body;
+  assert.deepEqual(adminImages.questionImages,history.questionImages);
+
   const replyTarget=history.history[0].requestId;
   const invalidReply=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Bad reply',reply:{requestId:'invalid-request',author:'user'}},employee);assert.equal(invalidReply.r.status,404);
   const replied=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Reply fixture',reply:{requestId:replyTarget,author:'user'}},employee);assert.equal(replied.r.status,202,JSON.stringify(replied.body));
   await until(async()=>{const d=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null&&d.question==='Reply fixture';});
-  const repliedHistory=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.equal(repliedHistory.question,'Reply fixture');assert.equal(repliedHistory.questionReply.author,'user');assert.match(repliedHistory.questionReply.excerpt,/Complete employee fixture/);assert.ok(!JSON.stringify(repliedHistory).includes(cwd));
+  const repliedHistory=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.equal(repliedHistory.question,'Reply fixture');assert.equal(repliedHistory.questionImages.length,0);assert.deepEqual(repliedHistory.history.find(h=>h.requestId===history.requestId).questionImages,history.questionImages);assert.equal(repliedHistory.questionReply.author,'user');assert.match(repliedHistory.questionReply.excerpt,/Complete employee fixture/);assert.ok(!JSON.stringify(repliedHistory).includes(cwd));
   // Actual employee lifecycle and host picker share the Admin runtime, but remain owner-scoped.
   writeFileSync(join(cwd,'attachment.txt'),'host attachment fixture');
   const listing=await call('/employee/tasks/'+id+'/attachment-browser','GET',undefined,employee);

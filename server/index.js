@@ -13,6 +13,7 @@ import { hostname, homedir } from 'node:os';
 import { openStore, passwordRecord, checkPassword, cookieToken } from './infrastructure/store.js';
 import { createTerminals, providers, executable } from './modules/terminals/terminals.js';
 import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
+import { probeAgent } from './modules/accounts/agent-probe.js';
 import { createAccounts } from './modules/accounts/accounts.js';
 import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
@@ -899,6 +900,31 @@ export async function createMonitor(options = {}) {
       res.json(updated);
     }
     finally { accountLocks.delete(account.id); }
+  });
+  // Explicit Admin-only health probe, separate from cached sign-in checks.
+  // The per-account lock prevents simultaneous login/logout/config writes.
+  let activeProbes=0;
+  async function runAgentProbe(req,res,account,agent=null) {
+    if(!account||account.archivedAt)return res.status(404).json({error:'Không tìm thấy tài khoản.'});
+    if(activeProbes>=3||operationLocks().has(account.id)||terminals.list().some(row=>row.accountId===account.id&&['login','logout','install','check'].includes(row.kind)&&row.status==='running'))
+      return res.status(409).json({error:'Agent đang được xử lý. Thử lại sau.'});
+    const abort=new AbortController(),onClose=()=>{if(!res.writableEnded)abort.abort();};
+    res.on('close',onClose);activeProbes++;accountLocks.add(account.id);
+    try {
+      if(!agent)await accounts.check(account);
+      if(abort.signal.aborted||!loggedIn(req))return;
+      const probe=await probeAgent({account,agent,accounts,apiFetch:options.apiFetch,runtimeFactory:options.probeRuntimeFactory,signal:abort.signal});
+      if(!res.destroyed&&loggedIn(req))res.json({probe,...(!agent?{account:accounts.snapshot(account)}:{})});
+    }catch(error){if(!res.destroyed)res.status(error.status||400).json({error:error.status?error.message:'Không kiểm tra được agent.'});}
+    finally {res.off('close',onClose);accountLocks.delete(account.id);activeProbes--;}
+  }
+  app.post('/api/accounts/:id/probe',(req,res)=>runAgentProbe(req,res,accounts.get(req.params.id)));
+  app.post('/api/agents/:id/probe',(req,res)=>{
+    try{
+      const agent=teams.library(req.query.teamId,false,{resources:false,diagnostics:false}).agents.find(row=>row.id===req.params.id);
+      if(!agent||agent.metadataPending)return res.status(404).json({error:'Không tìm thấy cấu hình agent hợp lệ.'});
+      return runAgentProbe(req,res,accounts.get(agent.accountId),agent);
+    }catch(error){res.status(error.status||400).json({error:error.status?error.message:'Không đọc được cấu hình Team.'});}
   });
   for (const action of ['login', 'logout']) app.post(`/api/accounts/:id/${action}`, async (req, res) => {
     const account = accounts.get(req.params.id);

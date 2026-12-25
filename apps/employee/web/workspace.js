@@ -649,6 +649,8 @@ async function refreshRun() {
               adminResultParts: data.adminResultParts,
               adminResult: data.adminResult,
               previewFiles: data.previewFiles || [],
+              questionImages:data.questionImages||[],
+              question:data.question,
               result: data.result,
             }
           : {}),
@@ -677,6 +679,8 @@ async function refreshLive(force = false) {
       files: run?.files || [],
       history: run?.history || [],
       previewFiles: same ? run?.previewFiles || [] : [],
+      questionImages:same?run?.questionImages||[]:[],
+      ...(same&&run?.questionImages?.length?{question:run.question}:{}),
       result:
         same && data.requestStatus === 'completed' && run?.requestStatus === 'completed'
           ? run.result || data.result
@@ -914,9 +918,27 @@ function reportCard(view, current = true) {
   const presentation=viewResultPresentation(view);
   return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, steps.length)) * 100}%"></span></div><div class="milestones">${steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>${review?'Chi tiết nghiệm thu':'Chi tiết lỗi'} ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? (view.workerAcceptanceRequired === false ? '<span>Leader trả kết quả</span>' : '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>') : ''}</div><div class="result-line"><strong>${esc(presentation.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(presentation.description)}</p>${fallbackResultMarkup(view)}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${details ? `<strong>${esc(details.title)}</strong><p>${esc(details.description)}</p><p>${esc(details.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
 }
+function questionImagePath(taskId,requestId,imageId) {
+  return '/api/employee/tasks/'+urlId(taskId)+'/questions/'+urlId(requestId)+'/images/'+urlId(imageId);
+}
+function questionImageMarkup(view) {
+  const images=view.questionImages||[];
+  if(!view.requestId||!images.length||!selected)return '';
+  return `<div class="employee-question-images">${images.map(file=>{
+    const endpoint=questionImagePath(selected,view.requestId,file.id);
+    return `<button type="button" class="employee-question-image" data-question-preview="${esc(endpoint)}" data-question-name="${esc(file.name)}" data-question-size="${esc(file.size)}" title="Xem trước ${esc(file.name)}"><img src="${esc(endpoint)}/thumbnail" alt="${esc(file.name)}" loading="lazy" decoding="async"><span>${esc(file.name)}</span></button>`;
+  }).join('')}</div>`;
+}
+function openQuestionImage(endpoint,name) {
+  const dialog=document.createElement('dialog');
+  dialog.className='employee-draft-image-dialog';dialog.setAttribute('aria-label','Xem ảnh đính kèm');
+  dialog.innerHTML=`<header><strong>${esc(name)}</strong><button type="button" data-close aria-label="Đóng">${icon('close')}</button></header><div class="employee-draft-image-stage"><img alt="${esc(name)}" src="${esc(endpoint)}/stream"><p hidden>Không thể xem ảnh này.</p></div>`;
+  const image=dialog.querySelector('img');image.onerror=()=>{image.hidden=true;dialog.querySelector('p').hidden=false;};
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+}
 function questionBubble(view) {
   const text = view.question || view.text;
-  if (!text) return '';
+  if (!text && !view.questionImages?.length) return '';
   const quote = view.questionReply;
   return (
     '<div class="message user employee-question"><div class="employee-question-meta"><strong>Bạn</strong>' +
@@ -929,7 +951,7 @@ function questionBubble(view) {
         esc(quote.excerpt) +
         '</span></div>'
       : '') +
-    esc(text) +
+    esc(text) + questionImageMarkup(view) +
     '</div>' +
     replyButton(view, 'user') +
     '</div>'
@@ -947,6 +969,7 @@ function renderRun() {
     run.question,
     run.questionAt,
     run.questionReply,
+    run.questionImages,
     run.resultAt,
     run.history,
     run.requestId,
@@ -974,7 +997,7 @@ function renderRun() {
     const history = run.history || [];
     chat.innerHTML = run.awaitingFirstRequest ? '<div class="empty-state"><strong>Task đã sẵn sàng</strong><span>Gửi tin nhắn đầu tiên để Team bắt đầu thực hiện.</span></div>' :
       history.map((view) => questionBubble(view) + reportCard(view, false)).join('') +
-      (run.question ? questionBubble(run) : run.messages.map((m) => questionBubble(m)).join('')) +
+      (run.question || run.questionImages?.length ? questionBubble(run) : run.messages.map((m) => questionBubble(m)).join('')) +
       reportCard(run, true) + (run.directPrompt?questionBubble({question:run.directPrompt.text,questionAt:run.directPrompt.at}):'');
     const snapshot = statusSnapshots.get(run.id);
     if (snapshot)
@@ -1012,6 +1035,15 @@ function renderRun() {
         (button) =>
           (button.onclick = () => setMessageReply(button.dataset.replyId, button.dataset.replyAuthor)),
       );
+    chat.querySelectorAll('[data-question-preview]').forEach(button=>{
+      const image=button.querySelector('img'),endpoint=button.dataset.questionPreview;
+      image.onerror=()=>{
+        if(!image.dataset.fallback&&Number(button.dataset.questionSize)<=16*1024*1024){
+          image.dataset.fallback='true';image.src=endpoint+'/stream';
+        }else image.hidden=true;
+      };
+      button.onclick=()=>openQuestionImage(endpoint,button.dataset.questionName);
+    });
     chat.querySelectorAll('[data-result-file]').forEach(
       (b) =>
         (b.onclick = () => {

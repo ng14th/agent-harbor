@@ -6,6 +6,8 @@ import { realpathSync, statSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, basename, join } from 'node:path';
 import { passwordRecord, checkPassword, hashToken, cookieToken } from '../../../server/infrastructure/store.js';
+import { thumbnail } from '../../../server/modules/workspace/media-thumbnails.js';
+import { questionAttachmentSources, questionImageItems, withoutQuestionImageLinks } from '../../../common/team-question-attachments.js';
 import { mediaByteRange } from '../../../server/modules/workspace/media-byte-range.js';
 import { pipeline } from 'node:stream/promises';
 import { estimateTeamRemaining, teamEstimateWaiting } from '../../../common/team-remaining.js';
@@ -296,7 +298,20 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     changeCount,
   };
 }
-function employeeQuestionDetails(run, record, request, adminView) {
+// Employee inputs stay out of the result gallery. Only exact images referenced
+// by a user's recorded request in this owned task can be previewed in chat.
+function employeeQuestionSource(run,record,request,adminView) {
+  if(!request?.id || (!adminView && !(record.messages||[]).some(m=>m.requestId===request.id)))return '';
+  const matched=(run.messages||[]).find(m=>m.kind==='task'&&m.requestId===request.id);
+  return [request.prompt,matched?.text,request.userText].filter(v=>typeof v==='string').join('\n');
+}
+export function employeeQuestionImageRows(run,record,request,adminView,inputs) {
+  const source=employeeQuestionSource(run,record,request,adminView);
+  return questionImageItems(source,inputs).filter(row=>row.format==='image'&&
+    Number.isFinite(row.size)&&row.size>0&&row.size<=64*1024*1024&&typeof row.version==='string')
+    .map(row=>({...row,id:stableId(JSON.stringify([record.id,request.id,row.key,row.version])),name:approvedName(basename(row.name||'image'),'Ảnh đính kèm')}));
+}
+function employeeQuestionDetails(run, record, request, adminView, inputs=[]) {
   if (!request) {
     const m = record.messages?.at(-1);
     return {
@@ -315,10 +330,12 @@ function employeeQuestionDetails(run, record, request, adminView) {
   );
   const source = adminView ? userText || 'Yêu cầu đã gửi tới Team.' : own?.text || 'Yêu cầu đã gửi tới Team.';
   const decoded = readTeamReply(source);
+  const images=employeeQuestionImageRows(run,record,request,adminView,inputs);
   const quoted = decoded.quote || (adminView && matched ? readTeamReply(matched.text).quote : null);
   const at = (adminView ? matched?.at : own?.at) || request.startedAt;
   return {
-    question: employeeText(decoded.text, 6000),
+    question: employeeText(withoutQuestionImageLinks(decoded.text,images.map(row=>row.key)), 6000),
+    questionImages: images.map(row=>({id:row.id,name:row.name,size:row.size})),
     questionAt: at ? safeDate(at) : null,
     questionReply: quoted ? { author: quoted.author, excerpt: employeeText(quoted.excerpt, 361) } : null,
   };
@@ -338,7 +355,7 @@ function employeeReply(run, record, target, adminView) {
     : 'Báo cáo của Harbor cho yêu cầu: ' + details.question;
   return createTeamReply('harbor', value);
 }
-function employeeHistory(run, record, files, adminView) {
+function employeeHistory(run, record, files, adminView, inputs=[]) {
   const requests = (run.harness?.requests || []).slice(-100);
   return requests.slice(0, -1).map((request, index) => {
     const oldRun = { ...run, status: request.status, harness: { requests: [request] } };
@@ -349,7 +366,7 @@ function employeeHistory(run, record, files, adminView) {
       ...view,
       files: [],
       requestId: request.id || 'earlier-' + index,
-      ...employeeQuestionDetails(run, record, request, adminView),
+      ...employeeQuestionDetails(run, record, request, adminView, inputs),
       adminResultParts: parts,
     };
   });
@@ -386,6 +403,7 @@ export function installEmployeeWorkspace(
     admin = express.Router(),
     rate = new Map();
   let streams = 0,
+    questionThumbnailRequests = 0,
     uploading = 0;
   const employeeUploads = new Map();
   const readUser = (id) => db.prepare('SELECT * FROM employee_users WHERE id=? AND enabled=1').get(id);
@@ -892,14 +910,19 @@ export function installEmployeeWorkspace(
         );
       } catch {}
       const request = (run.harness?.requests || []).at(-1);
+      let inputs=[];
+      try {
+        if((run.harness?.requests||[]).some(row=>questionAttachmentSources(employeeQuestionSource(run,own,row,req.employee.adminView)).length))
+          inputs=(await media.listInputs(own.id)).items;
+      } catch{}
       const adminResultParts =
         req.employee.adminView && request?.status !== 'running'
           ? employeeResultParts(request ? request.result || '' : run.result || '', files)
           : [];
       res.json({
         ...employeeRunView(run, own, files),
-        ...employeeQuestionDetails(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
-        history: employeeHistory(run, own, files, req.employee.adminView),
+        ...employeeQuestionDetails(run, own, request, req.employee.adminView, inputs),
+        history: employeeHistory(run, own, files, req.employee.adminView, inputs),
         ...taskControls(req.employee, own, run),
         ...(req.employee.adminView
           ? { adminResultParts, adminResult: adminResultParts.map((p) => p.text ?? 'Xem kết quả').join('') }
@@ -1150,6 +1173,43 @@ export function installEmployeeWorkspace(
       res.status(202).json({ ok: true });
     }),
   );
+  router.get('/tasks/:id/questions/:requestId/images/:imageId/:mode',wrap(async(req,res)=>{
+    const {own,run}=safeTask(req),{requestId,imageId,mode}=req.params;
+    if(!['thumbnail','stream'].includes(mode))throw safeError(404,'Không tìm thấy ảnh.');
+    const isThumb=mode==='thumbnail';
+    if(isThumb?questionThumbnailRequests>=8:streams>=8)throw safeError(429,'Đang mở nhiều ảnh. Thử lại sau.');
+    if(isThumb)questionThumbnailRequests++;else streams++;
+    let opened, timer;
+    const abort=new AbortController();
+    const permitted=()=>{
+      const user=session(req);
+      return Boolean(user&&user.id===req.employee.id&&(user.adminView||taskRow(own.id,user.id))&&assignment(user).some(g=>g.teamId===own.teamId));
+    };
+    try{
+      const request=(run.harness?.requests||[]).find(row=>row.id===requestId);
+      const sources=questionAttachmentSources(employeeQuestionSource(run,own,request,req.employee.adminView));
+      if(!sources.length)throw safeError(404,'Không tìm thấy ảnh đính kèm.');
+      const inputs=(await Promise.all(sources.map(async source=>(await media.listInputs(own.id,source)).items))).flat();
+      const row=employeeQuestionImageRows(run,own,request,req.employee.adminView,inputs).find(r=>r.id===imageId);
+      if(!row||!permitted())throw safeError(404,'Không tìm thấy ảnh đính kèm.');
+      opened=await media.openStream(own.id,row.key,row.version,true);
+      res.set({'Cache-Control':'private, no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
+      if(isThumb){
+        const bytes=await thumbnail(opened);
+        if(!permitted())throw safeError(403,'Không còn quyền xem ảnh.');
+        if(!await opened.current())throw safeError(409,'Ảnh đã thay đổi.');
+        return bytes?res.type('image/jpeg').send(bytes):res.status(204).end();
+      }
+      if(!permitted())throw safeError(403,'Không còn quyền xem ảnh.');
+      res.set({'Content-Type':opened.mime,'Content-Length':String(opened.size)});
+      if(req.method==='HEAD')return res.end();
+      timer=setInterval(()=>{try{if(!permitted())abort.abort();}catch{abort.abort();}},1000);timer.unref();
+      await pipeline(opened.handle.createReadStream({start:0,autoClose:false}),res,{signal:abort.signal});
+    }finally{
+      clearInterval(timer);if(isThumb)questionThumbnailRequests--;else streams--;
+      await opened?.handle.close();
+    }
+  }));
   async function findFile(req) {
     const { own } = safeTask(req);
     const row = employeeArtifacts(

@@ -28,6 +28,9 @@ import { orderedTeamAgents, filterTeamAgents } from './team-agent-filter.js';
 import { createMediaReplyDrafts, renderMediaReplyChips, mergeMediaReplyText, splitMediaReplyText } from '../workspace/media-reply-chips.js';
 import { createSessionTools } from '../workspace/session-tools.js';
 import { sessionMediaSource } from '../../../../../common/session-media-links.js';
+import { agentProbeMessage } from '../accounts/agent-probe-ui.js';
+import { questionAttachmentSources } from '../../../../../common/team-question-attachments.js';
+import { teamQuestionImages, hydrateTeamQuestionImages } from './team-question-images.js';
 import { hasTeamResultLink, requestPreviewFiles, renderRequestPreviewLinks } from './team-result-links.js';
 import { createVoiceInput } from '../../components/voice-input.js';
 import { createComposerQueue, renderComposerAction } from '../../components/prompt-queue.js';
@@ -694,6 +697,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       }
     };
   }
+  const teamProbeBusy=new Set(), teamProbeResults=new Map();
   function renderLibrary() {
     const restoreScroll = captureSettingsScroll();
     root.querySelector('#agent-skills-form [type="submit"]').disabled = skillsBusy || library.agents.length === 0;
@@ -705,7 +709,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       const wanted = new Set(ordered.map(agent => agent.id));
       for (const child of [...grid.children]) if (!wanted.has(child.dataset.agentFolderId)) child.remove();
       for (const [index, agent] of ordered.entries()) {
-        const markup = renderTeamAgentCard(agent, { esc, icon, badge, leaderId: library.leaderId, leaderSaving: leaderSaving.has(selectedTeamId), skillsPaths: library.skillsPaths, providerNames, sharedFields });
+        const markup = renderTeamAgentCard(agent, { esc, icon, badge, leaderId: library.leaderId, leaderSaving: leaderSaving.has(selectedTeamId), skillsPaths: library.skillsPaths, providerNames, sharedFields, probe:teamProbeResults.get(selectedTeamId+':'+agent.id),probeBusy:teamProbeBusy.has(selectedTeamId+':'+agent.id) });
         let card = existing.get(agent.id);
         if (!card || cardMarkup.get(card) !== markup) {
           const template = document.createElement('template'); template.innerHTML = markup.trim();
@@ -721,6 +725,20 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     const addCard = root.querySelector('[data-add-team-agent]');
     if (addCard) addCard.onclick = addTeamMembers;
     bindTeamAgentPathLists(root.querySelector('#agent-folders'));
+    root.querySelectorAll('[data-team-agent-probe]').forEach(button=>{
+      button.onclick=async()=>{
+        const teamId=selectedTeamId,id=button.dataset.teamAgentProbe,key=teamId+':'+id;
+        if(!teamId||teamProbeBusy.has(key))return;
+        teamProbeBusy.add(key);renderLibrary();
+        try{
+          const result=await api('/agents/'+encodeURIComponent(id)+'/probe?teamId='+encodeURIComponent(teamId),{method:'POST'});
+          teamProbeResults.set(key,result.probe);
+          if(!disposed&&teamId===selectedTeamId)toast(agentProbeMessage(result.probe));
+        }catch(error){if(!disposed&&teamId===selectedTeamId)toast(error.message);}
+        finally{teamProbeBusy.delete(key);if(!disposed&&teamId===selectedTeamId)renderLibrary();}
+      };
+    });
+
     root.querySelectorAll('[data-agent-readme]').forEach(button => { button.onclick = () => editAgentMarkdown(button.dataset.agentReadme, 'preview'); });
 
     root.querySelectorAll('[data-team-leader]').forEach(button => {
@@ -950,11 +968,12 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
     }
     return cached;
   }
-  const requestMediaSnapshots = new Map();
+  const requestMediaSnapshots = new Map(), questionImageCache=new Map();
   function requestMediaSnapshot(run) {
     const id=run.sessionId, requests=run.harness?.requests||[];
-    if(!id||!requests.some(r=>r.status==='completed'&&!hasTeamResultLink(r.result)))return [];
-    const key=requestTokenKey(run)||requests.filter(r=>r.status==='completed').map(r=>r.id+':'+r.finishedAt).join('|');
+    const inputSources=[...new Set((run.messages||[]).filter(m=>['task','steer'].includes(m.kind)).flatMap(m=>questionAttachmentSources(m.text)))];
+    if(!id||(!inputSources.length&&!requests.some(r=>r.status==='completed'&&!hasTeamResultLink(r.result))))return [];
+    const key=(requestTokenKey(run)||requests.filter(r=>r.status==='completed').map(r=>r.id+':'+r.finishedAt).join('|'))+':'+inputSources.join('|');
     let cached=requestMediaSnapshots.get(id);
     if(cached?.key!==key||cached.failed&&Date.now()>=cached.retryAt){
       const next={key,items:cached?.items||[]};
@@ -1019,8 +1038,8 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       return ui`<button type="button" class="team-reply-message" data-team-reply="${index}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 7 5 12l5 5m-5-5h10a4 4 0 0 1 4 4v2"/></svg>Trả lời tin nhắn</button>`;
     }
     function questionBody(value) {
-      const saved = readTeamReply(value), quote = saved.quote;
-      return (quote ? `<blockquote class="team-reply-quote"><strong>${quote.author === 'user' ? ui('Trả lời bạn') : ui('Trả lời Agent Harbor')}</strong><span>${esc(quote.excerpt)}</span></blockquote>` : '') + text(saved.text);
+      const saved = readTeamReply(value), quote = saved.quote, attachments=teamQuestionImages(saved.text,resultMedia,esc);
+      return (quote ? `<blockquote class="team-reply-quote"><strong>${quote.author === 'user' ? ui('Trả lời bạn') : ui('Trả lời Agent Harbor')}</strong><span>${esc(quote.excerpt)}</span></blockquote>` : '') + text(attachments.text) + attachments.markup;
     }
     const memberIdentity = (id, suffix = '') => { const member = run.members?.find(member => member.id === id); return `<span class="team-message-agent">${member ? badge(member.provider) : ''}<span>${esc(memberName(id) + suffix)}</span></span>`; };
     const cards = teamProgressCards(run, timeline);
@@ -1077,6 +1096,7 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       sessionTools.showMedia(mediaSession, source, undefined, image.closest('.chat-user-message') ? 'user' : 'agent', image);
       return true;
     });
+    hydrateTeamQuestionImages(detail,api,run.sessionId,questionImageCache);
     sessionTools.bindDocuments(detail, mediaSession);
     sessionTools.bind(detail.querySelector('.team-session-tools'), mediaSession);
     renderRunList();
@@ -1463,5 +1483,5 @@ export function createTeamsView({ initialState, serverId = 'local', api, esc, ic
       button: document.querySelector('#browse-team-cwd'), picker: document.querySelector('#team-cwd-picker'),
     });
   }
-  return { get busy() { return voice.active || images.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, agentSearch: agentSearchField.value, agentFilter: agentFilterType.value, drafts: [...drafts], replyDrafts: [...replyDrafts], mediaReplies: mediaReplies.capture(), reading: [...reading], progressReplies: [...progressReplies], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, async restoreMedia(state) { if (await openRun(state.id)) sessionTools.restoreMedia(state); }, deleteRun, openSessionRowActions, openArchived, listRunGroups, renderRunList, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { closeArchiveWorkspace(); voice.stop(); closeSessionMenu(); closeInfo(); sessionTools.close(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose(options) { closeArchiveWorkspace(); disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); desktopTabs.removeEventListener('change', updateTabOrientation); disposed = true; usageRequest++; images.dispose(options); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
+  return { get busy() { return voice.active || images.busy || promptQueue.busy || sending.size > 0 || sharedBusy; }, captureState() { return { activeRun, collapsedRunGroups: [...collapsedRunGroups], tab: currentTab, agentSearch: agentSearchField.value, agentFilter: agentFilterType.value, drafts: [...drafts], replyDrafts: [...replyDrafts], mediaReplies: mediaReplies.capture(), reading: [...reading], progressReplies: [...progressReplies], skillsDirty, selectedSkills, sharedProvider, sharedPaths, sharedDirty: [...sharedDirty], images: images.captureState(), queue: promptQueue.captureState(), editBackups: [...editBackups] }; }, refresh, create, openRun, async restoreMedia(state) { if (await openRun(state.id)) sessionTools.restoreMedia(state); }, deleteRun, openSessionRowActions, openArchived, listRunGroups, renderRunList, setRunGroupExpanded, setVisible(value) { if (value && !visible) selectTab(currentTab); visible = value; if (!value) { closeArchiveWorkspace(); voice.stop(); closeSessionMenu(); closeInfo(); sessionTools.close(); } updateLive(); if (value) requestAnimationFrame(() => { const conversation = root.querySelector('.team-conversation'), position = reading.get(activeRun); if (conversation) conversation.scrollTop = !position || position.bottom ? conversation.scrollHeight : position.scroll || 0; }); }, dispose(options) { closeArchiveWorkspace(); disposeSessionResize(); promptLog.dispose(); memberUsage.dispose(); promptQueue.dispose(); voice.dispose(); sessionTools.dispose(); closeSessionMenu(); document.removeEventListener('pointerdown', dismissSessionMenu); document.removeEventListener('keydown', escapeSessionMenu); mobileTabs.removeEventListener('change', updateTabOrientation); desktopTabs.removeEventListener('change', updateTabOrientation); disposed = true; questionImageCache.clear(); usageRequest++; images.dispose(options); visible = false; stopLive?.(); stopLive = null; watchedRun = null; stopEdges?.(); } };
 }
