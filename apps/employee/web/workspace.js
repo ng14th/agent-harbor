@@ -669,7 +669,6 @@ function setResultPane(value) {
   $('#resultsHeadingTitle').textContent = workspace ? 'Danh sách kết quả' : 'Review kết quả gần nhất';
   $('#resultsHeadingSubtitle').hidden = workspace;
   $('#resultsHeadingSubtitle').textContent = 'Media · Web preview';
-  $('#reviewHeaderStatus').hidden = workspace;
   $('#workspaceHeaderStatus').hidden = !workspace;
   const toggle = $('#workspacePaneTab');
   toggle.setAttribute('aria-pressed', String(workspace));
@@ -681,6 +680,66 @@ function setResultPane(value) {
   else stopAssetThumbs();
 }
 $('#workspacePaneTab').onclick = () => setResultPane(resultPane === 'workspace' ? 'review' : 'workspace');
+let resultsColumnCollapsed = false, resultsFullscreen = false, previousResultPane = 'review';
+const inertForResults = new Map();
+try { resultsColumnCollapsed = localStorage.getItem('harbor.employee.resultsCollapsed.v1') === 'true'; } catch {}
+function syncResultsColumn(focus = false) {
+  $('#workspaceShell').classList.toggle('results-column-collapsed', resultsColumnCollapsed);
+  $('#showResultColumn').hidden = !resultsColumnCollapsed;
+  $('#showResultColumn').setAttribute('aria-expanded', String(!resultsColumnCollapsed));
+  $('#collapseResultColumn').setAttribute('aria-expanded', String(!resultsColumnCollapsed));
+  if (resultsColumnCollapsed) {
+    $('#screen').querySelectorAll('video,audio').forEach(node => node.pause());
+    stopAssetThumbs();
+  } else if (run) {
+    requestAnimationFrame(() => { if (!resultsColumnCollapsed && run) { flowSignature = ''; renderFlow(); if (resultPane === 'workspace') setupAssetThumbs(); } });
+  }
+  if (focus) (resultsColumnCollapsed ? $('#showResultColumn') : $('#collapseResultColumn')).focus({preventScroll:true});
+}
+function setResultsColumn(collapsed) {
+  if (resultsFullscreen) setResultsFullscreen(false);
+  resultsColumnCollapsed = collapsed;
+  try { localStorage.setItem('harbor.employee.resultsCollapsed.v1', String(collapsed)); } catch {}
+  syncResultsColumn(true);
+}
+function setResultsFullscreen(value) {
+  if (value === resultsFullscreen) return;
+  closeAssetDropdown();
+  const card = $('#results-card'), button = $('#resultsFullscreen');
+  resultsFullscreen = value;
+  if (value) {
+    previousResultPane = resultPane;
+    card.classList.add('results-fullscreen');
+    document.body.classList.add('employee-results-fullscreen');
+    card.setAttribute('role','dialog'); card.setAttribute('aria-modal','true'); card.setAttribute('aria-labelledby','resultsHeadingTitle');
+    for (const node of document.querySelectorAll('.workspace-header,.task-sidebar,#chat-card,#flow-card')) {
+      inertForResults.set(node,node.inert); node.inert = true;
+    }
+    setResultPane('workspace');
+  } else {
+    card.classList.remove('results-fullscreen'); document.body.classList.remove('employee-results-fullscreen');
+    card.removeAttribute('role'); card.removeAttribute('aria-modal'); card.removeAttribute('aria-labelledby');
+    for (const [node,previous] of inertForResults) node.inert=previous;
+    inertForResults.clear();
+    setResultPane(previousResultPane);
+  }
+  button.innerHTML = icon(value ? 'scale-down' : 'scale-up');
+  button.title = value ? 'Thoát toàn màn hình' : 'Mở danh sách kết quả toàn màn hình';
+  button.setAttribute('aria-label',button.title);
+  button.setAttribute('aria-pressed',String(value));
+  $('#workspacePaneTab').hidden=value;
+  $('#collapseResultColumn').hidden=value;
+  button.focus({preventScroll:true});
+}
+$('#collapseResultColumn').onclick=()=>setResultsColumn(true);
+$('#showResultColumn').onclick=()=>setResultsColumn(false);
+$('#resultsFullscreen').onclick=()=>setResultsFullscreen(!resultsFullscreen);
+document.addEventListener('keydown',e=>{
+  if (!resultsFullscreen || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if(e.key==='Escape'){e.preventDefault();setResultsFullscreen(false);}
+});
+// Apply the stored state after the module has initialized the thumbnail state.
+requestAnimationFrame(()=>syncResultsColumn());
 function resultMarkup(view = run) {
   const parts = view.adminResultParts || [];
   if (!parts.length)
@@ -1281,7 +1340,7 @@ function attachAssetThumb(tile, url) {
   thumb.classList.add('has-thumbnail');
 }
 function setupAssetThumbs() {
-  if (thumbState || resultPane !== 'workspace' || !run) return;
+  if (thumbState || resultsColumnCollapsed || resultPane !== 'workspace' || !run) return;
   const state = {
     controller: new AbortController(),
     pending: [],
@@ -1696,7 +1755,7 @@ function choose(id, focusPane = true) {
     $('#expand').disabled = !['image', 'video', 'audio', 'web'].includes(f.format);
     $('#screen').append(createMedia(f, run.id));
   }
-  if (focusPane) setResultPane('review');
+  if (focusPane && !resultsFullscreen) setResultPane('review');
   renderAssets();
 }
 function openMediaViewer(id = chosen, preservePlayback = false) {
@@ -1846,6 +1905,7 @@ function renderFileReplyDrafts() {
   });
 }
 function replyToAsset(f, taskId) {
+  if (resultsFullscreen) setResultsFullscreen(false);
   if (!f || run?.id !== taskId || sending) return;
   const files=fileReplyDrafts.get(taskId)||[];
   if(!files.some(file=>file.id===f.id)){

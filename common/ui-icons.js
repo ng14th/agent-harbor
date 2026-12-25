@@ -73,10 +73,14 @@ export const uiGlyphs = Object.freeze({
   "restore": "<path d=\"M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M3 9h18M8.5 6.5 12 3l3.5 3.5M12 3v11\"/>",
   "delete": "<path d=\"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5\"/>",
   "retry": "<path d=\"M20 11a8 8 0 1 0-2 6m2-10v4h-4\"/>",
+  "panel-collapse": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M15 4v16m-7-12 4 4-4 4\"/>",
+  "panel-expand": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M15 4v16m-3-12-4 4 4 4\"/>",
+  "scale-up": "<path d=\"M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7\"/>",
+  "scale-down": "<path d=\"M20 4l-7 7m0-6v6h6M4 20l7-7m-6 0h6v6\"/>",
   "media-play": "<path d=\"m9 5 11 7-11 7z\" fill=\"currentColor\" stroke-linejoin=\"round\"/>"
 });
 const aliases = Object.freeze({"chat": "message", "flow": "workflow", "preview": "image", "creator": "user", "trash": "delete", "agent": "robot"});
 export function uiGlyph(name) { const key = Object.hasOwn(aliases,name) ? aliases[name] : name; return Object.hasOwn(uiGlyphs,key) ? uiGlyphs[key] : ''; }
 export function renderUiIcon(name,size=20) { return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+uiGlyph(name)+'</svg>'; }
-const employeeIds = ["archive", "attach", "back", "briefcase", "browser", "chat", "check", "chevron", "close", "code", "collapse", "delete", "download", "expand", "external", "file", "film", "flow", "flow-network", "flow-tree", "folder", "globe", "info", "list", "lock", "logout", "more", "pause", "pin", "play", "plus", "preview", "reply", "resume", "search", "send", "server", "switch-site", "team", "trash", "unpin", "user", "video"];
+const employeeIds = ["archive", "attach", "back", "briefcase", "browser", "chat", "check", "chevron", "close", "code", "collapse", "delete", "download", "expand", "external", "file", "film", "flow", "flow-network", "flow-tree", "folder", "globe", "info", "list", "lock", "logout", "more", "panel-collapse", "panel-expand", "scale-up", "scale-down", "pause", "pin", "play", "plus", "preview", "reply", "resume", "search", "send", "server", "switch-site", "team", "trash", "unpin", "user", "video"];
 export function employeeIconSprite() { return '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'+employeeIds.map(name=>'<symbol id="i-'+name+'" viewBox="0 0 24 24">'+uiGlyph(name === 'play' ? 'media-play' : name)+'</symbol>').join('')+'</defs></svg>'; }

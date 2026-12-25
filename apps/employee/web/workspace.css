@@ -6435,3 +6435,43 @@ button.flow-tree-node:hover { background: var(--tone-surface); border-color: var
   #results-card .asset-refine-control { flex-direction:column;align-items:stretch;gap:2px; }
   .asset-option-trigger { width:100%; }
 }
+
+/* Right-hand workspace collapses as one column; chat receives the released space. */
+#workspaceShell.results-column-collapsed .grid {
+  grid-template-areas:'chat';
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+  height:max(460px,calc(100dvh - 61px));
+}
+#workspaceShell.results-column-collapsed #results-card,
+#workspaceShell.results-column-collapsed #flow-card { display:none; }
+#showResultColumn {
+  width:32px;height:32px;min-height:32px;padding:4px;border:1px solid #d1ddc6;border-radius:8px;background:#eef3e7;color:#56734e;
+}
+#showResultColumn[hidden],#results-card .workspace-toggle[hidden] { display:none; }
+#results-card .results-heading-actions { gap:5px; }
+#results-card .results-fullscreen-toggle .icon,
+#results-card .result-column-toggle .icon { width:19px;height:19px; }
+body.employee-results-fullscreen { overflow:hidden; }
+#results-card.results-fullscreen {
+  position:fixed;inset:0;z-index:80;margin:0;width:100dvw;height:100dvh;min-height:0;max-height:none;border-radius:0;
+  display:flex;flex-direction:column;overflow:hidden;background:#fbefd9;
+}
+#results-card.results-fullscreen > .results-heading { padding-inline:18px; }
+#results-card.results-fullscreen #workspacePane { flex:1;min-height:0;overflow:hidden; }
+#results-card.results-fullscreen #assetList {
+  grid-template-columns:repeat(auto-fill,minmax(175px,1fr));
+  align-content:start;align-items:start;flex:1;min-height:0;overflow:auto;gap:11px;padding:12px 18px 18px;
+}
+#results-card.results-fullscreen .asset-tools { padding-inline:18px; }
+#results-card.results-fullscreen .asset-refine { max-width:650px; }
+#results-card.results-fullscreen #assetList.is-empty { display:flex; }
+@media(max-width:720px){
+  #workspaceShell.results-column-collapsed .grid { height:max(460px,calc(100dvh - 65px)); }
+  #results-card .results-heading-actions { gap:3px; }
+  #results-card .workspace-toggle { width:28px;height:28px;min-height:28px; }
+  #results-card .workspace-toggle .icon { width:16px;height:16px; }
+  #results-card.results-fullscreen > .results-heading { padding-inline:10px; }
+  #results-card.results-fullscreen .asset-tools { padding-inline:10px; }
+  #results-card.results-fullscreen #assetList { grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:7px;padding:8px 10px 12px; }
+}
