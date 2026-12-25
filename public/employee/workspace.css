@@ -4337,6 +4337,7 @@ body {
 .header-team-controls {
   flex: 1;
   width: auto;
+  justify-content: flex-end;
 }
 .sidebar-account {
   padding: 8px 9px;

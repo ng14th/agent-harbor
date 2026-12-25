@@ -297,13 +297,15 @@ function setResultPane(value) {
   $('#reviewPane').hidden = value !== 'review';
   $('#workspacePane').hidden = value !== 'workspace';
   const workspace = value === 'workspace';
-  $('#resultsHeadingTitle').textContent = workspace ? 'Workspace kết quả' : 'Review kết quả gần nhất';
+  $('#resultsHeadingTitle').textContent = workspace ? 'Danh sách kết quả' : 'Review kết quả gần nhất';
   $('#resultsHeadingSubtitle').textContent = workspace ? 'Tất cả sản phẩm của phiên' : 'Media · Web preview';
   $('#reviewHeaderStatus').hidden = workspace;
   $('#workspaceHeaderStatus').hidden = !workspace;
   const toggle = $('#workspacePaneTab');
   toggle.setAttribute('aria-pressed', String(workspace));
-  toggle.title = workspace ? 'Về Review kết quả' : 'Workspace kết quả';
+  toggle.title = workspace ? 'Quay lại Review kết quả gần nhất' : 'Danh sách kết quả';
+  toggle.querySelector('use').setAttribute('href', workspace ? '#i-back' : '#i-list');
+  toggle.setAttribute('aria-controls', workspace ? 'reviewPane' : 'workspacePane');
   toggle.setAttribute('aria-label', toggle.title);
   if (workspace) setupAssetThumbs();
   else stopAssetThumbs();
