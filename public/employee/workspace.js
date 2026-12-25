@@ -1243,10 +1243,84 @@ $('#sideNew').onclick = () => {
   };
 };
 const shell = $('#workspaceShell');
+const resizeHandle = $('#taskSidebarResize');
+const sidebarWidthKey = 'harbor.employee.taskSidebarWidth';
+const sidebarMin = 170,
+  sidebarDefault = 218;
+let preferredSidebarWidth = sidebarDefault,
+  sidebarDrag = null;
+try {
+  const stored = Number(localStorage.getItem(sidebarWidthKey));
+  if (Number.isFinite(stored) && stored >= sidebarMin) preferredSidebarWidth = Math.min(480, stored);
+} catch {}
+const sidebarMax = () => Math.min(480, Math.max(sidebarMin, innerWidth - 530));
+function applySidebarWidth(width, persist = false) {
+  const value = Math.round(Math.max(sidebarMin, Math.min(sidebarMax(), width)));
+  shell.style.setProperty('--sidebar-preferred-width', value + 'px');
+  resizeHandle.setAttribute('aria-valuemax', String(sidebarMax()));
+  resizeHandle.setAttribute('aria-valuenow', String(value));
+  if (persist) {
+    preferredSidebarWidth = value;
+    try {
+      localStorage.setItem(sidebarWidthKey, String(value));
+    } catch {}
+  }
+  return value;
+}
+const canResizeSidebar = () => innerWidth > 720 && !shell.classList.contains('tasks-collapsed');
+applySidebarWidth(preferredSidebarWidth);
+resizeHandle.addEventListener('pointerdown', (e) => {
+  if (!canResizeSidebar() || e.button !== 0) return;
+  e.preventDefault();
+  resizeHandle.setPointerCapture(e.pointerId);
+  sidebarDrag = {
+    pointerId: e.pointerId,
+    x: e.clientX,
+    width: $('#taskSidebar').getBoundingClientRect().width,
+    last: $('#taskSidebar').getBoundingClientRect().width,
+  };
+  shell.classList.add('sidebar-resizing');
+});
+resizeHandle.addEventListener('pointermove', (e) => {
+  if (!sidebarDrag || sidebarDrag.pointerId !== e.pointerId) return;
+  sidebarDrag.last = applySidebarWidth(sidebarDrag.width + e.clientX - sidebarDrag.x);
+});
+function finishSidebarDrag(e) {
+  if (!sidebarDrag || sidebarDrag.pointerId !== e.pointerId) return;
+  applySidebarWidth(sidebarDrag.last, true);
+  sidebarDrag = null;
+  shell.classList.remove('sidebar-resizing');
+  if (resizeHandle.hasPointerCapture(e.pointerId)) resizeHandle.releasePointerCapture(e.pointerId);
+}
+resizeHandle.addEventListener('pointerup', finishSidebarDrag);
+resizeHandle.addEventListener('pointercancel', finishSidebarDrag);
+resizeHandle.addEventListener('lostpointercapture', finishSidebarDrag);
+resizeHandle.addEventListener('dblclick', () => {
+  if (canResizeSidebar()) applySidebarWidth(sidebarDefault, true);
+});
+resizeHandle.addEventListener('keydown', (e) => {
+  if (!canResizeSidebar() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const width = parseInt(resizeHandle.getAttribute('aria-valuenow'), 10) || sidebarDefault;
+  applySidebarWidth(
+    e.key === 'Home'
+      ? sidebarMin
+      : e.key === 'End'
+        ? sidebarMax()
+        : width + (e.key === 'ArrowRight' ? 16 : -16),
+    true,
+  );
+});
+window.addEventListener('resize', () => {
+  if (!sidebarDrag) applySidebarWidth(preferredSidebarWidth);
+});
+
 function collapse() {
   const hidden = shell.classList.contains('tasks-collapsed');
   $('#collapseTasks').setAttribute('aria-expanded', String(!hidden));
   $('#collapseTasks').title = hidden ? 'Mở danh sách task' : 'Thu gọn';
+  resizeHandle.tabIndex = hidden || innerWidth <= 720 ? -1 : 0;
+  if (!hidden) applySidebarWidth(preferredSidebarWidth);
 }
 $('#collapseTasks').onclick = () => {
   shell.classList.toggle('tasks-collapsed');

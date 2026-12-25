@@ -5087,3 +5087,52 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Drag separator: the task rail is resizable without changing the 3-panel layout. */
+.task-sidebar-resize {
+  display: none;
+}
+@media (min-width: 721px) {
+  .workspace-shell:not(.tasks-collapsed) {
+    --sidebar-width: var(--sidebar-preferred-width, 218px);
+  }
+  .workspace-shell:not(.tasks-collapsed) .task-sidebar-resize {
+    position: sticky;
+    top: 61px;
+    height: calc(100dvh - 61px);
+    flex: 0 0 9px;
+    width: 9px;
+    margin-left: -4px;
+    margin-right: -5px;
+    align-self: flex-start;
+    z-index: 10;
+    display: block;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .task-sidebar-resize::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 4px;
+    width: 2px;
+    background: transparent;
+    border-radius: 2px;
+  }
+  .task-sidebar-resize:hover::before,
+  .task-sidebar-resize:focus-visible::before,
+  .sidebar-resizing .task-sidebar-resize::before {
+    background: #82a36d;
+  }
+  .workspace-shell.sidebar-resizing .task-sidebar {
+    transition: none;
+    user-select: none;
+  }
+  .workspace-shell.sidebar-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .workspace-shell.sidebar-resizing .workspace-content {
+    pointer-events: none;
+  }
+}
