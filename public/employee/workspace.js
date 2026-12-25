@@ -11,23 +11,76 @@ const logos = {
   gemini: '/employee/antigravity.png',
   harbor: '/icons/agent-harbor-192.png',
 };
+// Same status wording and semantic tones as the Admin Team view.
 const labels = {
   running: 'Đang làm việc',
   idle: 'Chờ lệnh',
   paused: 'Tạm dừng',
-  pausing: 'Đang tạm dừng',
-  stopped: 'Đã dừng',
-  completed: 'Hoàn tất',
+  pausing: 'Đang tạm dừng…',
+  stopped: 'Tạm dừng',
+  hibernated: 'Tạm dừng',
+  completed: 'Đã hoàn tất',
+  done: 'Đã hoàn tất',
   accepted: 'Đã nghiệm thu',
   reported: 'Chờ nghiệm thu',
   failed: 'Có lỗi',
-  blocked: 'Bị chặn',
-  rejected: 'Cần xử lý lại',
-  pending: 'Chờ lệnh',
-  cancelled: 'Đã hủy',
+  blocked: 'Đang bị chặn',
+  rejected: 'Cần sửa lại',
+  pending: 'Chưa bắt đầu',
+  cancelled: 'Đã hủy yêu cầu',
   incomplete: 'Chưa hoàn tất',
-  interrupted: 'Đã gián đoạn',
+  interrupted: 'Đã ngắt',
 };
+const sessionLabels = { ...labels, running: 'Đang chạy', completed: 'Chờ lệnh', failed: 'Lỗi' };
+function sessionTone(state) {
+  if (state === 'running') return 'processing';
+  if (['idle', 'completed', 'accepted'].includes(state)) return 'complete';
+  if (['stopped', 'paused', 'pausing', 'hibernated', 'blocked', 'reported', 'incomplete'].includes(state))
+    return 'warning';
+  if (['failed', 'rejected', 'interrupted'].includes(state)) return 'error';
+  return 'neutral';
+}
+function reportTone(value) {
+  if (value.requestStatus === 'running') return 'processing';
+  if (['completed', 'accepted'].includes(value.requestStatus)) return 'complete';
+  if (
+    value.requestStatus === 'failed' ||
+    (value.requestStatus === 'incomplete' && value.hasError && value.steps.some((s) => s.status === 'failed'))
+  )
+    return 'error';
+  if (value.requestStatus === 'incomplete' || value.requestStatus === 'blocked') return 'warning';
+  return 'neutral';
+}
+function reportLabel(value) {
+  if (value.requestStatus === 'running') return 'Đang xử lý yêu cầu';
+  if (reportTone(value) === 'error') return 'Có lỗi';
+  return labels[value.requestStatus] || 'Chưa bắt đầu';
+}
+function stepTone(state, requestState) {
+  if (['completed', 'done', 'accepted'].includes(state)) return 'complete';
+  if (['cancelled', 'paused', 'pausing'].includes(requestState))
+    return state === 'blocked' ? 'warning' : 'neutral';
+  if (['failed', 'rejected', 'interrupted'].includes(state)) return 'error';
+  if (
+    state === 'blocked' ||
+    (['failed', 'incomplete', 'interrupted'].includes(requestState) &&
+      ['pending', 'incomplete', 'reported'].includes(state))
+  )
+    return 'warning';
+  return state === 'running' ? 'processing' : 'neutral';
+}
+const toneGlyph = (tone) =>
+  ({ complete: '✓', processing: '●', error: '×', warning: '!', neutral: '○' })[tone] || '○';
+function durationLabel(seconds) {
+  if (!Number.isFinite(seconds)) return 'Chưa ghi nhận';
+  const n = Math.max(0, Math.round(seconds)),
+    h = Math.floor(n / 3600),
+    m = Math.floor((n % 3600) / 60),
+    sec = n % 60;
+  return [h ? h + ' giờ' : '', m ? m + ' phút' : '', sec || (!h && !m) ? sec + ' giây' : '']
+    .filter(Boolean)
+    .join(' ');
+}
 let teams = [],
   tasks = [],
   run = null,
@@ -168,8 +221,8 @@ $('#employeeLogout').onclick = async () => {
 const selectedTeam = () => teams.find((t) => t.id === $('#team').value);
 function groupTask(t) {
   if (['running', 'pausing'].includes(t.status)) return ['Đang làm việc', 'working'];
-  if (['completed', 'failed', 'cancelled', 'stopped', 'incomplete'].includes(t.status))
-    return ['Đã kết thúc', t.status === 'completed' ? 'done' : 'error'];
+  if (['failed', 'cancelled', 'incomplete', 'interrupted'].includes(t.status))
+    return ['Đã kết thúc', 'error'];
   return ['Chờ lệnh', 'waiting'];
 }
 function updateTasks() {
@@ -181,7 +234,7 @@ function updateTasks() {
       .map((group) => {
         const rows = items.filter((t) => groupTask(t)[0] === group);
         return rows.length
-          ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map((t) => `<button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon('chat')}</span><span class="task-state ${groupTask(t)[1]}"></span><span class="task-copy"><strong>${esc(t.name)}</strong><small>${esc(labels[t.status] || 'Chờ lệnh')}</small></span></button>`).join('')}</section>`
+          ? `<section class="task-group"><div class="group-head"><span>${group}</span><span>${rows.length}</span></div>${rows.map((t) => `<button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon('chat')}</span><span class="task-state ${groupTask(t)[1]}"></span><span class="task-copy"><strong>${esc(t.name)}</strong><small>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button>`).join('')}</section>`
           : '';
       })
       .join('') || '<div class="task-empty">Chưa có task</div>';
@@ -200,6 +253,7 @@ function teamHeader() {
 }
 async function selectTask(id) {
   selected = id;
+  tab = 'result';
   $('#assetSearch').value = '';
   run = null;
   chosen = null;
@@ -231,13 +285,19 @@ function setResultPane(value) {
   resultPane = value;
   $('#reviewPane').hidden = value !== 'review';
   $('#workspacePane').hidden = value !== 'workspace';
-  document
-    .querySelectorAll('[data-result-pane]')
-    .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.resultPane === value)));
+  const workspace = value === 'workspace';
+  $('#resultsHeadingTitle').textContent = workspace ? 'Workspace kết quả' : 'Review kết quả gần nhất';
+  $('#resultsHeadingSubtitle').textContent = workspace
+    ? 'Tất cả sản phẩm của phiên'
+    : 'Media · Code · Web preview';
+  $('#reviewHeaderStatus').hidden = workspace;
+  $('#workspaceHeaderStatus').hidden = !workspace;
+  const toggle = $('#workspacePaneTab');
+  toggle.setAttribute('aria-pressed', String(workspace));
+  toggle.title = workspace ? 'Về Review kết quả' : 'Workspace kết quả';
+  toggle.setAttribute('aria-label', toggle.title);
 }
-document
-  .querySelectorAll('[data-result-pane]')
-  .forEach((b) => (b.onclick = () => setResultPane(b.dataset.resultPane)));
+$('#workspacePaneTab').onclick = () => setResultPane(resultPane === 'workspace' ? 'review' : 'workspace');
 function resultMarkup() {
   const parts = run.adminResultParts || [];
   if (!parts.length)
@@ -263,9 +323,12 @@ function resultMarkup() {
 function renderRun() {
   if (!run) return;
   $('#selectedTaskHeading').textContent = run.name;
-  $('#taskState') && ($('#taskState').textContent = labels[run.status] || 'Chờ lệnh');
-  $('#taskState').textContent = labels[run.status] || 'Chờ lệnh';
-  $('#liveStatus').textContent = run.status === 'running' ? 'LIVE' : 'Chờ lệnh';
+  $('#taskState').textContent = sessionLabels[run.status] || 'Chờ lệnh';
+  $('#taskState').parentElement.dataset.tone = sessionTone(run.status);
+  $('#liveStatus').textContent = sessionLabels[run.status] || 'Chờ lệnh';
+  $('#liveStatus').dataset.tone = sessionTone(run.status);
+  const issue = Boolean(run.hasError && run.error);
+  if (!issue && tab === 'error') tab = 'result';
   const signature = JSON.stringify([
     run.messages,
     run.steps,
@@ -274,6 +337,8 @@ function renderRun() {
     run.adminResultParts,
     run.error,
     run.requestStatus,
+    run.status,
+    issue,
     run.elapsed,
     run.files,
   ]);
@@ -286,9 +351,9 @@ function renderRun() {
       run.messages
         .map((m) => `<div class="message user"><div class="bubble">${esc(m.text)}</div></div>`)
         .join('') +
-      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status">${esc(labels[run.requestStatus] || labels[run.status] || 'Chờ lệnh')}</span></div><span class="report-time">${run.elapsed === null ? '' : '◷ ' + esc(run.elapsed) + ' giây đã chạy'}</span></div><div class="overview-heading"><div><strong>Tổng quan</strong><span class="view-only">Thông tin cần thiết</span></div><span>${completed}/${run.steps.length} mốc hoàn tất</span></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div><span class="${s.status === 'completed' ? 'milestone-check' : 'milestone-wait'}">${s.status === 'completed' ? '✓' : '●'}</span><span>${esc(s.title)}</span><small class="${s.status === 'completed' ? 'done' : 'ongoing'}">${esc(labels[s.status] || 'Chờ lệnh')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}">Chi tiết lỗi ${run.hasError ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${resultMarkup()}${run.files.length && !(run.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(run)}">${esc(reportLabel(run))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong>Thống kê: ${esc(durationLabel(run.elapsed))}</strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${run.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div data-tone="${stepTone(s.status, run.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, run.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${resultMarkup()}${run.files.length && !(run.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
     $('#resultTab').onclick = () => setTab('result');
-    $('#errorTab').onclick = () => setTab('error');
+    $('#errorTab').onclick = issue ? () => setTab('error') : null;
     if ($('#openLatest'))
       $('#openLatest').onclick = () => {
         const id = run.files[0]?.id;
@@ -313,6 +378,7 @@ function renderRun() {
   $('.send').disabled = $('#msg').disabled;
 }
 function setTab(v) {
+  if (v === 'error' && (!run?.hasError || !run?.error)) return;
   tab = v;
   $('#resultTab').setAttribute('aria-selected', String(v === 'result'));
   $('#errorTab').setAttribute('aria-selected', String(v === 'error'));
@@ -337,7 +403,7 @@ function renderFlow() {
   }
   const scroll = $('#flow').scrollLeft;
   $('#flow').innerHTML =
-    `<div class="flow-network" style="min-width:${Math.max(320, n * 80)}px"><div class="floor"></div><svg class="flow-lines" viewBox="0 0 600 240" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}</div>`;
+    `<div class="flow-network" style="min-width:${Math.max(320, n * 80)}px"><div class="floor"></div><svg class="flow-lines" viewBox="0 0 600 240" preserveAspectRatio="none">${edges}</svg>${nodes.map((m, i) => `<button class="flow-node ${m.provider === 'harbor' ? 'harbor-node' : m.role === 'leader' ? 'leader' : m.provider === 'gemini' ? 'anti' : m.provider === 'claude' ? 'claude' : 'client-node'}" data-tone="${sessionTone(m.status)}" style="left:${x(i)}%;top:52%;width:${Math.min(100, 600 / n)}px" ${i > 1 ? 'data-role="' + esc(m.id) + '"' : ''}><span class="char"><span class="head">${m.provider === 'client' ? icon('user') : `<img src="${logos[m.provider] || logos.harbor}" alt="">`}</span></span><span class="name">${esc(m.name)}</span><span class="node-state">${esc(m.provider === 'harbor' ? sessionLabels[m.status] || 'Chờ lệnh' : labels[m.status] || 'Chờ lệnh')}</span></button>`).join('')}</div>`;
   $('#flow').scrollLeft = scroll;
   $('#flow')
     .querySelectorAll('[data-role]')

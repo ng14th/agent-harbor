@@ -4538,3 +4538,284 @@ body {
   border-color: #e4bd9e;
   color: #704426;
 }
+
+/* Status semantics match Admin Team light-mode status tones. */
+:root {
+  --employee-state-complete: #087858;
+  --employee-state-processing: #255da8;
+  --employee-state-warning: #85520c;
+  --employee-state-error: #a12828;
+  --employee-state-neutral: #52647a;
+}
+[data-tone='complete'] {
+  --tone-ink: var(--employee-state-complete);
+  --tone-surface: #e1f3eb;
+  --tone-border: #c3e5d4;
+}
+[data-tone='processing'] {
+  --tone-ink: var(--employee-state-processing);
+  --tone-surface: #e3edf9;
+  --tone-border: #c9dcef;
+}
+[data-tone='warning'] {
+  --tone-ink: var(--employee-state-warning);
+  --tone-surface: #f9edda;
+  --tone-border: #ead7b8;
+}
+[data-tone='error'] {
+  --tone-ink: var(--employee-state-error);
+  --tone-surface: #f9e6e6;
+  --tone-border: #efd0d0;
+}
+[data-tone='neutral'] {
+  --tone-ink: var(--employee-state-neutral);
+  --tone-surface: #eef1f3;
+  --tone-border: #dbe2e8;
+}
+.employee-report .report-status[data-tone] {
+  color: var(--tone-ink);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.employee-report .report-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #465444;
+}
+.employee-report .report-time .icon {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+.employee-report .report-time strong {
+  font-weight: 750;
+}
+.overview-heading .milestone-count {
+  color: #293d25;
+  font-weight: 750;
+}
+.milestone-bar span {
+  background: var(--employee-state-complete);
+}
+.milestones [data-tone] .milestone-state-label {
+  color: var(--tone-ink);
+  font-weight: 650;
+}
+.milestones [data-tone] .milestone-status-icon {
+  color: var(--tone-ink);
+  background: var(--tone-surface);
+  width: 17px;
+  height: 17px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 50%;
+}
+.report-tabs button:disabled,
+.report-tabs button:disabled:hover {
+  color: #9aa49a;
+  cursor: not-allowed;
+  opacity: 0.75;
+  border-bottom-color: transparent;
+  background: transparent;
+}
+.task-row[data-tone] .task-state {
+  background: var(--tone-ink);
+  box-shadow: none;
+}
+.task-row[data-tone] .task-copy small {
+  color: var(--tone-ink);
+  font-weight: 650;
+}
+.toolbar .status[data-tone],
+#flow-card .status[data-tone] {
+  background: var(--tone-surface);
+  border-color: var(--tone-border);
+  color: var(--tone-ink);
+  font-weight: 650;
+}
+.toolbar .status[data-tone] .dot {
+  background: var(--tone-ink);
+  box-shadow: 0 0 0 3px var(--tone-border);
+}
+#flow-card .mini-dot {
+  background: var(--employee-state-complete);
+}
+#flow-card .mini-dot.blue {
+  background: var(--employee-state-processing);
+}
+#flow-card .mini-dot.gray {
+  background: var(--employee-state-neutral);
+}
+#flow-card .edge.active {
+  stroke: var(--employee-state-processing);
+}
+#flow-card .flow-node[data-tone] .node-state {
+  color: var(--tone-ink);
+}
+#flow-card .flow-node[data-tone] .char .head:after {
+  background: var(--tone-ink);
+  border-color: var(--tone-surface);
+}
+
+/* Normal result header, with Workspace list toggle on the far right. */
+#results-card .results-heading {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  padding: 12px 14px;
+  min-height: 54px;
+  background: #fbefe5;
+  border-bottom: 1px solid #e9cdb9;
+}
+.results-heading-copy {
+  min-width: 0;
+  flex: 1;
+}
+.results-heading-copy h2 {
+  margin: 0;
+  color: #513a2a;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.results-heading-copy .subhead {
+  margin-top: 3px;
+  font-size: 0.6875rem;
+  color: #8b6e58;
+}
+.results-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.results-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid #e3c7ad;
+  border-radius: 999px;
+  background: #fff5e9;
+  color: #91603a;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.results-ready .icon {
+  width: 12px;
+  height: 12px;
+}
+.results-ready[hidden] {
+  display: none;
+}
+.workspace-toggle {
+  width: 31px;
+  height: 31px;
+  flex: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #91623e;
+  background: transparent;
+}
+.workspace-toggle .icon {
+  width: 19px;
+  height: 19px;
+}
+.workspace-toggle:hover,
+.workspace-toggle[aria-pressed='true'] {
+  background: #f1d8bf;
+  color: #704426;
+  border-color: #e0bba0;
+}
+.review-file-header {
+  gap: 9px;
+  padding: 10px 13px;
+}
+.review-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.review-file-actions .review-action {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #91623e;
+  background: transparent;
+}
+.review-file-actions .review-action .icon {
+  width: 17px;
+  height: 17px;
+}
+.review-file-actions .review-action:hover:not(:disabled) {
+  border-color: #dfbca1;
+  background: #f1d9c3;
+}
+.review-file-actions .review-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.review-pane .preview-area {
+  gap: 0;
+  padding-bottom: 12px;
+}
+@media (max-width: 600px) {
+  #results-card .results-heading {
+    padding: 9px 9px;
+    min-height: 49px;
+    gap: 6px;
+  }
+  .results-heading-copy h2 {
+    font-size: 0.8125rem;
+  }
+  .results-heading-copy .subhead {
+    font-size: 0.625rem;
+  }
+  .results-heading-actions .results-ready {
+    padding: 4px 5px;
+  }
+  #reviewHeaderStatus span {
+    display: none;
+  }
+  .review-file-header {
+    padding: 9px 9px;
+    gap: 6px;
+  }
+  .review-file-actions {
+    gap: 1px;
+  }
+  .review-file-actions .review-action {
+    width: 28px;
+    height: 28px;
+  }
+  .review-file-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .review-file-icon .icon {
+    width: 18px;
+    height: 18px;
+  }
+}

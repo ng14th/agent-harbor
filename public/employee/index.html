@@ -36,6 +36,9 @@
           <rect x="16" y="17" width="6" height="5" rx="1" />
           <path d="M12 7v5M5 17v-5h14v5" />
         </symbol>
+        <symbol id="i-list" viewBox="0 0 24 24">
+          <path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1" />
+        </symbol>
         <symbol id="i-folder" viewBox="0 0 24 24">
           <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" />
         </symbol>
@@ -209,33 +212,37 @@
               </div>
             </section>
             <section class="card results-card" id="results-card">
-              <div class="results-tabbar" role="tablist" aria-label="Kết quả của task">
-                <button
-                  type="button"
-                  role="tab"
-                  id="reviewPaneTab"
-                  data-result-pane="review"
-                  aria-controls="reviewPane"
-                  aria-selected="true"
-                >
-                  Review kết quả
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="workspacePaneTab"
-                  data-result-pane="workspace"
-                  aria-controls="workspacePane"
-                  aria-selected="false"
-                >
-                  Workspace kết quả <span id="workspaceTabCount" class="tab-count">0</span>
-                </button>
+              <div class="card-head results-heading">
+                <span class="number">02</span>
+                <div class="results-heading-copy">
+                  <h2 id="resultsHeadingTitle">Review kết quả gần nhất</h2>
+                  <div class="subhead" id="resultsHeadingSubtitle">Media · Code · Web preview</div>
+                </div>
+                <div class="head-right results-heading-actions">
+                  <span id="reviewHeaderStatus" class="results-ready"
+                    ><svg class="icon"><use href="#i-check" /></svg><span>Sẵn sàng xem</span></span
+                  >
+                  <span class="results-ready" id="workspaceHeaderStatus" hidden
+                    ><span id="workspaceTabCount">0</span> mục</span
+                  >
+                  <button
+                    type="button"
+                    id="workspacePaneTab"
+                    class="ghost workspace-toggle"
+                    aria-label="Workspace kết quả"
+                    title="Workspace kết quả"
+                    aria-controls="workspacePane"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon"><use href="#i-list" /></svg>
+                  </button>
+                </div>
               </div>
               <div
                 class="results-pane review-pane"
                 id="reviewPane"
-                role="tabpanel"
-                aria-labelledby="reviewPaneTab"
+                role="region"
+                aria-labelledby="resultsHeadingTitle"
               >
                 <div class="review-file-header">
                   <span class="review-file-icon" id="previewKindIcon"
@@ -247,36 +254,45 @@
                     <span id="typeLabel" hidden>KẾT QUẢ</span
                     ><span id="previewTitle" hidden>Chưa có kết quả</span>
                   </div>
-                  <button
-                    type="button"
-                    class="ghost review-expand"
-                    id="expand"
-                    aria-label="Phóng to"
-                    title="Phóng to"
-                    disabled
-                  >
-                    <svg class="icon"><use href="#i-expand" /></svg>
-                  </button>
-                </div>
-                <div class="preview-area">
-                  <div class="screen" id="screen"></div>
-                  <div class="preview-desc">
-                    <div class="preview-actions">
-                      <button class="thin-btn" id="download">
-                        <svg class="icon"><use href="#i-download" /></svg>Tải xuống
-                      </button>
-                      <button class="thin-btn" id="review">
-                        <svg class="icon"><use href="#i-chat" /></svg>Phản hồi
-                      </button>
-                    </div>
+                  <div class="review-file-actions">
+                    <button
+                      type="button"
+                      class="ghost review-action"
+                      id="download"
+                      title="Tải xuống"
+                      aria-label="Tải xuống"
+                      disabled
+                    >
+                      <svg class="icon"><use href="#i-download" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost review-action"
+                      id="review"
+                      title="Phản hồi"
+                      aria-label="Phản hồi"
+                    >
+                      <svg class="icon"><use href="#i-chat" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost review-action"
+                      id="expand"
+                      title="Phóng to"
+                      aria-label="Phóng to"
+                      disabled
+                    >
+                      <svg class="icon"><use href="#i-expand" /></svg>
+                    </button>
                   </div>
                 </div>
+                <div class="preview-area"><div class="screen" id="screen"></div></div>
               </div>
               <div
                 class="results-pane workspace-pane"
                 id="workspacePane"
-                role="tabpanel"
-                aria-labelledby="workspacePaneTab"
+                role="region"
+                aria-labelledby="resultsHeadingTitle"
                 hidden
               >
                 <div class="asset-tools">
