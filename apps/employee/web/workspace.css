@@ -6372,3 +6372,66 @@ button.flow-tree-node:hover { background: var(--tone-surface); border-color: var
 }
 .new-task-member-preview:hover,.new-task-member-preview:focus-visible { background:transparent;border:0;color:#2d6936; }
 .new-task-member-preview:hover .new-task-member-name strong { text-decoration:underline;text-underline-offset:2px; }
+
+/* Consistent modal proportions across all three task-creation tabs. */
+#dialog:has(#newTaskForm) { width:min(640px,100%); border-radius:16px; background:#faf9f1; padding:20px; }
+#dialog:has(#newTaskForm) .dialog-head { padding-bottom:15px; }
+#dialog:has(#newTaskForm) #dialogTitle { font-size:1.2rem;font-weight:800;letter-spacing:-.025em; }
+#dialog:has(#newTaskForm) #dialogSubtitle { font-size:.875rem; color:#5d6a58; }
+.new-task-form { gap:14px; }
+.new-task-tabs { border-bottom:0; padding:0; gap:4px; }
+.new-task-tabs button { min-height:44px; border:0; border-bottom:3px solid transparent; border-radius:9px; background:#eff2e7; font-size:.875rem; padding:9px 6px; }
+.new-task-tabs button[aria-selected='true'] { background:#e3edd7; color:#1e512b; border-bottom-color:#417d45; }
+.new-task-panel { height:250px; min-height:250px; display:flex; }
+.new-task-card { flex:1; min-width:0; overflow:auto; padding:14px 16px; background:#f6f6ed; border-color:#dce0d2; }
+.new-task-card > label { font-size:.9375rem; }
+.new-task-card > label:not(:first-child) { margin-top:16px; }
+.new-task-card #new-task-name { margin:3px 0 0; background:#fffef9; }
+.new-task-card .small { color:#687262; font-size:.8125rem; margin-top:12px; }
+.new-task-card-head { color:#27432b; font-weight:750; }
+.new-task-member { min-height:62px; }
+.new-task-member-preview { min-height:40px; }
+.new-task-member-name strong { font-size:.9375rem; font-weight:780; }
+.new-task-member-name small { font-size:.78rem; }
+.new-task-leader-lock { color:#71806a;display:grid;place-items:center;flex:none; }
+.new-task-leader-lock svg { width:16px; height:16px; }
+.drawer .dialog .new-task-switch:checked { background:#367c40; border-color:#367c40; }
+.drawer .dialog .new-task-switch:checked:disabled { opacity:.88; }
+.new-task-count { padding-top:18px; }
+.new-task-footer { margin-top:3px;padding-top:14px; }
+.new-task-footer button { min-height:42px; font-weight:700; }
+@media(max-width:480px) {
+  #dialog:has(#newTaskForm) { padding:15px; }
+  .new-task-tabs button { font-size:.7rem;min-height:49px;padding:5px 2px; }
+  .new-task-panel { height:236px; min-height:236px; }
+  .new-task-card { padding:11px; }
+  .new-task-member { min-height:57px; }
+  .new-task-member-name strong { font-size:.85rem; }
+}
+
+#new-task-members .new-task-card { display:flex; flex-direction:column; }
+.new-task-panel .new-task-roster { min-height:0; max-height:none; overflow:auto; }
+.new-task-roster .new-task-member { min-height:58px; }
+
+/* Native selects remain the filter state; the visible dropdowns use the Employee UI. */
+#results-card .asset-refine-control {
+  display:flex;align-items:center;min-width:0;gap:6px;
+  min-height:34px;padding:4px 6px;border:1px solid #e2bd8f;border-radius:8px;
+  background:#fff4e5;color:#79552e;font-size:.6875rem;white-space:nowrap;
+}
+.asset-refine-control select[hidden] { display:none; }
+.asset-option-trigger { flex:1; min-width:0; padding:2px 0;min-height:24px;display:flex;align-items:center;justify-content:space-between;gap:3px;border:0;background:transparent;color:inherit;font-size:inherit; }
+.asset-option-trigger span { overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.asset-option-trigger .icon { width:13px;height:13px;flex:none; }
+.asset-option-trigger:hover,.asset-option-trigger[aria-expanded='true'] { background:transparent;color:#8a5521;border:0; }
+.asset-refine-control:has(.asset-option-trigger[aria-expanded='true']) { border-color:#c99c56;box-shadow:0 0 0 1px #e5c78f; }
+.asset-option-list { position:fixed;z-index:100;display:grid;gap:3px;padding:5px;max-height:min(280px,60dvh);overflow:auto;border:1px solid #dfbc88;border-radius:10px;background:#fff8ed;box-shadow:0 9px 24px #6f492b29;color:#765127; }
+.asset-option-list[hidden] { display:none; }
+.asset-option-list button { width:100%;min-height:32px;padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:7px;text-align:left;border:1px solid transparent;border-radius:6px;color:inherit;background:transparent;font-size:.8125rem; }
+.asset-option-list button:hover,.asset-option-list button:focus-visible,.asset-option-list button[aria-selected='true'] { background:#f4e4c8;border-color:#e6c992; }
+.asset-option-list button[aria-selected='true'] { font-weight:700;color:#85521b; }
+.asset-option-list button .icon { width:15px;height:15px; }
+@media(max-width:720px) {
+  #results-card .asset-refine-control { flex-direction:column;align-items:stretch;gap:2px; }
+  .asset-option-trigger { width:100%; }
+}

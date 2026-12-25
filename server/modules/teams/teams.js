@@ -375,6 +375,9 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const syncModel = agent.sharedProfile && (model !== agent.model || effort !== agent.effort);
     if (syncModel || agent.provider === 'claude' && agent.connectionMode !== 'api' && (model !== agent.model || effort !== agent.effort)) await accountModels.validate(accounts.get(agent.accountId), { model, effort });
     const mode = accessMode(input.accessMode === undefined ? agent.accessMode : input.accessMode);
+    const helperApply = input.leaderSubagentApply ?? 'future';
+    if (!['future','active'].includes(helperApply) || (helperApply === 'active' && input.leaderSubagentSettings === undefined))
+      throw new Error('Phạm vi áp dụng cấu hình subagents không hợp lệ.');
     let helperDefaults = agent.leaderSubagentSettings;
     if (input.leaderSubagentSettings !== undefined) {
       if (library(teamId, false, { resources: false, diagnostics: false }).leaderId !== id)
@@ -385,6 +388,32 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         await leaderSubagentModels(id, teamId, helperDefaults);
     }
     const helperChanged = JSON.stringify(helperDefaults) !== JSON.stringify(agent.leaderSubagentSettings);
+    async function finish(saved) {
+      if (input.leaderSubagentSettings === undefined || helperApply === 'future') return saved;
+      const report = { applied: 0, unchanged: 0, disabled: 0, deferred: 0, failed: [] };
+      const sessions = terminals.list();
+      for (const record of records()) {
+        if (record.archivedAt || record.teamId !== (teamId || 'legacy') ||
+            !record.members?.some(m => m.id === record.leaderId && m.accountId === agent.accountId)) continue;
+        const current = state(record, false, sessions);
+        if (!current.hasTerminal || !['running','idle'].includes(current.status) || !current.canContinue) continue;
+        try {
+          const conf = configuration(record.sessionId);
+          if (conf.leaderId !== id) continue;
+          if (!conf.leaderSubagentsEnabled) { report.disabled++; continue; }
+          if (JSON.stringify(conf.leaderSubagentSettings) === JSON.stringify(helperDefaults)) { report.unchanged++; continue; }
+          // Each update uses the session's revision and own provider catalog.
+          // A concurrent toggle/change fails safely rather than re-enabling it.
+          const result = await setLeaderSubagents(record.sessionId, { enabled: true, settings: helperDefaults, revision: conf.leaderSubagentsRevision });
+          report.applied++;
+          if (result.deferred) report.deferred++;
+        } catch (error) {
+          report.failed.push({ name: record.name, error: error.status === 409 ? 'Phiên đã thay đổi; thử lại.' : 'Không áp dụng được cấu hình model/effort cho phiên này.' });
+        }
+      }
+      return { ...saved, leaderSubagentApplyResult: report };
+    }
+
 
     if (agent.provider === 'claude' && effort && !providerEfforts[agent.provider].includes(effort)) throw new Error('Effort không được CLI của agent này hỗ trợ.');
     text(input.instructions, 'agent.md', 64 * 1024);
@@ -412,7 +441,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     // rewrite agent.md/native model configuration or refresh resources here.
     // The original complete agent and model/role revision must still match.
     if (metadataOnly && nativeReady) {
-      if (name === agent.name && mode === agent.accessMode && !helperChanged) return verified;
+      if (name === agent.name && mode === agent.accessMode && !helperChanged) return finish(verified);
       progress('apply-config');
       const configFile = realpathSync(join(agent.path, 'config.json')), roleFile = realpathSync(join(agent.path, 'agent.md'));
       const configText = readSmall(configFile), role = readSmall(roleFile);
@@ -430,7 +459,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
         updates.push({ file: exists ? realpathSync(profile.file) : profile.file, original: content, content });
       }
       replaceFiles(updates);
-      return getAgent(id, teamId);
+      return finish(getAgent(id, teamId));
     }
     progress('agent-role');
     ensureMetadata(agent);
@@ -452,7 +481,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     }
     const roleOnly = input.instructions !== instructions && model === agent.model && effort === agent.effort;
     progress('sync-role-resources');
-    return syncAgent(getAgent(id, teamId), true, roleOnly ? { previousRole: instructions } : undefined);
+    return finish(syncAgent(getAgent(id, teamId), true, roleOnly ? { previousRole: instructions } : undefined));
   }
   const records = () => store.get('teamRuns') || [];
   const removing = new Set();

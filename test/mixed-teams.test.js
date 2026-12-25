@@ -530,6 +530,23 @@ test('employee workspace executes a real team runner with isolated account/task 
   const blankView=(await call('/employee/tasks/'+blankId,'GET',undefined,employee)).body;
   assert.equal(blankView.awaitingFirstRequest,true);assert.equal(blankView.question,'');assert.equal(blankView.messages.length,0);assert.equal(blankView.canSend,true);
   assert.ok(!existsSync(join(cwd,'mixed-calls.jsonl')),'no provider turn before first input');
+  const off=await call('/employee/tasks','POST',{...blankData,name:'Helpers off task',leaderSupport:{enabled:false,maxConcurrent:2}},employee);
+  assert.equal(off.r.status,201);const offId=off.body.id;
+  const helperPatch={name:savedDefaults.body.name,model:savedDefaults.body.model,effort:savedDefaults.body.effort,instructions:savedDefaults.body.instructions,accessMode:savedDefaults.body.accessMode,leaderSubagentSettings:{maxConcurrent:6,model:null,effort:null}};
+  const agentEndpoint='/agents/'+leader.id+'?teamId='+team.id;
+  const future=await request(agentEndpoint,'PUT',{...helperPatch,revision:savedDefaults.body.revision,leaderSubagentApply:'future'});
+  assert.equal(future.status,200,JSON.stringify(future.body));assert.equal(future.body.leaderSubagentApplyResult,undefined);
+  assert.equal((await request('/team-runs/'+blankId+'/configuration')).body.leaderSubagentSettings.maxConcurrent,2);
+  const all=await request(agentEndpoint,'PUT',{...helperPatch,revision:future.body.revision,leaderSubagentApply:'active'});
+  assert.equal(all.status,200,JSON.stringify(all.body));assert.ok(all.body.leaderSubagentApplyResult.applied>=1,JSON.stringify(all.body.leaderSubagentApplyResult));
+  assert.ok(all.body.leaderSubagentApplyResult.disabled>=1);
+  const applied=(await request('/team-runs/'+blankId+'/configuration')).body;
+  assert.deepEqual(applied.leaderSubagentSettings,helperPatch.leaderSubagentSettings);assert.equal(applied.leaderSubagentsEnabled,true);
+  const unchanged=(await request('/team-runs/'+offId+'/configuration')).body;
+  assert.equal(unchanged.leaderSubagentsEnabled,false);assert.equal(unchanged.leaderSubagentSettings.maxConcurrent,2);
+  assert.equal((await call('/employee/tasks/'+offId,'DELETE',{confirmName:'Helpers off task'},employee)).r.status,200);
+  assert.ok(!existsSync(join(cwd,'mixed-calls.jsonl')),'applying helper settings must not call a model or start a task');
+
   const firstSend=await call('/employee/tasks/'+blankId+'/messages','POST',{prompt:'Blank first input'},employee);
   assert.equal(firstSend.r.status,202,JSON.stringify(firstSend.body));
   await until(async()=>{const d=(await call('/employee/tasks/'+blankId+'/live','GET',undefined,employee)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null&&d.question==='Blank first input';});

@@ -1391,6 +1391,7 @@ function renderAssets() {
     formatMenu.replaceChildren(new Option('Tất cả', ''), ...formats.map((ext) => new Option('.' + ext, ext)));
     formatMenu.value = formats.includes(previousFormat) ? previousFormat : '';
   }
+  syncAssetDropdowns();
   const format = formatMenu.value;
   const rows = groupFiles.filter(
     (f) =>
@@ -1755,7 +1756,87 @@ $('#download').onclick = () =>
     run?.id,
   );
 $('#assetSearch').oninput = renderAssets;
-['assetFormat', 'assetCreator', 'assetSort'].forEach((id) => ($('#' + id).onchange = renderAssets));
+const assetDropdowns = new Map();
+let openAssetDropdown = null;
+const assetOptionList = document.createElement('div');
+assetOptionList.id = 'assetOptionList';
+assetOptionList.className = 'asset-option-list';
+assetOptionList.setAttribute('role', 'listbox');
+assetOptionList.hidden = true;
+document.body.append(assetOptionList);
+function closeAssetDropdown(restore = false) {
+  if (!openAssetDropdown) return;
+  const { trigger } = openAssetDropdown;
+  trigger.setAttribute('aria-expanded', 'false');
+  assetOptionList.hidden = true;
+  openAssetDropdown = null;
+  if (restore && trigger.isConnected) trigger.focus({preventScroll:true});
+}
+function positionAssetDropdown() {
+  if (!openAssetDropdown) return;
+  const r = openAssetDropdown.trigger.getBoundingClientRect();
+  if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) { closeAssetDropdown(); return; }
+  const width = Math.min(innerWidth - 16, Math.max(r.width, 150));
+  assetOptionList.style.width = width + 'px';
+  assetOptionList.style.left = Math.max(8, Math.min(innerWidth - width - 8, r.right - width)) + 'px';
+  const height = assetOptionList.offsetHeight;
+  assetOptionList.style.top = Math.max(8, r.bottom + height + 6 <= innerHeight - 8 ? r.bottom + 5 : r.top - height - 5) + 'px';
+}
+function syncAssetDropdowns() {
+  for (const { select, trigger, text } of assetDropdowns.values()) {
+    text.textContent = select.selectedOptions[0]?.textContent || 'Tất cả';
+    trigger.title = select.getAttribute('aria-label') + ': ' + text.textContent;
+  }
+  if (openAssetDropdown && (openAssetDropdown.choices !== JSON.stringify([...openAssetDropdown.select.options].map(o=>[o.value,o.textContent])) ||
+    openAssetDropdown.trigger.getBoundingClientRect().width === 0)) closeAssetDropdown();
+}
+function showAssetDropdown(entry, focusIndex = null) {
+  closeAssetDropdown();
+  const { select, trigger } = entry;
+  const options = [...select.options];
+  openAssetDropdown = {...entry, choices: JSON.stringify(options.map(o=>[o.value,o.textContent]))};
+  assetOptionList.setAttribute('aria-label', select.getAttribute('aria-label'));
+  assetOptionList.innerHTML = options.map((o,i)=>'<button type="button" role="option" data-asset-option="'+i+'" aria-selected="'+String(o.selected)+'"><span>'+esc(o.textContent)+'</span>'+(o.selected?icon('check'):'')+'</button>').join('');
+  assetOptionList.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  positionAssetDropdown();
+  const buttons=[...assetOptionList.querySelectorAll('button')];
+  buttons.forEach((button,i)=>button.onclick=()=>{
+    select.value=options[i].value;
+    closeAssetDropdown(true);
+    syncAssetDropdowns();
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  (buttons[focusIndex ?? select.selectedIndex] || buttons[0])?.focus({preventScroll:true});
+}
+for (const id of ['assetFormat', 'assetCreator', 'assetSort']) {
+  const select = $('#' + id), trigger = document.createElement('button');
+  trigger.type = 'button'; trigger.className = 'asset-option-trigger';
+  trigger.setAttribute('aria-label', select.getAttribute('aria-label'));
+  trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-controls','assetOptionList');
+  const text=document.createElement('span');trigger.append(text);trigger.insertAdjacentHTML('beforeend',icon('chevron'));
+  select.hidden=true;select.after(trigger);
+  const entry={select,trigger,text};assetDropdowns.set(id,entry);
+  trigger.onclick=()=>openAssetDropdown?.trigger===trigger?closeAssetDropdown():showAssetDropdown(entry);
+  trigger.onkeydown=e=>{
+    if (['ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
+      e.preventDefault();showAssetDropdown(entry,e.key==='Home'?0:e.key==='End'?select.options.length-1:null);
+    } else if(e.key==='Escape') closeAssetDropdown(true);
+  };
+  select.onchange=()=>{syncAssetDropdowns();renderAssets();};
+}
+assetOptionList.onkeydown=e=>{
+  const buttons=[...assetOptionList.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
+  if(e.key==='Escape'){e.preventDefault();closeAssetDropdown(true);return;}
+  if(e.key==='Tab'){closeAssetDropdown(true);return;}
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key)||!buttons.length)return;
+  e.preventDefault();
+  buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
+};
+document.addEventListener('pointerdown',e=>{if(openAssetDropdown&&!assetOptionList.contains(e.target)&&!openAssetDropdown.trigger.contains(e.target))closeAssetDropdown();});
+document.addEventListener('scroll',positionAssetDropdown,true);
+window.addEventListener('resize',positionAssetDropdown);
+syncAssetDropdowns();
 function renderFileReplyDrafts() {
   const root = $('#employeeFileReplies'), files = fileReplyDrafts.get(selected) || [];
   root.hidden = !files.length;
@@ -1845,6 +1926,7 @@ $('#viewAll').onclick = () => {
   $('#assetFormat').value = '';
   $('#assetCreator').value = '';
   $('#assetSort').value = 'newest';
+  syncAssetDropdowns();
   $('#tabs [data-filter=all]').click();
 };
 
@@ -2291,12 +2373,12 @@ $('#sideNew').onclick = async () => {
   } catch (error) { toast(error.message); return; }
   finally { teamHeader(); }
   $('#dialogTitle').textContent = 'Tạo task mới';
-  $('#dialogSubtitle').textContent = team.name + ' · Chờ yêu cầu đầu tiên';
+  $('#dialogSubtitle').textContent = team.name;
   const members = [...team.members].sort((a,b) => Number(b.role === 'leader') - Number(a.role === 'leader'));
   const workspaces = adminView ? team.workspaces || [] : team.workspace ? [team.workspace] : [];
   const initialSupport = team.leaderSupport || { enabled: false, maxConcurrent: 3 };
   const options = workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
-  const roster = members.map(m => `<div class="new-task-member"><button type="button" class="new-task-member-preview" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span></button><input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
+  const roster = members.map(m => `<div class="new-task-member"><button type="button" class="new-task-member-preview" data-preview-member="${esc(m.id)}" title="Xem Agent.md" aria-label="Xem Agent.md · ${esc(m.name)}"><span class="new-task-member-avatar"><img src="${logos[m.provider] || logos.harbor}" alt=""></span><span class="new-task-member-name"><strong>${esc(m.name)}</strong><small class="${m.role === 'leader' ? 'leader' : ''}">${m.role === 'leader' ? 'Leader · Bắt buộc' : 'Worker'}</small></span></button>${m.role === 'leader' ? '<span class="new-task-leader-lock" title="Leader bắt buộc">' + icon('lock') + '</span>' : ''}<input class="new-task-switch" type="checkbox" role="switch" name="employeeMember" value="${esc(m.id)}" aria-label="${esc(m.name)}" checked ${m.role === 'leader' ? 'disabled' : ''}/></div>`).join('');
   $('#dialogContent').innerHTML = `<form id="newTaskForm" class="new-task-form" novalidate>
     <div class="new-task-tabs" role="tablist" aria-label="Cấu hình task">
       <button type="button" role="tab" id="new-task-tab-info" aria-controls="new-task-info" aria-selected="true" data-new-task-tab="info">${icon('briefcase')}<span>Thông tin Task</span></button>
@@ -2306,15 +2388,15 @@ $('#sideNew').onclick = async () => {
     <section role="tabpanel" id="new-task-info" aria-labelledby="new-task-tab-info" class="new-task-panel">
       <div class="new-task-card"><label for="new-task-name">Tên task</label><input id="new-task-name" name="name" maxlength="80" placeholder="Nhập tên task" required>
       <label for="new-task-workspace">Phạm vi làm việc (folder)</label><div class="new-task-folder">${icon('folder')}<select id="new-task-workspace" name="workspaceId" required>${options}</select></div>
-      <p class="small">Chỉ chọn thư mục được quản trị viên cấp. Task bắt đầu khi bạn gửi tin nhắn đầu tiên.</p></div>
+      <p class="small">Task bắt đầu khi bạn gửi tin nhắn đầu tiên.</p></div>
     </section>
     <section role="tabpanel" id="new-task-members" aria-labelledby="new-task-tab-members" class="new-task-panel" hidden>
-      <div class="new-task-card"><div class="new-task-card-head"><strong>Thành viên tham gia</strong><span id="newTaskMemberCount"></span></div><div class="new-task-roster">${roster}</div><p class="small">Leader luôn tham gia. Model, effort và quyền thực thi do quản trị viên cấu hình; task Nhân viên giữ giới hạn đã cấp.</p></div>
+      <div class="new-task-card"><div class="new-task-card-head"><strong>Thành viên tham gia</strong><span id="newTaskMemberCount"></span></div><div class="new-task-roster">${roster}</div></div>
     </section>
     <section role="tabpanel" id="new-task-support" aria-labelledby="new-task-tab-support" class="new-task-panel" hidden>
       <div class="new-task-card"><label class="new-task-member new-task-support-toggle"><span class="new-task-member-avatar">${icon('flow-tree')}</span><span class="new-task-member-name"><strong>Hỗ trợ Leader</strong><small>Cho phép Leader sử dụng subagents</small></span><input type="checkbox" role="switch" class="new-task-switch" name="supportEnabled" aria-label="Bật hỗ trợ Leader"></label>
       <div class="new-task-count"><label for="new-task-limit">Số subagent tối đa</label><div class="new-task-stepper"><button type="button" data-new-step="-1" aria-label="Giảm số subagent">−</button><input type="number" id="new-task-limit" name="maxConcurrent" min="1" max="10" step="1" value="${esc(initialSupport.maxConcurrent)}"><button type="button" data-new-step="1" aria-label="Tăng số subagent">+</button></div></div>
-      <p class="small">Model và effort tự động lấy từ cấu hình Leader ở Admin. Chỉ áp dụng khi bật cho task này.</p></div>
+      <p class="small">Model và effort theo cấu hình Team.</p></div>
     </section>
     <p role="alert" class="error" id="taskError"></p>
     <div class="new-task-footer"><button type="button" id="cancelNewTask">Hủy</button><button type="submit" class="side-new">${icon('plus')} Tạo task</button></div>

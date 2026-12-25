@@ -610,4 +610,7 @@ test('Leader agent defaults render editable helper settings with no enable switc
   assert.match(body,/value="6"/);
   assert.match(body,/value="fixture" selected/);
   assert.match(body,/value="high" selected/);
+  assert.match(body,/name="leaderSubagentApply" value="future" checked/);
+  assert.match(body,/name="leaderSubagentApply" value="active"/);
+  assert.doesNotMatch(renderSubagentSettings({leaderSubagentsEnabled:true},esc),/name="leaderSubagentApply"/);
 });
