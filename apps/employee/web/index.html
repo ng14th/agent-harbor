@@ -80,9 +80,9 @@
               <button class="task-archive-button" id="taskArchives" type="button" title="Task lưu trữ" aria-label="Task lưu trữ"><svg class="icon"><use href="#i-archive"/></svg></button>
             </div>
             <div id="taskStatusFilters" class="task-status-filters" role="group" aria-label="Lọc trạng thái task">
-              <button type="button" data-task-filter="waiting" aria-pressed="false"><span class="task-filter-dot"></span>Chờ lệnh</button>
-              <button type="button" data-task-filter="working" aria-pressed="false"><span class="task-filter-dot"></span>Đang xử lý</button>
-              <button type="button" data-task-filter="paused" aria-pressed="false"><span class="task-filter-dot"></span>Tạm dừng</button>
+              <button type="button" data-task-filter="waiting" aria-pressed="false"><span class="task-filter-dot" aria-hidden="true"></span><span class="task-filter-label">Chờ lệnh</span><span class="task-filter-count" aria-label="0 task">0</span></button>
+              <button type="button" data-task-filter="working" aria-pressed="false"><span class="task-filter-dot" aria-hidden="true"></span><span class="task-filter-label">Đang xử lý</span><span class="task-filter-count" aria-label="0 task">0</span></button>
+              <button type="button" data-task-filter="paused" aria-pressed="false"><span class="task-filter-dot" aria-hidden="true"></span><span class="task-filter-label">Tạm dừng</span><span class="task-filter-count" aria-label="0 task">0</span></button>
             </div>
             <div id="taskGroups"></div>
           </div>

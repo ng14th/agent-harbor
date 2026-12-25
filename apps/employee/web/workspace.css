@@ -6510,11 +6510,13 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
 
 /* Filters are independent of search and pinning; click the active filter to clear. */
 .task-status-filters { display:flex;gap:4px;margin:0 0 12px;align-items:center; }
-.task-status-filters button { flex:1;min-width:0;min-height:31px;padding:5px 4px;gap:4px;white-space:nowrap;border:1px solid #dce4d6;border-radius:7px;background:#eef2e8;color:#52644c;font-size:.69rem;font-weight:700; }
+.task-status-filters button { flex:1 1 auto;min-width:0;min-height:31px;padding:5px 3px;gap:3px;white-space:nowrap;border:1px solid #dce4d6;border-radius:7px;background:#eef2e8;color:#52644c;font-size:.69rem;font-weight:700; }
+.task-filter-count { min-width:16px;height:17px;padding:0 3px;flex:none;display:inline-grid;place-items:center;border-radius:5px;background:#dfe7d7;color:#51634c;font-size:.65rem;font-weight:800;font-variant-numeric:tabular-nums; }
+.task-status-filters button[aria-pressed="true"] .task-filter-count { background:#e7eee0;color:var(--filter-color); }
 .task-filter-dot { width:6px;height:6px;border-radius:50%;background:var(--filter-color);flex:none; }
 .task-status-filters [data-task-filter="waiting"] { --filter-color:#08785d; }
 .task-status-filters [data-task-filter="working"] { --filter-color:#2864b0; }
 .task-status-filters [data-task-filter="paused"] { --filter-color:#b58d18; }
 .task-status-filters button[aria-pressed="true"] { color:var(--filter-color);border-color:var(--filter-color);background:#fffef7; }
-@media(min-width:721px) and (max-width:1150px) { .task-status-filters button { font-size:.61rem;padding-inline:2px;gap:2px; } }
+@media(min-width:721px) and (max-width:1150px) { .task-status-filters button { font-size:.61rem;padding-inline:2px;gap:2px; } .task-status-filters .task-filter-dot { display:none; } .task-filter-count { min-width:14px;padding:0 2px;font-size:.6rem; } }
 .tasks-collapsed .task-status-filters { display:none; }

@@ -297,8 +297,20 @@ function taskCreatedMarkup(at) {
 }
 function updateTasks() {
   const g = $('#taskGroups'), q = $('#taskSearch').value.toLocaleLowerCase();
-  const items = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q) && (!taskStatusFilter || groupTask(t)[1] === taskStatusFilter));
-  const signature = JSON.stringify([items, taskStatusFilter, selected, [...taskPins], [...taskActionsInFlight]]);
+  const matching = tasks.filter((t) => t.teamId === $('#team').value && t.name.toLocaleLowerCase().includes(q));
+  const counts = {waiting:0,working:0,paused:0};
+  for(const task of matching) {
+    const state=groupTask(task)[1];
+    if(Object.hasOwn(counts,state)) counts[state]++;
+  }
+  for(const button of $('#taskStatusFilters').querySelectorAll('[data-task-filter]')) {
+    const count=button.querySelector('.task-filter-count'), number=counts[button.dataset.taskFilter];
+    if(count.textContent!==String(number)) {
+      count.textContent=String(number); count.setAttribute('aria-label',number+' task');
+    }
+  }
+  const items=matching.filter(t=>!taskStatusFilter||groupTask(t)[1]===taskStatusFilter);
+  const signature = JSON.stringify([items, counts, taskStatusFilter, selected, [...taskPins], [...taskActionsInFlight]]);
   if (signature === taskListSignature) return;
   taskListSignature = signature;
   closeTaskMenu();
