@@ -246,7 +246,8 @@ $('#employeeLogout').onclick = async () => {
 };
 const selectedTeam = () => teams.find((t) => t.id === $('#team').value);
 function groupTask(t) {
-  if (['running', 'pausing'].includes(t.status)) return ['Đang làm việc', 'working'];
+  if (t.status === 'running') return ['Đang làm việc', 'working'];
+  if (['paused', 'pausing', 'stopped', 'hibernated'].includes(t.status)) return ['Tạm dừng', 'paused'];
   if (['failed', 'cancelled', 'incomplete', 'interrupted'].includes(t.status))
     return ['Đã kết thúc', 'error'];
   return ['Chờ lệnh', 'waiting'];
@@ -286,7 +287,7 @@ function updateTasks() {
   if (signature === taskListSignature) return;
   taskListSignature = signature;
   closeTaskMenu();
-  const groups = ['Đã ghim', 'Đang làm việc', 'Chờ lệnh', 'Đã kết thúc'];
+  const groups = ['Đã ghim', 'Đang làm việc', 'Chờ lệnh', 'Tạm dừng', 'Đã kết thúc'];
   const rowMarkup = (t) => `<div class="task-row-wrap"><button class="task-row ${selected === t.id ? 'is-active' : ''}" data-task="${esc(t.id)}" data-tone="${sessionTone(t.status)}" title="${esc(t.name)}" aria-current="${selected === t.id}"><span class="task-icon">${icon(taskIcon(t.name))}</span><span class="task-copy"><strong>${esc(t.name)}</strong><small class="task-status-badge"><span class="task-state ${groupTask(t)[1]}" aria-hidden="true"></span>${esc(sessionLabels[t.status] || 'Chờ lệnh')}</small></span></button><button type="button" class="task-row-more" data-task-menu="${esc(t.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Thao tác ${esc(t.name)}" title="Thao tác task" ${taskActionsInFlight.has(t.id) ? 'disabled' : ''}>${icon('more')}</button></div>`;
   g.innerHTML = groups.map((group) => {
     const rows = items.filter((t) => group === 'Đã ghim' ? taskPins.has(t.id) : !taskPins.has(t.id) && groupTask(t)[0] === group);
@@ -902,7 +903,6 @@ function renderRun() {
   if (chosen && !run.files.some((f) => f.id === chosen)) clearPreview();
   renderAssets();
   if (!chosen && run.files.length) choose(run.files[0].id, false);
-  $('#resumeTask').hidden = !run.canResume;
   updateComposer();
 }
 function setTab(v) {
@@ -1746,18 +1746,6 @@ $('#viewAll').onclick = () => {
   $('#tabs [data-filter=all]').click();
 };
 
-$('#resumeTask').onclick = async () => {
-  if (!selected || !run?.canResume) return;
-  const id = selected;
-  try {
-    await api('/tasks/' + urlId(id) + '/resume', { method: 'POST' });
-    toast('Đã yêu cầu tiếp tục phiên.');
-    await refreshRun();
-  } catch (e) {
-    if (e.code === 'SUDO_PASSWORD_REQUIRED' && adminView) toast('Xác thực Full access + sudo tại Thông tin máy chủ (Admin).');
-    else toast(e.message);
-  }
-};
 function reportTiming(value) {
   const spent = value.elapsed == null ? '' : ' · Đã chạy: ' + durationLabel(value.elapsed);
   if (value.requestStatus === 'running' && value.status === 'running') {
@@ -1806,7 +1794,7 @@ function updateComposer() {
       : run?.status === 'running'
       ? '/status để xem tiến độ hoạt động của team'
       : run?.composerPaused
-        ? 'Tiếp tục phiên để gửi yêu cầu…'
+        ? 'Tiếp tục task trong menu ⋯ để gửi yêu cầu…'
         : canSend ? 'Nhắn cho Team…' : '/status để xem tiến độ';
   $('#employeeReplyCancel').disabled = sending;
   $('#attach').disabled = !active || !run.canAttach || sending || run.composerPaused;
@@ -2316,7 +2304,6 @@ $('#team').onchange = () => {
   $('#assetSummary').textContent = '0 tệp kết quả';
   $('#workspaceTabCount').textContent = '0';
   $('#allAssetCount').textContent = '0';
-  $('#resumeTask').hidden = true;
   resetFlowLayout();
   updateComposer();
   $('#chat').innerHTML = '<div class="empty-state">Chọn task để bắt đầu.</div>';

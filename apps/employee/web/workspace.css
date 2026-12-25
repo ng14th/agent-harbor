@@ -3132,18 +3132,6 @@ body {
   background: #fff;
   color: inherit;
 }
-.resume-task {
-  color: #385a3a;
-  background: #e7eddd;
-  border: 1px solid #c5d5bb;
-  border-radius: 7px;
-  padding: 6px 10px;
-  font-size: 0.8125rem;
-  margin: 0 0 7px;
-}
-.resume-task[hidden] {
-  display: none;
-}
 @media (max-width: 720px) {
   :root {
     --employee-chat-body: 0.875rem;
@@ -6044,6 +6032,43 @@ body {
   top: 7px;
   bottom: 7px;
 }
+
+/* The whole task row reflects the lifecycle tone, not just its badge. */
+.task-sidebar .task-row[data-tone='warning'] {
+  background: #fbf3e3;
+  border-color: #e0bd76;
+}
+.task-sidebar .task-row[data-tone='warning']:hover,
+.task-sidebar .task-row[data-tone='warning'].is-active {
+  background: #f7ecd3;
+  border-color: #bd8a32;
+}
+.task-sidebar .task-row[data-tone='processing'].is-active {
+  background: var(--tone-surface);
+  border-color: #729bd0;
+}
+.task-sidebar .task-row[data-tone='error'].is-active {
+  background: var(--tone-surface);
+  border-color: #cb8585;
+}
+.task-sidebar .task-row[data-tone='neutral'].is-active {
+  background: var(--tone-surface);
+  border-color: #a8b7c4;
+}
+.task-sidebar .task-row:is([data-tone='warning'], [data-tone='processing'], [data-tone='error'], [data-tone='neutral']) .task-icon {
+  color: var(--tone-ink);
+}
+.task-sidebar .task-row:is([data-tone='warning'], [data-tone='processing'], [data-tone='error'], [data-tone='neutral']).is-active:before {
+  background: var(--tone-ink);
+}
+.task-sidebar .task-row[data-tone='warning'] + .task-row-more {
+  color: #85520c;
+}
+.task-sidebar .task-row[data-tone='warning'] + .task-row-more:is(:hover, [aria-expanded='true']) {
+  background: #f0dfbc;
+  border-color: #e0bd76;
+}
+
 
 #chat-card .employee-result-files {
   display: flex;
