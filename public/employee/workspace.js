@@ -301,7 +301,7 @@ function setResultPane(value) {
   $('#resultsHeadingTitle').textContent = workspace ? 'Workspace kết quả' : 'Review kết quả gần nhất';
   $('#resultsHeadingSubtitle').textContent = workspace
     ? 'Tất cả sản phẩm của phiên'
-    : 'Media · Code · Web preview';
+    : 'Media · Web preview';
   $('#reviewHeaderStatus').hidden = workspace;
   $('#workspaceHeaderStatus').hidden = !workspace;
   const toggle = $('#workspacePaneTab');
@@ -382,7 +382,7 @@ function renderRun() {
     if (wasBottom) chat.scrollTop = chat.scrollHeight;
   }
   renderFlow();
-  if (chosen && chosen !== 'code-summary' && !run.files.some((f) => f.id === chosen)) clearPreview();
+  if (chosen && !run.files.some((f) => f.id === chosen)) clearPreview();
   renderAssets();
   if (!chosen && run.files.length) choose(run.files[0].id, false);
   $('#msg').disabled = sending || !run.canSend || ['running', 'paused', 'pausing'].includes(run.status);
@@ -645,18 +645,11 @@ function renderAssets() {
     return (b.updatedAt || 0) - (a.updatedAt || 0);
   });
   const filtering = query || filter !== 'all' || format || creator;
-  const codeVisible =
-    (filter === 'code' || filter === 'all') &&
-    (!query || normalized('Thay đổi mã nguồn code changes').includes(query)) &&
-    !format &&
-    creator !== 'user' &&
-    Number.isInteger(run.changeCount) &&
-    run.changeCount > 0;
   $('#workspaceTabCount').textContent = files.length;
   $('#allAssetCount').textContent = files.length;
   for (const badge of document.querySelectorAll('[data-count]')) {
     const k = badge.dataset.count;
-    badge.textContent = k === 'code' ? run.changeCount || 0 : files.filter((f) => assetGroup(f) === k).length;
+    badge.textContent = files.filter((f) => assetGroup(f) === k).length;
   }
   $('#assetCount').textContent = (filtering ? rows.length + '/' + files.length : files.length) + ' mục';
   $('#assetSummary').textContent = filtering
@@ -671,8 +664,6 @@ function renderAssets() {
     format,
     creator,
     sort,
-    codeVisible,
-    run.changeCount,
   ]);
   if (signature === assetSignature) {
     if (resultPane === 'workspace') setupAssetThumbs();
@@ -715,15 +706,6 @@ function renderAssets() {
       );
     })
     .join('');
-  if (codeVisible)
-    $('#assetList').insertAdjacentHTML(
-      'beforeend',
-      '<button class="asset gallery-asset" id="codeSummary"><span class="thumb code"><span class="asset-thumb-icon">' +
-        icon('code') +
-        '</span></span><span class="asset-meta"><strong class="asset-title">Thay đổi mã nguồn</strong><span class="asset-sub">' +
-        run.changeCount +
-        ' tệp thay đổi · chỉ tóm tắt</span></span></button>',
-    );
   $('#assetList').classList.toggle('is-empty', !$('#assetList').children.length);
   if (!$('#assetList').children.length) {
     const emptyTitle = query
@@ -734,7 +716,6 @@ function renderAssets() {
           video: 'Chưa có video',
           audio: 'Chưa có audio',
           other: 'Chưa có tệp khác',
-          code: 'Chưa có thay đổi mã nguồn',
         }[filter] || 'Chưa có kết quả';
     const emptyHelp = query
       ? 'Thử tìm với từ khóa khác.'
@@ -765,21 +746,6 @@ function renderAssets() {
         openMediaViewer(b.dataset.file);
       };
     });
-  if ($('#codeSummary'))
-    $('#codeSummary').onclick = () => {
-      clearPreview();
-      chosen = 'code-summary';
-      setResultPane('review');
-      $('#typeLabel').textContent = 'CODE';
-      $('#previewKindIcon').innerHTML = icon('code');
-      $('#previewName').textContent = 'Tóm tắt thay đổi';
-      $('#previewTitle').textContent = run.changeCount + ' tệp có thay đổi';
-      $('#previewMeta').textContent = 'Không hiển thị mã nguồn, đường dẫn hay lệnh nội bộ.';
-      $('#screen').innerHTML =
-        '<div class="filtered-preview"><strong>' +
-        run.changeCount +
-        ' tệp thay đổi</strong><p>Chỉ tóm tắt thay đổi được phép.</p></div>';
-    };
   if (resultPane === 'workspace') setupAssetThumbs();
 }
 function releaseMedia(container) {
