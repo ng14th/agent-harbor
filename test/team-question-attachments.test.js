@@ -29,3 +29,16 @@ test('Employee receives only image metadata for its own exact request; cannot bo
  assert.equal(employeeQuestionImageRows(run,record,{...req,prompt:'[bad](https://example.test/a.png)'},false,[image,file]).length,0);
  assert.equal(employeeQuestionImageRows(run,record,{...req,id:'request-b'},true,[image,file]).length,1);
 });
+
+test('Employee question images must be authorized by the stored send, not a forged prompt link',()=>{
+ const req={id:'request-a',prompt:attachmentPrompt('test',[{source,name:'owned.png'},{source:other,name:'private.png'}])};
+ const privateImage={...image,key:other,name:'private.png'};
+ const record={id:'task-a',messages:[{requestId:req.id,attachmentSources:[source]}]},run={messages:[]};
+ assert.deepEqual(employeeQuestionImageRows(run,record,req,false,[image,privateImage]).map(row=>row.key),[source]);
+ assert.deepEqual(employeeQuestionImageRows(run,record,req,true,[image,privateImage]).map(row=>row.key),[source,other]);
+ assert.equal(employeeQuestionImageRows(run,{...record,messages:[{requestId:req.id,attachmentSources:[]}]},req,false,[image,privateImage]).length,0);
+ const replyRecord={...record,messages:[{requestId:'previous',attachmentSources:[source]},{requestId:req.id,attachmentSources:[]}]};
+ assert.deepEqual(employeeQuestionImageRows(run,replyRecord,req,false,[image,privateImage]).map(row=>row.key),[source]);
+ const legacySpoof={...record,messages:[{requestId:'previous',text:'[private]('+other+')'},{requestId:req.id,attachmentSources:[]}]};
+ assert.equal(employeeQuestionImageRows(run,legacySpoof,req,false,[image,privateImage]).length,0);
+});

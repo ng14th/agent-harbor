@@ -703,7 +703,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       return { record, payload };
     } catch { throw failure('Không đọc được bản lưu trữ. Bản lưu trữ vẫn được giữ.', 410); }
   }
-  function archivedConversation(sessionId, before) {
+  function archivedConversation(sessionId, before, includeRequestId = false) {
     const row = records().find(item => item.sessionId === sessionId && item.archivedAt);
     if (!row) throw failure('Không tìm thấy phiên lưu trữ.', 404);
     const { payload } = readArchive(sessionId);
@@ -720,12 +720,12 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     let index = Math.min(before ?? saved.length, saved.length), size = 0;
     const messages = [];
     while (index > 0 && messages.length < 48) {
-      const { kind, text, at, agentId, target } = saved[index - 1];
+      const { kind, text, at, agentId, target, requestId } = saved[index - 1];
       const body = text.length > 256 * 1024 ? text.slice(0, 256 * 1024) + '…' : text;
       if (messages.length && size + body.length > 256 * 1024) break;
       const start = saved.slice(0, index - 1).findLastIndex(message => message.kind === 'task');
       const acceptance = kind === 'leader_result' ? { workerAcceptanceRequired: turnWorkerAcceptanceRequired({ ...payload.state, messages: saved }, start, index - 1) } : {};
-      messages.push({ kind, text: body, at, agentId, target, ...acceptance });
+      messages.push({ kind, text: body, at, agentId, target, ...(includeRequestId && requestId ? { requestId } : {}), ...acceptance });
       size += body.length; index--;
     }
     // Only displayed messages, never agent context, role files, jobs or credentials.

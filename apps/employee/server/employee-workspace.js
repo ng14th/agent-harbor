@@ -155,7 +155,9 @@ export function employeeResultParts(value, files) {
   return parts;
 }
 
-export function employeeRunView(run, record, files = [], changeCount = null) {
+export function employeeRunView(run, record, files = [], changeCount = null, adminView = false) {
+  const pending = run.directPrompt;
+  const pendingText = pending && (adminView ? pending.text : (record.messages || []).find(m => m.requestId === pending.id)?.text);
   const requests = Array.isArray(run.harness?.requests) ? run.harness.requests : [];
   const request = requests.at(-1);
   const tasks = Array.isArray(request?.tasks) ? request.tasks : [];
@@ -243,7 +245,7 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     requestStatus: rstatus,
     requestId: request?.id || null,
     awaitingFirstRequest: run.startEmpty === true && !request && !run.directPrompt && !(record.messages || []).length,
-    directPrompt: run.directPrompt?{id:run.directPrompt.id,text:employeeText(readTeamReply(run.directPrompt.text).text,6000),at:safeDate(run.directPrompt.at)}:null,
+    directPrompt: pending ? { id: pending.id, text: pendingText === undefined ? 'Yêu cầu đã gửi tới Team.' : employeeText(readTeamReply(pendingText).text, 6000), at: safeDate(pending.at) } : null,
     previewFiles,
     directResult: Boolean(direct && completed),
     workerAcceptanceRequired: Boolean(needsAcceptance && completed),
@@ -308,6 +310,21 @@ function employeeQuestionSource(run,record,request,adminView) {
   const matched=(run.messages||[]).find(m=>m.kind==='task'&&m.requestId===request.id);
   return [request.prompt,matched?.text,request.userText].filter(v=>typeof v==='string').join('\n');
 }
+// For current sends, only server-recorded attachment IDs authorize a question
+// image. A Markdown link can be typed by anyone and is not an access grant.
+function employeeQuestionSources(run, record, request, adminView) {
+  const sources = questionAttachmentSources(employeeQuestionSource(run, record, request, adminView));
+  if (adminView) return sources;
+  const messages = record.messages || [];
+  const index = messages.findIndex(m => m.requestId === request?.id);
+  const message = messages[index];
+  if (!Array.isArray(message?.attachmentSources)) return sources; // Legacy records.
+  // Replies can reference a previously sent input. Derive that permission only
+  // from the server-recorded attachment lists, not earlier user-supplied links.
+  const owned = new Set(messages.slice(0, index + 1).flatMap(row =>
+    Array.isArray(row.attachmentSources) ? row.attachmentSources : []));
+  return sources.filter(source => owned.has(source));
+}
 export function employeeOwnedInputSources(run,record) {
   const owned=new Set();
   for(const message of record.messages||[]) {
@@ -332,7 +349,8 @@ async function employeeTaskMedia(media,own,run,adminView) {
 }
 export function employeeQuestionImageRows(run,record,request,adminView,inputs) {
   const source=employeeQuestionSource(run,record,request,adminView);
-  return questionImageItems(source,inputs).filter(row=>row.format==='image'&&
+  const permitted = new Set(employeeQuestionSources(run, record, request, adminView));
+  return questionImageItems(source,inputs).filter(row=>permitted.has(row.key)&&row.format==='image'&&
     Number.isFinite(row.size)&&row.size>0&&row.size<=64*1024*1024&&typeof row.version==='string')
     .map(row=>({...row,id:stableId(JSON.stringify([record.id,request.id,row.key,row.version])),name:approvedName(basename(row.name||'image'),'Ảnh đính kèm')}));
 }
@@ -383,7 +401,7 @@ function employeeReply(run, record, target, adminView) {
 function employeeHistory(run, record, files, adminView, inputs=[]) {
   const requests = (run.harness?.requests || []).slice(-100);
   return requests.slice(0, -1).map((request, index) => {
-    const oldRun = { ...run, status: request.status, harness: { requests: [request] } };
+    const oldRun = { ...run, directPrompt: null, status: request.status, harness: { requests: [request] } };
     const matched = requestOwnedMedia(request, requests, files);
     const view = employeeRunView(oldRun, { ...record, messages: [] }, matched);
     const parts = adminView ? employeeResultParts(request.result || '', files) : [];
@@ -394,6 +412,22 @@ function employeeHistory(run, record, files, adminView, inputs=[]) {
       ...employeeQuestionDetails(run, record, request, adminView, inputs),
       adminResultParts: parts,
     };
+  });
+}
+
+// Match archived requests to the employee's stored send rather than projecting
+// arbitrary administrator task text (including raw prompts and attachments).
+export function employeeArchiveMessages(messages, record, adminView = false) {
+  return messages.filter(m => ['task', 'result', 'leader_result'].includes(m.kind)).map(m => {
+    const task = m.kind === 'task';
+    const sent = task && (record.messages || []).find(row =>
+      (m.requestId && row.requestId === m.requestId) ||
+      (!row.requestId && row.text === m.text));
+    const text = adminView
+      ? (task ? readTeamReply(m.text).text : m.text)
+      : task ? (sent ? readTeamReply(sent.text).text : 'Yêu cầu đã gửi tới Team.')
+        : 'Đã ghi nhận kết quả của lượt làm việc.';
+    return { author: task ? 'Bạn' : 'Agent Harbor', at: safeDate(m.at), text: employeeText(text, 6000) };
   });
 }
 
@@ -778,13 +812,11 @@ export function installEmployeeWorkspace(
     }));
   }));
   router.get('/archives/:id/conversation', wrap(async (req, res) => {
-    const { row } = safeArchivedTask(req);
+    const { row, own } = safeArchivedTask(req);
     const before = req.query.before;
     if (before !== undefined && (typeof before !== 'string' || !/^\d{1,8}$/.test(before))) throw safeError(400, 'Vị trí lịch sử không hợp lệ.');
-    const history = teams.archivedConversation(row.sessionId, before === undefined ? undefined : Number(before));
-    res.json({ before: history.before, messages: history.messages.filter((m) => ['task','result','leader_result'].includes(m.kind))
-      .map((m) => ({ author: m.kind === 'task' ? 'Bạn' : 'Agent Harbor', at: safeDate(m.at),
-        text: m.kind === 'task' || req.employee.adminView ? employeeText(m.kind === 'task' ? readTeamReply(m.text).text : m.text,6000) : 'Đã ghi nhận kết quả của lượt làm việc.' })) });
+    const history = teams.archivedConversation(row.sessionId, before === undefined ? undefined : Number(before), true);
+    res.json({ before: history.before, messages: employeeArchiveMessages(history.messages, own, req.employee.adminView) });
   }));
   router.post('/tasks/:id/pause', wrap(async (req, res) => {
     const { own, run } = safeTask(req);
@@ -936,7 +968,7 @@ export function installEmployeeWorkspace(
     wrap(async (req, res) => {
       const { own, run } = safeTask(req);
       res.json({
-        ...employeeRunView(run, own),
+        ...employeeRunView(run, own, [], null, req.employee.adminView),
         ...employeeQuestionDetails(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
         ...taskControls(req.employee, own, run),
       });
@@ -953,7 +985,7 @@ export function installEmployeeWorkspace(
       const request = (run.harness?.requests || []).at(-1);
       let inputs=[];
       try {
-        if((run.harness?.requests||[]).some(row=>questionAttachmentSources(employeeQuestionSource(run,own,row,req.employee.adminView)).length))
+        if((run.harness?.requests||[]).some(row=>employeeQuestionSources(run,own,row,req.employee.adminView).length))
           inputs=(await media.listInputs(own.id)).items;
       } catch{}
       const adminResultParts =
@@ -961,7 +993,7 @@ export function installEmployeeWorkspace(
           ? employeeResultParts(request ? request.result || '' : run.result || '', files)
           : [];
       res.json({
-        ...employeeRunView(run, own, files),
+        ...employeeRunView(run, own, files, null, req.employee.adminView),
         ...employeeQuestionDetails(run, own, request, req.employee.adminView, inputs),
         history: employeeHistory(run, own, files, req.employee.adminView, inputs),
         ...taskControls(req.employee, own, run),
@@ -1154,7 +1186,7 @@ export function installEmployeeWorkspace(
       try {
         if (ids.length) published = attachments.publish(run.id, ids);
         const refs = published?.items || [];
-        sentSources=refs.map(file=>file.source).filter(source=>/^harbor-file:[a-f0-9-]{36}$/.test(source));
+        sentSources=[...new Set([...refs, ...refsForReply].map(file=>file.source).filter(source=>/^harbor-file:[a-f0-9-]{36}$/.test(source)))];
         const prompt = appendTeamReply(attachmentPrompt(replyText, refs), quote);
         if (controls.queueSupported)
           teams.addPrompt(own.id, { id: requestId, text: displayText, prompt, attachments: refs });
@@ -1229,7 +1261,7 @@ export function installEmployeeWorkspace(
     };
     try{
       const request=(run.harness?.requests||[]).find(row=>row.id===requestId);
-      const sources=questionAttachmentSources(employeeQuestionSource(run,own,request,req.employee.adminView));
+      const sources=employeeQuestionSources(run,own,request,req.employee.adminView);
       if(!sources.length)throw safeError(404,'Không tìm thấy ảnh đính kèm.');
       const inputs=(await Promise.all(sources.map(async source=>(await media.listInputs(own.id,source)).items))).flat();
       const row=employeeQuestionImageRows(run,own,request,req.employee.adminView,inputs).find(r=>r.id===imageId);

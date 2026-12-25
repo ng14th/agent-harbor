@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {employeeArtifacts,employeeResultParts,employeeRunView,employeeOwnedInputSources} from '../apps/employee/server/employee-workspace.js';
+import {employeeArtifacts,employeeResultParts,employeeRunView,employeeOwnedInputSources,employeeArchiveMessages} from '../apps/employee/server/employee-workspace.js';
 
 const files=employeeArtifacts('run-a',[
  {key:'output:one/video.mp4',outputKey:'one/video.mp4',path:'/private/demo/one/video.mp4',name:'video.mp4',format:'video',mime:'video/mp4',origin:'agent',size:100,version:'v1'},
@@ -98,4 +98,17 @@ test('Employee gallery includes its sent media and download-only documents witho
  const publicView=employeeRunView({status:'idle'},record,included);
  assert.equal(publicView.files.length,4);assert.ok(publicView.files.every(f=>!('key' in f)));
  assert.equal(publicView.previewFiles.length,0);
+});
+
+test('Employee direct prompts and archived conversations project only recorded employee sends',()=>{
+ const record={id:'run',teamId:'team',messages:[{requestId:'employee-request',text:'My public request'},{text:'Initial request'}]};
+ const pending={id:'admin-request',text:'Internal unreleased pricing 900',at:'2026-12-25T04:24:00Z'};
+ const run={status:'idle',directPrompt:pending};
+ assert.ok(!JSON.stringify(employeeRunView(run,record)).includes(pending.text));
+ assert.equal(employeeRunView(run,record,[],null,true).directPrompt.text,pending.text);
+ assert.equal(employeeRunView({...run,directPrompt:{...pending,id:'employee-request'}},record).directPrompt.text,'My public request');
+ const messages=[{kind:'task',text:'Initial request'},{kind:'task',requestId:'employee-request',text:'Raw expanded request'},{kind:'task',requestId:'admin-request',text:pending.text},{kind:'result',text:'Internal result'}];
+ const projection=employeeArchiveMessages(messages,record);
+ assert.deepEqual(projection.map(m=>m.text),['Initial request','My public request','Yêu cầu đã gửi tới Team.','Đã ghi nhận kết quả của lượt làm việc.']);
+ assert.equal(employeeArchiveMessages(messages,record,true)[2].text,pending.text);
 });
