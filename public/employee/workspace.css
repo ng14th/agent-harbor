@@ -5413,3 +5413,121 @@ body {
     gap: 2px;
   }
 }
+
+/* Compact Employee composer and review framing. */
+#chat-card .composer {
+  padding: 8px 11px;
+}
+#chat-card .composer-row {
+  min-height: 43px;
+  gap: 5px;
+}
+#chat-card .composer-row #attach {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+#chat-card .composer-row #attach .icon {
+  width: 19px;
+  height: 19px;
+}
+.employee-queue,
+.composer-error {
+  font-size: 0.75rem;
+  padding: 4px 5px;
+  margin: 0;
+}
+.employee-queue {
+  color: #596e51;
+}
+.composer-error {
+  color: #a12828;
+}
+.employee-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 6px;
+}
+.employee-attachment {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #cbd9c1;
+  background: #edf2e5;
+  border-radius: 7px;
+  font-size: 0.75rem;
+}
+.employee-attachment > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.employee-attachment .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.employee-attachment button {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: #65765f;
+}
+.status-snapshot {
+  padding: 10px;
+  color: #34472e;
+}
+.status-snapshot p {
+  margin: 5px 0;
+}
+.status-snapshot small {
+  color: #71806c;
+}
+.workspace-content .grid,
+.workspace-shell.tasks-collapsed .grid {
+  padding-bottom: 3px;
+}
+#results-card:has(#reviewPane:not([hidden])) .results-heading {
+  min-height: 47px;
+  padding-block: 8px;
+}
+#results-card:has(#reviewPane:not([hidden])) #resultsHeadingSubtitle {
+  display: none;
+}
+#results-card .review-file-header {
+  margin: 0 10px 6px;
+  padding: 8px 0 7px;
+  border-bottom: 1px solid #e7c4aa;
+}
+#results-card .review-file-info p {
+  margin-top: 3px;
+}
+#results-card .review-pane .preview-area {
+  padding: 0 10px 10px;
+}
+#results-card .review-file-actions .review-action {
+  border-color: #e2b797;
+  background: #fceee1;
+}
+#results-card .workspace-toggle {
+  border-color: #e2b797;
+  background: #fceee1;
+}
+
+.employee-report .report-time {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
+  text-align: right;
+}
+.employee-report .report-time strong {
+  overflow-wrap: anywhere;
+}

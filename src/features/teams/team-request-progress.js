@@ -1,5 +1,6 @@
 import { ui, locale } from '../../app/i18n.js';
-import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
+import { estimateTeamRemaining } from '../../../shared/team-remaining.js';
+export { estimateTeamRemaining };
 
 const terminal = new Set(['completed', 'incomplete', 'cancelled', 'failed', 'interrupted']);
 const pausedStates = new Set(['paused', 'pausing', 'hibernated', 'stopped']);
@@ -8,11 +9,6 @@ const taskLabels = {
   rejected: 'Cần sửa lại', failed: 'Có lỗi', interrupted: 'Đã ngắt', blocked: 'Đang bị chặn',
   paused: 'Tạm dừng', pausing: 'Đang tạm dừng…', cancelled: 'Đã hủy yêu cầu',
   pending: 'Chưa bắt đầu', done: 'Đã hoàn tất', completed: 'Đã hoàn tất', incomplete: 'Chưa hoàn tất',
-};
-const membership = request => JSON.stringify((request?.tasks || []).map(task => task.memberId).sort());
-const elapsed = request => {
-  const start = Date.parse(request?.startedAt), finish = Date.parse(request?.finishedAt);
-  return Number.isFinite(start) && Number.isFinite(finish) && finish > start ? finish - start : null;
 };
 const directResult = request => request?.resultVerification === 'leader-unverified' || request?.stopReason === 'leader_result_unverified';
 
@@ -27,29 +23,6 @@ const awaiting = (run,request) => run.pending || isApproving(run) ||
   request?.tasks?.some(task=>task.status==='blocked');
 const serverTime = run => Number.isFinite(run?.serverNow) ? run.serverNow : Date.now();
 
-export function estimateTeamRemaining(harness, request, now = Date.now()) {
-  if (!request || request.status !== 'running' || !request.tasks?.length || request.tasks.some(task=>['failed','rejected','blocked','interrupted'].includes(task.status))) return null;
-  const spent=elapsedSinceStart(request,now);
-  if(spent===null)return null;
-  const start=Date.parse(request.startedAt);
-  let source, low, high, count=0;
-  if (!request.estimateScopeChanged && request.tasks.every(task=>task.attempts?.length===1)) {
-    const samples = (harness?.requests || []).filter(item => item.id !== request.id &&
-      item.status === 'completed' && !directResult(item) && !item.estimateScopeChanged &&
-      item.tasks?.length === request.tasks.length && membership(item) === membership(request) &&
-      item.tasks.every(task => task.status === 'accepted' && task.attempts?.length === 1) &&
-      Date.parse(item.finishedAt) <= start).map(elapsed).filter(ms => ms !== null);
-    if(samples.length>=3){source='history';count=samples.length;low=Math.min(...samples);high=Math.max(...samples);}
-  }
-  if(!source){
-    const stored=request.estimate, estimate=sanitizeTeamEstimate(stored);
-    if(!estimate || stored.source!=='leader' || typeof stored.planSignature!=='string' || !stored.planSignature ||
-       !Number.isFinite(Date.parse(stored.estimatedAt)) || Date.parse(stored.estimatedAt)<start || Date.parse(stored.estimatedAt)>now)return null;
-    source='leader';low=estimate.lowSeconds*1000;high=estimate.highSeconds*1000;
-  }
-  if(spent>=high)return {source,samples:count,elapsedMs:spent,overdue:true};
-  return {source,samples:count,elapsedMs:spent,lowMs:Math.max(0,low-spent),highMs:high-spent,overdue:false};
-}
 
 function taskState(task, status) {
   if (task.status !== 'running') return Object.hasOwn(taskLabels, task.status) ? task.status : 'pending';

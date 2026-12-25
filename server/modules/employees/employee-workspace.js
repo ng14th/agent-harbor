@@ -8,6 +8,14 @@ import { isAbsolute, basename, join } from 'node:path';
 import { passwordRecord, checkPassword, hashToken, cookieToken } from '../../infrastructure/store.js';
 import { mediaByteRange } from '../workspace/media-byte-range.js';
 import { pipeline } from 'node:stream/promises';
+import { estimateTeamRemaining } from '../../../shared/team-remaining.js';
+import { sanitizeTeamEstimate } from '../../../shared/team-estimate.js';
+import { attachmentPrompt } from '../../../shared/attachment-prompt.js';
+import {
+  attachmentCount,
+  attachmentBytes,
+  binaryAttachmentChunk,
+} from '../../../shared/attachment-limits.js';
 
 const safeError = (status, message) => Object.assign(new Error(message), { status });
 const statuses = new Set([
@@ -142,6 +150,27 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   const current = status(run.status);
   const rstatus = request ? status(request.status) : current;
   const completed = rstatus === 'completed' || current === 'completed';
+  const timingVisible =
+    current === 'running' &&
+    rstatus === 'running' &&
+    !run.pending &&
+    run.activity?.phase !== 'approving' &&
+    !run.leaderSubagents?.agents?.some(
+      (row) => row.kind === 'approval' && ['queued', 'planning', 'running'].includes(row.status),
+    ) &&
+    !tasks.some((t) => t.status === 'blocked');
+  const eta = timingVisible ? estimateTeamRemaining(run.harness, request) : null;
+  const storedEstimate = request?.estimate;
+  const initialEstimate =
+    storedEstimate?.source === 'leader' &&
+    typeof storedEstimate.planSignature === 'string' &&
+    storedEstimate.planSignature &&
+    Number.isFinite(Date.parse(storedEstimate.estimatedAt)) &&
+    Date.parse(storedEstimate.estimatedAt) >= Date.parse(request.startedAt) &&
+    Date.parse(storedEstimate.estimatedAt) <= Date.now()
+      ? sanitizeTeamEstimate(storedEstimate)
+      : null;
+
   const accepted = tasks.filter((t) => t.status === 'accepted').length;
   const reported = tasks.length > 0 && tasks.every((t) => ['accepted', 'reported'].includes(t.status));
   const failed = tasks.filter((t) => ['failed', 'blocked', 'rejected', 'interrupted'].includes(t.status));
@@ -164,9 +193,10 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
   ];
   const start = Date.parse(request?.startedAt),
     finish = Date.parse(request?.finishedAt);
-  const elapsed = Number.isFinite(start)
-    ? Math.max(0, Math.round(((Number.isFinite(finish) ? finish : Date.now()) - start) / 1000))
-    : null;
+  const elapsed =
+    Number.isFinite(start) && (Number.isFinite(finish) || rstatus === 'running')
+      ? Math.max(0, Math.round(((Number.isFinite(finish) ? finish : Date.now()) - start) / 1000))
+      : null;
   const members = (run.members || [])
     .filter((m) => providers.has(m.provider))
     .map((m) => ({
@@ -190,6 +220,11 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     createdAt: safeDate(run.createdAt),
     status: current,
     requestStatus: rstatus,
+    requestId: request?.id || null,
+    revision: Number.isSafeInteger(run.revision) ? run.revision : 0,
+    timingVisible,
+    eta,
+    initialEstimate,
     elapsed,
     steps,
     accepted,
@@ -208,14 +243,22 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
       .slice(-100)
       .map((m) => ({ text: employeeText(m.text, 6000), at: safeDate(m.at) })),
     result: {
-      title: completed ? 'Đã hoàn tất yêu cầu' : files.length ? 'Đã có kết quả để xem' : 'Chưa có kết quả',
+      title: completed
+        ? 'Đã hoàn tất yêu cầu'
+        : rstatus === 'running'
+          ? 'Đang xử lý yêu cầu'
+          : files.length
+            ? 'Đã có kết quả để xem'
+            : 'Chưa có kết quả',
       description: completed
         ? tasks.length
           ? `Team đã kết thúc lượt làm việc. Đã nghiệm thu ${accepted}/${tasks.length} nhiệm vụ. Xem các tệp kết quả được chia sẻ.`
           : 'Team đã kết thúc lượt làm việc. Xem các tệp kết quả được chia sẻ.'
-        : files.length
-          ? 'Các tệp kết quả của task đã sẵn sàng xem trước.'
-          : 'Agent Harbor đang xử lý hoặc chờ nhiệm vụ tiếp theo.',
+        : rstatus === 'running'
+          ? 'Kết quả của lượt này sẽ xuất hiện khi Team hoàn tất.'
+          : files.length
+            ? 'Các tệp kết quả của task đã sẵn sàng xem trước.'
+            : 'Agent Harbor đang xử lý hoặc chờ nhiệm vụ tiếp theo.',
       verified: completed && tasks.length > 0 && accepted === tasks.length,
     },
     members,
@@ -223,6 +266,33 @@ export function employeeRunView(run, record, files = [], changeCount = null) {
     changeCount,
   };
 }
+function employeeQuestion(run, record, request, adminView) {
+  if (!request) return record.messages?.at(-1)?.text ? employeeText(record.messages.at(-1).text, 6000) : '';
+  const matched = (run.messages || []).find((m) => m.kind === 'task' && m.requestId === request.id);
+  const userText = typeof request.userText === 'string' ? request.userText : matched?.text;
+  if (adminView) return employeeText(userText || 'Yêu cầu đã gửi tới Team.', 6000);
+  const own = (record.messages || []).find(
+    (m) =>
+      m.requestId === request.id ||
+      (typeof userText === 'string' && employeeText(m.text, 6000) === employeeText(userText, 6000)),
+  );
+  return own ? employeeText(own.text, 6000) : 'Yêu cầu đã gửi tới Team.';
+}
+function employeeHistory(run, record, files, adminView) {
+  const requests = (run.harness?.requests || []).slice(-100);
+  return requests.slice(0, -1).map((request, index) => {
+    const oldRun = { ...run, status: request.status, harness: { requests: [request] } };
+    const view = employeeRunView(oldRun, { ...record, messages: [] }, []);
+    const parts = adminView ? employeeResultParts(request.result || '', files) : [];
+    return {
+      ...view,
+      requestId: request.id || 'earlier-' + index,
+      question: employeeQuestion(run, record, request, adminView),
+      adminResultParts: parts,
+    };
+  });
+}
+
 export function installEmployeeWorkspace(
   app,
   {
@@ -230,6 +300,7 @@ export function installEmployeeWorkspace(
     teams,
     media,
     reviews,
+    attachments,
     operationLocks,
     setCookie,
     requireAdmin,
@@ -248,7 +319,9 @@ export function installEmployeeWorkspace(
     router = express.Router(),
     admin = express.Router(),
     rate = new Map();
-  let streams = 0;
+  let streams = 0,
+    uploading = 0;
+  const employeeUploads = new Map();
   const readUser = (id) => db.prepare('SELECT * FROM employee_users WHERE id=? AND enabled=1').get(id);
   const byUsername = (name) =>
     db.prepare('SELECT * FROM employee_users WHERE username=? AND enabled=1').get(name);
@@ -369,7 +442,7 @@ export function installEmployeeWorkspace(
         : taskRow(req.params.id, req.employee.id);
     if (!own) throw safeError(404, 'Không tìm thấy task.');
     allowedTeam(req.employee, own.teamId);
-    const run = teams.get(own.id);
+    const run = r || teams.get(own.id);
     if (!run || run.teamId !== own.teamId) throw safeError(404, 'Task không còn khả dụng.');
     return { own, run };
   };
@@ -549,6 +622,47 @@ export function installEmployeeWorkspace(
       res.status(201).json({ id: r.session.id, name: title });
     }),
   );
+  function taskControls(user, own, run) {
+    const allowed = canExecuteTask(user, own, run);
+    let q = {};
+    try {
+      q = teams.promptQueue(own.id).read();
+    } catch {}
+    const paused = Boolean(q.paused || ['paused', 'pausing'].includes(run.status));
+    const queueSupported =
+      run.promptControlsVersion === 1 || ['idle', 'stopped', 'hibernated'].includes(run.status);
+    const canceling = Boolean(q.cancelRequest);
+    return {
+      canSend: allowed && !paused && !canceling && (run.status !== 'running' || queueSupported),
+      canResume: allowed && ['paused', 'stopped', 'hibernated'].includes(run.status),
+      canCancel:
+        allowed &&
+        Boolean(
+          run.teamCancelVersion === 1 &&
+          run.hasTerminal &&
+          q.active?.id &&
+          !canceling &&
+          !q.active?.finalizing,
+        ),
+      canAttach: allowed && Boolean(attachments),
+      queueSupported,
+      queueCount: Array.isArray(q.items) ? q.items.length : 0,
+      queueActiveId: q.active?.id || null,
+      canceling,
+      composerPaused: paused,
+    };
+  }
+  router.get(
+    '/tasks/:id/live',
+    wrap(async (req, res) => {
+      const { own, run } = safeTask(req);
+      res.json({
+        ...employeeRunView(run, own),
+        question: employeeQuestion(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
+        ...taskControls(req.employee, own, run),
+      });
+    }),
+  );
   router.get(
     '/tasks/:id',
     wrap(async (req, res) => {
@@ -561,33 +675,126 @@ export function installEmployeeWorkspace(
           req.employee.adminView,
         );
       } catch {}
-      let changeCount = null;
-      try {
-        const v = await reviews.snapshot(own.id, { mode: 'question' });
-        if (Array.isArray(v.files)) changeCount = v.files.length;
-      } catch {}
+      const request = (run.harness?.requests || []).at(-1);
+      const adminResultParts =
+        req.employee.adminView && request?.status !== 'running'
+          ? employeeResultParts(request ? request.result || '' : run.result || '', files)
+          : [];
       res.json({
-        ...employeeRunView(run, own, files, changeCount),
-        canSend: canExecuteTask(req.employee, own, run),
-        canResume:
-          canExecuteTask(req.employee, own, run) && ['paused', 'stopped', 'hibernated'].includes(run.status),
-        // Admin already has access to these results. Only return the filtered
-        // final text in the switched site, never raw worker/provider logs.
+        ...employeeRunView(run, own, files),
+        question: employeeQuestion(run, own, (run.harness?.requests || []).at(-1), req.employee.adminView),
+        history: employeeHistory(run, own, files, req.employee.adminView),
+        ...taskControls(req.employee, own, run),
         ...(req.employee.adminView
-          ? {
-              ...(() => {
-                const adminResultParts = employeeResultParts(
-                  (run.harness?.requests || []).at(-1)?.result || run.result || '',
-                  files,
-                );
-                return {
-                  adminResultParts,
-                  adminResult: adminResultParts.map((p) => p.text ?? 'Xem kết quả').join(''),
-                };
-              })(),
-            }
+          ? { adminResultParts, adminResult: adminResultParts.map((p) => p.text ?? 'Xem kết quả').join('') }
           : {}),
       });
+    }),
+  );
+  const uploadOwner = (req, own) => req.employee.id + ':' + own.id;
+  function checkUpload(req, own) {
+    const row = employeeUploads.get(req.params.upload);
+    if (!row || row.owner !== uploadOwner(req, own) || row.expires <= now())
+      throw safeError(404, 'Không tìm thấy đính kèm.');
+    return row;
+  }
+  function reapUploads() {
+    for (const [id, row] of employeeUploads)
+      if (row.expires <= now()) {
+        employeeUploads.delete(id);
+        try {
+          attachments.discard(id);
+        } catch {}
+      }
+  }
+  router.post(
+    '/tasks/:id/attachments',
+    wrap(async (req, res) => {
+      const { own, run } = safeTask(req);
+      if (!attachments || !canExecuteTask(req.employee, own, run))
+        throw safeError(403, 'Không có quyền đính kèm.');
+      reapUploads();
+      const { name, size } = req.body || {},
+        owner = uploadOwner(req, own);
+      if (
+        typeof name !== 'string' ||
+        !name.trim() ||
+        name.length > 120 ||
+        /[\x00-\x1f\x7f/\\]/.test(name) ||
+        !Number.isSafeInteger(size) ||
+        size < 0 ||
+        size > attachmentBytes
+      )
+        throw safeError(400, 'Tên tệp hoặc kích thước không hợp lệ.');
+      if (
+        employeeUploads.size >= 32 ||
+        [...employeeUploads.values()].filter((row) => row.owner === owner).length >= attachmentCount
+      )
+        throw safeError(429, 'Đã đầy kho đính kèm tạm.');
+      const id = randomUUID();
+      employeeUploads.set(id, { owner, name, size, expires: now() + 30 * 60 * 1000, complete: false });
+      res.status(201).json({ id, chunkSize: binaryAttachmentChunk });
+    }),
+  );
+  router.put(
+    '/tasks/:id/attachments/:upload',
+    (req, res, next) => {
+      if (
+        !req.is('application/octet-stream') ||
+        (req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity')
+      )
+        return res.status(415).json({ error: 'Đính kèm không hợp lệ.' });
+      if (uploading >= 8) return res.status(429).json({ error: 'Đang tải nhiều tệp, thử lại.' });
+      uploading++;
+      let ended = false;
+      const release = () => {
+        if (!ended) {
+          ended = true;
+          uploading--;
+        }
+      };
+      res.once('close', release);
+      express.raw({ type: 'application/octet-stream', limit: binaryAttachmentChunk, inflate: false })(
+        req,
+        res,
+        (e) => {
+          if (e) {
+            release();
+            return next(e);
+          }
+          next();
+        },
+      );
+    },
+    wrap(async (req, res) => {
+      const { own, run } = safeTask(req);
+      if (!attachments || !canExecuteTask(req.employee, own, run))
+        throw safeError(403, 'Không có quyền đính kèm.');
+      const row = checkUpload(req, own);
+      const offset = Number(req.query.offset),
+        last = req.query.last === '1';
+      const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      await attachments.stageBinary({
+        id: req.params.upload,
+        name: row.name,
+        size: row.size,
+        offset,
+        last,
+        bytes,
+      });
+      if (last) row.complete = true;
+      row.expires = now() + 30 * 60 * 1000;
+      res.json({ ok: true });
+    }),
+  );
+  router.delete(
+    '/tasks/:id/attachments/:upload',
+    wrap(async (req, res) => {
+      const { own } = safeTask(req);
+      checkUpload(req, own);
+      attachments.discard(req.params.upload);
+      employeeUploads.delete(req.params.upload);
+      res.json({ ok: true });
     }),
   );
   router.post(
@@ -596,14 +803,45 @@ export function installEmployeeWorkspace(
       const { own, run } = safeTask(req);
       if (!canExecuteTask(req.employee, own, run))
         throw safeError(403, 'Task không còn được phép chạy dưới quyền này.');
-      // Admin switch uses the same sudo guard as the original Admin route.
-      // A separate employee login cannot run a full-access session.
       if (req.employee.adminView) requireSessionSudo(own.id);
-      const text = validateText(req.body?.prompt, 6000, 'Yêu cầu');
+      const controls = taskControls(req.employee, own, run);
+      if (!controls.canSend)
+        throw safeError(
+          409,
+          controls.composerPaused ? 'Tiếp tục phiên trước khi gửi.' : 'Team chưa thể nhận yêu cầu.',
+        );
+      const ids = req.body?.attachmentIds || [];
+      if (
+        !Array.isArray(ids) ||
+        ids.length > attachmentCount ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => typeof id !== 'string')
+      )
+        throw safeError(400, 'Đính kèm không hợp lệ.');
+      for (const id of ids) {
+        const row = employeeUploads.get(id);
+        if (!row || row.owner !== uploadOwner(req, own) || !row.complete || row.expires <= now())
+          throw safeError(400, 'Đính kèm không thuộc task hoặc chưa tải xong.');
+      }
+      const text = validateText(req.body?.prompt || (ids.length ? 'Xem tệp đính kèm.' : ''), 6000, 'Yêu cầu');
+      if (/^\/status$/i.test(text.trim()))
+        throw safeError(400, 'Dùng lệnh /status để xem tiến độ, không gửi tới agent.');
+      let published;
       try {
-        teams.followup(own.id, { prompt: text }, operationLocks());
-      } catch {
-        throw safeError(409, 'Team đang bận hoặc chưa thể tiếp tục.');
+        if (ids.length) published = attachments.publish(run.id, ids);
+        const refs = published?.items || [];
+        const prompt = attachmentPrompt(text, refs);
+        if (controls.queueSupported) teams.addPrompt(own.id, { text, prompt, attachments: refs });
+        else if (!ids.length) teams.followup(own.id, { prompt }, operationLocks());
+        else throw safeError(409, 'Phiên chưa hỗ trợ hàng đợi đính kèm.');
+        published?.release();
+        ids.forEach((id) => employeeUploads.delete(id));
+      } catch (e) {
+        published?.rollback();
+        throw safeError(
+          e.status && e.status < 500 ? e.status : 409,
+          e.message || 'Team chưa thể nhận yêu cầu.',
+        );
       }
       if (taskRow(own.id, req.employee.id))
         db.prepare('UPDATE employee_tasks SET messages=? WHERE id=? AND owner=?').run(
@@ -611,6 +849,18 @@ export function installEmployeeWorkspace(
           own.id,
           req.employee.id,
         );
+      res.status(202).json({ ok: true });
+    }),
+  );
+  router.post(
+    '/tasks/:id/cancel',
+    wrap(async (req, res) => {
+      const { own, run } = safeTask(req);
+      if (!canExecuteTask(req.employee, own, run)) throw safeError(403, 'Không có quyền hủy yêu cầu.');
+      const controls = taskControls(req.employee, own, run);
+      if (!controls.canCancel || req.body?.expectedId !== controls.queueActiveId)
+        throw safeError(409, 'Yêu cầu đã thay đổi hoặc không thể hủy.');
+      teams.cancelPrompt(own.id, controls.queueActiveId);
       res.status(202).json({ ok: true });
     }),
   );

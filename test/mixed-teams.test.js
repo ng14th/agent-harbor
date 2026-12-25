@@ -67,7 +67,7 @@ function respond(id,text,leader,done){
  const next=roster.find(m=>m.id!==ownId&&!history.some(reply=>reply.kind==='reply'&&reply.agentId===m.id));
  result=harnessDecision(next?{action:'delegate',memberId:next.id,task:'Complete fixture assignment',result:''}:{action:'finish',memberId:'',task:'',result:provider+'_TEAM_OK'},input);
  }
- if(task==='LIVE_FLOW'&&!leader)setTimeout(()=>done(result,false),350);else done(result,false);
+ if((task==='LIVE_FLOW'||task==='EMPLOYEE_QUEUE_FLOW')&&!leader)setTimeout(()=>done(result,false),task==='LIVE_FLOW'?350:1200);else done(result,false);
 }
 let selectedModel='gemini-fixture';
 const modelOptions=()=>[{id:'model',category:'model',currentValue:selectedModel,options:[{value:'gemini-fixture',name:'Gemini fixture'},{value:'fast-fixture',name:'Fast fixture'}]},...(selectedModel==='gemini-fixture'?[{id:'thought_level',category:'thought_level',currentValue:'high',options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[])];
@@ -515,7 +515,8 @@ test('employee workspace executes a real team runner with isolated account/task 
   const adminDetail=await call('/employee/tasks/'+adminTask,'GET',undefined,adminCookie);assert.equal(adminDetail.body.canSend,true);assert.ok(adminDetail.body.messages.some(m=>m.text.includes('Admin switched fixture')));assert.match(adminDetail.body.adminResult,/TEAM_OK/);
   assert.equal((await call('/employee/tasks/'+adminTask,'GET',undefined,employee)).r.status,404);
   assert.equal((await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Forbidden'},employee)).r.status,404);
-  const adminSend=await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Admin next real fixture'},adminCookie);assert.equal(adminSend.r.status,202,JSON.stringify(adminSend.body));await idle(adminTask);
+  const adminSend=await call('/employee/tasks/'+adminTask+'/messages','POST',{prompt:'Admin next real fixture'},adminCookie);assert.equal(adminSend.r.status,202,JSON.stringify(adminSend.body));await until(async()=>{const d=(await call('/employee/tasks/'+adminTask+'/live','GET',undefined,adminCookie)).body;return d.status==='idle'&&d.queueCount===0&&d.queueActiveId===null&&d.question.includes('Admin next real fixture');});
+  const adminHistory=(await call('/employee/tasks/'+adminTask,'GET',undefined,adminCookie)).body;assert.ok(adminHistory.history.some(x=>x.question.includes('Admin switched fixture')&&x.requestStatus==='completed'&&x.adminResultParts.some(p=>p.text?.includes('TEAM_OK'))),JSON.stringify(adminHistory.history.map(x=>({question:x.question,status:x.requestStatus,parts:x.adminResultParts}))));assert.match(adminHistory.question,/Admin next real fixture/);
   // Switching views must never bypass Admin's server-side sudo requirement.
   const originalRuns=monitor.store.get('teamRuns');
   monitor.store.set('teamRuns',originalRuns.map(r=>r.sessionId===adminTask?{...r,fullServerAccess:true}:r));
@@ -538,7 +539,18 @@ test('employee workspace executes a real team runner with isolated account/task 
   const got=await call('/employee/tasks/'+id,'GET',undefined,employee);assert.equal(got.r.status,200);assert.equal(got.body.result.verified,true,JSON.stringify(got.body));assert.equal(got.body.requestStatus,'completed');assert.ok(got.body.accepted>0);assert.equal(got.body.files.length,1);assert.equal(got.body.files[0].format,'web');
   const json=JSON.stringify(got.body);for(const secret of [cwd,'PRIVATE_SECRET','firstQuestion','coordinationPrompt','accountId','output:','private.txt','TEAM_OK'])assert.ok(!json.includes(secret),secret);
   const web=await fetch(base+'/api/employee/tasks/'+id+'/files/'+got.body.files[0].id+'/web',{headers:{Cookie:employee,Origin:base}});assert.equal(web.status,200);assert.match(web.headers.get('content-security-policy'),/^sandbox;/);assert.match(await web.text(),/Employee web preview/);
-  const followup=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Second employee fixture'},employee);assert.equal(followup.r.status,202,JSON.stringify(followup.body));await idle(id);
+  const followup=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'EMPLOYEE_QUEUE_FLOW'},employee);assert.equal(followup.r.status,202,JSON.stringify(followup.body));
+  await until(async()=>{const live=await call('/employee/tasks/'+id+'/live','GET',undefined,employee);return live.body.status==='running'&&live.body.canSend===true&&live.body.queueSupported===true;});
+  const staged=await call('/employee/tasks/'+id+'/attachments','POST',{name:'test.txt',size:7},employee);assert.equal(staged.r.status,201,JSON.stringify(staged.body));
+  const uploadId=staged.body.id;
+  const forbidden=await fetch(base+'/api/employee/tasks/'+id+'/attachments/'+uploadId+'?offset=0&last=1',{method:'PUT',headers:{Cookie:other,Origin:base,'Content-Type':'application/octet-stream'},body:Buffer.from('fixture')});assert.equal(forbidden.status,404);
+  const uploaded=await fetch(base+'/api/employee/tasks/'+id+'/attachments/'+uploadId+'?offset=0&last=1',{method:'PUT',headers:{Cookie:employee,Origin:base,'Content-Type':'application/octet-stream'},body:Buffer.from('fixture')});assert.equal(uploaded.status,200,await uploaded.text());
+  const queued=await call('/employee/tasks/'+id+'/messages','POST',{prompt:'Second employee fixture',attachmentIds:[uploadId]},employee);assert.equal(queued.r.status,202,JSON.stringify(queued.body));
+  assert.equal((await call('/employee/tasks/'+id+'/messages','POST',{prompt:'/status'},employee)).r.status,400);
+  const live=await call('/employee/tasks/'+id+'/live','GET',undefined,employee);assert.equal(live.r.status,200);assert.ok(!JSON.stringify(live.body).includes(cwd));assert.ok(!JSON.stringify(live.body).includes('harbor-file:'));assert.equal((await call('/employee/tasks/'+id+'/live','GET',undefined,other)).r.status,404);
+  await until(async()=>{const state=(await call('/employee/tasks/'+id+'/live','GET',undefined,employee)).body;return state.status==='idle'&&state.queueCount===0&&state.queueActiveId===null;});
+  const q=monitor.store.get('prompt-queue:team:'+state.id);assert.equal(q.last.text,'Second employee fixture');assert.equal(q.last.attachments.length,1);assert.equal(readFileSync(q.last.attachments[0].path,'utf8'),'fixture');
+  const history=(await call('/employee/tasks/'+id,'GET',undefined,employee)).body;assert.ok(history.history.some(h=>h.question==='Complete employee fixture'));assert.ok(history.history.some(h=>h.question==='EMPLOYEE_QUEUE_FLOW'));assert.match(history.question,/Second employee fixture/);assert.ok(history.history.every(h=>h.requestStatus==='completed'&&h.adminResultParts.length===0));assert.ok(!JSON.stringify(history).includes(cwd));
   assert.equal((await call('/employee-admin/accounts/'+employeeId,'DELETE',undefined,adminCookie)).r.status,200);
   assert.equal((await call('/employee/tasks','GET',undefined,employee)).r.status,401);
   assert.equal((await call('/employee-admin/accounts/'+otherId,'DELETE',undefined,adminCookie)).r.status,200);

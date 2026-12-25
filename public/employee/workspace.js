@@ -93,7 +93,15 @@ let teams = [],
   epoch = 0,
   tab = 'result',
   currentSignature = '';
-let resultPane = 'review';
+let resultPane = 'review',
+  liveTimer = null,
+  liveFetching = false,
+  liveSequence = 0,
+  flowSignature = '';
+const taskDrafts = new Map(),
+  attachmentDrafts = new Map(),
+  statusSnapshots = new Map(),
+  historyTabs = new Map();
 let anim = true,
   adminView = false,
   sending = false;
@@ -129,7 +137,12 @@ function renderLogin() {
   sending = false;
   ++epoch;
   clearInterval(timer);
-  timer = null;
+  clearInterval(liveTimer);
+  timer = liveTimer = null;
+  taskDrafts.clear();
+  attachmentDrafts.clear();
+  statusSnapshots.clear();
+  historyTabs.clear();
   $('#employeeApp').hidden = true;
   $('#authView').hidden = false;
   run = null;
@@ -260,7 +273,11 @@ function setTaskHeader(name, state) {
   label.parentElement.dataset.tone = state ? sessionTone(state) : 'neutral';
 }
 async function selectTask(id) {
+  if (selected) taskDrafts.set(selected, $('#msg').value);
   selected = id;
+  $('#msg').value = taskDrafts.get(id) || '';
+  showComposerError('');
+  renderAttachmentDrafts();
   resetAssetThumbs();
   const task = tasks.find((t) => t.id === id);
   setTaskHeader(task?.name, task?.status);
@@ -269,6 +286,7 @@ async function selectTask(id) {
   run = null;
   chosen = null;
   currentSignature = '';
+  flowSignature = '';
   ++epoch;
   $('#chat').innerHTML = '<div class="empty-state">Đang tải task…</div>';
   clearPreview();
@@ -278,14 +296,63 @@ async function selectTask(id) {
 async function refreshRun() {
   if (!selected) return;
   const id = selected,
-    version = epoch;
+    version = epoch,
+    sequence = liveSequence;
   try {
     const data = await api('/tasks/' + urlId(id));
     if (id !== selected || version !== epoch) return;
-    run = data;
+    // Keep fresher lightweight runtime state when a media scan spans a transition.
+    if (
+      run?.id === id &&
+      (data.revision < run.revision ||
+        (sequence !== liveSequence && data.requestId === run.requestId && data.revision === run.revision))
+    ) {
+      const same = data.requestId === run.requestId;
+      run = {
+        ...data,
+        ...run,
+        files: data.files,
+        history: data.history || [],
+        ...(same ? { adminResultParts: data.adminResultParts, adminResult: data.adminResult } : {}),
+      };
+    } else run = data;
     renderRun();
   } catch (e) {
-    if (version === epoch) $('#chat').innerHTML = `<div class="empty-state">${esc(e.message)}</div>`;
+    if (version === epoch && !run)
+      $('#chat').innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>';
+  }
+}
+async function refreshLive(force = false) {
+  if (!selected || $('#employeeApp').hidden || (liveFetching && !force)) return;
+  const id = selected,
+    version = epoch;
+  liveFetching = true;
+  try {
+    const data = await api('/tasks/' + urlId(id) + '/live');
+    if (id !== selected || version !== epoch) return;
+    if (run?.id === id && data.revision < run.revision) return data;
+    liveSequence++;
+    const same = data.requestId === run?.requestId;
+    const finished = data.requestStatus !== 'running' && run?.requestStatus === 'running';
+    run = {
+      ...data,
+      files: run?.files || [],
+      history: run?.history || [],
+      adminResultParts: same ? run?.adminResultParts : [],
+      adminResult: same ? run?.adminResult : '',
+    };
+    const task = tasks.find((t) => t.id === id);
+    if (task && task.status !== data.status) {
+      task.status = data.status;
+      updateTasks();
+    }
+    renderRun();
+    if (finished || !same) refreshRun();
+    return data;
+  } catch (e) {
+    if (force) throw e;
+  } finally {
+    liveFetching = false;
   }
 }
 function setResultPane(value) {
@@ -312,10 +379,10 @@ function setResultPane(value) {
   else stopAssetThumbs();
 }
 $('#workspacePaneTab').onclick = () => setResultPane(resultPane === 'workspace' ? 'review' : 'workspace');
-function resultMarkup() {
-  const parts = run.adminResultParts || [];
+function resultMarkup(view = run) {
+  const parts = view.adminResultParts || [];
   if (!parts.length)
-    return run.adminResult ? '<div class="admin-result-text">' + esc(run.adminResult) + '</div>' : '';
+    return view.adminResult ? '<div class="admin-result-text">' + esc(view.adminResult) + '</div>' : '';
   return (
     '<div class="admin-result-text">' +
     parts
@@ -334,6 +401,15 @@ function resultMarkup() {
     '</div>'
   );
 }
+function reportCard(view, current = true) {
+  const key = view.requestId || 'current';
+  const issue = Boolean(view.hasError && view.error);
+  const selectedTab = issue && (current ? tab : historyTabs.get(key)) === 'error' ? 'error' : 'result';
+  const completed = view.steps.filter((s) => s.status === 'completed').length;
+  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${view.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, view.steps.length)) * 100}%"></span></div><div class="milestones">${view.steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(view.result.title)}</strong></div><p>${esc(view.result.description)}</p>${resultMarkup(view)}${current && view.requestStatus !== 'running' && view.files.length && !(view.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${view.error ? `<strong>${esc(view.error.title)}</strong><p>${esc(view.error.description)}</p><p>${esc(view.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+}
+const questionBubble = (text) =>
+  text ? '<div class="message user"><div class="bubble">' + esc(text) + '</div></div>' : '';
 function renderRun() {
   if (!run) return;
   setTaskHeader(run.name, run.status);
@@ -343,6 +419,9 @@ function renderRun() {
   if (!issue && tab === 'error') tab = 'result';
   const signature = JSON.stringify([
     run.messages,
+    run.question,
+    run.history,
+    run.requestId,
     run.steps,
     run.result,
     run.adminResult,
@@ -351,21 +430,50 @@ function renderRun() {
     run.requestStatus,
     run.status,
     issue,
-    run.elapsed,
+    statusSnapshots.get(run.id)?.at,
     run.files,
   ]);
   if (signature !== currentSignature) {
     currentSignature = signature;
     const chat = $('#chat'),
       wasBottom = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 24;
-    const completed = run.steps.filter((s) => s.status === 'completed').length;
+    const history = run.history || [];
     chat.innerHTML =
-      run.messages
-        .map((m) => `<div class="message user"><div class="bubble">${esc(m.text)}</div></div>`)
-        .join('') +
-      `<article class="employee-report"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(run)}">${esc(reportLabel(run))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong>Thống kê: ${esc(durationLabel(run.elapsed))}</strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${run.steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, run.steps.length)) * 100}%"></span></div><div class="milestones">${run.steps.map((s) => `<div data-tone="${stepTone(s.status, run.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, run.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button id="resultTab" role="tab" aria-selected="${tab === 'result'}">Kết quả</button><button id="errorTab" role="tab" aria-selected="${tab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>Chi tiết lỗi ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div id="resultPanel" class="report-result" ${tab === 'error' ? 'hidden' : ''}><div class="result-line"><strong>${esc(run.result.title)}</strong></div><p>${esc(run.result.description)}</p>${resultMarkup()}${run.files.length && !(run.adminResultParts || []).some((p) => p.fileId) ? '<button class="result-open" id="openLatest">' + icon('play') + ' Xem kết quả</button>' : ''}</div><div id="errorPanel" class="report-errors" ${tab === 'result' ? 'hidden' : ''}>${run.error ? `<strong>${esc(run.error.title)}</strong><p>${esc(run.error.description)}</p><p>${esc(run.error.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+      history.map((view) => questionBubble(view.question) + reportCard(view, false)).join('') +
+      (run.question
+        ? questionBubble(run.question)
+        : run.messages.map((m) => questionBubble(m.text)).join('')) +
+      reportCard(run, true);
+    const snapshot = statusSnapshots.get(run.id);
+    if (snapshot)
+      chat.insertAdjacentHTML(
+        'beforeend',
+        '<article class="employee-report status-snapshot"><strong>Tiến độ hiện tại · /status</strong><p>' +
+          esc(snapshot.text) +
+          '</p><small>' +
+          esc(new Date(snapshot.at).toLocaleTimeString('vi-VN')) +
+          ' · Không gửi tới agent</small></article>',
+      );
     $('#resultTab').onclick = () => setTab('result');
     $('#errorTab').onclick = issue ? () => setTab('error') : null;
+    chat.querySelectorAll('[data-report-key]').forEach((card) => {
+      if (card.querySelector('#resultTab')) return;
+      card.querySelectorAll('[data-report-tab]').forEach(
+        (button) =>
+          (button.onclick = () => {
+            if (button.disabled) return;
+            const value = button.dataset.reportTab;
+            historyTabs.set(card.dataset.reportKey, value);
+            card
+              .querySelectorAll('[data-report-tab]')
+              .forEach((b) => b.setAttribute('aria-selected', String(b === button)));
+            card
+              .querySelectorAll('[data-report-panel]')
+              .forEach((panel) => (panel.hidden = panel.dataset.reportPanel !== value));
+          }),
+      );
+    });
+
     if ($('#openLatest'))
       $('#openLatest').onclick = () => {
         const id = run.files[0]?.id;
@@ -381,13 +489,17 @@ function renderRun() {
     );
     if (wasBottom) chat.scrollTop = chat.scrollHeight;
   }
-  renderFlow();
+  if ($('#reportTiming')) $('#reportTiming').textContent = reportTiming(run);
+  const nextFlow = JSON.stringify([run.status, run.members, anim]);
+  if (nextFlow !== flowSignature) {
+    flowSignature = nextFlow;
+    renderFlow();
+  }
   if (chosen && !run.files.some((f) => f.id === chosen)) clearPreview();
   renderAssets();
   if (!chosen && run.files.length) choose(run.files[0].id, false);
-  $('#msg').disabled = sending || !run.canSend || ['running', 'paused', 'pausing'].includes(run.status);
   $('#resumeTask').hidden = !run.canResume;
-  $('.send').disabled = $('#msg').disabled;
+  updateComposer();
 }
 function setTab(v) {
   if (v === 'error' && (!run?.hasError || !run?.error)) return;
@@ -1095,7 +1207,7 @@ $('#viewAll').onclick = () => {
   $('#tabs [data-filter=all]').click();
 };
 $('#history').onclick = () => $('#chat').scrollTo({ top: 0, behavior: 'smooth' });
-$('#attach').hidden = true;
+
 function requestAdminResume(taskId) {
   if (!adminView) return;
   $('#dialogTitle').textContent = 'Xác thực để tiếp tục';
@@ -1141,28 +1253,230 @@ $('#resumeTask').onclick = async () => {
     else toast(e.message);
   }
 };
+function reportTiming(value) {
+  const spent = value.elapsed == null ? '' : ' · Đã chạy: ' + durationLabel(value.elapsed);
+  if (value.requestStatus === 'running' && value.status === 'running') {
+    let estimate;
+    const e = value.eta;
+    if (value.timingVisible === false) estimate = 'Đang chờ';
+    else if (!e) estimate = value.totalTasks ? 'Chưa đủ dữ liệu' : 'Đang ước tính…';
+    else if (e.overdue) estimate = 'Quá dự kiến';
+    else {
+      const low = Math.floor(e.lowMs / 1000),
+        high = Math.ceil(e.highMs / 1000);
+      estimate =
+        low === 0
+          ? '≤ ' + durationLabel(high)
+          : low === high
+            ? '≈ ' + durationLabel(high)
+            : durationLabel(low) + ' – ' + durationLabel(high);
+    }
+    return 'EST (ước tính): ' + estimate + spent;
+  }
+  if (
+    ['paused', 'pausing', 'stopped', 'hibernated'].includes(value.status) &&
+    value.requestStatus === 'running'
+  )
+    return 'EST: Tạm dừng';
+  const initial = value.initialEstimate;
+  const recorded = initial
+    ? ' · EST: ' +
+      durationLabel(initial.lowSeconds) +
+      (initial.highSeconds !== initial.lowSeconds ? ' – ' + durationLabel(initial.highSeconds) : '')
+    : '';
+  return 'Thống kê: ' + durationLabel(value.elapsed) + recorded;
+}
+function showComposerError(message) {
+  const node = $('#composerError');
+  node.textContent = message;
+  node.hidden = !message;
+}
+const draftAttachments = () => attachmentDrafts.get(selected) || [];
+function updateComposer() {
+  const input = $('#msg'),
+    text = input.value.trim(),
+    files = draftAttachments();
+  const active = Boolean(run && run.id === selected),
+    canSend = Boolean(active && run.canSend);
+  const command = /^\/status$/i.test(text);
+  input.disabled = Boolean(!active || sending);
+  input.placeholder =
+    run?.status === 'running'
+      ? '/status để xem tiến độ hoạt động của team'
+      : run?.composerPaused
+        ? 'Tiếp tục phiên để gửi yêu cầu…'
+        : 'Nhắn cho Team…';
+  $('#attach').disabled = !active || !run.canAttach || sending || run.composerPaused;
+  const stop = active && (run.canCancel || run.canceling) && !text && !files.length;
+  $('#stopRequest').hidden = !stop;
+  $('#stopRequest').disabled = sending || run?.canceling || !run?.canCancel;
+  $('#sendButton').hidden = Boolean(stop);
+  $('#sendButton').disabled = !active || sending || (!command && (!canSend || (!text && !files.length)));
+  const q = $('#employeeQueue');
+  q.hidden = !run?.queueCount && !run?.canceling;
+  q.textContent = run?.canceling ? 'Đang hủy yêu cầu…' : (run?.queueCount || 0) + ' yêu cầu trong hàng đợi';
+}
+function renderAttachmentDrafts() {
+  const files = draftAttachments(),
+    root = $('#employeeAttachments');
+  root.hidden = !files.length;
+  root.innerHTML = files
+    .map(
+      (file, i) =>
+        '<span class="employee-attachment">' +
+        icon('file') +
+        '<span title="' +
+        esc(file.name) +
+        '">' +
+        esc(file.name) +
+        '</span><button type="button" data-remove-file="' +
+        i +
+        '" title="Bỏ tệp" aria-label="Bỏ tệp">' +
+        icon('close') +
+        '</button></span>',
+    )
+    .join('');
+  root.querySelectorAll('[data-remove-file]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        if (sending) return;
+        const next = draftAttachments().filter((_, i) => i !== Number(button.dataset.removeFile));
+        attachmentDrafts.set(selected, next);
+        renderAttachmentDrafts();
+        updateComposer();
+      }),
+  );
+}
+function addDraftFiles(list) {
+  if (!selected || sending || !run?.canAttach) return;
+  const current = draftAttachments(),
+    incoming = [...list];
+  if (current.length + incoming.length > 10 || incoming.some((f) => f.size > 64 * 1024 * 1024)) {
+    showComposerError('Tối đa 10 tệp, mỗi tệp không quá 64 MiB.');
+    return;
+  }
+  attachmentDrafts.set(selected, [...current, ...incoming]);
+  showComposerError('');
+  renderAttachmentDrafts();
+  updateComposer();
+}
+$('#attach').onclick = () => $('#employeeFileInput').click();
+$('#employeeFileInput').onchange = (e) => {
+  addDraftFiles(e.target.files);
+  e.target.value = '';
+};
+$('#msg').oninput = () => {
+  if (selected) taskDrafts.set(selected, $('#msg').value);
+  showComposerError('');
+  updateComposer();
+};
+$('#msg').addEventListener('paste', (e) => {
+  if (e.clipboardData?.files?.length) {
+    e.preventDefault();
+    addDraftFiles(e.clipboardData.files);
+  }
+});
+$('#stopRequest').onclick = async () => {
+  if (!run?.canCancel || sending) return;
+  const id = selected,
+    expectedId = run.queueActiveId;
+  if (!confirm('Hủy yêu cầu đang xử lý? Phiên Team và lịch sử vẫn được giữ.')) return;
+  sending = true;
+  updateComposer();
+  try {
+    await api('/tasks/' + urlId(id) + '/cancel', { method: 'POST', body: JSON.stringify({ expectedId }) });
+    await refreshLive(true);
+  } catch (e) {
+    showComposerError(e.message);
+  } finally {
+    sending = false;
+    updateComposer();
+  }
+};
+async function uploadDraftFile(taskId, file, staged) {
+  const path = '/tasks/' + urlId(taskId) + '/attachments';
+  const { id, chunkSize } = await api(path, {
+    method: 'POST',
+    body: JSON.stringify({ name: file.name, size: file.size }),
+  });
+  staged.push(id);
+  for (let offset = 0; offset < file.size || offset === 0; offset += chunkSize) {
+    const end = Math.min(file.size, offset + chunkSize);
+    await api(path + '/' + urlId(id) + '?offset=' + offset + '&last=' + (end === file.size ? '1' : '0'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file.slice(offset, end),
+    });
+    if (end === file.size) break;
+  }
+  return id;
+}
 $('#chatForm').onsubmit = async (e) => {
   e.preventDefault();
   const input = $('#msg'),
-    text = input.value.trim();
-  if (!selected || !text || !run?.canSend || sending) return;
-  const id = selected;
+    text = input.value.trim(),
+    files = [...draftAttachments()],
+    id = selected;
+  if (!id || !run || sending) return;
+  if (/^\/status$/i.test(text)) {
+    sending = true;
+    updateComposer();
+    try {
+      const data = await refreshLive(true);
+      if (data && selected === id) {
+        const done = data.steps.filter((s) => s.status === 'completed').length;
+        statusSnapshots.set(id, {
+          at: Date.now(),
+          text:
+            (sessionLabels[data.status] || data.status) +
+            ' · ' +
+            done +
+            '/' +
+            data.steps.length +
+            ' mốc hoàn tất · ' +
+            reportTiming(data),
+        });
+        input.value = '';
+        taskDrafts.delete(id);
+        currentSignature = '';
+        renderRun();
+        $('#chat').scrollTop = $('#chat').scrollHeight;
+      }
+    } catch (err) {
+      showComposerError(err.message);
+    } finally {
+      sending = false;
+      updateComposer();
+    }
+    return;
+  }
+  if (!run.canSend || (!text && !files.length)) return;
   sending = true;
-  input.disabled = true;
-  $('.send').disabled = true;
+  showComposerError('');
+  updateComposer();
+  const staged = [];
   try {
+    for (const file of files) await uploadDraftFile(id, file, staged);
     await api('/tasks/' + urlId(id) + '/messages', {
       method: 'POST',
-      body: JSON.stringify({ prompt: text }),
+      body: JSON.stringify({ prompt: text, attachmentIds: staged }),
     });
-    if (selected === id) input.value = '';
-    await refreshRun();
-  } catch (e) {
-    if (e.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
-    else toast(e.message);
+    taskDrafts.delete(id);
+    attachmentDrafts.delete(id);
+    if (selected === id) {
+      input.value = '';
+      renderAttachmentDrafts();
+      await refreshLive().catch(() => {});
+      refreshRun();
+    }
+  } catch (err) {
+    for (const stage of staged)
+      api('/tasks/' + urlId(id) + '/attachments/' + urlId(stage), { method: 'DELETE' }).catch(() => {});
+    if (err.code === 'SUDO_PASSWORD_REQUIRED' && adminView) requestAdminResume(id);
+    else showComposerError(err.message);
   } finally {
     sending = false;
-    if (run) renderRun();
+    updateComposer();
   }
 };
 const memberDialog = $('#teamMembersDialog');
@@ -1379,7 +1693,10 @@ $('#taskSearch').oninput = updateTasks;
 $('#team').onchange = () => {
   teamHeader();
   resetAssetThumbs();
+  if (selected) taskDrafts.set(selected, $('#msg').value);
   selected = null;
+  $('#msg').value = '';
+  renderAttachmentDrafts();
   run = null;
   clearPreview();
   $('#assetList').innerHTML = '<div class="empty-state">Chưa có tệp.</div>';
@@ -1390,7 +1707,8 @@ $('#team').onchange = () => {
   $('#allAssetCount').textContent = '0';
   $('#resumeTask').hidden = true;
   $('#msg').disabled = true;
-  $('.send').disabled = true;
+  $('#sendButton').disabled = true;
+  $('#stopRequest').hidden = true;
   $('#chat').innerHTML = '<div class="empty-state">Chọn task để bắt đầu.</div>';
   setTaskHeader(null, null);
   updateTasks();
@@ -1441,7 +1759,9 @@ async function initialize() {
     $('.send').disabled = true;
   }
   clearInterval(timer);
-  timer = setInterval(refresh, 2500);
+  timer = setInterval(refresh, 4000);
+  clearInterval(liveTimer);
+  liveTimer = setInterval(refreshLive, 1000);
 }
 initialize().catch((e) => {
   renderLogin();

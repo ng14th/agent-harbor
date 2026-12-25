@@ -199,20 +199,37 @@
               </div>
               <div class="composer">
                 <button type="button" class="resume-task" id="resumeTask" hidden>Tiếp tục phiên</button>
+                <div id="employeeQueue" class="employee-queue" role="status" hidden></div>
+                <div id="employeeAttachments" class="employee-attachments" hidden></div>
+                <input type="file" multiple id="employeeFileInput" hidden />
                 <form id="chatForm" class="composer-row">
-                  <button class="ghost" type="button" title="Đính kèm demo" id="attach">
-                    <svg class="icon"><use href="#i-attach" /></svg></button
-                  ><input aria-label="Tin nhắn" id="msg" placeholder="Nhắn cho Team…" /><button
-                    type="submit"
-                    class="send"
-                    aria-label="Gửi"
+                  <button
+                    class="ghost"
+                    type="button"
+                    title="Đính kèm tệp"
+                    aria-label="Đính kèm tệp"
+                    id="attach"
                   >
+                    <svg class="icon"><use href="#i-plus" /></svg>
+                  </button>
+                  <input aria-label="Tin nhắn" id="msg" maxlength="6000" placeholder="Nhắn cho Team…" />
+                  <button type="submit" class="send" id="sendButton" aria-label="Gửi">
                     <svg class="icon"><use href="#i-send" /></svg>
                   </button>
+                  <button
+                    type="button"
+                    class="send stop-request"
+                    id="stopRequest"
+                    title="Hủy yêu cầu hiện tại"
+                    aria-label="Hủy yêu cầu hiện tại"
+                    hidden
+                  >
+                    <svg class="icon" viewBox="0 0 24 24">
+                      <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
+                    </svg>
+                  </button>
                 </form>
-                <div class="composer-foot">
-                  <span>Yêu cầu được Harbor chuyển tới Leader</span><span>Enter để gửi</span>
-                </div>
+                <p id="composerError" class="composer-error" role="alert" hidden></p>
               </div>
             </section>
             <section class="card results-card" id="results-card">
