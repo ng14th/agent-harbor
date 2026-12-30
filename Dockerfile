@@ -51,6 +51,7 @@ COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY conversation-team ./conversation-team
 COPY common ./common
+COPY runtime/team-browser ./runtime/team-browser
 COPY apps/admin/package.json ./apps/admin/package.json
 COPY apps/employee/package.json ./apps/employee/package.json
 COPY apps/employee/server ./apps/employee/server
