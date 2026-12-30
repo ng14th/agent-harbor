@@ -52,3 +52,22 @@
   .main[data-view="teams"] .team-run-row>.session-row-actions-trigger{flex-basis:28px;width:28px;align-self:center}
   .main[data-view="teams"] .team-session-footer{padding:8px 10px;font-size:.6875rem;line-height:1.45}
 }
+
+/* When the user opens Browser, keep chat and the server viewport side by side. */
+.main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open{grid-template-columns:minmax(0,43fr) minmax(0,57fr)!important;grid-template-rows:minmax(0,1fr)!important;gap:6px}
+.main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open .team-sessions,
+.main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open .team-session-resize{display:none!important}
+/* Match Employee: restrict scroll chaining to the chat surface in split mode. */
+.main[data-view="teams"] .team-panels:has(.harbor-browser-open){overflow:clip;}
+.main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open .team-run-detail{grid-column:1;min-width:0;min-height:0;overflow:clip;}
+.main[data-view="teams"] .team-chat-workspace.harbor-browser-open .team-conversation{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;}
+.main[data-view="teams"] .team-chat-workspace.harbor-browser-open :is(.team-chat-heading,.team-chat-bottom){flex:none;}
+.main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open>.harbor-browser-panel{grid-area:1/2}
+.team-browser-trigger{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 8px}
+.team-browser-trigger[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+@media(max-width:900px){
+ .main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open{grid-template-columns:minmax(0,1fr)!important}
+ .main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open .team-run-detail{display:none!important}
+ .main[data-view="teams"] .team-panels .team-chat-workspace.harbor-browser-open>.harbor-browser-panel{grid-area:1/1}
+ .team-browser-trigger span{display:none}
+}

@@ -865,7 +865,10 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const visibleMembers=pendingPolicy&&['running','pausing'].includes(status)?record.pendingMemberPolicy.previousMembers:record.members;
       saved.liveActivity=sanitizeLiveActivity(saved.liveActivity,{cwd:record.cwd,requestId:saved.requestId,agentIds:(visibleMembers||[]).map(member=>member.id)});
     }
-    return { ...record, ...(pendingPolicy && ['running', 'pausing'].includes(status) ? { members: record.pendingMemberPolicy.previousMembers } : {}), pendingMemberPolicy: undefined, memberPolicyPending: Boolean(pendingPolicy), terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? {...saved,directPrompt} : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
+    const visibleMembers = pendingPolicy && ['running', 'pausing'].includes(status) ? record.pendingMemberPolicy.previousMembers : record.members;
+    const roster = sessionRoster(record, visibleMembers, record.leaderId);
+    const repairRequired = roster.removed.length > 0;
+    return { ...record, removedSessionMemberKeys: undefined, ...(visibleMembers ? { members: roster.members, leaderId: roster.leaderId } : {}), ...(repairRequired ? { historicalMembers: [...(record.historicalMembers || []), ...roster.removed], requiresMemberConfiguration: true } : {}), pendingMemberPolicy: undefined, memberPolicyPending: Boolean(pendingPolicy), terminalId, firstQuestion, lastActiveAt, hasTerminal: Boolean(session), canContinue: existsSync(jobFile), pending, ...(includeMessages ? {...saved,directPrompt} : {}), status, configurationLocked, pauseSupported: Boolean(saved.pauseSupported), pauseRequested };
   }
   function completions(since) {
     return records().flatMap(record => {
@@ -972,7 +975,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       if (startEmpty) writeFileSync(join(path, 'state.json'), JSON.stringify({
         status: 'idle', revision: 0, messages: [], result: null, error: null, agentSessions: [],
         configurationSupported: true, sessionModelUpdatesSupported: true, promptControlsVersion: 1, directPromptVersion: 1,
-        teamCancelVersion: 1, steerStatusSupported: true, memberPolicySupported: true, leaderSubagentsSupported: true,
+        teamCancelVersion: 1, teamBrowserVersion: 1, steerStatusSupported: true, memberPolicySupported: true, leaderSubagentsSupported: true,
         leaderSubagentSettingsSupported: true, pauseSupported: true, diagnosticsVersion: 1, promptPolicyVersion: teamPromptVersion,
         promptFormatVersion: teamPromptFormatVersion, questionReviewVersion, accessPolicyVersion: teamAccessVersion,
         promptLogVersion, liveActivityVersion: teamLiveActivityVersion,
@@ -1153,12 +1156,36 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     return { job: { ...job, taskMission: { prompt: cleanPrompt, attachments, revision }, taskOverride: { requestId: taskRequestId, prompt, revision } },
       updates: [{ file: marker, exclusive: true, original: null, content: JSON.stringify({ steerId: randomUUID(), text: cleanPrompt, prompt, attachments: runtimeAttachments, replaceTask: true, taskRequestId }) }] };
   }
+  // A saved execution snapshot is also historical evidence. Keep the old job
+  // and transcript intact until an administrator saves the repaired roster,
+  // but never present removed identities as selectable or restart them.
+  function sessionRoster(record, members, leaderId) {
+    const team = folders.list().find(row => row.id === (record.teamId || 'legacy'));
+    const excluded = team ? store.get('teamExcludedAgents:' + team.agentsPath) || [] : [];
+    const removedKeys = new Set(record.removedSessionMemberKeys || []);
+    const available = (members || []).filter(member => {
+      if (removedKeys.has(JSON.stringify([member.id, member.accountId]))) return false;
+      const account = accounts.get(member.accountId);
+      if (!account || account.archivedAt) return false;
+      return !excluded.some(row => row.accountId === member.accountId &&
+        basename(row.path || '') === memberKey(member));
+    });
+    const removed = (members || []).filter(member => !available.includes(member));
+    const leader = available.find(member => member.id === leaderId);
+    return { members: available, removed, leaderId: leader?.id || null };
+  }
+  const repairMessage = 'Agent của phiên đã bị gỡ. Mở Cấu hình phiên để chọn lại Leader và thành viên trước khi tiếp tục.';
+  function assertSessionRoster(record, job) {
+    const roster = sessionRoster(record, job?.members || record.members, job?.leaderId || record.leaderId);
+    if (roster.removed.length || (record.members?.length && !roster.leaderId)) throw failure(repairMessage);
+  }
   function configuration(sessionId) {
     const record = findRun(sessionId), path = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(path)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const job = JSON.parse(readFileSync(path, 'utf8'));
     const { taskPrompt, taskRevision, taskAttachments } = taskConfiguration(record, job);
-    return { taskPrompt, taskRevision, taskAttachments, startEmpty: job.startEmpty === true, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), promptLanguage: job.promptLanguage || 'vi', leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: job.members.find(member => member.id === job.leaderId)?.archiveSourceId || job.leaderId, agentIds: job.members.map(member => member.archiveSourceId || member.id), members: job.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), revision: job.configurationRevision || 'initial' };
+    const roster = sessionRoster(record, job.members, job.leaderId);
+    return { taskPrompt, taskRevision, taskAttachments, startEmpty: job.startEmpty === true, name: job.name, cwd: job.cwd, coordinationPrompt: effectiveCoordinationRule(job.coordinationPrompt), promptLanguage: job.promptLanguage || 'vi', leaderSubagentsEnabled: job.leaderSubagentsEnabled === true, leaderSubagentSettings: subagentSettings(job.leaderSubagentSettings), leaderSubagentsRevision: job.leaderSubagentsRevision || 'initial', fullServerAccess: Boolean(job.fullServerAccess), leaderId: roster.members.find(member => member.id === roster.leaderId)?.archiveSourceId || roster.leaderId, agentIds: roster.members.map(memberKey), members: roster.members.map(member => ({ ...publicMember(member), ...sessionModelMeta(member) })), requiresMemberConfiguration: roster.removed.length > 0, revision: job.configurationRevision || 'initial' };
   }
   const subagentCatalogs = new Map();
   async function resolveSubagentOptions(leader, selectedModel) {
@@ -1195,6 +1222,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const record = findRun(sessionId), file = join(dataDir, 'team-runs', record.id, 'job.json');
     if (!existsSync(file)) { const error = new Error('Không còn cấu hình của phiên này.'); error.status = 410; throw error; }
     const original = readFileSync(file, 'utf8'), job = JSON.parse(original);
+    assertSessionRoster(record, job);
     if (input.revision !== (job.leaderSubagentsRevision || 'initial')) { const error = new Error('Cấu hình subagents đã thay đổi. Mở lại hộp cấu hình.'); error.status = 409; throw error; }
     const leader = job.members.find(member => member.id === job.leaderId);
     const editsMembers = input.agentIds !== undefined || input.memberSettings !== undefined;
@@ -1265,7 +1293,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const task = prepareTaskUpdate(record, JSON.parse(original), fields);
       const nextConfigurationRevision = randomUUID();
       const job = { ...task.job, ...snapshot, leaderSubagentSettings: subagentSettings(input.leaderSubagentSettings, previous.leaderSubagentSettings), leaderSubagentsEnabled: input.leaderSubagentsEnabled ?? previous.leaderSubagentsEnabled, leaderSubagentModels: input.leaderSubagentModels || JSON.parse(original).leaderSubagentModels || [], leaderSubagentsRevision: randomUUID(), fullServerAccess, sudoEnvironment: fullServerAccess ? sudoEnvironment || JSON.parse(original).sudoEnvironment : undefined, leaderId: input.leaderId, configurationRevision: nextConfigurationRevision, contextRevision: preserveContext ? contextRevision(oldJob) : nextConfigurationRevision };
-      const updated = { ...record, pendingMemberPolicy: undefined, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(exportMember), accountIds: [...new Set(job.members.map(member => member.accountId))] };
+      const historicalMembers = [...new Map([...(record.historicalMembers || []), ...(record.members || []).filter(member => !job.members.some(next => next.id === member.id && next.accountId === member.accountId))].map(member => [member.id, member])).values()];
+      const updated = { ...record, historicalMembers, removedSessionMemberKeys: undefined, pendingMemberPolicy: undefined, name: job.name, cwd: job.cwd, fullServerAccess, leaderSubagentsEnabled: job.leaderSubagentsEnabled, leaderSubagentSettings: job.leaderSubagentSettings, leaderId: job.leaderId, members: job.members.map(exportMember), accountIds: [...new Set(job.members.map(member => member.accountId))] };
       if (current.status === 'idle' && current.hasTerminal && !current.configurationSupported) resume(sessionId, true);
       const sessionsFile = join(dataDir, 'team-runs', record.id, 'agent-sessions.json');
       if (existsSync(sessionsFile)) rememberAgentTokenSessions({ ...JSON.parse(original), path: join(dataDir, 'team-runs', record.id) }, JSON.parse(readFileSync(sessionsFile, 'utf8')));
@@ -1289,14 +1318,16 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function validateResume(sessionId, accountLocks = new Set()) {
     const record = findRun(sessionId), current = state(record, true);
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
-    if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
     requireOriginalAntigravity(record);
+    assertSessionRoster(record);
+    if (record.accountIds.some(id => !accounts.get(id))) { const error = new Error('Agent của phiên đã bị xóa. Chỉnh Cấu hình phiên để chọn agents còn tồn tại.'); error.status = 409; throw error; }
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     const sessions = terminals.list(), existing = sessions.find(session => session.id === current.terminalId);
     if (existing?.statusKnown === false) throw failure('Chưa xác nhận được trạng thái tiến trình team.');
     if (record.accountIds.some(id => accountLocks.has(id) || accounts.get(id)?.archivedAt || sessions.some(row => row.accountId === id && ['login','logout','check','install'].includes(row.kind) && row.status === 'running'))) throw failure('Tài khoản thành viên đang được xử lý. Hoàn tất rồi tiếp tục phiên.');
     if (existing?.status !== 'running' && sessions.filter(row => row.status === 'running').length >= 32) throw failure('Tối đa 32 phiên đang chạy.');
     const file = join(dataDir, 'team-runs', record.id, 'job.json'), original = readFileSync(file,'utf8'), job = JSON.parse(original);
+    assertSessionRoster(record, job);
     if (job.members.some(member => member.provider === 'gemini' && member.connectionMode !== 'api' && basename(member.command || job.command || '') === 'gemini')) throw failure('Phiên team này dùng Gemini CLI cũ. Tạo phiên mới để dùng Antigravity CLI.');
     directory(job.cwd);
     const stateFile = join(dataDir, 'team-runs', record.id, 'state.json');
@@ -1381,7 +1412,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   function resume(sessionId, upgradeIdleRunner = false, preserveJob = false) {
     const { record,current,sessions,existing } = validateResume(sessionId);
     // Reopen older idle runners with native sessions; never interrupt active work.
-    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.teamCancelVersion !== 1 || current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const outdated = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.teamCancelVersion !== 1 || current.teamBrowserVersion !== 1 && existsSync(join(runPath(record), 'team-browser-capability.json')) || current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || !current.memberPolicySupported || !current.steerStatusSupported || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (!upgradeIdleRunner && !outdated && existing?.status === 'running' && (['running', 'paused', 'pausing'].includes(current.status) || current.status === 'idle' && Array.isArray(current.agentSessions))) { touch(sessionId); return { session: existing }; }
     if (existing?.status !== 'running' && sessions.filter(session => session.status === 'running').length >= 32) { const error = new Error('Tối đa 32 phiên đang chạy.'); error.status = 409; throw error; }
     const path = join(dataDir, 'team-runs', record.id), jobFile = join(path, 'job.json');
@@ -1457,6 +1488,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const prompt = text(input.prompt, 'Yêu cầu tiếp theo', 6000);
     const record = findRun(sessionId);
     const current = state(record, true);
+    assertSessionRoster(record);
     if (['running', 'paused', 'pausing'].includes(current.status)) { const error = new Error(['paused', 'pausing'].includes(current.status) ? 'Tiếp tục phiên team trước khi gửi yêu cầu mới.' : 'Team đang xử lý yêu cầu trước.'); error.status = 409; throw error; }
     if (!current.canContinue) { const error = new Error('Không còn cấu hình của phiên này. Tạo phiên mới từ team.'); error.status = 410; throw error; }
     const sessions = terminals.list();
@@ -1465,7 +1497,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
       const error = new Error('Tài khoản đang đăng nhập/đăng xuất. Hoàn tất xác thực rồi gửi tiếp.'); error.status = 409; throw error;
     }
     const path = join(dataDir, 'team-runs', record.id);
-    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.teamCancelVersion !== 1 || current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
+    const upgrade = current.status === 'idle' && !current.pending && !current.pauseRequested && (current.teamCancelVersion !== 1 || current.teamBrowserVersion !== 1 && existsSync(join(runPath(record), 'team-browser-capability.json')) || current.diagnosticsVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || record.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported || current.accessPolicyVersion !== teamAccessVersion);
     if (upgrade) resume(sessionId, true);
     queueTeamPrompt(path, prompt);
     if (promptQueue(sessionId).read().waiting) promptQueue(sessionId).resume();
@@ -1482,6 +1514,7 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
   }
   function ensurePromptRunner(sessionId) {
     const record = findRun(sessionId), current = state(record, true);
+    assertSessionRoster(record);
     requireOriginalAntigravity(record);
     folders.assertAvailable(record.accountIds.map(id => accounts.get(id)), record.teamId || 'legacy');
     if (!current.canContinue) throw Object.assign(new Error('Không còn cấu hình của phiên team.'), { status: 410 });
@@ -1490,7 +1523,8 @@ export function createTeams(store, dataDir, accounts, terminals, { now = Date.no
     const outdatedMemberPolicy = noActiveTurn && ['idle', 'paused'].includes(current.status) && (!current.memberPolicySupported || !current.steerStatusSupported);
     const outdatedAccess = ['idle', 'paused'].includes(current.status) && current.accessPolicyVersion !== teamAccessVersion;
     const outdatedDirect=noActiveTurn&&current.status==='idle'&&current.directPromptVersion!==1;
-    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || outdatedDirect || current.status === 'idle' && (current.teamCancelVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
+    const outdatedBrowser=noActiveTurn&&current.status==='idle'&&!current.pending&&!current.pauseRequested&&current.teamBrowserVersion!==1&&existsSync(join(runPath(record), 'team-browser-capability.json'));
+    if (!current.hasTerminal || ['stopped', 'hibernated'].includes(current.status) || current.promptControlsVersion !== 1 || outdatedAccess || outdatedMemberPolicy || outdatedDirect || outdatedBrowser || current.status === 'idle' && (current.teamCancelVersion !== 1 || current.liveActivityVersion !== teamLiveActivityVersion || current.promptPolicyVersion !== teamPromptVersion || current.promptFormatVersion !== teamPromptFormatVersion || current.questionReviewVersion !== questionReviewVersion || current.promptLogVersion !== promptLogVersion || current.leaderSubagentsEnabled && !current.leaderSubagentSettingsSupported)) resume(sessionId, true);
   }
   function addPrompt(sessionId, input) {
     const current=state(findRun(sessionId),true);

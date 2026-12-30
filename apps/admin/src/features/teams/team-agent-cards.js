@@ -62,6 +62,7 @@ export function renderTeamAgentCard(agent, { esc, icon, badge, leaderId, leaderS
     </div>
     <div class="agent-folder-controls"><span class="agent-info-heading">${icon('info',16)}Thông tin</span>
       <button type="button" class="secondary agent-edit-button" data-edit-agent="${id}">${icon('info',16)}<span>Thông tin agent</span></button>
+      ${agent.provider === 'codex' && agent.connectionMode !== 'api' && !agent.metadataPending ? ui`<button type="button" class="secondary agent-edit-button" data-computer-use-agent="${id}">${icon('shield',16)}<span>Computer Use</span></button>` : ''}
       <button type="button" class="secondary agent-edit-button" data-edit-agent-skills="${id}">${icon('layers',16)}<span>Danh sách rules/skills</span></button>
       <button type="button" class="secondary danger-text" data-remove-team-agent="${id}">${icon('trash',16)}<span>Gỡ khỏi team</span></button>
       <div class="agent-access-select"><span class="agent-access-heading">${icon('shield',16)}Quyền</span>${renderAgentAccessChoices({ mode: agent.accessMode, name: 'agent-access-' + agent.id, agentId: agent.id, locked: leader, label: ui('Quyền thực thi') + ': ' + agent.name }, esc)}</div>

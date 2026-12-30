@@ -1,0 +1,43 @@
+services:
+  browser:
+    build: .
+    image: agent-harbor-browser-local:1.66.0
+    command: ["node", "service.mjs"]
+    user: pwuser
+    environment:
+      HARBOR_BROWSER_TOKEN: ${HARBOR_BROWSER_TOKEN:?required}
+    networks: [private]
+    read_only: true
+    tmpfs: ["/tmp:size=512m", "/home/pwuser:size=256m"]
+    shm_size: 512m
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 384
+    init: true
+    cap_drop: [ALL]
+    # The vendor seccomp profile requires SYS_CHROOT to let Chromium
+    # enter its own namespace sandbox. No SYS_ADMIN or host mounts.
+    cap_add: [SYS_CHROOT]
+    security_opt: ["no-new-privileges:true", "seccomp:seccomp_profile.json"]
+    restart: unless-stopped
+    depends_on: [egress]
+  egress:
+    image: agent-harbor-browser-local:1.66.0
+    pull_policy: never
+    command: ["node", "egress.mjs"]
+    user: pwuser
+    networks: [private, public]
+    ports: ["127.0.0.1:${HARBOR_BROWSER_PORT:-4387}:8089"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: 160m
+    cpus: 0.5
+    pids_limit: 64
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+networks:
+  private:
+    internal: true
+  public: {}

@@ -146,3 +146,29 @@
 .agent-probe-status[data-probe-tone="error"]{color:var(--state-error,#da7373)}
 :root[data-theme="light"] .agent-probe-status[data-probe-tone="warning"]{color:#85520c}
 :root[data-theme="light"] .agent-probe-status[data-probe-tone="error"]{color:#a12828}
+
+/* Computer Use onboarding uses the existing native modal and theme. */
+#modal[open]:has(.computer-use-guide) {width:min(610px,calc(100vw - 24px));max-height:min(790px,calc(var(--workspace-height,100dvh) - 28px));overflow:hidden;overscroll-behavior:contain}
+#modal #dialog-form:has(.computer-use-guide) {display:flex;flex-direction:column;gap:12px;min-height:0;max-height:min(740px,calc(var(--workspace-height,100dvh) - 64px));overflow:hidden}
+#modal #dialog-form:has(.computer-use-guide)>.dialog-heading {flex:none;margin:0}
+#modal #dialog-form:has(.computer-use-guide)>.dialog-actions {flex:none;margin:0;border-top:1px solid var(--line);padding-top:10px}
+#modal #dialog-form:has(.computer-use-guide) #cancel-dialog {display:none}
+#modal:has(.computer-use-guide)::backdrop {overflow:hidden;overscroll-behavior:contain}
+.computer-use-guide {display:grid;gap:12px;min-width:0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px;flex:1 1 auto;align-content:start}
+.computer-use-guide .agent-info-card {display:grid;gap:9px;padding:12px;border:1px solid var(--line);border-radius:10px}
+.computer-use-checks,.computer-use-steps {margin:0;padding-inline-start:20px;display:grid;gap:8px}
+.computer-use-checks {list-style:none;padding-inline-start:0}
+.computer-use-checks li {display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.computer-use-guide a {color:var(--mint);text-decoration:underline;overflow-wrap:anywhere}
+.computer-use-checks strong {text-align:end;font-size:.85em;color:var(--muted);flex:none;max-width:48%}
+.computer-use-guide-actions {display:flex;flex-wrap:wrap;gap:8px}
+.computer-use-guide-actions button {min-height:36px}
+.computer-use-guide-actions button[hidden] {display:none}
+@media(pointer:coarse){.computer-use-guide-actions button{min-height:44px}}
+
+#team-panel-settings #agent-folders .team-agent-card>.agent-folder-controls:has([data-computer-use-agent]){grid-template-columns:repeat(2,minmax(0,1fr))}
+#team-panel-settings #agent-folders .team-agent-card .agent-folder-controls:has([data-computer-use-agent])>.agent-info-heading{grid-column:1/-1}
+@container team-agent-card (min-width:600px){
+ #team-panel-settings #agent-folders .team-agent-card>.agent-folder-controls:has([data-computer-use-agent]){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:720px){#modal #dialog-form:has(.computer-use-guide){max-height:calc(var(--workspace-height,100dvh) - 80px)}}

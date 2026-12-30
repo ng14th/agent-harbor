@@ -14,6 +14,9 @@ import { openStore, passwordRecord, checkPassword, cookieToken } from './infrast
 import { createTerminals, providers, executable } from './modules/terminals/terminals.js';
 import { createUsage, validateManualUsage } from './modules/accounts/usage.js';
 import { probeAgent } from './modules/accounts/agent-probe.js';
+import { computerUseStatus, prepareComputerUse } from './modules/accounts/computer-use-setup.js';
+import { teamBrowserEnabled } from '../common/team-browser-feature.js';
+import { createTeamBrowser } from './modules/workspace/team-browser.js';
 import { createAccounts } from './modules/accounts/accounts.js';
 import { createClientGate } from './infrastructure/network.js';
 import { createTeams } from './modules/teams/teams.js';
@@ -86,6 +89,11 @@ export async function createMonitor(options = {}) {
   const monitoring = createServerMonitoring(terminals.defaultCwd, nativeHost);
   const accountModels = createAccountModels(accounts, dataDir);
   const teams = createTeams(store, dataDir, accounts, terminals, { now: options.terminalClock, accountModels });
+  const teamBrowser = teamBrowserEnabled ? createTeamBrowser({ dataDir, findRun: id => {
+    const record = teams.records().find(row => row.sessionId === id || row.id === id);
+    return record && !record.archivedAt ? teams.get(record.sessionId) : null;
+  } }) : null;
+
   const terminalSubagentOptions = createTerminalSubagentOptions(accounts, dataDir);
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
   const readCompletions = createCompletionReader({ terminalActivity: terminals.activity, teamCompletions: teams.completions });
@@ -441,7 +449,7 @@ export async function createMonitor(options = {}) {
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
-  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, startEmployeeTeam, remapTeamGrant, probeTeamAgent: (req,res,agent,authorized,employeeId) => runAgentProbe(req,res,accounts.get(agent.accountId),agent,{authorized,employeeId}), archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
+  if (options.allowSetup !== false) installEmployeeWorkspace(app, { store, teams, media, reviews, attachments, teamBrowser, operationLocks, setCookie, requireAdmin: requireLogin, requireSessionSudo, startEmployeeTeam, remapTeamGrant, probeTeamAgent: (req,res,agent,authorized,employeeId) => runAgentProbe(req,res,accounts.get(agent.accountId),agent,{authorized,employeeId}), archiveTeamTask: id => performSessionArchive(teamArchiveRecord(id), true), stopTeamTask: stopTeamSession, removeTeamTask: removeTeamSession, restoreTeamTask: restoreEmployeeTeamArchive, lifecycleBusy: id => archivePending.has(id), getAdmin: req => loggedIn(req) ? store.get('admin') : null, clearAdmin(req,res) { const token=sessionToken(req); if(token){ store.logout(token); push?.logout(token); for(const stream of mediaStreams) if(stream.token===token)stream.controller.abort(); for(const client of wss.clients)if(client.token===token)client.close(4001,'Logged out'); setCookie(req,res,'',0); } }, allowExecution: !windowsEnabled });
   app.use('/api', requireLogin);
   // Sudo secrets must never cross plaintext LAN or an unverified TLS hop.
   // Requests without passwords still use the normal authenticated transport.
@@ -519,6 +527,7 @@ export async function createMonitor(options = {}) {
   app.use('/api', async (req, res, next) => {
     const id = req.headers['x-harbor-server'];
     if (!id || id === 'local') return next();
+    if (/^\/team-runs\/[^/]+\/browser\/stream\/?$/.test(req.path)) return res.status(409).json({error:'Browser realtime chỉ dùng kết nối trực tiếp; sử dụng fallback.'});
     if (/^\/attachments\/(?:stage-binary|stage\/[^/]+\/media\/stream)\/?$/.test(req.path) || /^\/session-tools\/[^/]+\/media\/(?:stream|thumbnail)\/?$/.test(req.path)) return res.status(404).json({ error: 'Không tìm thấy API.' });
     if (typeof id !== 'string' || !servers.get(id)) return res.status(404).json({ error: 'Không tìm thấy máy chủ đã chọn.' });
     const forwardHost = req.method === 'POST' && /^\/attachments\/stage\/?$/.test(req.path) && req.body?.device === 'host' && req.body.rootHost === true;
@@ -816,6 +825,21 @@ export async function createMonitor(options = {}) {
     });
     next();
   });
+  app.get('/api/team-runs/:id/browser/stream', async (req,res) => {
+    if (!teamBrowser) return res.status(404).json({error:'Browser đang tạm tắt.'});
+    try { await teamBrowser.stream(req.params.id,res,()=>loggedIn(req)); }
+    catch(e){if(!res.headersSent&&!res.destroyed)res.status(e.status||400).json({error:e.status?e.message:'Browser không khả dụng.'});}
+  });
+  app.get('/api/team-runs/:id/browser', async (req,res) => {
+    if (!teamBrowser) return res.status(404).json({error:'Browser đang tạm tắt.'});
+    try { res.set('Cache-Control','no-store').json(await teamBrowser.run(req.params.id,{action:'snapshot'})); }
+    catch(e){res.status(e.status||400).json({error:e.status?e.message:'Browser không khả dụng.'});}
+  });
+  app.post('/api/team-runs/:id/browser', async (req,res) => {
+    if (!teamBrowser) return res.status(404).json({error:'Browser đang tạm tắt.'});
+    try { res.set('Cache-Control','no-store').json(await teamBrowser.run(req.params.id,req.body)); }
+    catch(e){res.status(e.status||400).json({error:e.status?e.message:'Browser không khả dụng.'});}
+  });
   app.get('/api/accounts', async (req, res) => {
     await finishPendingRemovals();
     const authenticating = new Set(accountLocks);
@@ -940,6 +964,36 @@ export async function createMonitor(options = {}) {
       if(!agent||agent.metadataPending)return res.status(404).json({error:'Không tìm thấy cấu hình agent hợp lệ.'});
       return runAgentProbe(req,res,accounts.get(agent.accountId),agent);
     }catch(error){res.status(error.status||400).json({error:error.status?error.message:'Không đọc được cấu hình Team.'});}
+  });
+  // Computer Use setup is explicitly admin-only. No employee route proxies it.
+  function computerUseTarget(req) {
+    const agent = teams.library(req.query.teamId, false, { resources: false, diagnostics: false }).agents.find(row => row.id === req.params.id);
+    const account = agent && !agent.metadataPending && accounts.get(agent.accountId);
+    if (!account || account.archivedAt) return null;
+    return { account, input: { profile: accounts.configPath(account), provider: account.provider, connectionMode: account.connectionMode, system: account.system, command: accounts.cliCommand(account) } };
+  }
+  app.get('/api/agents/:id/computer-use', (req, res) => {
+    try {
+      const target = computerUseTarget(req);
+      if (!target) return res.status(404).json({ error: 'Không tìm thấy agent hợp lệ.' });
+      res.set('Cache-Control', 'no-store').json(computerUseStatus(target.input));
+    } catch { res.status(400).json({ error: 'Không kiểm tra được Computer Use.' }); }
+  });
+  app.post('/api/agents/:id/computer-use', async (req, res) => {
+    let target;
+    try { target = computerUseTarget(req); } catch {}
+    if (!target) return res.status(404).json({ error: 'Không tìm thấy agent hợp lệ.' });
+    if (req.body?.confirmed !== true) return res.status(400).json({ error: 'Cần xác nhận thiết lập Computer Use.' });
+    const { account, input } = target;
+    if (!loggedIn(req)) return res.sendStatus(401);
+    const status = computerUseStatus(input);
+    if (status.configured) return res.json(status);
+    if (!status.canPrepare) return res.status(409).json({ error: 'Bật Computer Use trên ChatGPT Desktop của máy chủ trước.' });
+    if (operationLocks().has(account.id) || teams.busy(account.id) || terminals.list().some(row => row.accountId === account.id && (row.status === 'running' || row.statusKnown === false))) return res.status(409).json({ error: 'Dừng các phiên dùng agent này trước khi thiết lập plugin.' });
+    accountLocks.add(account.id);
+    try { res.json(await prepareComputerUse(input)); }
+    catch { res.status(409).json({ error: 'Chưa cài được plugin. Kiểm tra lại Desktop và cấu hình agent; không thay đổi quyền hệ thống.' }); }
+    finally { accountLocks.delete(account.id); }
   });
   for (const action of ['login', 'logout']) app.post(`/api/accounts/:id/${action}`, async (req, res) => {
     const account = accounts.get(req.params.id);
@@ -1576,7 +1630,7 @@ export async function createMonitor(options = {}) {
       let boundSession = key;
       input.leaderSubagentSettings = subagentSettings(input.leaderSubagentSettings, configuration.leaderSubagentSettings);
       const leaderUsesDefaultAccess = !configuredLeader || run.members.some(member => member.id === configuredLeader && member.accessMode === 'full-access');
-      const onlyLiveSettings = leaderUsesDefaultAccess && typeof input.leaderSubagentsEnabled === 'boolean' && typeof input.coordinationPrompt === 'string' &&
+      const onlyLiveSettings = !configuration.requiresMemberConfiguration && leaderUsesDefaultAccess && typeof input.leaderSubagentsEnabled === 'boolean' && typeof input.coordinationPrompt === 'string' &&
         ['name', 'cwd', 'leaderId'].every(field => input[field] === configuration[field]) && fullAccess === configuration.fullServerAccess &&
         Array.isArray(input.agentIds) && new Set(input.agentIds).size === input.agentIds.length && input.agentIds.length >= 2 &&
         input.agentIds.every(id => configuration.agentIds.includes(id)) && input.agentIds.includes(configuration.leaderId);
@@ -1792,7 +1846,7 @@ export async function createMonitor(options = {}) {
     clearInterval(loginCleanup);
     clearInterval(mediaCapture);
     clearInterval(resourceRefresh);
-    await Promise.allSettled([idleScan, loginScan, pushScan, mediaScan, terminalPrompts.close()]);
+    await Promise.allSettled([idleScan, loginScan, pushScan, mediaScan, terminalPrompts.close(), teamBrowser?.close()]);
     clearInterval(heartbeat);
     clearInterval(imageCleanup);
     servers.close();

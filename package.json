@@ -22,7 +22,8 @@
     "service:install": "node bin/agent-harbor.js install",
     "service:uninstall": "node bin/agent-harbor.js uninstall",
     "build:admin": "node scripts/build-web.js admin",
-    "build:employee": "node scripts/build-web.js employee"
+    "build:employee": "node scripts/build-web.js employee",
+    "browser:setup": "node scripts/team-browser-setup.js"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

@@ -155,6 +155,60 @@ export function employeeResultParts(value, files) {
   return parts;
 }
 
+// Employee diagnostics are a closed vocabulary, not redacted copies of logs.
+// Only the selected request's failed runtime evidence is inspected. No provider
+// response, model output, token, command, endpoint or turn ID is returned.
+const agentErrorKinds = [
+  [/\bcgWindowNotFound\b|computer use (?:plugin |runtime |tool )?(?:is |was )?(?:unavailable|not exposed|not installed)|computer use.*(?:screen recording|accessibility) permission/i, 'computer_use_setup', 'Computer Use cần kiểm tra', 'Agent chưa truy cập được cửa sổ ứng dụng hoặc runtime Computer Use.', 'Liên hệ quản trị viên mở Computer Use trong Agent Teams, kiểm tra plugin và quyền trên máy chủ rồi thử lại.'],
+  [/\btoken_revoked\b|refresh token (?:was|has been|is) revoked|invalidated oauth token/i, 'token_revoked', 'Lỗi xác thực agent', '401 · token_revoked: Phiên đăng nhập đã bị thu hồi.', 'Liên hệ quản trị viên đăng xuất và đăng nhập lại tài khoản agent, rồi thử lại.'],
+  [/\b(?:invalid_grant|invalid_token|token_expired|unauthorized|authentication_error|invalid_api_key)\b|\b(?:http|status(?: code)?|httpStatusCode|error|api)[\"']?\s*[:=]?\s*401\b|\b401\s+unauthorized\b|(?:access|refresh|oauth) token (?:has )?expired|(?:please )?(?:log|sign) in again|not authenticated|authentication failed/i, 'authentication', 'Lỗi xác thực agent', 'Tài khoản hoặc phiên xác thực của agent không còn hợp lệ.', 'Liên hệ quản trị viên kiểm tra và đăng nhập lại tài khoản agent.'],
+  [/\b(?:permission_denied|forbidden)\b|\b(?:http|status(?: code)?|httpStatusCode|error|api)[\"']?\s*[:=]?\s*403\b/i, 'access_denied', 'Agent không có quyền truy cập', 'Dịch vụ từ chối quyền truy cập của agent.', 'Liên hệ quản trị viên kiểm tra quyền hoặc cấu hình tài khoản.'],
+  [/\b(?:rate_limit_exceeded|insufficient_quota|resource_exhausted|too many requests)\b|\b(?:http|status(?: code)?|httpStatusCode|error|api)[\"']?\s*[:=]?\s*429\b|rate limit|quota exceeded/i, 'rate_limit', 'Agent bị giới hạn sử dụng', 'Dịch vụ giới hạn lượt gọi hoặc hạn mức sử dụng.', 'Thử lại sau hoặc liên hệ quản trị viên kiểm tra hạn mức.'],
+  [/\b(?:AGENT_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT)\b|vượt timeout|quá thời gian|timed out|timeout exceeded|deadline exceeded|request timeout/i, 'timeout', 'Agent phản hồi quá thời gian', 'Agent không phản hồi trong thời gian cho phép.', 'Thử lại hoặc liên hệ quản trị viên kiểm tra timeout và kết nối.'],
+  [/\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|UND_ERR_CONNECT_TIMEOUT)\b|transport channel closed|connection (?:closed|refused|reset|failed|lost)|network (?:error|unreachable)|fetch failed|socket hang up|kết nối CLI đã đóng|CLI đã dừng|không thể kết nối/i, 'connection', 'Mất kết nối với agent', 'Không thể duy trì kết nối với dịch vụ hoặc CLI của agent.', 'Liên hệ quản trị viên kiểm tra agent và kết nối, rồi thử lại.'],
+  [/\b(?:ENOENT|command not found|executable not found)\b/i, 'agent_unavailable', 'Agent chưa khả dụng', 'Không tìm thấy chương trình thực thi của agent.', 'Liên hệ quản trị viên kiểm tra cài đặt và cấu hình agent.'],
+  [/\b(?:service_unavailable|overloaded_error|bad_gateway)\b|\b(?:http|status(?: code)?|httpStatusCode|error|api)[\"']?\s*[:=]?\s*50[0234]\b|service unavailable|bad gateway/i, 'service_unavailable', 'Dịch vụ agent chưa khả dụng', 'Dịch vụ agent đang gặp sự cố tạm thời.', 'Thử lại sau; liên hệ quản trị viên nếu sự cố tiếp diễn.'],
+];
+function employeeAgentErrors(run, request, failedTasks) {
+  const errors = [], seen = new Set();
+  const members = [...(run.members || []), ...(run.historicalMembers || [])].filter(m => providers.has(m.provider));
+  const add = (raw, member) => {
+    if (typeof raw !== 'string' || !member || errors.length >= 10) return;
+    // The runner prefixes provider exceptions with a server-owned Agent label.
+    // Never display the prefix or any matched substring from the diagnostic.
+    const body = raw.slice(0, 12000);
+    const prefix = `Agent: ${member.name} (${member.id}) · ${member.provider} · `;
+    if (!body.startsWith(prefix)) return;
+    const lineEnd = body.indexOf('\n');
+    if (lineEnd < 0) return;
+    const detail = body.slice(lineEnd + 1);
+    const kind = agentErrorKinds.find(([pattern]) => pattern.test(detail));
+    if (!kind) return;
+    const [,code,title,description,action] = kind;
+    const key = JSON.stringify([member.id, code]);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const provider = {codex:'Codex',claude:'Claude',gemini:'Antigravity'}[member.provider];
+    errors.push({code,title,description,action,agent:approvedName(member.name, 'Agent'),provider});
+  };
+  for (const task of failedTasks) {
+    const attempt = task.attempts?.at(-1);
+    if (attempt?.status === 'failed') add(attempt.error, members.find(m => m.id === (attempt.memberId || task.memberId)));
+  }
+  if (!request || ['failed','incomplete','interrupted'].includes(request.status)) {
+    // stopReason is request-local, including historic reports. The top-level
+    // run.error is used only for the current request or legacy no-ledger runs.
+    const candidates = [request?.stopReason];
+    if (!request || run.requestId === request.id) candidates.push(run.error);
+    for (const raw of candidates) {
+      if (typeof raw !== 'string') continue;
+      // A combined runner diagnostic can include arbitrary Worker report text;
+      // do not match through it. The failed task attempts above are authoritative.
+      for (const member of members) add(raw, member);
+    }
+  }
+  return errors;
+}
 export function employeeRunView(run, record, files = [], changeCount = null, adminView = false) {
   const pending = run.directPrompt;
   const pendingText = pending && (adminView ? pending.text : (record.messages || []).find(m => m.requestId === pending.id)?.text);
@@ -192,6 +246,7 @@ export function employeeRunView(run, record, files = [], changeCount = null, adm
   const failed = tasks.filter((t) => ['failed', 'blocked', 'rejected', 'interrupted'].includes(t.status));
   const error =
     !reviewRequired && (failed.length > 0 || ['failed', 'incomplete', 'interrupted'].includes(rstatus) || current === 'failed');
+  const agentErrors = error ? employeeAgentErrors(run, request, failed) : [];
   const steps =
     direct && completed
       ? [
@@ -261,10 +316,12 @@ export function employeeRunView(run, record, files = [], changeCount = null, adm
     totalTasks: tasks.length,
     reviewRequired,
     review: reviewRequired ? {title:'Cần người dùng nghiệm thu',description:'Worker đã gửi kết quả; Leader chưa nghiệm thu đầy đủ.',action:'Xem kết quả và phản hồi nếu cần điều chỉnh.'} : null,
+    requiresMemberConfiguration: run.requiresMemberConfiguration === true,
     hasError: error,
     error: error
       ? {
-          title: 'Một phần công việc chưa hoàn tất',
+          title: agentErrors.length ? 'Agent gặp sự cố' : 'Một phần công việc chưa hoàn tất',
+          agentErrors,
           description: failed.length
             ? `${failed.length} nhiệm vụ cần được kiểm tra hoặc thực hiện lại.`
             : 'Lượt làm việc chưa hoàn tất.',
@@ -293,9 +350,13 @@ export function employeeRunView(run, record, files = [], changeCount = null, adm
               (previewFiles.length ? ' Xem các tệp kết quả được chia sẻ.' : '')
         : rstatus === 'running'
           ? 'Kết quả của lượt này sẽ xuất hiện khi Team hoàn tất.'
-          : previewFiles.length
-            ? 'Các tệp kết quả của lượt này đã sẵn sàng xem trước.'
-            : 'Agent Harbor đang xử lý hoặc chờ nhiệm vụ tiếp theo.',
+          : agentErrors.length
+            ? [...new Set(agentErrors.map(item => item.title))].join(' · ')
+            : previewFiles.length
+              ? 'Các tệp kết quả của lượt này đã sẵn sàng xem trước.'
+              : error
+                ? 'Lượt làm việc chưa hoàn tất. Xem Chi tiết lỗi để biết thêm thông tin.'
+                : 'Agent Harbor đang xử lý hoặc chờ nhiệm vụ tiếp theo.',
       verified: completed && !direct && tasks.length > 0 && accepted === tasks.length,
     },
     members,
@@ -401,7 +462,7 @@ function employeeReply(run, record, target, adminView) {
 function employeeHistory(run, record, files, adminView, inputs=[]) {
   const requests = (run.harness?.requests || []).slice(-100);
   return requests.slice(0, -1).map((request, index) => {
-    const oldRun = { ...run, directPrompt: null, status: request.status, harness: { requests: [request] } };
+    const oldRun = { ...run, directPrompt: null, error: null, requestId: request.id, status: request.status, harness: { requests: [request] } };
     const matched = requestOwnedMedia(request, requests, files);
     const view = employeeRunView(oldRun, { ...record, messages: [] }, matched);
     const parts = adminView ? employeeResultParts(request.result || '', files) : [];
@@ -447,6 +508,7 @@ export function installEmployeeWorkspace(
     media,
     reviews,
     attachments,
+    teamBrowser,
     operationLocks,
     setCookie,
     requireAdmin,
@@ -595,14 +657,14 @@ export function installEmployeeWorkspace(
       !run.members?.some((m) => m.accessMode === 'full-access')));
   }
   function canExecuteTask(user, own, run) {
-    return Boolean(run?.canContinue && canManageTask(user, own, run));
+    return Boolean(run?.canContinue && !run.requiresMemberConfiguration && canManageTask(user, own, run));
   }
   function taskMenuControls(user, own, run) {
     const manage = canManageTask(user, own, run);
     return {
       canManage: manage,
       canPause: manage && Boolean(run.canContinue) && ['running','idle'].includes(run.status),
-      canResume: manage && Boolean(run.canContinue) && ['paused','stopped','hibernated','failed','completed'].includes(run.status),
+      canResume: manage && !run.requiresMemberConfiguration && Boolean(run.canContinue) && ['paused','stopped','hibernated','failed','completed'].includes(run.status),
       canArchive: manage && Boolean(run.canContinue) && run.status !== 'pausing',
     };
   }
@@ -686,6 +748,27 @@ export function installEmployeeWorkspace(
     res.json({ ok: true });
   });
   router.use(auth);
+  router.get('/tasks/:id/browser/stream', wrap(async (req,res) => {
+    if (!teamBrowser) throw safeError(404,'Browser đang tạm tắt.');
+    const {own,run}=safeTask(req);
+    if (!teamBrowser || !canManageTask(req.employee,own,run)) throw safeError(403,'Task chưa được cấp quyền Browser.');
+    await teamBrowser.stream(own.id,res,()=>{
+      try{const fresh=session(req);if(!fresh||fresh.id!==req.employee.id)return false;const latest=safeTask({params:req.params,employee:fresh});return canManageTask(fresh,latest.own,latest.run);}catch{return false;}
+    });
+  }));
+  router.get('/tasks/:id/browser', wrap(async (req,res) => {
+    if (!teamBrowser) throw safeError(404,'Browser đang tạm tắt.');
+    const {own,run}=safeTask(req);
+    if (!teamBrowser || !canManageTask(req.employee,own,run)) throw safeError(403,'Task chưa được cấp quyền Browser.');
+    res.set('Cache-Control','no-store').json(await teamBrowser.run(own.id,{action:'snapshot'}));
+  }));
+  router.post('/tasks/:id/browser', wrap(async (req,res) => {
+    if (!teamBrowser) throw safeError(404,'Browser đang tạm tắt.');
+    const {own,run}=safeTask(req);
+    if (!teamBrowser || !canExecuteTask(req.employee,own,run)) throw safeError(403,'Task chưa được cấp quyền Browser.');
+    res.set('Cache-Control','no-store').json(await teamBrowser.run(own.id,req.body));
+  }));
+
   // The client selects only a published Team member. Never accept account IDs,
   // models, cwd, prompts or execution permissions from an employee probe request.
   router.post('/teams/:teamId/agents/:agentId/probe', wrap(async (req,res) => {

@@ -112,3 +112,61 @@ test('Employee direct prompts and archived conversations project only recorded e
  assert.deepEqual(projection.map(m=>m.text),['Initial request','My public request','Yêu cầu đã gửi tới Team.','Đã ghi nhận kết quả của lượt làm việc.']);
  assert.equal(employeeArchiveMessages(messages,record,true)[2].text,pending.text);
 });
+
+test('employee gets a fixed authentication diagnosis for a revoked Codex token, never raw provider logs',()=>{
+ const record={id:'run',name:'Fixture',teamId:'team',messages:[]};
+ const leader={id:'internal-leader-id',name:'Default on Mac',provider:'codex',model:'gpt-6.1-sol'};
+ const secret='fixture-secret-never-expose';
+ const diagnostic=`Agent: ${leader.name} (${leader.id}) · codex · gpt-6.1-sol
+Codex: lượt xử lý failed · turn 01a2ba57-58a7-7f22-af00-83ed1db2bc4e.
+message: Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.
+codexErrorInfo: unauthorized
+ERROR rmcp: Transport channel closed, status: 401, code: token_revoked, Authorization: Bearer ${secret}, /private/secret/path`;
+ const request={id:'req',status:'failed',stopReason:diagnostic,tasks:[]};
+ const run={status:'idle',requestId:'req',error:diagnostic,leaderId:leader.id,members:[leader],harness:{requests:[request]}};
+ const view=employeeRunView(run,record);
+ assert.equal(view.hasError,true);
+ assert.equal(view.error.agentErrors.length,1);
+ assert.deepEqual(view.error.agentErrors[0],{
+  code:'token_revoked',title:'Lỗi xác thực agent',description:'401 · token_revoked: Phiên đăng nhập đã bị thu hồi.',
+  action:'Liên hệ quản trị viên đăng xuất và đăng nhập lại tài khoản agent, rồi thử lại.',agent:'Default on Mac',provider:'Codex'
+ });
+ assert.equal(view.result.description,'Lỗi xác thực agent');
+ assert.doesNotMatch(JSON.stringify(view.result),/Default on Mac|401|token_revoked|đăng nhập lại/);
+ for(const privateText of [secret,'rmcp','/private/secret/path','01a2ba57','codexErrorInfo','internal-leader-id']) assert.ok(!JSON.stringify(view.error).includes(privateText));
+ // Legacy and historic request-local stopReason is sufficient without current run.error.
+ assert.equal(employeeRunView({...run,requestId:'new',error:null},record).error.agentErrors[0].code,'token_revoked');
+ // The next request must never inherit an old request's diagnosis.
+ assert.deepEqual(employeeRunView({...run,requestId:'new',harness:{requests:[{...request,id:'other',stopReason:'leader_incomplete'}]}},record).error.agentErrors,[]);
+});
+
+test('employee classifies unresolved Worker connection, timeout, auth, quota and unavailable errors without echoing diagnostics',()=>{
+ const record={id:'run',name:'Fixture',teamId:'team',messages:[]};
+ const worker={id:'worker',name:'Video Worker',provider:'claude'};
+ const cases=[
+  ['Connection closed: ECONNRESET','connection'],
+  ['Claude: kết nối CLI đã đóng.','connection'],
+  ['claude: quá thời gian initialize.','timeout'],
+  ['Request failed: ETIMEDOUT','timeout'],
+  ['message: authentication failed','authentication'],
+  ['HTTP 403 Forbidden','access_denied'],
+  ['{"status": 429}','rate_limit'],
+  ['spawn /private/bin/agent ENOENT','agent_unavailable'],
+  ['HTTP 503 service unavailable','service_unavailable'],
+  ['Unknown private report: secret-example','none'],
+ ];
+ for(const [detail,expected] of cases){
+  const diagnostic=`Agent: Video Worker (worker) · claude · default\n${detail}\nprivate fixture-secret`;
+  const attempt={memberId:'worker',status:'failed',error:diagnostic};
+  const request={id:'one',status:'failed',stopReason:'leader_incomplete',tasks:[{id:'task',memberId:'worker',status:'failed',attempts:[attempt]}]};
+  const view=employeeRunView({status:'idle',members:[worker],harness:{requests:[request]}},record);
+  assert.equal(view.error.agentErrors[0]?.code||'none',expected,detail);
+  if(expected!=='none')assert.equal(view.result.description,view.error.agentErrors[0].title);
+  assert.doesNotMatch(JSON.stringify(view.result),/Video Worker|ECONNRESET|fixture-secret/);
+  assert.ok(!JSON.stringify(view.error).includes('fixture-secret'));
+  assert.ok(!JSON.stringify(view.error).includes('/private/bin/agent'));
+  // A later successful retry must not expose the earlier failed attempt.
+  const retry={...request,status:'completed',tasks:[{...request.tasks[0],status:'accepted',attempts:[attempt,{memberId:'worker',status:'reported'}]}]};
+  assert.equal(employeeRunView({status:'idle',members:[worker],harness:{requests:[retry]}},record).error,null);
+ }
+});

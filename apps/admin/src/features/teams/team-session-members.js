@@ -18,6 +18,7 @@ export function getSessionMembers(configuration, library = {}) {
   const byId = new Map(catalog.map(member => [member.id, { ...member, savedSessionMember: selectedIds.includes(member.id) }]));
   for (const member of snapshot) {
     const previousCatalog = byId.get(member.id);
+    if (!configuration.configurationLocked && !previousCatalog) continue;
     const formerLeader = !configuration.configurationLocked && library.leaderId && library.leaderId !== configuration.leaderId && member.id === configuration.leaderId;
     byId.set(member.id, { ...previousCatalog, ...member, savedSessionMember: true, ...(formerLeader ? { accessMode: memberAccess(previousCatalog || {}) } : {}) });
   }
@@ -31,7 +32,7 @@ export function renderSessionMemberRoster({ members, initial, leaderId, fixedLea
   const count = initial.size;
   const ordered = [...members].sort((a, b) => Number(b.id === leaderId) - Number(a.id === leaderId));
   const label = editing ? ui('Thành viên trong phiên') : ui('Agents tham gia phiên · chọn 2–10');
-  const description = locked ? ui('Model, effort, quyền, timeout và thành viên áp dụng từ yêu cầu tiếp theo; không ngắt lượt đang chạy.') : editing ? ui('Chọn 2–10 agents. Không thể gỡ Leader; thay đổi áp dụng từ yêu cầu tiếp theo.') : fixedLeader ? ui('Leader luôn tham gia. Đổi Leader trong Cấu hình team & agent.') : ui('Chưa chọn Leader cho team. Phiên mới dùng thành viên đầu tiên được chọn.');
+  const description = locked ? ui('Model, effort, quyền, timeout và thành viên áp dụng từ yêu cầu tiếp theo; không ngắt lượt đang chạy.') : editing ? ui(fixedLeader ? 'Chọn 2–10 agents. Không thể gỡ Leader; thay đổi áp dụng từ yêu cầu tiếp theo.' : 'Chọn Leader và các agents còn hoạt động; thay đổi áp dụng từ yêu cầu tiếp theo.') : fixedLeader ? ui('Leader luôn tham gia. Đổi Leader trong Cấu hình team & agent.') : ui('Chưa chọn Leader cho team. Phiên mới dùng thành viên đầu tiên được chọn.');
   const timeoutLabel = ui('Timeout (giây)');
   const hint = ui('Timeout tính theo giây cho mỗi lượt xử lý (1–86400). Mặc định: 1800 giây.');
   return ui`<fieldset class="team-session-agents team-session-member-roster"><legend>${label}</legend><p class="directory-help">${description}</p>${ordered.map((member, index) => {
@@ -168,4 +169,5 @@ export function bindSessionMemberRoster(form, { getLeader, syncLeader, onLeaderC
     }
   }
   update();
+  return { update };
 }

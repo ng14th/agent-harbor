@@ -8,6 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Agent Harbor · Employee Workspace</title>
     <link rel="stylesheet" href="/employee/workspace.css" />
+    <link rel="stylesheet" href="/team-browser-panel.css" />
   </head>
   <body>
     <!-- shared-ui-icon-sprite -->
@@ -119,6 +120,7 @@
                   <div class="subhead chat-task-subhead">Client ↔ Team<span id="taskCreatedAt" hidden></span></div>
                 </div>
                 <div class="head-right chat-heading-actions">
+                  <button type="button" class="ghost employee-browser-trigger" id="employeeBrowser" hidden style="display:none!important" aria-label="Browser" title="Browser trên server" aria-pressed="false" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg><span>Browser</span></button>
                   <span class="status chat-task-status" data-tone="neutral" role="status"
                     ><i class="dot" aria-hidden="true"></i><span id="taskState">Chờ chọn task</span></span
                   >

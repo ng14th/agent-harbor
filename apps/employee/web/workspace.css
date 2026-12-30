@@ -6794,3 +6794,37 @@ html[data-input-modality='keyboard'] :is(button,input,select,textarea,a,[tabinde
  #results-card .gallery-asset{container-type:inline-size;}
  @container(max-width:125px){#results-card .asset-media-spec:not([hidden]){top:auto;bottom:5px;right:4px;}#results-card .asset-media-format{left:4px;}}
 }
+
+/* Employee-safe provider diagnostics, including multiple affected agents. */
+.report-errors .agent-error-detail + .agent-error-detail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #dce2d1);
+}
+.report-errors .agent-error-detail > strong {
+  font-size: 13px;
+  color: var(--employee-state-error, #a12828);
+}
+
+/* Browser mode has one definite viewport-height shell. Only the conversation,
+   task list, and browser stage can scroll; history cannot expand the grid. */
+#employeeApp:not([hidden]):has(.grid.harbor-browser-open){
+  display:flex;flex-direction:column;height:var(--employee-mobile-height,100dvh);min-height:0;overflow:clip;
+}
+#employeeApp:has(.grid.harbor-browser-open)>.workspace-header{flex:none;}
+#workspaceShell:has(.grid.harbor-browser-open){flex:1 1 0;min-height:0;height:auto;overflow:clip;}
+#workspaceShell:has(.grid.harbor-browser-open)>.workspace-content{display:flex;flex-direction:column;min-height:0;height:auto;overflow:clip;}
+#workspaceShell .workspace-content .grid.harbor-browser-open{display:grid!important;grid-template-areas:"chat browser"!important;grid-template-columns:minmax(0,43fr) minmax(0,57fr)!important;grid-template-rows:minmax(0,1fr)!important;flex:1 1 0;height:auto;min-height:0;overflow:clip;gap:8px;}
+#workspaceShell .grid.harbor-browser-open #chat-card>.card-head,#workspaceShell .grid.harbor-browser-open #chat-card>.composer{flex:none;}
+#workspaceShell .grid.harbor-browser-open #chat-card>.chat{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;}
+
+#workspaceShell .grid.harbor-browser-open #results-card,#workspaceShell .grid.harbor-browser-open #flow-card{display:none!important}
+#workspaceShell .grid.harbor-browser-open #chat-card{grid-area:chat;height:auto;min-height:0;overflow:clip}
+#workspaceShell .grid.harbor-browser-open .harbor-browser-panel{grid-area:browser;background:var(--card,#f8faf2)}
+.employee-browser-trigger{display:inline-flex;align-items:center;gap:4px}
+.employee-browser-trigger[aria-pressed=true]{color:var(--green,#235d38);border:1px solid currentColor}
+@media(max-width:900px){
+ #workspaceShell .workspace-content .grid.harbor-browser-open{grid-template-areas:"browser"!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}
+ #workspaceShell .grid.harbor-browser-open #chat-card{display:none!important}
+ .employee-browser-trigger span{display:none}
+}

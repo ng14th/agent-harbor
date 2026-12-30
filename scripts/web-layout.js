@@ -20,6 +20,9 @@ export function copyEmployeeWeb(outDir) {
   copyFileSync(join(commonRoot,'dialog-light-dismiss.js'),join(dest,'dialog-light-dismiss.js'));
   copyFileSync(join(commonRoot,'team-request-review.js'),join(dest,'team-request-review.js'));
   copyFileSync(join(commonRoot,'mobile-session-swipe.js'),join(dest,'mobile-session-swipe.js'));
+  copyFileSync(join(commonRoot,'team-browser-panel.js'),join(dest,'team-browser-panel.js'));
+  copyFileSync(join(commonRoot,'team-browser-feature.js'),join(dest,'team-browser-feature.js'));
+  copyFileSync(join(commonRoot,'browser-frame-decoder.js'),join(dest,'browser-frame-decoder.js'));
   copyFileSync(join(commonRoot,'assets/ai/codex.svg'),join(dest,'codex.svg'));
   copyFileSync(join(commonRoot,'assets/ai/antigravity-color.png'),join(dest,'antigravity.png'));
   copyCommonWeb(outDir);

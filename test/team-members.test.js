@@ -129,7 +129,10 @@ test('removing owned members deletes clone accounts and folders, preserves origi
     assert.ok(!existsSync(profiles[0].path));
     for (const source of f.sources) assert.ok(existsSync(f.monitor.accounts.configPath(source)));
     assert.deepEqual(readFileSync(jobPath), job);
-    assert.equal((await f.request(`/team-runs/${run.session.id}`)).body.members.length, 2);
+    const changedRun = (await f.request(`/team-runs/${run.session.id}`)).body;
+    assert.equal(changedRun.members.length, 1);
+    assert.equal(changedRun.historicalMembers.length, 1);
+    assert.equal(changedRun.requiresMemberConfiguration, true);
     await f.monitor.close(); await f.open();
     assert.equal((await f.request('/teams/import', 'POST', { path: team.path })).status, 200);
     assert.equal((await f.request(`/agents?teamId=${team.id}`)).body.agents.length, 1);
@@ -680,5 +683,77 @@ test('removing a managed Claude clone deletes only its team-owned member folder 
   assert.equal((await f.request('/teams/'+team.id+'/members/'+member.id,'DELETE')).status,200);
   assert.equal(existsSync(member.path),false);assert.ok(existsSync(original));
   assert.ok(f.monitor.accounts.get(source.id));assert.equal(f.monitor.accounts.get(member.accountId),undefined);
+ }finally{await f.close();}
+});
+
+test('deleting a Leader removes it from every stopped session roster and requires an explicit replacement without losing history', async () => {
+  const f=await fixture();
+  try {
+    const team=(await f.request('/teams','POST',{name:'Roster repair',path:join(f.root,'roster-repair'),accountIds:f.sources.map(source=>source.id)})).body;
+    const [leader,worker,other]=team.members.map(member=>member.id);
+    assert.equal((await f.request('/teams/'+team.id+'/leader','PUT',{leaderId:leader})).status,200);
+    f.monitor.accounts.cliCommand=()=>process.execPath;
+    let ordinal=0;f.monitor.terminals.create=()=>({id:'repair-'+(++ordinal),status:'running',createdAt:new Date().toISOString()});
+    const made=[];
+    for (let i=0;i<2;i++) {
+      const result=await f.request('/team-runs','POST',{teamId:team.id,name:'Saved '+i,cwd:f.root,prompt:'Fixture question',coordinationPrompt:'Coordinate',agentIds:[leader,worker,other],leaderId:leader});
+      assert.equal(result.status,201,JSON.stringify(result.body));
+      const file=join(f.root,'team-runs',result.body.run.id,'state.json');
+      const snapshot=JSON.stringify({status:'stopped',messages:[{kind:'task',agentId:'user',text:'History'},{kind:'result',agentId:leader,text:'Old result'}],harness:{requests:[]}});
+      writeFileSync(file,snapshot); made.push({id:result.body.session.id,file,snapshot});
+    }
+    assert.equal((await f.request('/teams/'+team.id+'/members/'+leader,'DELETE')).status,200);
+    for(const {id,file,snapshot} of made) {
+      const endpoint='/team-runs/'+id;
+      const view=(await f.request(endpoint)).body;
+      assert.equal(view.requiresMemberConfiguration,true);
+      assert.equal(view.leaderId,null);
+      assert.deepEqual(view.members.map(m=>m.id),[worker,other]);
+      assert.ok(view.historicalMembers.some(m=>m.id===leader));
+      assert.equal(readFileSync(file,'utf8'),snapshot);
+      const config=(await f.request(endpoint+'/configuration')).body;
+      assert.equal(config.requiresMemberConfiguration,true);
+      assert.equal(config.leaderId,null);
+      assert.deepEqual(config.agentIds,[worker,other]);
+      const denied=await f.request(endpoint+'/resume','POST',{});
+      assert.equal(denied.status,409,JSON.stringify(denied.body));
+      assert.match(denied.body.error,/Cấu hình phiên/);
+      const repaired=await f.request(endpoint+'/configuration','PUT',{...config,leaderId:worker});
+      assert.equal(repaired.status,200,JSON.stringify(repaired.body));
+      assert.equal(repaired.body.leaderId,worker);
+      assert.equal(repaired.body.requiresMemberConfiguration,false);
+      assert.equal(readFileSync(file,'utf8'),snapshot);
+    }
+    // Removing just the Worker retains the new Leader and blocks execution
+    // until enough available participants are chosen.
+    assert.equal((await f.request('/teams/'+team.id+'/members/'+other,'DELETE')).status,200);
+    const config=(await f.request('/team-runs/'+made[0].id+'/configuration')).body;
+    assert.equal(config.leaderId,worker);assert.deepEqual(config.agentIds,[worker]);assert.equal(config.requiresMemberConfiguration,true);
+  } finally {await f.close();}
+});
+
+test('removing a Worker and saving an otherwise unchanged smaller roster repairs the run; re-adding a shared agent never selects it automatically',async()=>{
+ const f=await fixture();
+ try {
+  const path=f.monitor.accounts.configPath(f.sources[0]);
+  const team=(await f.request('/teams/import','POST',{path})).body;
+  await f.request('/teams/'+team.id+'/members','POST',{accountIds:[f.sources[1].id,f.sources[2].id]});
+  const catalog=(await f.request('/agents?teamId='+team.id)).body;
+  const [leader,worker,removed]=catalog.agents.map(row=>row.id);
+  f.monitor.accounts.cliCommand=()=>process.execPath;
+  f.monitor.terminals.create=()=>({id:'shared-repair',status:'running',createdAt:new Date().toISOString()});
+  const result=await f.request('/team-runs','POST',{teamId:team.id,name:'Saved run',cwd:f.root,prompt:'Fixture',coordinationPrompt:'Coordinate',agentIds:[leader,worker,removed],leaderId:leader});
+  assert.equal(result.status,201,JSON.stringify(result.body));
+  const endpoint='/team-runs/shared-repair/configuration';
+  const target=catalog.agents.find(row=>row.id===removed);
+  assert.equal((await f.request('/teams/'+team.id+'/members/'+removed,'DELETE')).status,200);
+  assert.equal((await f.request('/teams/'+team.id+'/members','POST',{accountIds:[target.accountId]})).status,200);
+  const config=(await f.request(endpoint)).body;
+  assert.equal(config.requiresMemberConfiguration,true);
+  assert.deepEqual(config.agentIds,[leader,worker]);
+  const repaired=await f.request(endpoint,'PUT',config);
+  assert.equal(repaired.status,200,JSON.stringify(repaired.body));
+  assert.equal(repaired.body.requiresMemberConfiguration,false);
+  assert.deepEqual(repaired.body.agentIds,[leader,worker]);
  }finally{await f.close();}
 });

@@ -279,6 +279,23 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
       throw error;
     } finally { rmSync(temp, { force: true }); }
   }
+  function markRemovedSessionMembers(teamId, agents) {
+    const runs = store.get('teamRuns') || [];
+    let changed = false;
+    const next = runs.map(run => {
+      if (run.archivedAt || (run.teamId || 'legacy') !== teamId) return run;
+      const removed = (run.members || []).filter(member => agents.some(agent => agent.accountId === member.accountId &&
+        (agent.id === member.id || run.members.filter(row => row.accountId === member.accountId).length === 1)));
+      if (!removed.length) return run;
+      const keys = new Set(run.removedSessionMemberKeys || []);
+      const size = keys.size;
+      for (const member of removed) keys.add(JSON.stringify([member.id, member.accountId]));
+      if (size === keys.size) return run;
+      changed = true;
+      return { ...run, removedSessionMemberKeys: [...keys] };
+    });
+    if (changed) store.set('teamRuns', next);
+  }
   function removeMember(id, agentId, isBusy = () => false) {
     const team = get(id), catalog = legacyLibrary(team.id);
     const excluded = (store.get('teamExcludedAgents:' + catalog.path) || []).find(row => row.path === join(team.agentsPath, agentId));
@@ -287,6 +304,8 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
     const agent = catalog.agents.find(agent => agent.id === agentId) || (ownedExcluded ? { id: agentId, path: excluded.path, accountId: excluded.accountId } : null);
     if (!agent) { const error = new Error('Agent không còn trong team này.'); error.status = 404; throw error; }
     const account = accounts.get(agent.accountId);
+    if (activeRuns().some(run => run.teamId === team.id && (run.members || []).some(member => member.accountId === agent.accountId && member.id === agent.id)))
+      throw Object.assign(new Error('Tạm dừng các phiên đang sử dụng agent trước khi gỡ thành viên.'), { status: 409 });
     if (account?.provider === 'gemini' && busy(account.id)) throw Object.assign(new Error('Dừng các phiên đang dùng Antigravity của team trước khi gỡ thành viên.'), { status: 409 });
     const snapshot = account && accounts.snapshot(account);
     const member = team.members?.find(member => member.id === agent.id && member.accountId === account?.id);
@@ -321,6 +340,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
           renameSync(temp, manifest); replaced = true;
         }
         if (catalog.leaderId === agent.id) store.set('teamLeader:' + id, null);
+        markRemovedSessionMembers(team.id, [agent]);
         if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
         else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
         const excludedKey = 'teamExcludedAgents:' + catalog.path;
@@ -361,6 +381,7 @@ export function createTeamFolders(store, accounts, legacyLibrary, { busy = () =>
         for (const update of staged) writeFileSync(update.temp, update.content, { mode: statSync(update.file).mode & 0o777, flag: 'wx' });
         for (const { team, catalog, matched, updated } of changes) {
           if (matched.some(agent => agent.id === catalog.leaderId)) store.set('teamLeader:' + team.id, null);
+          markRemovedSessionMembers(team.id, matched);
           if (team.legacy) store.set('agentLibrary', { ...store.get('agentLibrary'), additionalAccountIds: updated.additionalAccountIds });
           else store.set('teamFolders', records().map(row => row.id === team.id ? updated : row));
           const key = 'teamExcludedAgents:' + catalog.path, previous = store.get(key) || [];

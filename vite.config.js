@@ -15,6 +15,9 @@ export default defineConfig({
       const files={
         '/employee/zip-store.js':join(commonRoot,'zip-store.js'),
         '/employee/mobile-session-swipe.js':join(commonRoot,'mobile-session-swipe.js'),
+        '/employee/team-browser-panel.js':join(commonRoot,'team-browser-panel.js'),
+        '/employee/team-browser-feature.js':join(commonRoot,'team-browser-feature.js'),
+        '/employee/browser-frame-decoder.js':join(commonRoot,'browser-frame-decoder.js'),
         '/employee/codex.svg':join(commonRoot,'assets/ai/codex.svg'),
         '/employee/antigravity.png':join(commonRoot,'assets/ai/antigravity-color.png'),
       };

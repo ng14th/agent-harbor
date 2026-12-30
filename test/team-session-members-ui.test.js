@@ -188,3 +188,12 @@ test('new Admin roster has independent checks and uses configured default timeou
   assert.match(created,/data-session-member-timeout value="240"/);assert.match(created,/data-session-member-timeout value="330"/);
   assert.doesNotMatch(renderSessionMemberRoster({...opts,editing:true}),/data-session-agent-probe="/);
 });
+
+test('unlocked repair roster never restores an agent absent from the current library',()=>{
+ const repaired={...configuration,configurationLocked:false,requiresMemberConfiguration:true,leaderId:null};
+ const available={agents:[catalog.agents[1],catalog.agents[2]],leaderId:null};
+ const rows=getSessionMembers(repaired,available);
+ assert.deepEqual(rows.map(row=>row.id),['two','three']);
+ assert.equal(rows[0].savedSessionMember,true);
+ assert.equal(rows[1].savedSessionMember,false);
+});

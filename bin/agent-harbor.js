@@ -16,7 +16,7 @@ if (process.argv.length === 3 && ['--version', '-v'].includes(process.argv[2])) 
 }
 let command, port, noStart;
 try {
-  if (process.argv[2] === 'update' && process.argv.length === 3) command = 'update';
+  if (['update','browser-setup'].includes(process.argv[2]) && process.argv.length === 3) command = process.argv[2];
   else ({ command, port, noStart } = serviceArgs());
 }
 catch (error) {
@@ -31,6 +31,10 @@ function run(program, args) {
   const result = spawnSync(program, args, { cwd: root, stdio: 'inherit', env: process.env });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
+}
+if (command === 'browser-setup') {
+  run(process.execPath, [resolve(root, 'scripts/team-browser-setup.js')]);
+  process.exit(0);
 }
 if (command === 'update') {
   run(process.execPath, [resolve(root, 'scripts/update.js')]);

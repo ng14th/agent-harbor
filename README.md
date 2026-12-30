@@ -174,6 +174,16 @@ Run `agent-harbor update` from a clean checkout with a tracking branch. It fast-
 - **Agents and Teams:** configure [profiles](docs/user-guide.en.md#en-agents), [Team roles and skills](docs/user-guide.en.md#en-teams), and [subagents](docs/terminal-subagents.md).
 - **Storage and network:** data defaults to `~/.local/share/terminal-monitor/` (`DATA_DIR` for manual runs). The installed service binds to localhost. See [network configuration](docs/network-access.md).
 
+### Server-side Team Browser (optional)
+
+**Temporarily disabled:** Team Browser is hidden in Admin and Employee workspaces and its API and agent bridge are disabled. The implementation is retained for future re-enablement. Computer Use and Web Preview are unchanged.
+
+When the feature is re-enabled, on a macOS or Linux server with Docker Compose, run `agent-harbor browser-setup` (or `npm run browser:setup` in a checkout). In Team chat, open **Browser** next to the conversation. Each task receives its own temporary Chromium context, separate cookies and tabs, and the Leader's next request can operate that same browser through a scoped local command bridge. Browser setup is a host operation, not an Employee API.
+
+- Browser and proxy run in separate Docker network roles; only public HTTP/HTTPS websites are allowed. Private, loopback, metadata, custom ports and IPv6-only destinations are blocked. No host browser profile, CDP port or shared login is exposed. Local development sites continue to use **Web preview**.
+- Employee access follows task ownership and execution grants. Desktop and mobile share the same browser context; hide the panel to return to chat, or choose Close browser to discard its temporary cookies and tabs. Inactive contexts expire after 20 minutes. Agent control is CLI Leader-only and subject to the agent's existing permissions.
+- This is a remote browser viewport (not an iframe or desktop Computer Use). Browser-specific protected media, extensions, file uploads/downloads and GPU-heavy editing are not guaranteed in the current implementation.
+
 ## Operations and further reading
 
 ```sh

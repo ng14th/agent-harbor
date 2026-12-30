@@ -73,7 +73,7 @@ export async function runTeam(job, history = [], runtime, revision = 0, checkpoi
     state.configurationSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion;
     state.accessPolicyVersion = teamAccessVersion; state.promptLogVersion = promptLogVersion;
-    state.promptControlsVersion = 1; state.directPromptVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
+    state.promptControlsVersion = 1; state.directPromptVersion = 1; state.teamCancelVersion = 1; state.teamBrowserVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true;
     state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid;
     state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });
@@ -528,7 +528,7 @@ export async function runConversation(job) {
   });
   function save() {
     state.revision = (state.revision || 0) + 1;
-    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.directPromptVersion = 1; state.teamCancelVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
+    state.configurationSupported = true; state.sessionModelUpdatesSupported = true; state.promptControlsVersion = 1; state.directPromptVersion = 1; state.teamCancelVersion = 1; state.teamBrowserVersion = 1; state.steerStatusSupported = true; state.memberPolicySupported = true; state.leaderSubagentsSupported = true; state.leaderSubagentSettingsSupported = true;
     state.diagnosticsVersion = 1; state.promptPolicyVersion = teamPromptVersion; state.promptFormatVersion = teamPromptFormatVersion; state.questionReviewVersion = questionReviewVersion; state.accessPolicyVersion = teamAccessVersion;
     state.promptLogVersion = promptLogVersion; state.liveActivityVersion = teamLiveActivityVersion; state.runnerPid = process.pid; state.agentSessions = runtime.snapshot();
     writeFileSync(join(job.path, 'state.tmp'), JSON.stringify(state), { mode: 0o600 });

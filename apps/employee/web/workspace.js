@@ -1,4 +1,6 @@
 import { storedZip } from './zip-store.js';
+import { teamBrowserEnabled } from './team-browser-feature.js';
+import { mountTeamBrowserPanel } from './team-browser-panel.js';
 import { employeeNeedsUserAcceptance } from './team-request-review.js';
 import { bindTeamCommands } from './team-command-input.js';
 import { bindMobileSessionSwipe } from './mobile-session-swipe.js';
@@ -129,6 +131,22 @@ let anim = true,
   adminView = false,
   sending = false;
 const urlId = (v) => encodeURIComponent(v);
+let browserPanel = null;
+function closeBrowserPanel(){ browserPanel?.dispose(); browserPanel=null; }
+if(teamBrowserEnabled){$('#employeeBrowser').hidden=false;$('#employeeBrowser').style.removeProperty('display');}
+$('#employeeBrowser').onclick = () => {
+  if(!teamBrowserEnabled)return;
+  if(browserPanel){closeBrowserPanel();return;}
+  if(!selected||!run?.canSend)return;
+  setMobilePanel(null,{focus:false});
+  browserPanel=mountTeamBrowserPanel($('.workspace-content .grid'),{
+    api, endpoint:'/tasks/'+urlId(selected)+'/browser', streamEndpoint:'/api/employee/tasks/'+urlId(selected)+'/browser/stream',
+    onClose:()=>{browserPanel=null;$('#employeeBrowser').setAttribute('aria-pressed','false');},
+    onAsk:()=>{if(matchMedia('(max-width:900px)').matches)closeBrowserPanel();const input=$('#msg');if(!input.disabled){if(!input.value)input.value='Dùng Browser của task này để ';input.focus();input.dispatchEvent(new Event('input',{bubbles:true}));}}
+  });
+  $('#employeeBrowser').setAttribute('aria-pressed','true');
+};
+
 async function api(path, options = {}) {
   const r = await fetch('/api/employee' + path, {
     ...options,
@@ -155,6 +173,7 @@ function toast(text) {
   t.timer = setTimeout(() => t.classList.remove('on'), 2800);
 }
 function renderLogin() {
+  closeBrowserPanel();
   setMobilePanel(null,{focus:false});
   setTaskHeader(null, null);
   closeTaskMenu();
@@ -611,6 +630,7 @@ function setTaskHeader(name, state, createdAt = null) {
   stamp.textContent = created ? ' · Tạo lúc ' + created : '';
 }
 async function selectTask(id) {
+  if(selected!==id)closeBrowserPanel();
   if(mobilePanel==='tasks')setMobilePanel(null,{focus:false});
   if (selected) taskDrafts.set(selected, $('#msg').value);
   selected = id;
@@ -959,7 +979,12 @@ function viewResultPresentation(view) {
     title: 'Đã có tệp kết quả · Đang xử lý',
     description: 'Tệp đã sẵn sàng xem; Team vẫn đang xử lý yêu cầu.' };
   return { ...result, title: 'Đã có kết quả để xem',
-    description: 'Tệp kết quả đã sẵn sàng xem; lượt làm việc chưa hoàn tất nghiệm thu.' };
+    description: view.error?.agentErrors?.length ? result.description : 'Tệp kết quả đã sẵn sàng xem; lượt làm việc chưa hoàn tất nghiệm thu.' };
+}
+function reportErrorMarkup(details) {
+  if (!details) return '<p>Không có lỗi được báo cáo.</p>';
+  if (!details.agentErrors?.length) return `<strong>${esc(details.title)}</strong><p>${esc(details.description)}</p><p>${esc(details.action)}</p>`;
+  return details.agentErrors.map(error => `<div class="agent-error-detail"><strong>${esc(error.title)}</strong><p><b>Agent:</b> ${esc(error.agent)} · ${esc(error.provider)}</p><p>${esc(error.description)}</p><p>${esc(error.action)}</p></div>`).join('');
 }
 function reportCard(view, current = true) {
   const key = view.requestId || 'current';
@@ -970,7 +995,7 @@ function reportCard(view, current = true) {
   const selectedTab = issue && (current ? tab : historyTabs.get(key)) === 'error' ? 'error' : 'result';
   const completed = steps.filter((s) => s.status === 'completed').length;
   const presentation=viewResultPresentation(view);
-  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, steps.length)) * 100}%"></span></div><div class="milestones">${steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>${review?'Chi tiết nghiệm thu':'Chi tiết lỗi'} ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? (view.workerAcceptanceRequired === false ? '<span>Leader trả kết quả</span>' : '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>') : ''}</div><div class="result-line"><strong>${esc(presentation.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(presentation.description)}</p>${fallbackResultMarkup(view)}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${details ? `<strong>${esc(details.title)}</strong><p>${esc(details.description)}</p><p>${esc(details.action)}</p>` : '<p>Không có lỗi được báo cáo.</p>'}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
+  return `<article class="employee-report" data-report-key="${esc(key)}"><div class="report-top"><img src="${logos.harbor}" alt=""><div class="report-owner"><strong>Agent Harbor</strong><span class="report-status" role="status" data-tone="${reportTone(view)}">${esc(reportLabel(view))}</span></div><span class="report-time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><strong><span ${current ? 'id="reportTiming"' : ''}>${esc(reportTiming(view))}</span></strong></span></div><div class="overview-heading"><div><strong>Tổng quan</strong></div><strong class="milestone-count">${completed}/${steps.length} mốc đã hoàn tất</strong></div><div class="milestone-bar"><span style="width:${(completed / Math.max(1, steps.length)) * 100}%"></span></div><div class="milestones">${steps.map((s) => `<div data-tone="${stepTone(s.status, view.requestStatus)}"><span class="milestone-status-icon">${toneGlyph(stepTone(s.status, view.requestStatus))}</span><span>${esc(s.title)}</span><small class="milestone-state-label">${esc(labels[s.status] || 'Chưa bắt đầu')}</small></div>`).join('')}</div><div class="report-tabs" role="tablist"><button ${current ? 'id="resultTab"' : ''} data-report-tab="result" role="tab" aria-selected="${selectedTab === 'result'}">Kết quả</button><button ${current ? 'id="errorTab"' : ''} data-report-tab="error" role="tab" aria-selected="${selectedTab === 'error'}" ${issue ? '' : 'disabled aria-disabled="true"'}>${review?'Chi tiết nghiệm thu':'Chi tiết lỗi'} ${issue ? '<span class="error-count">!</span>' : ''}</button></div><div ${current ? 'id="resultPanel"' : ''} data-report-panel="result" class="report-result" ${selectedTab === 'error' ? 'hidden' : ''}><div class="employee-result-meta">${messageTime(view.resultAt)}${view.directResult ? (view.workerAcceptanceRequired === false ? '<span>Leader trả kết quả</span>' : '<span>Leader trả kết quả · Chưa nghiệm thu qua Worker</span>') : ''}</div><div class="result-line"><strong>${esc(presentation.title)}</strong></div>${resultMarkup(view)}<p class="employee-result-summary${view.directResult ? ' direct' : ''}">${esc(presentation.description)}</p>${fallbackResultMarkup(view)}${replyButton(view, 'harbor')}</div><div ${current ? 'id="errorPanel"' : ''} data-report-panel="error" class="report-errors" ${selectedTab === 'result' ? 'hidden' : ''}>${reportErrorMarkup(details)}<div class="error-note">${icon('lock')}Không hiện nhật ký kỹ thuật nội bộ.</div></div></article>`;
 }
 function questionImagePath(taskId,requestId,imageId) {
   return '/api/employee/tasks/'+urlId(taskId)+'/questions/'+urlId(requestId)+'/images/'+urlId(imageId);
@@ -2200,6 +2225,7 @@ function showComposerError(message) {
 }
 const draftAttachments = () => attachmentDrafts.get(selected) || [];
 function updateComposer() {
+  $("#employeeBrowser").disabled = !selected || !run?.canSend;
   const input = $('#msg'),
     text = input.value.trim(),
     files = draftAttachments(), fileReplies=fileReplyDrafts.get(selected)||[];
@@ -2213,7 +2239,9 @@ function updateComposer() {
       ? 'Chọn task để nhắn…'
       : run?.status === 'running'
       ? '/status để xem tiến độ hoạt động của team'
-      : run?.composerPaused
+      : run?.requiresMemberConfiguration
+        ? 'Liên hệ quản trị viên cấu hình lại thành viên và Leader.'
+        : run?.composerPaused
         ? 'Tiếp tục task trong menu ⋯ để gửi yêu cầu…'
         : canSend ? 'Nhắn cho Team…' : '/status để xem tiến độ';
   $('#employeeReplyCancel').disabled = sending;
@@ -2733,6 +2761,7 @@ $('#taskStatusFilters').querySelectorAll('[data-task-filter]').forEach(button =>
   };
 });
 $('#team').onchange = () => {
+  closeBrowserPanel();
   teamHeader();
   resetAssetThumbs();
   if (selected) taskDrafts.set(selected, $('#msg').value);
