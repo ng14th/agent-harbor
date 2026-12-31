@@ -78,5 +78,5 @@ rtk proxy go -C native/transport test -race ./...
 rtk npm run build
 ~~~
 
-Raw benchmark records accompany the session report. Keep changes on the feature branch for review. No merge or push has been performed.
+Raw benchmark records accompany the session report. Implementation and initial review were completed on feat/rust-token-scanner before inclusion in v1.4.2.
 
