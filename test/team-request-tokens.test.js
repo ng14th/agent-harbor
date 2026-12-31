@@ -41,6 +41,23 @@ test('request tokens separate native sessions, cumulative duplicates, streamed c
  assert.equal(one.missing.totalTokens,null);
  assert.deepEqual(reports[4].map(r=>[r.id,r.inputTokens,r.outputTokens]),[['c',120,4]]);
 });
+test('out-of-order dispatches preserve log order and shared endpoints are ambiguous', async t => {
+ const path=mkdtempSync('/tmp/harbor-window-');t.after(()=>rmSync(path,{recursive:true,force:true}));
+ const members=[{id:'c',name:'C',provider:'codex',scope:{values:{CODEX_HOME:path}}}];
+ write(join(path,'agent-sessions.json'),{c:{provider:'codex',sessionId:'native'}});
+ const entry=(id,start,end)=>({id,agentId:'c',agentName:'C',provider:'codex',sessionId:'native',role:'leader',at:at(start),endedAt:at(end)});
+ jsonl(join(path,'prompt-log','timeline.jsonl'),[
+   entry('next',30,35),entry('b',15,20),entry('a',10,15),{...entry('invalid',1,2),at:'invalid'}
+ ]);
+ jsonl(join(path,'sessions','native.jsonl'),[{type:'session_meta',payload:{id:'native'}},...[10,15,20,35].map((sec,i)=>({
+   type:'event_msg',timestamp:at(sec),payload:{type:'token_count',info:{total_token_usage:{input_tokens:(i+1)*10,output_tokens:0},last_token_usage:{input_tokens:10,output_tokens:0}}}
+ }))]);
+ const turns=[10,30].flatMap(start=>[{kind:'task',at:at(start)},{kind:'result',agentId:'c',at:at(start+10)}]);
+ const {reports}=await readTeamRequestTokens({path,members},turns);
+ assert.equal(reports[1][0].inputTokens,20);
+ assert.equal(reports[3][0].inputTokens,10);
+});
+
 test('unlogged legacy requests show unknown instead of session-wide token totals',async t=>{
  const root=mkdtempSync('/tmp/harbor-request-legacy-');t.after(()=>rmSync(root,{recursive:true,force:true}));
  const {reports}=await readTeamRequestTokens({path:root,members:[{id:'a',name:'A',provider:'codex'}]},[{kind:'task',at:at(10)},{kind:'result',agentId:'a',at:at(20)}]);

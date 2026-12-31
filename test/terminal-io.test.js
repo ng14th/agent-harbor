@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { setImmediate as yieldLoop, setTimeout as delay } from 'node:timers/promises';
 import { createMonitor } from '../server/index.js';
@@ -44,6 +45,33 @@ printf '101 1 ttys001 codex\\n202 1 ttys002 claude\\n'
     const refreshed = await terminals.overview();
     assert.equal(refreshed.sessions[0].statusKnown, false);
   } finally { process.env.PATH = path; store.db.close(); }
+});
+
+test('HTTP overview reuses sampled panes for server access, but actions still read fresh status', async t => {
+  const root = fixture(t), path = process.env.PATH, log = join(root, 'calls');
+  const holder = createServer();
+  await new Promise(resolve => holder.listen(0, '127.0.0.1', resolve));
+  const port = holder.address().port;
+  await new Promise(resolve => holder.close(resolve));
+  writeFileSync(join(root, 'tmux'), '#!/bin/sh\necho tmux >> "$(dirname "$0")/calls"\n' +
+    'for id in one two team; do printf "%s\\t101\\tzsh\\t0\\t1\\t42\\t/tmp\\tready\\n" "$id"; done\n', { mode: 0o700 });
+  writeFileSync(join(root, 'ps'), '#!/bin/sh\necho "101 1 tty zsh"\n', { mode: 0o700 });
+  process.env.PATH = root + ':' + path;
+  t.after(() => { process.env.PATH = path; });
+  const monitor = await createMonitor({ port, dataDir: root, usageHome: root, noVite: true });
+  t.after(() => monitor.close());
+  await new Promise(resolve => monitor.server.listen(port, '127.0.0.1', resolve));
+  for (const id of ['one', 'two', 'team']) monitor.store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,kind) VALUES (?,?,?,?,?,?)')
+    .run(id, id, 'shell', root, new Date().toISOString(), id === 'team' ? 'team' : 'agent');
+  writeFileSync(log, '');
+  const response = await fetch('http://127.0.0.1:' + port + '/api/overview', { headers: { Cookie: 'tm_session=' + monitor.store.login().token } });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.sessions.filter(row => row.status === 'running').length, 3);
+  assert.equal(data.serverAccess.pendingCount, 0);
+  assert.equal(readFileSync(log, 'utf8'), 'tmux\n');
+  writeFileSync(join(root, 'tmux'), '#!/bin/sh\nexit 0\n');
+  assert.equal(monitor.terminals.serverAccess('one').status, 'stopped');
 });
 
 test('automatic idle sampling coalesces scans, respects concurrent input, then hibernates when due', async t => {
