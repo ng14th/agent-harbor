@@ -39,6 +39,16 @@ function apiUsage(provider, usage) {
   return null;
 }
 
+function firstAtOrAfter(ordered, at) {
+  let low = 0, high = ordered.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (ordered[mid].start < at) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 // Every window is an actual finished dispatch from the audit log. Scan a native
 // session once, attribute only timestamped measurements inside exactly one
 // window, and never use account/session cumulative totals as request totals.
@@ -48,8 +58,13 @@ async function nativeWindowUsage(ref, windows) {
   const sums = new Map(windows.map(w=>[w.id,empty()]));
   if (!file || !existsSync(file)) return sums;
   const ordered = [...windows].sort((a,b)=>a.start-b.start);
+  const overlapping = ordered.some((w,i)=>i>0 && w.start<=ordered[i-1].end);
   const locate = at => {
     if (!Number.isFinite(at)) return null;
+    if (!overlapping) {
+      const w = ordered[firstAtOrAfter(ordered, at + 1) - 1];
+      return w && at <= w.end ? w : null;
+    }
     const matches = ordered.filter(w=>at>=w.start && at<=w.end);
     return matches.length === 1 ? matches[0] : null;
   };
@@ -122,11 +137,17 @@ async function allRefs(job) {
 export async function readTeamRequestTokens(job, messages) {
   const turns=completedWindows(messages), result={}, statistics={};
   if (!turns.length) return {reports:result,statistics};
-  const entries=readPromptLog(job.path).entries, refs=await allRefs(job);
+  const entries=readPromptLog(job.path).entries
+    .filter(e=>typeof e.agentId==='string'&&providerNames.has(e.provider))
+    .map((e,index)=>({...e,index,start:time(e.at),end:time(e.endedAt)}))
+    .filter(e=>Number.isFinite(e.start)).sort((a,b)=>a.start-b.start);
+  const refs=await allRefs(job);
   const rows=new Map(), native=new Map(), indexed=new Map();
   for (const turn of turns) {
     const byAgent=new Map(); rows.set(turn.final.index,byAgent);
-    const matching=entries.filter(e=>typeof e.agentId==='string'&&providerNames.has(e.provider)&&time(e.at)>=turn.start&&time(e.at)<=turn.final.end);
+    // Both endpoints are inclusive. Preserve audit order for reports even if clocks moved.
+    const matching=entries.slice(firstAtOrAfter(entries,turn.start),firstAtOrAfter(entries,turn.final.end+1))
+      .sort((a,b)=>a.index-b.index);
     const lookup=id=>job.members?.find(m=>m.id===id);
     const rowFor=entry=>{
       const category=isHarness(entry)?'harness':['leader','worker'].includes(entry.role)?'agent':'unclassified';
@@ -145,7 +166,7 @@ export async function readTeamRequestTokens(job, messages) {
       const id=isHarness(e)?e.ownerId||e.agentId:e.agentId;
       const tag=JSON.stringify([id,e.provider]);
       if(!agentTimes.has(tag))agentTimes.set(tag,{id,name:isHarness(e)?lookup(id)?.name||e.agentName||id:e.agentName||lookup(id)?.name||id,provider:e.provider,intervals:[],partial:false});
-      const row=agentTimes.get(tag),start=time(e.at),end=time(e.endedAt);
+      const row=agentTimes.get(tag),{start,end}=e;
       if(e.purpose==='api-call'){row.partial=true;incompleteTime=true;}
       if(!Number.isFinite(end)||end<start||end>turn.final.end){row.partial=true;incompleteTime=true;continue;}
       row.intervals.push([start,end]);allIntervals.push([start,end]);
@@ -165,10 +186,10 @@ export async function readTeamRequestTokens(job, messages) {
         childParents.add(e.parentId);
         const parent=parents.get(e.parentId);
         const sum=rowFor(parent?{...e,role:parent.role,ownerId:parent.ownerId}:e);
-        add(sum,e.status==='responded'&&time(e.endedAt)<=turn.final.end?apiUsage(e.provider,e.usage):null);
+        add(sum,e.status==='responded'&&e.end<=turn.final.end?apiUsage(e.provider,e.usage):null);
         continue;
       }
-      const sum=rowFor(e), start=time(e.at), end=time(e.endedAt), ref=refs.get(refKey(e));
+      const sum=rowFor(e), {start,end}=e, ref=refs.get(refKey(e));
       if(!ref||!Number.isFinite(end)||end<start||end>turn.final.end) {add(sum,null);continue;}
       const key=refKey(ref);
       if(!native.has(key))native.set(key,{ref,windows:[]});

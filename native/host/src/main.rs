@@ -14,6 +14,7 @@ use std::{
 use sysinfo::System;
 
 mod memory;
+mod token_scan;
 #[cfg(windows)]
 mod windows_sessions;
 
@@ -240,6 +241,12 @@ fn reply(output: &Output, id: &Value, result: Result<Value, String>) {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--token-scan") {
+        if token_scan::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!(
             "harbor-host {}",
@@ -285,7 +292,8 @@ fn main() {
             }
         }
     });
-    let _ = output.send(json!({"type": "ready", "protocol": 1, "runtime": "rust-host"}));
+    let _ = output
+        .send(json!({"type": "ready", "protocol": 1, "runtime": "rust-host", "tokenScanV1": true}));
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
     let (samples, requests) = sync_channel::<Value>(64);
     let metrics_output = output.clone();

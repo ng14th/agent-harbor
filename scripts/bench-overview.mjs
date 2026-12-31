@@ -1,5 +1,5 @@
 // Isolated synthetic HTTP benchmark. Run on macOS/Linux from the repository root:
-// node scripts/bench-overview.mjs [checkout-path]
+// rtk proxy node scripts/bench-overview.mjs [checkout-path] [--shell]
 // Dependency: built-in node:sqlite and installed project deps. No real PTY, SSH, or provider.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
 const root = mkdtempSync('/tmp/harbor-overview-');
-const checkout = resolve(process.argv[2] || '.');
+const shells = process.argv.includes('--shell');
+const checkout = resolve(process.argv.slice(2).find(arg => arg !== '--shell') || '.');
 const log = join(root, 'calls'), teams = 6, repetitions = 5;
 let app;
 try {
@@ -32,20 +33,20 @@ try {
   const records = Array.from({ length: teams }, (_, i) => {
     const terminalId = 'tm-' + i, sessionId = 'team-' + i, id = 'run-' + i;
     app.store.db.prepare('INSERT INTO terminals (id,name,provider,cwd,createdAt,kind) VALUES (?,?,?,?,?,?)')
-      .run(terminalId, 'bench', 'codex', root, new Date().toISOString(), 'team');
+      .run(terminalId, 'bench', shells ? 'shell' : 'codex', root, new Date().toISOString(), shells ? 'agent' : 'team');
     const dir = join(root, 'team-runs', id);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'state.json'), JSON.stringify({ status: 'idle', messages: [] }));
     return { terminalId, sessionId, id, firstQuestion: 'bench' };
   });
-  app.store.set('teamRuns', records);
+  app.store.set('teamRuns', shells ? [] : records);
   const headers = { Cookie: 'tm_session=' + app.store.login().token };
   async function request() {
     const response = await fetch('http://127.0.0.1:' + port + '/api/overview', { headers });
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.equal(data.sessions.length, teams);
-    assert.deepEqual(data.sessions.map(row => row.imageScopeId).sort(), records.map(row => row.sessionId).sort());
+    assert.deepEqual(data.sessions.map(row => row.imageScopeId).sort(), records.map(row => shells ? row.terminalId : row.sessionId).sort());
     assert.ok(data.sessions.every(row => row.status === 'running'));
   }
   for (const clients of [1, 4]) {

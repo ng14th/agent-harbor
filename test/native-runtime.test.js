@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { nativeBinary, NativeRuntime, createNativeHost } from '../server/runtime/native-runtime.js';
 import { createServers } from '../server/modules/servers/servers.js';
 import { openStore } from '../server/infrastructure/store.js';
+import { codexUsage } from '../server/modules/accounts/usage.js';
 
 const hostBinary = nativeBinary('harbor-host'), transportBinary = nativeBinary('harbor-transport');
 const skipHost = !hostBinary && 'Run npm run build:native for Rust runtime tests';
@@ -34,8 +35,48 @@ test('Rust monitoring shares samples and reports real OS capacity without invent
   } finally { host.close(); }
 });
 
-test('Rust PTY preserves split UTF-8, input, resize, exit and independent viewers', { skip: skipHost }, async () => {
+test('Rust usage scan matches account log semantics and isolates stale or incomplete rows', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'harbor-usage-')), root = join(home, 'sessions');
+  const host = createNativeHost();
+  t.after(() => { host.close(); rmSync(home, { recursive: true, force: true }); });
+  mkdirSync(root);
+  const event = (timestamp, total, used) => JSON.stringify({ timestamp, payload: { type: 'token_count',
+    info: total == null ? null : { total_token_usage: { total_tokens: total } },
+    rate_limits: used == null ? null : { primary: { used_percent: used, window_minutes: 300 } } } });
+  const first = join(root, 'z.jsonl'), last = join(root, 'a.jsonl');
+  writeFileSync(first, [event('2026-01-01T00:00:02Z', 11, 20), 'broken', event('2026-01-01T05:00:01+05:00', 900, 90)].join('\r\n'));
+  writeFileSync(last, [event('2026-01-01T00:00:02.000Z', 22), event('2026-01-01T00:00:03.123456Z', null, 35).replace('token_count', 'token_\\u0063ount'), '{'].join('\n'));
+  const sample = await host.scanUsage([first, join(root, 'missing.jsonl'), last]);
+  assert.equal(sample.tokens.total.total_tokens, 22);
+  assert.equal(sample.latest.rate.primary.used_percent, 35);
+  for (const since of [0, Date.parse('2026-01-01T00:00:03Z'), Date.parse('2026-01-02T00:00:00Z')]) {
+    assert.deepEqual(await codexUsage(home, home, since, host.scanUsage), await codexUsage(home, home, since));
+  }
+  await assert.rejects(host.scanUsage(Array(25).fill(first)), /limit/);
+  await assert.rejects(host.scanUsage(['x'.repeat(128 * 1024)]), /limit/);
+  await assert.rejects(host.scanUsage(['relative.jsonl']), /Invalid log path/);
+  assert.equal((await host.scanUsage([last])).tokens.total.total_tokens, 22);
+});
+
+test('scan queue bounds include startup and free slots after completion', async t => {
+  const host = createNativeHost();
+  t.after(() => host.close());
+  const scans = Array.from({ length: 8 }, () => host.scanUsage([]));
+  await assert.rejects(host.scanUsage([]), /queue full/);
+  await Promise.all(scans);
+  assert.deepEqual(await host.scanUsage([]), { latest: null, tokens: null });
+  host.close();
+  await assert.rejects(host.scanUsage([]), /closed/);
+});
+
+test('Rust PTY preserves split UTF-8, input, resize and viewers after a scanner crash', { skip: skipHost }, async t => {
   const host = createNativeHost(), terms = [];
+  let scanner;
+  const request = NativeRuntime.prototype.request;
+  t.mock.method(NativeRuntime.prototype, 'request', function (type, fields) {
+    if (type === 'codex-usage') scanner = this;
+    return request.call(this, type, fields);
+  });
   try {
     const greeting = process.platform === 'win32' ? `process.stdout.write('ệ READY\\n');` : `process.stdout.write(Buffer.from([0xe1]));setTimeout(()=>{process.stdout.write(Buffer.from([0xbb,0x87]));process.stdout.write(' READY\\n')},30);`;
     const code = greeting + `process.stdin.on('data',data=>{process.stdout.write('RESULT:'+data.toString().trim()+'\\n')});`;
@@ -58,6 +99,22 @@ test('Rust PTY preserves split UTF-8, input, resize, exit and independent viewer
     observe(one, data => { output += data; }); observe(two, data => { other += data; });
     one.onExit(() => {}); two.onExit(() => {});
     for (let n = 0; n < 100 && (!output.includes('READY') || !other.includes('READY')); n++) await delay(20);
+    await host.scanUsage([]);
+    assert.equal(scanner.runtime, 'rust-token-scan');
+    const failed = scanner;
+    const closed = new Promise(resolve => failed.once('closed', resolve));
+    failed.child.kill('SIGKILL');
+    await closed;
+    assert.deepEqual(await host.scanUsage([]), { latest: null, tokens: null });
+    assert.notEqual(scanner, failed);
+    const timed = scanner, send = timed.send;
+    t.mock.method(timed, 'send', function (message) { if (message.type !== 'codex-usage') return send.call(this, message); });
+    const timeout = globalThis.setTimeout;
+    const timerMock = t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => timeout(callback, ms === 45_000 ? 10 : ms, ...args));
+    await assert.rejects(host.scanUsage([]), /timed out/);
+    timerMock.mock.restore();
+    assert.equal(timed.closed, true);
+    assert.deepEqual(await host.scanUsage([]), { latest: null, tokens: null });
     one.resize(90, 24); one.write('FIRST_VIEWER\r'); two.write('SECOND_VIEWER\r');
     for (let n = 0; n < 100 && (!output.includes('RESULT:FIRST_VIEWER') || !other.includes('RESULT:SECOND_VIEWER')); n++) await delay(20);
     assert.ok(output.includes('ệ READY'), output); assert.ok(other.includes('ệ READY'), other);

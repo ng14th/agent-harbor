@@ -144,7 +144,7 @@ export async function createMonitor(options = {}) {
     const policy=hostAccess.snapshot(), requested=store.get(hostAccessKey)===true;
     let pendingCount=0,unsupportedCount=0;
     if(rows)for(const row of rows.filter(row=>row.kind==='agent'&&row.status==='running')){
-      try { const status=terminals.serverAccess(row.id); if(!status.supported){if(policy.enabled)unsupportedCount++;}else if(status.pending||policy.enabled&&!status.grantConfigured)pendingCount++; } catch{}
+      try { const status=terminals.serverAccess(row.id, row); if(!status.supported){if(policy.enabled)unsupportedCount++;}else if(status.pending||policy.enabled&&!status.grantConfigured)pendingCount++; } catch{}
     }
     return {...policy, requested, needsAuthorization:requested&&!policy.enabled, updating:hostAccessTransition,pendingCount,unsupportedCount};
   };
@@ -311,7 +311,7 @@ export async function createMonitor(options = {}) {
   const imageCleanup = setInterval(() => { try { reapImages(); attachments.reap(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
   imageCleanup.unref();
   reapImages();
-  const usage = createUsage(store, options.usageHome, accounts);
+  const usage = createUsage(store, options.usageHome, accounts, nativeHost.scanUsage);
   const accountLocks = new Set();
   const servers = createServers(store, dataDir, { sshCommand: options.sshCommand });
   const app = express();
@@ -854,7 +854,7 @@ export async function createMonitor(options = {}) {
     const busy = operationLocks(), authenticationBusy = operationLocks(), sessions = terminals.list();
     for (const session of sessions) if (session.status === 'running' && ['login', 'logout', 'check', 'install'].includes(session.kind)) authenticationBusy.add(session.accountId);
     for (const session of sessions) if (session.kind !== 'team' && (session.status === 'running' || session.statusKnown === false)) busy.add(session.accountId);
-    for (const run of teams.list()) if (['running', 'idle', 'paused', 'pausing'].includes(run.status) || run.pending || sessions.some(session => session.id === run.terminalId && session.statusKnown === false)) for (const id of run.accountIds) busy.add(id);
+    for (const run of teams.list(sessions)) if (['running', 'idle', 'paused', 'pausing'].includes(run.status) || run.pending || sessions.some(session => session.id === run.terminalId && session.statusKnown === false)) for (const id of run.accountIds) busy.add(id);
     res.json(accounts.list().map(account => ({ ...accounts.snapshot(account), authenticationBusy: authenticationBusy.has(account.id), busy: accounts.family(account).some(profile => busy.has(profile.id)) })));
   });
   app.get('/api/accounts/:id/usage', async (req, res) => {

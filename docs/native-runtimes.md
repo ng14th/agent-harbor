@@ -45,6 +45,35 @@ No credentials, data directories, transcripts, Git history, tests, Rust targets 
 
 ## IPC and lifecycle
 
+Codex account usage can use a second, lazy Rust process from the same binary,
+started with `--token-scan`. Node chooses up to 24 regular JSONL files inside the
+selected profile and retains authentication, login timestamps, caching and the
+public usage response. The worker returns the latest quota and cumulative token
+measurement independently. Equal timestamps retain the last record in scan order.
+
+The scanner uses the stdio ready handshake with runtime `rust-token-scan` and
+protocol 1. Node allows eight in-flight scans including startup. Each request
+is capped at 128 KiB on the Rust side and 120 KiB for the file list on the Node
+side. The worker scans sequentially using one 2 MiB tail buffer and retains
+two measurements of at most 64 KiB each. It skips partial first lines in truncated
+tails, malformed rows, symlinks and files lost during rotation. Timestamps must
+use RFC 3339. These limits bound application buffers, while allocator and runtime
+overhead also contribute to RSS.
+
+Requests for the same profile and login generation share one scan. A full queue
+or failed scanner returns a retryable log-read error and can retain cached data
+from the same login. Failures are not cached. A 45-second timeout closes only
+the scanner process, allowing a new scan to start a fresh one. Closing the monitor
+closes both processes. Scanner failure does not close PTYs.
+
+The normal host handshake advertises `tokenScanV1`. Older installed binaries
+continue using the JavaScript log reader until rebuilt or upgraded. Rebuild
+with `rtk npm run build:native` to enable the new worker in a source checkout.
+This migration covers Codex account usage only. Session and Team transcript
+parsers continue in Node. See [the measurements](release/rust-token-scanner.md)
+and run `rtk proxy node scripts/bench-token-scan.mjs [baseline-checkout]` to
+repeat the synthetic comparison.
+
 The original host and SSH manager modes use parent-owned stdin/stdout with protocol/version/runtime ready handshakes. The [new Windows session owner](release/refactor-optimize.md) also uses a local same-user named pipe. They open no public RPC listener. Stdout contains JSONL protocol, not diagnostic/credential logs. Node decodes UTF-8 across pipe chunks and rejects invalid framing/events, cleans pending requests on exit and bounds pending work to 256 requests. Native calls time out after 45 seconds.
 
 Go retains at most 50 SSH processes. A link has an 8 MiB input budget and at most 64 queued writes. Partial remote frames and queued writes share a 32 MiB logical byte budget across links; one remote frame is capped at 16 MiB. Exceeding a link/buffer limit closes the offending link. Logical budget is not a hard RSS cap: allocators, JSON encode/decode buffers, goroutine stacks and OS pipes also consume memory. Go queues writes independently so a server not draining stdin does not block requests to others. Child stderr is discarded to keep secrets outside protocol. Reconnection remains demand-driven in the existing Node server manager; OpenSSH keepalive settings remain intact.

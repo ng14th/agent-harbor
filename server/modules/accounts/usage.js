@@ -1,5 +1,5 @@
 import { readdir, stat, open, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { createCodexUsageReader } from './codex-usage.js';
 import { createAntigravityUsageReader } from './antigravity-usage.js';
@@ -15,7 +15,7 @@ async function recentLogs(root) {
       if (found.length >= 24) break;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path, depth + 1);
-      else if (entry.name.endsWith('.jsonl')) found.push(path);
+      else if (entry.isFile() && entry.name.endsWith('.jsonl')) found.push(path);
     }
   }
   await visit(root, 0);
@@ -33,26 +33,32 @@ async function tail(path) {
   } finally { await file.close(); }
 }
 
-export async function codexUsage(home, codexHome = join(home, '.codex'), since = 0) {
+async function readLegacyLogs(files) {
   let latest = null;
   let tokens = null;
-  const files = await recentLogs(join(codexHome, 'sessions'));
-  const logs = await Promise.all(files.map(async path => {
-    try { return { lines: await tail(path), modified: (await stat(path)).mtimeMs }; } catch { return null; }
-  }));
-  for (const log of logs.filter(Boolean)) {
-    for (const line of log.lines) {
+  for (const path of files) {
+    let lines;
+    try { lines = await tail(path); } catch { continue; }
+    for (const line of lines) {
       let event;
       try { event = JSON.parse(line); } catch { continue; }
-      if (event.payload?.type !== 'token_count') continue;
+      if (event?.payload?.type !== 'token_count') continue;
       const at = Date.parse(event.timestamp);
-      if (!Number.isFinite(at) || at < since) continue;
+      if (!Number.isFinite(at)) continue;
       const rate = event.payload.rate_limits;
       if (rate && (!latest || at >= latest.at)) latest = { at, rate };
       const total = event.payload.info?.total_token_usage;
       if (total && (!tokens || at >= tokens.at)) tokens = { at, total };
     }
   }
+  return { latest, tokens };
+}
+
+export async function codexUsage(home, codexHome = join(home, '.codex'), since = 0, scanUsage) {
+  const files = await recentLogs(resolve(codexHome, 'sessions'));
+  const sample = (files.length ? await scanUsage?.(files) : null) ?? await readLegacyLogs(files);
+  const latest = sample.latest?.at >= since ? sample.latest : null;
+  const tokens = sample.tokens?.at >= since ? sample.tokens : null;
   const windows = ['primary', 'secondary'].flatMap(key => {
     const data = latest?.rate[key];
     if (!data || !Number.isFinite(data.used_percent)) return [];
@@ -67,8 +73,8 @@ export async function codexUsage(home, codexHome = join(home, '.codex'), since =
   };
 }
 
-export function createUsage(store, home = homedir(), accounts) {
-  const cache = new Map();
+export function createUsage(store, home = homedir(), accounts, scanUsage) {
+  const cache = new Map(), scans = new Map();
   const live = new Map(), pending = new Map(), failures = new Map();
   const readLive = accounts && { codex: createCodexUsageReader(accounts), gemini: createAntigravityUsageReader(accounts) };
   return async function usage(accountId = null, force = false) {
@@ -88,7 +94,18 @@ export function createUsage(store, home = homedir(), accounts) {
       let cached = cache.get(account.id);
       if (force || !cached || cached.since !== since || Date.now() - cached.at > 30_000) {
         let data = { windows: [], tokens: null, source: null, observedAt: null };
-        if (account.provider === 'codex') data = await codexUsage(home, accounts?.configPath(account), since);
+        let cacheable = true;
+        if (account.provider === 'codex') {
+          const path = accounts?.configPath(account), key = JSON.stringify([account.id, path, since]);
+          try {
+            if (!scans.has(key)) scans.set(key, codexUsage(home, path, since, scanUsage).finally(() => scans.delete(key)));
+            data = await scans.get(key);
+          } catch {
+            cacheable = false;
+            if (cached?.since === since) data = cached.data;
+            quotaError ||= 'Chưa đọc được nhật ký Codex. Vui lòng thử lại.';
+          }
+        }
         if (account.provider === 'claude') {
           try {
             const path = join(accounts ? accounts.configPath(account) : join(home, '.claude'), 'stats-cache.json');
@@ -97,7 +114,7 @@ export function createUsage(store, home = homedir(), accounts) {
           } catch {}
         }
         cached = { at: Date.now(), since, data };
-        cache.set(account.id, cached);
+        if (cacheable) cache.set(account.id, cached);
       }
       const current = live.get(account.id);
       result.push({ provider: account.provider, accountId: account.id, accountName: account.name, ...(account.provider === 'gemini' ? { model: accounts?.modelSelection(account).model } : {}), ...cached.data, ...(current?.since === since ? current.data : {}), quotaError, manual: store.get(account.system ? `usage:${account.provider}` : `usage:account:${account.id}`) });

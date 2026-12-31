@@ -283,17 +283,18 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     return resume(id);
   }
   function setSudoGrant(id, environment) { writeTerminalSudoGrant(lifecycleDir(id), environment); }
-  function serverAccess(id) {
-    const row = allRecords().find(item => item.id === id && item.kind === 'agent');
+  // Only read-only overview requests supply a sample. Mutations always recheck tmux.
+  function serverAccess(id, sample) {
+    const row = sample ?? allRecords().find(item => item.id === id && item.kind === 'agent');
     if (!row) return { supported: false, status: 'missing', enabled: false, bridge: false, managed: false, pending: false };
     const state = lifecycle[id] || {}, account = row.provider === 'shell' ? null : accounts.get(row.accountId || `mac-${row.provider}`);
     const supported = managedSudoSupported(row.provider, account);
-    const active = isArchived(id) ? undefined : list().find(item => item.id === id);
+    const active = isArchived(id) ? undefined : sample ?? list().find(item => item.id === id);
     const status = isArchived(id) ? state.phase : !active?.statusKnown ? 'unknown' : active.status;
     const bridge = state.sudoBridge === true, managed = state.serverAccessManaged === true, enabled = state.fullServerAccess === true;
     const grantConfigured = bridge && existsSync(join(lifecycleDir(id), 'sudo-grant.json'));
     let launchFullAccess = row.provider === 'shell' ? null : state.launchFullAccess;
-    if (supported && row.provider !== 'shell' && status === 'running' && typeof launchFullAccess !== 'boolean') {
+    if ((!sample || managed) && supported && row.provider !== 'shell' && status === 'running' && typeof launchFullAccess !== 'boolean') {
       // Older live panes may predate metadata. Read only the mode from tmux,
       // not the process arguments or environment in the API response.
       try {
