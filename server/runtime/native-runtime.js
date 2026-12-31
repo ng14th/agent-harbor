@@ -15,11 +15,12 @@ export function nativeBinary(name) {
 
 // One subprocess per responsibility, shared by all connections/viewers of this monitor.
 export class NativeRuntime extends EventEmitter {
-  constructor(binary, runtime) {
+  constructor(binary, runtime, args = []) {
     super();
+    this.runtime = runtime;
     this.setMaxListeners(1024);
     this.pending = new Map(); this.closed = false; this.counter = 0;
-    this.child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
     this.ready.catch(() => {});
     this.timer = setTimeout(() => this.close(), 10_000);
@@ -31,6 +32,7 @@ export class NativeRuntime extends EventEmitter {
         this.previewV1 = pilot && message.previewV1 === true;
         this.previewWindowV1 = this.previewV1 && message.previewWindowV1 === true;
         this.proxyV1 = runtime === 'go-transport' && message.proxyV1 === true;
+        this.tokenScanV1 = runtime === 'rust-host' && message.tokenScanV1 === true;
         clearTimeout(this.timer); this.resolveReady();
       } else if (message.id && this.pending.has(message.id)) {
         const pending = this.pending.get(message.id); this.pending.delete(message.id); clearTimeout(pending.timer);
@@ -45,7 +47,7 @@ export class NativeRuntime extends EventEmitter {
       this.child.stdout.setEncoding('utf8');
       this.child.stdout.on('data', chunk => {
         buffer += chunk;
-        if (Buffer.byteLength(buffer) > 32 * 1024 * 1024) { this.close(); return; }
+        if (Buffer.byteLength(buffer) > (runtime === 'rust-token-scan' ? 256 * 1024 : 32 * 1024 * 1024)) { this.close(); return; }
         let index;
         while ((index = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
@@ -66,7 +68,10 @@ export class NativeRuntime extends EventEmitter {
     await this.ready;
     if (this.closed || this.pending.size >= 256) throw new Error('Native runtime unavailable');
     return new Promise((resolve, reject) => {
-      const id = String(++this.counter), timer = setTimeout(() => { this.pending.delete(id); reject(new Error('Native operation timed out')); }, 45_000);
+      const id = String(++this.counter), timer = setTimeout(() => {
+        this.pending.delete(id); reject(new Error('Native operation timed out'));
+        if (this.runtime === 'rust-token-scan') this.close();
+      }, 45_000);
       this.pending.set(id, { resolve, reject, timer });
       try { this.send({ id, type, ...fields }); } catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
@@ -85,7 +90,7 @@ export class NativeRuntime extends EventEmitter {
 
 export function createNativeHost(binary = nativeBinary('harbor-host')) {
   if (!binary) throw new Error('Native host is required. Run agent-harbor install.');
-  let runtime, disposed = false;
+  let runtime, scanner, activeScans = 0, disposed = false;
   const get = () => {
     if (disposed) throw new Error('Native host closed');
     return !runtime || runtime.closed ? (runtime = new NativeRuntime(binary, 'rust-host')) : runtime;
@@ -93,6 +98,20 @@ export function createNativeHost(binary = nativeBinary('harbor-host')) {
   return {
     available: Boolean(binary),
     async monitor(path) { return get().request('monitor', { path }); },
+    async scanUsage(files) {
+      // Include requests waiting for startup in the limit. Leave room for the IPC envelope.
+      if (activeScans >= 8) throw new Error('Token scan queue full');
+      if (files.length > 24 || Buffer.byteLength(JSON.stringify(files)) > 120 * 1024) throw new Error('Token scan request limit exceeded');
+      activeScans++;
+      try {
+        const host = get();
+        await host.ready;
+        if (disposed) throw new Error('Native host closed');
+        if (!host.tokenScanV1) return null; // Older installed host, keep the JS reader.
+        if (!scanner || scanner.closed) scanner = new NativeRuntime(binary, 'rust-token-scan', ['--token-scan']);
+        return await scanner.request('codex-usage', { files });
+      } finally { activeScans--; }
+    },
     async spawn(command, args, options) {
       const process = get(), channel = randomUUID(), events = new EventEmitter(), decoder = new StringDecoder('utf8');
       const data = message => { if (message.channel === channel) { const text = decoder.write(Buffer.from(message.data, 'base64')); if (text) events.emit('data', text); } };
@@ -120,6 +139,6 @@ export function createNativeHost(binary = nativeBinary('harbor-host')) {
         kill() { dispose(); if (!process.closed) process.send({ type: 'pty-close', channel }); },
       };
     },
-    close() { disposed = true; runtime?.close(); },
+    close() { disposed = true; scanner?.close(); runtime?.close(); },
   };
 }

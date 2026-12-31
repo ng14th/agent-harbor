@@ -311,7 +311,7 @@ export async function createMonitor(options = {}) {
   const imageCleanup = setInterval(() => { try { reapImages(); attachments.reap(); } catch { console.error('Không dọn được ảnh tạm; sẽ thử lại.'); } }, 5000);
   imageCleanup.unref();
   reapImages();
-  const usage = createUsage(store, options.usageHome, accounts);
+  const usage = createUsage(store, options.usageHome, accounts, nativeHost.scanUsage);
   const accountLocks = new Set();
   const servers = createServers(store, dataDir, { sshCommand: options.sshCommand });
   const app = express();

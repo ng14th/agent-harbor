@@ -80,3 +80,28 @@ test('a stalled quota process times out and is terminated without running a mode
   const pid = Number(readFileSync(join(home, 'fixture-pid'), 'utf8'));
   await delay(50); assert.throws(() => process.kill(pid, 0));
 });
+
+test('Codex scans share work per login and retry failures without showing prior login data', async () => {
+  const profile = accounts.create({ name: 'Scanned logs', provider: 'codex' });
+  const folder = join(accounts.configPath(profile), 'sessions'), log = join(folder, 'sample.jsonl');
+  mkdirSync(folder);
+  writeFileSync(log, '');
+  let scans = 0;
+  const usage = createUsage(store, root, accounts, async files => {
+    assert.deepEqual(files, [log]);
+    if (++scans === 2) throw new Error('Token scan queue full');
+    return { tokens: { at: 100, total: { total_tokens: 25 } } };
+  });
+  const results = await Promise.all(Array.from({ length: 10 }, () => usage(profile.id)));
+  assert.equal(scans, 1);
+  assert.ok(results.every(([row]) => row.tokens.total_tokens === 25));
+  store.set('usageSince:' + profile.id, 101);
+  const [failed] = await usage(profile.id);
+  assert.equal(failed.tokens, null);
+  assert.match(failed.quotaError, /nhật ký Codex/);
+  const [retried] = await usage(profile.id);
+  assert.equal(retried.tokens, null);
+  assert.equal(retried.quotaError, null);
+  await usage(profile.id);
+  assert.equal(scans, 3);
+});
