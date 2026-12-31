@@ -32,6 +32,7 @@ test('switching from scrolled team settings reveals the session panel from its t
   const collapseSessions = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; } }, expandSessions = { hidden: true };
   const classes = new Map();
   const context = vm.createContext({
+    closeBrowserPanel() {},
     panels, currentTab: 'settings', currentRun: null, desktopTabs: { matches: true }, desktopSessionsCollapsed: true,
     collapseSessions, expandSessions, sessionPanel: { classList: { toggle: (key, active) => classes.set(key, active) } },
     layout: { querySelectorAll: selector => selector === '.team-panels > [role="tabpanel"]' ? sections : [...sections, overview, detail] }, root: { querySelector: () => null, querySelectorAll: () => buttons },
@@ -56,7 +57,7 @@ test('Team keeps Agents and Tools and adds a mobile title action trigger', () =>
   for (const language of ['en', 'vi']) for (const status of ['running', 'idle', 'paused', 'stopped', 'hibernated']) {
     setLanguage(language);
     const run = { sessionId: 'team', name: 'Review <repo>', cwd: '/work/Project & docs', status, configurationLocked: ['running', 'paused'].includes(status), pending: true, pauseRequested: true, hasTerminal: status !== 'stopped', canContinue: true, leaderId: 'one', members: [{ id: 'one', name: 'Default on Mac', provider: 'codex' }, { id: 'two', name: 'Tên tự đặt', provider: 'claude' }] };
-    const context = vm.createContext({ ui, esc, mobileSessionTitle, renderTeamPauseNotice, run, actionsOpen: false, icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
+    const context = vm.createContext({ ui, esc, mobileSessionTitle, renderTeamPauseNotice, run, actionsOpen: false, teamBrowserEnabled: false, browserPanel: null, computerUseAction: '', icon: name => `<svg data-icon="${name}"></svg>`, badge: provider => `<span data-provider="${provider}"></span>`, providerNames: { codex: 'Codex', claude: 'Claude' }, resumable: ['stopped', 'hibernated'].includes(status), states: { running: 'Running', paused: 'Paused', stopped: 'Stopped' }, busy: ['running', 'paused'].includes(status) });
     const declarations = source.match(/^  const states = .*$/m)[0];
     const html = vm.runInContext(declarations + '\n' + section('    const agentList = ui`', '    const markup = ui`') + '\nheader', context);
     if (['paused', 'stopped', 'hibernated'].includes(status)) {
@@ -267,6 +268,7 @@ test('delete confirms, forgets the selected session and prevents late responses 
   const calls = [], cleared = [], forgotten = [], previewKeys = [], button = {};
   const detail = { querySelector: () => detail.innerHTML ? button : null };
   const context = vm.createContext({
+    closeBrowserPanel() {},
     ui, esc, icon: () => '', create() {}, teamSessionTitle, sessionEndConfirmation, allRuns: [run], runs: [run], activeRun: id, currentRun: run, runVersion: 'old', serverId: 'local', deletedRuns: new Set(),
     drafts: new Map([[id, 'Draft']]), reading: new Map([[id, {}]]), editBackups: new Map([[id, {}]]), sending: new Set([id]), progressReplies: new Map([[id, {}]]),
     openDialog: (_title, body, _submit, action, options) => {
@@ -388,6 +390,7 @@ function runSelectionContext() {
   const selector = { value: 'alpha' }, button = {}, search = { value: 'old search' };
   const detail = { innerHTML: 'old conversation', querySelector: () => detail.innerHTML.includes('team-create-first-session') ? button : null };
   const context = vm.createContext({
+    closeBrowserPanel() {},
     allRuns: [{ sessionId: 'one', teamId: 'alpha' }, { sessionId: 'two', teamId: 'beta' }, { sessionId: 'three', teamId: 'gamma' }, { sessionId: 'old' }],
     teamFolders: [{ id: 'alpha' }, { id: 'beta' }, { id: 'gamma' }, { id: 'legacy' }], selectedTeamId: 'alpha', deletedRuns: new Set(), openingRun: 0,
     root: { querySelector: id => id === '#team-session-search' ? search : id === '#team-run-detail' ? detail : selector }, ui, icon: () => '', create() {}, runVersion: 'old', renderRunList() {}, localStorage: { setItem: (key, value) => storage.set(key, value) }, teamStorageKey: 'selected-team:remote',
@@ -462,7 +465,7 @@ test('empty Team uses the Terminal welcome layout and the create action, without
   let creates = 0;
   const button = {};
   const detail = { querySelector: () => detail.innerHTML ? button : null };
-  const context = vm.createContext({ ui, icon: () => '', root: { querySelector: () => detail }, create: () => creates++ });
+  const context = vm.createContext({ ui, icon: () => '', root: { querySelector: () => detail }, create: () => creates++, closeBrowserPanel() {} });
   vm.runInContext(section('  function renderEmptyRun(', '  function listRunGroups(') + '\nrenderEmptyRun();', context);
   assert.match(detail.innerHTML, /class="terminal-empty"/);
   assert.match(detail.innerHTML, /One workspace for the whole team/);

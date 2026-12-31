@@ -368,7 +368,8 @@ test('direct Leader result remains distinct and unverified through archive and r
     assert.equal(saved.harness.requests[0].tasks.length, 0);
     const calls = readFileSync(join(cwd, 'calls.jsonl'), 'utf8');
     assert.equal(calls.trim().split('\n').length, 1);
-    assert.equal((await request(run + '/archive', 'POST', {})).status, 200);
+    const archived = await request(run + '/archive', 'POST', {});
+    assert.equal(archived.status, 200, JSON.stringify(archived.body));
     const preview = (await request('/session-archives/teams/' + id + '/conversation')).body;
     assert.deepEqual(preview.messages.filter(message => ['leader_result', 'result'].includes(message.kind)).map(({ kind, agentId, text }) => ({ kind, agentId, text })), [{ kind: 'leader_result', agentId: 'planner', text: 'ACTUAL_LEADER_DIRECT_OK' }]);
     const restored = await request(run + '/restore-archive', 'POST', {});

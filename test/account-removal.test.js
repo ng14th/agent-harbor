@@ -66,7 +66,7 @@ for (const provider of ['codex', 'claude']) test(`${provider} root logout delete
     for (const path of profilePaths) assert.equal(existsSync(path), false);
     for (const file of cloneKeys) assert.equal(existsSync(file), false);
     assert.ok(existsSync(f.monitor.accounts.configPath(f.sources[1])));
-    assert.deepEqual(f.monitor.store.get('teamRuns'), history);
+    assert.deepEqual(f.monitor.store.get('teamRuns'), [{ ...history[0], removedSessionMemberKeys: [JSON.stringify([f.clone.id, f.clone.accountId])] }]);
     await f.monitor.close(); await f.open();
     assert.ok(ids.every(id => !(f.monitor.accounts.list()).some(profile => profile.id === id)));
     assert.equal((await f.request('/teams/import', 'POST', { path: f.first.path })).body.members.length, 1);
