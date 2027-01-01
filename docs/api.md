@@ -272,6 +272,12 @@ Team member removal and source selection:
 - DELETE /api/teams/:id/members/:agentId permanently removes the member folder and account record when it is a clone owned by that team. It keeps original accounts, shared skills and saved transcripts. Running/idle/paused team sessions, authentication operations or other active terminals using the clone block deletion with 409; end those sessions first. Clones linked into other teams must be unlinked there first. Imported original profiles are only unlinked, preserving their files and account records.
 - Owned folder paths and profile ownership are validated before removal. Folder staging, manifest and account changes roll back on a metadata failure. Re-adding an original creates a new clone rather than recovering the deleted profile. Old saved sessions with deleted members must choose replacements through configuration before resuming.
 
+## Admin Terminal Chat Beta
+
+GET /api/sessions/:id/conversation returns the managed agent session's visible native conversation: provider, busy, available, truncated, messages and pendingPrompt. Each message has a stable id, role (user, assistant or tool), text, optional timestamp, and optional tool name/output/status. The pending prompt contains only its id, visible text and creation time.
+
+This authenticated, selected-server route reads the exact CLI session ID from its activity record and resolves its transcript within the account profile. It supports Codex, Claude, Antigravity and direct API histories, returns 404 for unsupported or unknown sessions, and uses Cache-Control: no-store. It never starts another agent or returns system instructions or reasoning records. Reads are bounded to the final 4 MiB; responses contain up to 160 recent messages and 512 KiB of message data. The Beta client polls only while visible; native CLI menus and approvals remain in Terminal.
+
 ## Prompt controls and terminal quota
 
 Authenticated routes apply to both `/api/sessions/:id/prompts` (agent terminals) and `/api/team-runs/:id/prompts` (team conversation IDs):
