@@ -5,7 +5,7 @@ import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.
 import { setLanguage } from '../apps/admin/src/app/i18n.js';
 import { terminalHasInteraction } from '../apps/admin/src/features/terminals/terminal-interaction.js';
 
-function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api, interaction = () => false } = {}) {
+function fixture({ bracketed = true, codex = false, applicationCursor = false, initialState, sessions = new Map(), api, onPromptSent, interaction = () => false } = {}) {
   const input = { value: '', style: {}, scrollHeight: 44, focus(options) { this.focusOptions = options; } };
   const form = { toggleAttribute(name, value) { this[name] = value; } }, submit = { dataset: {}, setAttribute() {} }, status = {}, direct = { checked: false };
   const voiceButton = { setAttribute(name, value) { this[name] = value; } }, voiceStatus = {};
@@ -32,7 +32,7 @@ function fixture({ bracketed = true, codex = false, applicationCursor = false, i
     return true;
   }
   const directChanges = [];
-  composer = createTerminalInput(root, { initialState, api, interaction, promptControls: Boolean(api), queueRoot: elements['#terminal-prompt-queue'], send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
+  composer = createTerminalInput(root, { initialState, api, interaction, onPromptSent, promptControls: Boolean(api), queueRoot: elements['#terminal-prompt-queue'], send, bracketed: () => bracketed, applicationCursor: () => applicationCursor, onDirect: (enabled, focus) => directChanges.push({ enabled, focus }), sendPrompt: (text, options) => sendTerminalPrompt(text, { ...options, send, codex, bracketed, wait: async () => {} }) });
   form.requestSubmit = () => { submitting = form.onsubmit({ preventDefault() {} }); };
   const update = (key = id, connected = online, paused = false) => { id = key; online = connected; composer.update(id, online, true, true, undefined, paused); };
   update();
@@ -75,6 +75,25 @@ for (const [processing, draftStreaming] of [[false, true], [true, true], [false,
   assert.equal(payload.streamedCharacters, !processing && draftStreaming ? [...'Tiếng Việt'].length : 0);
   assert.deepEqual(app.session().prompts, processing ? [] : ['Tiếng Việt']);
   assert.equal(app.input.value, ''); assert.equal(app.status.textContent, '');
+});
+
+test('Chat Beta keeps typing local and refreshes the matching conversation only after a successful send', async t => {
+  const sent = [], app = fixture({ codex: true, onPromptSent: id => sent.push(id) });
+  t.after(() => app.composer.dispose());
+  app.composer.setChatMode(true);
+  app.type('Xin chào'); app.update();
+  assert.deepEqual(app.session().packets, []);
+  app.composer.setChatMode(true, true);
+  await app.key('Enter');
+  assert.deepEqual(sent, []);
+  assert.equal(app.input.value, 'Xin chào');
+  app.composer.setChatMode(true);
+  await app.key('Enter');
+  assert.deepEqual(sent, ['one']);
+  assert.deepEqual(app.session().prompts, ['Xin chào']);
+  app.update('two', false); app.type('Offline draft'); await app.key('Enter');
+  assert.deepEqual(sent, ['one']);
+  assert.equal(app.input.value, 'Offline draft');
 });
 
 test('voice text stays unsubmitted until Send/Enter, and switching terminals cancels recognition', async () => {

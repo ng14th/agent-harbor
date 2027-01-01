@@ -50,6 +50,8 @@ import { mediaByteRange, unsignedDecimal } from './modules/workspace/media-byte-
 import { subagentSettings } from '../common/leader-subagent-settings.js';
 import { createTerminalSubagentOptions, validateTerminalSubagents } from './modules/terminals/terminal-subagents.js';
 import { createTerminalPrompts } from './modules/terminals/terminal-prompts.js';
+import { createTerminalConversations } from './modules/terminals/terminal-conversation.js';
+import { createTerminalModels } from './modules/terminals/terminal-models.js';
 
 export async function createMonitor(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 4310);
@@ -96,6 +98,8 @@ export async function createMonitor(options = {}) {
 
   const terminalSubagentOptions = createTerminalSubagentOptions(accounts, dataDir);
   const terminalPrompts = createTerminalPrompts(store, terminals, accounts);
+  const terminalConversation = createTerminalConversations(terminals, accounts, id => store.get('prompt-queue:' + id)?.active);
+  const terminalModels = createTerminalModels(store, terminals, accounts, accountModels);
   const readCompletions = createCompletionReader({ terminalActivity: terminals.activity, teamCompletions: teams.completions });
   const push = options.allowSetup === false ? null : createWebPush(store, { deliver: options.deliverWebPush });
   const readVersion = createVersionStatus({ fetchRelease: options.releaseFetch });
@@ -1352,6 +1356,22 @@ export async function createMonitor(options = {}) {
       res.json(terminals.setSubagents(req.params.id, { ...input, settings }));
     } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
   });
+  app.get('/api/sessions/:id/conversation', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await terminalConversation(req.params.id)); }
+    catch (error) { res.status(error.status || 503).json({ error: error.message }); }
+  });
+  app.get('/api/sessions/:id/models', async (req, res) => {
+    try { res.json(await terminalModels.catalog(req.params.id)); }
+    catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
+  app.put('/api/sessions/:id/model-settings', async (req, res) => {
+    try {
+      const input = req.body || {};
+      if (Object.keys(input).some(key => !['model', 'effort', 'revision'].includes(key))) throw new Error('Model hoặc effort không hợp lệ.');
+      res.json(await terminalPrompts.configure(req.params.id, () => terminalModels.update(req.params.id, input)));
+    } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+  });
   app.get('/api/sessions/:id/usage', async (req, res) => {
     const row = terminals.list().find(row => row.id === req.params.id);
     if (!row || row.kind !== 'agent' || row.provider === 'shell') return res.status(404).json({ error: 'Không tìm thấy terminal agent.' });
@@ -1823,7 +1843,7 @@ export async function createMonitor(options = {}) {
         // duplicating old output when its existing xterm auto-reconnects.
         ws.send(JSON.stringify({ type: 'reset' }));
         bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, undefined, { readyOnAttach: true });
-      } else bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); }, { inputAllowed: () => !archivePending.has(id) && !archiveTerminal(id) });
+      } else bindTerminalSocket(ws, term, () => store.authorized(ws.token), queued, data => { terminals.touch(id, data); if (teams.get(id)) teams.touch(id); terminalPrompts.input(id, data); }, { inputAllowed: () => !archivePending.has(id) && !archiveTerminal(id) && !terminalPrompts.isConfiguring(id) });
     });
   }
   server.on('upgrade', handleUpgrade);

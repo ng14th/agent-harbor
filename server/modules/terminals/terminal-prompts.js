@@ -6,6 +6,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
   const working = new Map();
   const pausing = new Map();
   const closing = new Set();
+  const configuring = new Set();
   function session(id) {
     if (closing.has(id)) throw Object.assign(new Error('Đang xoá phiên.'), { status: 409 });
     const row = terminals.list().find(row => row.id === id);
@@ -16,7 +17,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
     const queue = createPromptQueue(store, row.id), state = queue.read(), activity = terminals.activity(row.id);
     const supported = Boolean(activity) && (row.provider !== 'gemini' || activity.controlSupported === true);
     const ready = supported && (activity.ready ?? (row.provider === 'codex' || Boolean(activity.sessionId) && typeof activity.busy === 'boolean'));
-    return { ...state, recent: undefined, supported, ready, draftStreaming: true, pausing: pausing.has(row.id), processing: !state.paused && Boolean(state.active || activity?.busy === true), canSteer: ready && accounts.get(row.accountId)?.connectionMode !== 'api', available: row.status === 'running' };
+    return { ...state, recent: undefined, supported, ready, draftStreaming: true, configuring: configuring.has(row.id), pausing: pausing.has(row.id), processing: !state.paused && Boolean(state.active || activity?.busy === true), canSteer: ready && accounts.get(row.accountId)?.connectionMode !== 'api', available: row.status === 'running' && !configuring.has(row.id) };
   }
   async function deliver(row, item, steer = false) {
     if (closing.has(row.id)) return;
@@ -30,7 +31,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
     catch (error) { await endQuestionReview(store, { key: row.id, cwd: row.cwd }, item.id, 'failed'); queue.fail(item.id, error); if (!steer) terminals.markBusy(row.id, false); }
   }
   async function drain(id, supplied) {
-    if (closing.has(id)) return;
+    if (closing.has(id) || configuring.has(id)) return;
     if (working.has(id)) return working.get(id);
     const task = (async () => {
       let row;
@@ -52,6 +53,17 @@ export function createTerminalPrompts(store, terminals, accounts) {
   }, 750);
   timer.unref();
   return {
+    isConfiguring: id => configuring.has(id),
+    async configure(id, operation) {
+      if (configuring.has(id) || closing.has(id) || pausing.has(id)) throw Object.assign(new Error('Phiên đang được cập nhật. Thử lại sau.'), { status: 409 });
+      configuring.add(id);
+      try {
+        await working.get(id);
+        const row = session(id), state = createPromptQueue(store, id).read();
+        if (state.active || terminals.activity(id)?.busy === true || !state.paused && state.items.some(item => !item.editing && !item.error)) throw Object.assign(new Error('Đợi agent hoàn tất lượt hiện tại trước khi đổi model hoặc effort.'), { status: 409 });
+        return await operation(row);
+      } finally { configuring.delete(id); }
+    },
     get(id) { const row = session(id); tracked.add(id); return snapshot(row); },
     async add(id, input) {
       const row = session(id), state = snapshot(row);
@@ -77,6 +89,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
     cancelEdit(id, itemId, revision) { session(id); return createPromptQueue(store, id).cancelEdit(itemId, revision); },
     async steer(id, itemId, revision) {
       const row = session(id);
+      if (configuring.has(id)) throw Object.assign(new Error('Đợi cập nhật model và effort xong trước khi gửi yêu cầu.'), { status: 409 });
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       if (!snapshot(row).canSteer) throw Object.assign(new Error('Phiên này chưa hỗ trợ steer trực tiếp.'), { status: 409 });
       await working.get(id);
@@ -91,6 +104,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       return snapshot(row);
     },
     async pause(id, edit = false, cancel = false) {
+      if (configuring.has(id)) throw Object.assign(new Error('Đợi cập nhật model và effort xong.'), { status: 409 });
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       const row = session(id), queue = createPromptQueue(store, id); queue.pause(Boolean(queue.read().active || terminals.activity(id)?.busy === true));
       let finish;
@@ -108,6 +122,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       } finally { pausing.delete(id); finish(); }
     },
     async resume(id) {
+      if (configuring.has(id)) throw Object.assign(new Error('Đợi cập nhật model và effort xong.'), { status: 409 });
       if (pausing.has(id)) throw Object.assign(new Error('Đang tạm dừng. Đợi lượt xử lý dừng rồi tiếp tục.'), { status: 409 });
       const row = session(id), queue = createPromptQueue(store, id), state = queue.read();
       if (!state.paused) return snapshot(row);
@@ -116,6 +131,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       tracked.add(id); await drain(id, row); return snapshot(row);
     },
     async archiveSession(id, archive) {
+      if (configuring.has(id)) throw Object.assign(new Error('Đợi cập nhật model và effort xong.'), { status: 409 });
       if (closing.has(id)) throw Object.assign(new Error('Phiên đang được cập nhật. Thử lại sau.'), { status: 409 });
       closing.add(id);
       try {
@@ -130,6 +146,7 @@ export function createTerminalPrompts(store, terminals, accounts) {
       } finally { closing.delete(id); }
     },
     async removeSession(id, remove) {
+      if (configuring.has(id)) throw Object.assign(new Error('Đợi cập nhật model và effort xong.'), { status: 409 });
       closing.add(id);
       try {
         await working.get(id);

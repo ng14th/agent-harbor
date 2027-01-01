@@ -226,3 +226,38 @@ test('session-only model/effort overrides validate provider catalogs and preserv
     for(const a of all){const old=saved.get(a.accountId);assert.deepEqual(readFileSync(join(a.path,'config.json')),old.config);assert.deepEqual(monitor.accounts.modelSelection(monitor.accounts.get(a.accountId)),old.selection);}
   }finally{monitor.terminals.create=create;}
 });
+
+test('Terminal composer model routes authenticate, isolate selections and block prompt delivery while applying a live change', async () => {
+  const originals = { list: monitor.terminals.list, activity: monitor.terminals.activity, applyModelSelection: monitor.terminals.applyModelSelection, modelAvailability: monitor.terminals.modelAvailability };
+  const id = 'tm-00000000-0000-4000-8000-000000000001', otherId = 'tm-00000000-0000-4000-8000-000000000002';
+  const defaults = selection('codex'), path = '/sessions/' + id, calls = [];
+  let release, started;
+  const pending = new Promise(resolve => { release = resolve; }), applying = new Promise(resolve => { started = resolve; });
+  monitor.terminals.list = () => [id, otherId].map(id => ({ id, kind: 'agent', provider: 'codex', accountId: sources.codex.id, cwd: root, status: 'running' }));
+  monitor.terminals.activity = () => ({ ready: true, busy: false, controlSupported: true });
+  monitor.terminals.modelAvailability = () => ({ available: true });
+  monitor.terminals.applyModelSelection = async (id, input) => { calls.push({ id, ...input }); started(); await pending; };
+  try {
+    assert.equal((await request(path + '/models', 'GET', undefined, { Cookie: '' })).status, 401);
+    const before = await request(path + '/models'); assert.equal(before.status, 200); assert.equal(before.body.editable, true);
+    const input = { model: 'codex-fast', effort: 'low', revision: before.body.revision };
+    assert.equal((await request(path + '/model-settings', 'PUT', input, { Origin: 'https://foreign.test' })).status, 403);
+    assert.equal((await request(path + '/model-settings', 'PUT', { ...input, effort: 'high' })).status, 400);
+    assert.equal((await request(path + '/model-settings', 'PUT', { ...input, revision: 'stale' })).status, 409);
+    assert.equal((await request(path + '/model-settings', 'PUT', { ...input, command: 'unexpected' })).status, 400);
+    const saving = request(path + '/model-settings', 'PUT', input); await applying;
+    assert.equal((await request(path + '/prompts')).body.configuring, true);
+    assert.equal((await request(path + '/prompts', 'POST', { text: 'Wait for model change', prompt: 'Wait for model change', attachments: [] })).status, 409);
+    assert.equal((await request(path + '/model-settings', 'PUT', input)).status, 409);
+    release();
+    const saved = await saving; assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.model, 'codex-fast'); assert.equal(saved.body.effort, 'low');
+    assert.deepEqual(calls, [{ id, model: 'codex-fast', effort: 'low' }]);
+    assert.equal((await request('/sessions/' + otherId + '/models')).body.model, defaults.model);
+    assert.deepEqual(selection('codex'), defaults);
+    assert.equal((await request(path + '/prompts')).body.configuring, false);
+  } finally {
+    release(); Object.assign(monitor.terminals, originals);
+    for (const key of ['terminalModel:', 'prompt-queue:']) monitor.store.settings.delete(key + id);
+  }
+});

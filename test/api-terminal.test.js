@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createPromptDecoder } from '../server/modules/terminals/prompt-decoder.js';
 import { terminalPayload } from '../apps/admin/src/features/terminals/terminal-input.js';
+import { terminalErrorMessage } from '../apps/admin/src/features/terminals/terminal-interaction.js';
 
 test('bracketed prompts keep multiline boundaries across every input split and discard oversized input', () => {
   const value = 'Xin chào\nDòng thứ hai 😀', frame = terminalPayload(value, true);
@@ -32,6 +33,25 @@ test('the actual API terminal makes one provider request for a multiline compose
     child.stdin.end(terminalPayload('first line\nsecond line', true)); assert.equal(await done, 0);
     const calls = readFileSync(observed, 'utf8').trim().split('\n').map(line => JSON.parse(line)); assert.equal(calls.length, 1);
     assert.equal(calls[0].messages.at(-1).content, 'first line\nsecond line'); assert.ok(output.includes('TERMINAL_OK')); assert.ok(!output.includes('FIXTURE_ONLY_KEY'));
+  } finally { clearTimeout(timer); child.kill('SIGTERM'); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('direct API failures expose a visible error that Chat can read and leave the terminal idle', async () => {
+  const directory = mkdtempSync('/tmp/tm-api-error-'), keyFile = join(directory, 'key.json'), hook = join(directory, 'mock.mjs'), activityFile = join(directory, 'activity.json');
+  writeFileSync(keyFile, JSON.stringify({ provider: 'codex', apiKey: 'FIXTURE_ONLY_KEY' }), { mode: 0o600 });
+  writeFileSync(hook, "globalThis.fetch=async()=>new Response(JSON.stringify({error:{message:'MODEL_LIMIT_REACHED'}}),{status:429});");
+  const child = spawn(process.execPath, ['--import', pathToFileURL(hook).href, resolve('server/modules/terminals/api-terminal.js'), 'codex', keyFile, 'fixture-model', directory], { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, HARBOR_TERMINAL_ACTIVITY: activityFile } });
+  let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.resume();
+  const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+  try {
+    const done = new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
+    child.stdin.end(terminalPayload('Try a request', true));
+    assert.equal(await done, 0);
+    const lines = output.replaceAll('\r', '').split('\n');
+    const failure = terminalErrorMessage({ buffer: { active: { baseY: 0, length: lines.length, getLine: row => ({ translateToString: () => lines[row] }) } } });
+    assert.match(failure, /^API Error: .*HTTP 429/);
+    assert.doesNotMatch(failure, /FIXTURE_ONLY_KEY|Bạn >/);
+    assert.equal(JSON.parse(readFileSync(activityFile)).busy, false);
   } finally { clearTimeout(timer); child.kill('SIGTERM'); rmSync(directory, { recursive: true, force: true }); }
 });
 

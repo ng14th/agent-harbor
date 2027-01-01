@@ -210,7 +210,7 @@ function decode(part) {
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
 }
-async function mediaData(api, endpoint, item, purpose, signal, progress) {
+export async function mediaData(api, endpoint, item, purpose, signal, progress) {
   const query = new URLSearchParams({ key: item.key, version: item.version, purpose });
   if (item.size > maximum) throw new Error(ui('Tệp phương tiện tối đa 64 MiB.'));
   let offset = 0, parts = [];

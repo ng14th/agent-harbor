@@ -22,6 +22,7 @@ import { nativeSubagentsSupported, terminalSubagentLaunch } from './terminal-sub
 import { terminalSudoBridge, writeTerminalSudoGrant } from './terminal-sudo.js';
 import { subagentSettings } from '../../../common/leader-subagent-settings.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { codexModelInputStatus } from './codex-model-input.js';
 
 const execute = promisify(execFile);
 
@@ -71,10 +72,12 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     return [...baseArgs, ...attachFeatures, 'attach-session', '-t', id];
   }
-  function run(args) {
+  function run(args, trim = true) {
     const command = executable('tmux');
     if (!command) throw new Error('Máy này chưa có tmux. Cài bằng brew install tmux (macOS) hoặc sudo apt install tmux (Ubuntu/Debian).');
-    return execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+    const output = execFileSync(command, [...baseArgs, ...args], { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    return trim ? output.trim() : output;
+  }
   const paneArgs = ['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_dead}\t#{session_attached}\t#{window_activity}\t#{pane_current_path}\t#{pane_program_state}\t#{pane_dead_status}'];
   const options = { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 };
   const noServer = error => (error.status ?? error.code) === 1 && /no server running|No such file or directory/.test(String(error.stderr || ''));
@@ -202,6 +205,8 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
       Object.assign(scope.values, helpers.env);
     }
     let activity;
+    const modelSelection = cli && provider === 'codex' ? store.get('terminalModel:' + id) : null;
+    if (modelSelection) args = [...args, '-c', 'model=' + JSON.stringify(modelSelection.model), ...(modelSelection.effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(modelSelection.effort)] : [])];
     if (!launch && kind === 'agent' && provider !== 'shell' && account) {
       activity = activityLaunch(lifecycleDir(id), provider, accounts.configPath(account), account.connectionMode === 'api', restoring?.checkpoint);
       Object.assign(scope.values, activity.env);
@@ -336,6 +341,7 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     if (live().has(id)) run(['kill-session', '-t', id]);
     if (row.kind === 'agent') clearSessionReviews(store, [id]);
     store.terminals.delete(id);
+    store.settings.delete('terminalModel:' + id);
     pendingOverview = null;
     imageNames.delete(id); mediaNames.delete(id);
     submissions.delete(id);
@@ -804,6 +810,45 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     mediaNames.set(id, names);
     return [...names].map(name => '[file](<' + name + '>)').join('\n');
   }
+  function modelAvailability(id) {
+    const row = list().find(row => row.id === id && row.kind === 'agent' && row.provider === 'codex');
+    if (row?.status === 'hibernated') return { available: true };
+    const state = activity(id);
+    if (row?.status !== 'running' || !state?.ready) return { available: false, unavailableReason: 'CLI chưa sẵn sàng để đổi model. Mở Terminal và đợi ô nhập xuất hiện.' };
+    if (state.busy === true || ['working', 'blocked'].includes(row.programState)) return { available: false, unavailableReason: 'Đợi agent hoàn tất lượt hiện tại trước khi đổi model hoặc effort.' };
+    try {
+      const snapshot = run(['display-message', '-p', '-t', id, '#{cursor_x}\t#{cursor_y}', ';', 'capture-pane', '-p', '-e', '-t', id], false);
+      const split = snapshot.indexOf('\n');
+      if (split < 0 || !/^\d+\t\d+$/.test(snapshot.slice(0, split))) throw new Error('Missing cursor');
+      const [x, y] = snapshot.slice(0, split).split('\t').map(Number);
+      const input = codexModelInputStatus(snapshot.slice(split + 1), { x, y });
+      if (input === 'ready') return { available: true };
+      return { available: false, unavailableReason: input === 'draft'
+        ? 'Terminal đang có nội dung chưa gửi. Gửi hoặc xóa bản nháp đó trước khi đổi model.'
+        : 'CLI chưa sẵn sàng để đổi model. Mở Terminal và đợi ô nhập xuất hiện.' };
+    } catch { return { available: false, unavailableReason: 'Không đọc được trạng thái Terminal. Thử mở lại bộ chọn model.' }; }
+  }
+  async function applyModelSelection(id, choice) {
+    const row = list().find(row => row.id === id && row.kind === 'agent' && row.provider === 'codex');
+    if (!row || accounts.get(row.accountId || 'mac-codex')?.connectionMode === 'api') throw Object.assign(new Error('Không tìm thấy phiên Codex CLI.'), { status: 404 });
+    if (row.status === 'hibernated') return;
+    if (!/^[a-zA-Z0-9._:/-]{1,100}$/.test(choice.model) || choice.effort && !/^[a-zA-Z0-9._-]{1,80}$/.test(choice.effort)) throw new Error('Model hoặc effort không hợp lệ.');
+    const capture = () => run(['capture-pane', '-p', '-J', '-S', '-20000', '-t', id]);
+    const before = capture(), availability = modelAvailability(id);
+    if (!availability.available) throw Object.assign(new Error(availability.unavailableReason), { status: 409 });
+    const marker = 'Model changed to ' + choice.model, previous = before.split(marker).length;
+    markBusy(id, true);
+    try {
+      run(['send-keys', '-t', id, '-l', '--', '/model ' + choice.model + (choice.effort ? ' --reasoning=' + choice.effort : '')]);
+      await delay(150);
+      run(['send-keys', '-t', id, 'Enter']);
+      for (let attempt = 0; attempt < 40; attempt++) {
+        await delay(100);
+        if (capture().split(marker).length > previous) return;
+      }
+      throw Object.assign(new Error('CLI chưa xác nhận model/effort mới. Mở Terminal để kiểm tra trước khi gửi yêu cầu.'), { status: 409 });
+    } finally { if (lifecycle[id] && !isArchived(id)) markBusy(id, false); }
+  }
   function activity(id) { return readActivity(lifecycle[id]?.activityFile); }
   function markBusy(id, busy) {
     if (isArchived(id)) throw archiveConflict('Phiên đang lưu trữ.');
@@ -836,5 +881,5 @@ export function createTerminals(store, directory, accounts, { now = Date.now } =
     }
     markBusy(session.id, false);
   }
-  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, serverAccess, applyServerAccess, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, validateResume, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
+  return { get tmux() { return executable('tmux'); }, baseArgs, attachArgs, records, list, overview, create, subagentConfiguration, setSubagents, configuration, setConfiguration, ensureSudoBridge, setSudoGrant, serverAccess, applyServerAccess, remove, sweepLogins, restart, discover, prepareIdle, imageOutput, mediaOutput, touch, history, validateResume, resume, hibernate, listArchives, archive, restoreArchive, archiveRequiresSudo, archivedOutput, isArchived, sweepIdle, applyModelSelection, modelAvailability, activity, markBusy, submitPrompt, interruptPrompt, clearDraft(id, characters) { input(id, '\x7f'.repeat(characters)); }, defaultCwd: process.env.WORKSPACE_ROOT || homedir() };
 }

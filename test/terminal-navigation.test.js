@@ -18,7 +18,7 @@ function fixture(sessions, selected = null) {
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, { id: selector.slice(1), hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, replaceChildren() { this.innerHTML = ''; } }); return nodes.get(selector); };
   const context = vm.createContext({
     ui, renderTeamTime, createSessionPins, managedAccountStats, toast() {}, rowActionsTrigger, renderSessionFolderSummary, sessionFolderName, selectedServer: 'local', overview: { sessions, providers: [], external: [], hostname: 'Host' }, selected, mountedId: selected, switchingServer: false, filter: 'all', statusFilter: 'all', query: '', changeView() {},
-    agentAccounts: [], names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
+    terminalChat: null, agentAccounts: [], names: { codex: 'Codex', shell: 'Shell' }, esc: value => String(value), badge: () => '', icon: () => '', date: () => '',
     document: { querySelector: node, querySelectorAll: () => [] }, localStorage: { getItem: () => selected, removeItem: key => removed.push(key) }, terminalStorageKey: () => 'selected-terminal',
     sessionTools: { bind(host, session) { toolBindings.push([host, session]); } }, renderTerminalHeader: session => headers.push(session.id), createDialog() {}, updateTerminalInput() {}, renderExternal() {},
     disposeTerminal() { context.mountedId = null; },
@@ -122,13 +122,25 @@ test('terminal fitting uses the full content width after hiding its scrollbar', 
     resize(cols, rows) { this.cols = cols; this.rows = rows; },
   };
   const context = vm.createContext({
-    terminal, fit: { proposeDimensions: () => ({ cols: 50, rows: 41 }) }, view: 'terminals',
+    terminalChat: null, terminal, fit: { proposeDimensions: () => ({ cols: 50, rows: 41 }) }, view: 'terminals',
     getComputedStyle: node => node === frame ? { width: '378px' } : null,
     terminalFontSize: () => 12, WebSocket: { OPEN: 1 },
     socket: { readyState: 1, send: data => sent.push(JSON.parse(data)) },
   });
   vm.runInContext(section('function fitTerminal()', 'function selectSession(') + '\nfitTerminal();', context);
   assert.deepEqual(sent, [{ type: 'resize', cols: 52, rows: 41 }]);
+  context.terminalChat = { active: true };
+  vm.runInContext('fitTerminal();', context);
+  assert.equal(sent.length, 1, 'the hidden terminal keeps its dimensions in Chat Beta');
+});
+
+test('Chat Beta follows the selected agent and clears its conversation when the session disappears', () => {
+  const f = fixture([row('agent', 'agent')], 'agent'), selected = [];
+  f.context.terminalChat = { setSession: session => selected.push(session?.id || null) };
+  vm.runInContext('renderSessions();', f.context);
+  f.context.overview.sessions = [];
+  vm.runInContext('renderSessions();', f.context);
+  assert.deepEqual(selected, ['agent', null]);
 });
 
 test('provider tabs choose only their own sessions and an empty tab detaches the previous browser terminal', () => {

@@ -1,3 +1,30 @@
+// CLI transport failures are not always written to the conversation transcript.
+// Read only explicit provider error markers on the current screen, never scrollback.
+export function terminalErrorMessage(terminal) {
+  const buffer = terminal?.buffer?.active;
+  if (!buffer) return '';
+  const lines = [];
+  for (let row = buffer.baseY; row < Math.min(buffer.length, buffer.baseY + (terminal.rows || 200)); row++) {
+    const line = buffer.getLine(row), value = line?.translateToString(!buffer.getLine(row + 1)?.isWrapped) || '';
+    if (line?.isWrapped && lines.length) lines[lines.length - 1] += value;
+    else lines.push(value);
+  }
+  let failure = '';
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index].match(/^\s*(?:[■✘]\s+(.+)|(API Error:\s*.+))$/i);
+    if (match) {
+      const parts = [match[1] || match[2]];
+      while (index + 1 < lines.length && lines[index + 1].trim() && !/^\s*(?:[›❯>─━]|[■✘]\s)/u.test(lines[index + 1])) parts.push(lines[++index].trim());
+      failure = parts.join('\n');
+      try {
+        const parsed = JSON.parse(failure), error = parsed.error || parsed;
+        if (typeof error.message === 'string') failure = [error.code, error.message].filter(Boolean).join('\n');
+      } catch {}
+    } else if (/(?:esc to interrupt|escape to interrupt)/i.test(lines[index])) failure = '';
+  }
+  return failure.slice(0, 16_000);
+}
+
 // Inspect the current screen, rather than treating Y/N or digits as special in normal prompts.
 export function terminalHasInteraction(terminal) {
   const buffer = terminal?.buffer?.active;

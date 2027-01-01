@@ -27,6 +27,8 @@ import './features/accounts/account-cards.css';
 import { renderTerminalPauseNotice } from './components/session-pause-notice.js';
 import './components/session-list-resize.css';
 import './features/terminals/terminal-workspace.css';
+import { createTerminalChat } from './features/terminals/terminal-chat.js';
+import './features/terminals/terminal-chat.css';
 import './features/teams/team-prompt-log.css';
 import './styles/mobile-navigation.css';
 import { bindMobileSessionSwipe } from './components/mobile-session-swipe.js';
@@ -59,7 +61,7 @@ import { installerCommand } from '../../../common/installer-command.js';
 import { createTerminalInput, sendTerminalPrompt, handleTerminalCopy } from './features/terminals/terminal-input.js';
 import { bindTerminalTouch } from './features/terminals/terminal-touch.js';
 import { bindTerminalClipboard } from './features/terminals/terminal-clipboard.js';
-import { terminalHasInteraction } from './features/terminals/terminal-interaction.js';
+import { terminalHasInteraction, terminalErrorMessage } from './features/terminals/terminal-interaction.js';
 import { createTerminalOutput } from './features/terminals/terminal-output.js';
 import { createTerminalUsage } from './features/terminals/terminal-usage.js';
 import { createServerControls } from './features/servers/servers.js';
@@ -146,6 +148,7 @@ let socket;
 let observer;
 let mountedId;
 let terminalInput;
+let terminalChat;
 let terminalUsage, disposeTerminalSessionResize;
 let refreshing = null;
 let poll;
@@ -170,6 +173,7 @@ function closeTerminalArchives() {
   disposeArchiveWorkspace();
   disposeArchiveWorkspace = undefined;
   root.querySelector('#terminals-view')?.classList.remove('showing-terminal-archive');
+  terminalChat?.setVisible(view === 'terminals');
   root.querySelector('#terminal-archives')?.setAttribute('aria-expanded', 'false');
   const tab = root.querySelector('#terminal-archives-tab');
   tab?.classList.remove('active');
@@ -180,6 +184,7 @@ function openTerminalArchives() {
   if (view !== 'terminals' || disposeArchiveWorkspace) return;
   const host = root.querySelector('#terminals-view');
   if (!host) return;
+  terminalChat?.setVisible(false);
   terminalInput?.stopVoice();
   sessionTools?.close();
   closeRowActions();
@@ -276,6 +281,7 @@ async function changeLanguage(previous) {
 }
 
 function renderAuth() {
+  terminalChat?.dispose(); terminalChat = null;
   workspaceActivity?.dispose(); workspaceActivity = null;
   clearMediaReturn();
   clearMediaWorkspace();
@@ -320,6 +326,7 @@ function renderAuth() {
 }
 
 function renderShell(preserveUI = false) {
+  terminalChat?.dispose(); terminalChat = null;
   workspaceActivity?.dispose(); workspaceActivity = null;
   disposeMobileSessionSwipe?.();
   disposeSessionRowHold?.();
@@ -396,9 +403,22 @@ function renderShell(preserveUI = false) {
     },
     bracketed: () => { const session = overview?.sessions.find(row => row.id === selected); return terminal?.modes.bracketedPasteMode || session?.kind === 'agent' && agentAccounts.find(account => account.id === session.accountId)?.connectionMode === 'api'; },
     applicationCursor: () => terminal?.modes.applicationCursorKeysMode,
-    interaction: () => terminalHasInteraction(terminal),
+    interaction: () => !terminalChat?.active && terminalHasInteraction(terminal),
+    onPromptSent: id => terminalChat?.refresh(id),
     onDirect: (enabled, focus) => { if (terminal) { terminal.textarea.readOnly = !enabled; terminal.options.cursorBlink = enabled; if (enabled && focus) terminal.focus(); } },
   });
+  terminalChat = createTerminalChat({
+    host: root.querySelector('#terminals-view'), panel: root.querySelector('.terminal-panel'), toolbar: root.querySelector('#terminals-view .section-toolbar'),
+    api, esc, icon, badge, copy: copyText, onError: toast,
+    onModeChange(enabled) {
+      terminalInput.setChatMode(enabled, terminalChat?.needsInteraction);
+      updateTerminalInput();
+      if (!enabled) requestAnimationFrame(fitTerminal);
+    },
+    openDocument: (session, source) => sessionTools.showDocument(session, source),
+    openMedia: (session, source) => sessionTools.showMedia({ ...session, canMediaReply: session.status === 'running' }, source),
+  });
+  terminalChat.mount();
   document.querySelector('#terminal').addEventListener('paste', event => { if (terminalInput.pasteImages(event)) { event.stopImmediatePropagation(); return; } if (!terminalInput.direct) { terminalInput.pasteText(event); event.preventDefault(); event.stopImmediatePropagation(); } }, true);
   document.querySelectorAll('[data-view]').forEach(button => {
     button.setAttribute('aria-label', { terminals: 'Terminals', teams: 'Agent Teams', accounts: ui('Tài khoản agents'), host: ui('Máy chủ') }[button.dataset.view]);
@@ -601,6 +621,7 @@ function changeView(next, { restoringWorkspace = false } = {}) {
   const copy = { terminals: ['Terminals', 'Terminal agents', ui('Tạo phiên, theo dõi công việc và tiếp tục từ nơi bạn đã dừng.')], teams: ['Agent Teams', 'Agent Teams', ui('Chọn folder agent, giao nhiệm vụ và theo dõi trưởng nhóm điều phối.')], accounts: [ui('Tài khoản agents'), ui('Tài khoản agents'), ui('Thêm tài khoản, quản lý đăng nhập và chọn tài khoản cho từng terminal.')], usage: [ui('Usage & giới hạn'), ui('Usage & giới hạn'), ui('Quota tài khoản và chi phí API, với nguồn dữ liệu rõ ràng.')], host: [ui('Máy chủ'), 'Mac workspace', ui('Kết nối, tiến trình và cách truy cập workspace của bạn.')] }[view];
   for (const key of ['terminals', 'teams', 'accounts', 'usage', 'host']) document.querySelector(`#${key}-view`).hidden = key !== view;
   teamsView?.setVisible(view === 'teams');
+  terminalChat?.setVisible(view === 'terminals');
   document.querySelector('.main').dataset.view = view;
   document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === view));
   document.querySelector('#page-breadcrumb').textContent = copy[0];
@@ -651,6 +672,7 @@ function renderSessions() {
   });
   document.querySelector('#empty-create')?.addEventListener('click', createDialog);
   const selectedSession = sessions.find(s => s.id === selected);
+  terminalChat?.setSession(selectedSession || null);
   for (const id of ['terminal-input', 'terminal-footer']) document.querySelector('#' + id).hidden = !selectedSession;
   if (selectedSession) { renderTerminalHeader(selectedSession); }
   else {
@@ -764,7 +786,7 @@ function terminalFontSize() {
   return window.matchMedia('(max-width:720px)').matches ? 12 : 14;
 }
 function fitTerminal() {
-  if (!fit || !terminal || view !== 'terminals') return;
+  if (!fit || !terminal || view !== 'terminals' || terminalChat?.active) return;
   try {
     terminal.options.fontSize = terminalFontSize();
     const dimensions = fit.proposeDimensions();
@@ -841,6 +863,12 @@ function selectSession(id, force = false, archiveHistory = null) {
     return false;
   });
   const target = terminal;
+  terminal.onWriteParsed(() => {
+    if (terminal === target) {
+      terminalChat?.setInteraction(terminalHasInteraction(target));
+      terminalChat?.setTerminalError(terminalErrorMessage(target));
+    }
+  });
   function attach() {
     if (terminal !== target) return;
     if (!session.attachable) {
@@ -1431,6 +1459,7 @@ async function refresh() {
 async function switchServer(id, { restoreWorkspace = false } = {}) {
   if (switchingServer) { const selector = document.querySelector('#active-server'); if (selector) selector.value = selectedServer; return; }
   if (id === selectedServer) return;
+  terminalChat?.dispose(); terminalChat = null;
   if (!restoreWorkspace) { clearMediaWorkspace(); clearMediaReturn(); }
   resetImageCaches();
   workspaceActivity?.dispose(); workspaceActivity = null;

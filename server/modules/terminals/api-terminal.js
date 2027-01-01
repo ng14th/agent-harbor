@@ -26,7 +26,7 @@ async function drain() {
     if (!prompt.trim()) continue;
     write('Đang xử lý…\r\n');
     try { const response = await conversation.request(prompt); write('\r\n' + response + '\r\n\r\n'); activity(true, true, response); }
-    catch (error) { write('\r\n' + error.message + '\r\n'); }
+    catch (error) { write('\r\nAPI Error: ' + error.message + '\r\n\r\n'); }
   }
   running = false;
   activity(false);

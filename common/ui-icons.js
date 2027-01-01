@@ -35,6 +35,7 @@ export const uiGlyphs = Object.freeze({
   "more": "<circle cx=\"5\" cy=\"12\" r=\"1.6\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"1.6\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"19\" cy=\"12\" r=\"1.6\" fill=\"currentColor\" stroke=\"none\"/>",
   "close": "<path d=\"m6 6 12 12M18 6 6 18\"/>",
   "check": "<path d=\"m5 12 4 4L19 6\" />",
+  "copy": "<rect x=\"8\" y=\"8\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M16 8V4H4v12h4\"/>",
   "collapse": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\" /><path d=\"M9 4v16m5-12-3 4 3 4\" />",
   "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/>",
   "filter": "<path d=\"M3 5h18l-7 8v6l-4 2v-8z\"/>",

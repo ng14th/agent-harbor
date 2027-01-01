@@ -22,6 +22,7 @@ async function localImageData(api,id,row) {
       }
     } catch {}
   }
+  if(row.format==='video')return null;
   if(row.format==='legacy-image'){
     const reply=await api('/images/read?scopeId='+encodeURIComponent(id)+'&source='+encodeURIComponent(row.key));
     if(/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(reply.dataUrl||''))return reply.dataUrl;

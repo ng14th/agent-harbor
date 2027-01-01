@@ -3,6 +3,60 @@ import assert from 'node:assert/strict';
 import DOMPurify from 'dompurify';
 import { conversationTurns, renderMarkdown } from '../apps/admin/src/components/chat-content.js';
 import { terminalPayload, sendTerminalPrompt } from '../apps/admin/src/features/terminals/terminal-input.js';
+import { advanceTerminalChatMessages, renderTerminalChatMessages, supportsTerminalChat } from '../apps/admin/src/features/terminals/terminal-chat.js';
+
+test('Chat Beta reveals new assistant text progressively, keeps Unicode intact and hydrates history immediately', () => {
+  const target = [{ id: 'user', role: 'user', text: 'Hello' }, { id: 'reply', role: 'assistant', text: 'Xin chào 👋. Tôi đã nhận được yêu cầu của bạn.' }];
+  assert.deepEqual(advanceTerminalChatMessages(target, [], false), target);
+  let shown = advanceTerminalChatMessages(target, []);
+  assert.equal(shown[0].text, target[0].text);
+  assert.ok(shown[1].text.length > 0 && shown[1].text.length < target[1].text.length);
+  for (let frame = 0; frame < 100; frame++) {
+    const before = shown[1].text;
+    shown = advanceTerminalChatMessages(target, shown);
+    assert.ok(shown[1].text.startsWith(before));
+    assert.ok(target[1].text.startsWith(shown[1].text));
+    assert.doesNotMatch(shown[1].text, /[\uD800-\uDBFF]$/u);
+  }
+  assert.deepEqual(shown, target);
+  const appended = [{ ...target[1], text: target[1].text + ' Đây là đoạn mới được gửi tới.' }];
+  const next = advanceTerminalChatMessages(appended, shown);
+  assert.ok(next[0].text.startsWith(shown[1].text));
+  assert.ok(next[0].text.length < appended[0].text.length);
+  assert.deepEqual(advanceTerminalChatMessages([{ ...target[1], text: 'Revised' }], shown), [{ ...target[1], text: 'Revised' }]);
+});
+
+test('Chat Beta accepts managed coding agents and keeps shell, auth and Team sessions in Terminal', () => {
+  for (const provider of ['codex', 'claude', 'gemini']) assert.equal(supportsTerminalChat({ provider, kind: 'agent' }), true);
+  for (const kind of ['login', 'logout', 'check', 'team']) assert.equal(supportsTerminalChat({ provider: 'codex', kind }), false);
+  assert.equal(supportsTerminalChat({ provider: 'shell', kind: 'agent' }), false);
+  assert.equal(Boolean(supportsTerminalChat(null)), false);
+});
+
+test('Chat Beta renders tool details as escaped text and excludes unknown message roles', () => {
+  const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const html = renderTerminalChatMessages([
+    { id: 'tool', role: 'tool', name: '<script>tool</script>', text: '<img onerror=bad>', output: '<iframe src=bad>', status: 'completed' },
+    { id: 'internal', role: 'system', text: 'internal record' },
+  ], { esc, icon: () => '', badge: () => '', provider: 'codex' });
+  assert.match(html, /<details class="terminal-chat-tool"/);
+  assert.match(html, /&lt;script&gt;tool&lt;\/script&gt;/);
+  assert.match(html, /&lt;img onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<script>|<img|<iframe|internal record/);
+});
+
+test('Chat Beta hides execution cards and renders provider errors as escaped alerts', () => {
+  const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const html = renderTerminalChatMessages([
+    ...['exec', 'functions.exec', 'exec_command', 'functions.wait', 'write_stdin'].map(name => ({ id: name, role: 'tool', name, text: 'hidden command', output: 'hidden output' })),
+    { id: 'failure', role: 'error', text: 'session_turn_limit_exceeded\nRun /compact or /new. <script>bad</script>' },
+  ], { esc, icon: () => '', badge: () => '', provider: 'codex' });
+  assert.match(html, /role="alert"/);
+  assert.match(html, /session_turn_limit_exceeded/);
+  assert.match(html, /Run \/compact or \/new/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /terminal-chat-tool|hidden command|hidden output|<script>/);
+});
 
 test('chat keeps questions, revisions and final responses in their original turn without repeating the latest result', () => {
   const messages = [
